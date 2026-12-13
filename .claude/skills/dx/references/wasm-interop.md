@@ -862,7 +862,12 @@ A typed table or typed passive segment supplies the signature for generic entrie
 Imports and private functions visible in the declaring module can be used.
 An empty list at the table’s end is valid.
 To install entries later, declare `(passive-elements handlers [first second])` and use `(table/init callbacks handlers dst src count)`.
-Initialization can reuse the segment.
+Both compilers can reuse the segment to fill tables and arrays.
+For example, `(array/from-elements funcref handlers 0 2)` copies two entries into a fresh array that also accepts nulls.
+Omitting the element type preserves the segment’s declared or inferred element type.
+A list of named functions defaults to `non-null-funcref` while a null entry or global read defaults to `funcref`.
+Use `(array/init-elements handlers buffer dst src count)` to update an existing array.
+Both source and destination ranges are checked before the first write.
 `(elements/drop handlers)` discards its entries for that instance and leaves installed entries in the table.
 
 A function entry can read an immutable local or imported global.

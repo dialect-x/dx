@@ -15,6 +15,13 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "table and segment operands navigate to distinct declarations with the same name"
+  (let code "(table cells funcref 1)\n(passive-elements cells [])\n(fn init [(n i32/T)] unit/T\n  (table/init cells cells n 0 0))\n(fn discard [] unit/T (elements/drop cells))"
+    (and (at code 4 15 "sample.dx:1:8")
+      (at code 4 21 "sample.dx:2:19")
+      (at code 4 27 "sample.dx:3:12")
+      (at code 5 38 "sample.dx:2:19"))))
+
 (test "a callback projection retains its parameter and local aliases after specialization"
   (let code "(fn chain [] i32/T\n  (let/* [(f (lambda [n] n))\n    (g f)\n    (h g)]\n    (h 42)))"
     (and (at code 2 26 "sample.dx:2:23")

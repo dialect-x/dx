@@ -34,7 +34,8 @@
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
-(struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
+(struct/private Plan [(elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
@@ -1006,6 +1007,19 @@
     (do (try/result (expression (with state {out out}) value false))
       (variant _ Ok (array/of-vector out)))))
 
+(fn/private element-slot [(state State) (target body/Passive) (i i32/T)] (result/T i32/T signature/Error)
+  (let slots (get (get state plan) elements)
+    (match (vector/maybe-get slots i)
+      ((Some known)
+        (if (ref/same (get known token) (get target token)) (variant _ Ok i)
+          (element-slot state target (+ i 1))))
+      ((None)
+        (let/* [
+          (type (try/result (layout state (get target type))))
+          (entries (try/result (array/try-map (get target entries) (lambda [entry] (constant-code state entry)))))]
+          (do (vector/push slots (new ElementSlot (get target token) (new binary/Passive type entries)))
+            (variant _ Ok i)))))))
+
 (fn/private table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -1249,6 +1263,22 @@
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
       ((Indirect target slot args) (indirect state target slot args (get expr type) tail))
+      ((DropElements segment)
+        (let slot (try/result (element-slot state segment 0))
+          (do (vector/push out 252)
+            (vector/push out 13)
+            (binary/unsigned out slot)
+            (variant _ Ok (constant out 0)))))
+      ((TableInit target segment args)
+        (let/* [
+          (table (try/result (table-slot state target 0)))
+          (slot (try/result (element-slot state segment 0)))]
+          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (vector/push out 252)
+            (vector/push out 12)
+            (binary/unsigned out slot)
+            (binary/unsigned out table)
+            (variant _ Ok (constant out 0)))))
       ((TableCopy target source args)
         (let/* [
           (to (try/result (table-slot state target 0)))
@@ -1277,13 +1307,16 @@
           (vector/push out 36)
           (binary/unsigned out (try/result (global-slot state target 0)))
           (variant _ Ok (constant out 0))))
-      ((ArrayData data allocate args)
+      ((ArraySegment segment allocate args)
         (let/* [
           (type (if allocate (get expr type) (get (array/get args 0) type)))
           (index (try/result (array-index state type)))
-          (slot (try/result (memory/data-slot (get (get state plan) memories) data)))]
+          (slot (match segment
+            ((Bytes data) (try/result (memory/data-slot (get (get state plan) memories) data)))
+            ((References item) (try/result (element-slot state item 0)))))
+          (code (match segment ((Bytes _) (if allocate 9 18)) ((References _) (if allocate 10 19))))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (gc out (if allocate 9 18) index)
+            (gc out code index)
             (binary/unsigned out slot)
             (variant _ Ok (if allocate () (constant out 0))))))
       ((Bulk op args)
@@ -1834,7 +1867,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
+    (plan (new Plan (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
@@ -1860,4 +1893,5 @@
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots data))))
+      (memory/layouts (get plan memories)) command indices startup slots data
+      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))))))

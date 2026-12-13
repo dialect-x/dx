@@ -30,6 +30,8 @@ An exported table retains its initializer and active element segments even when 
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
 Both compilers retain these bindings even when no function uses them.
 An active element segment can populate a supplied table before the start function runs.
+Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
+A drop empties the segment in that instance and preserves references already copied into tables or arrays.
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
 Both compilers support scalar Wasm32 loads and stores with optional `:offset` and `:align` immediates.
 Active `data` segments apply in declaration order before startup.
@@ -822,9 +824,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support standalone `passive-elements`, `table/init` and `elements/drop` for function references.
-Check namespace resolution, segment ordering, retention of otherwise unused functions, instance isolation and bounds before writes.
-Reuse this representation for `array/from-elements` and `array/init-elements` next.
+Share Wasm32 constant offset handling between active data and element segments.
+Check immutable imported and local globals, expression offsets, out-of-range traps and initialization before startup.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1511,7 +1512,10 @@ Local tables support nullable reference slots, constant reference initializers a
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
 Copies can widen reference types and preserve the identity of stored values.
 Active segments target local or imported tables using the same table index space.
-Passive element segments remain migration work.
+The standalone compiler validates passive segments in their defining namespace and emits reachable segments before declarative and active segments.
+An unannotated segment of named functions has element type `non-null-funcref`.
+A null entry or global read changes the default to `funcref`.
+An explicit annotation can preserve a typed callback signature across table and array initialization.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

@@ -1,3 +1,4 @@
+import {checkPassiveElements} from './passive-elements.mjs'
 import {checkDataRuns} from './data-runs.mjs'
 import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
@@ -151,10 +152,10 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
-function checkArrays() {
+function checkSegments(check) {
   let index = 0
   for (const args of [[], selected]) {
-    checkArrayData((input, modules, names) => {
+    check((input, modules, names) => {
       if (!args.length) {
         for (const [name, contents] of modules) {
           const path = join(cwd, name + '.dx')
@@ -516,7 +517,8 @@ const checks = new Map([
     return build(selected, 'runs-' + ++memoryIndex + '.wasm')
   })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
-  ['array-data', checkArrays],
+  ['array-data', () => checkSegments(checkArrayData)],
+  ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
   ['exports', checkExports],
   ['globals', checkGlobals],

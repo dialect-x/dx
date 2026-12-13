@@ -410,6 +410,8 @@
 
 ; Carries a table offset and the constant expression for each initial entry.
 (struct Elements [(offset i32/T) (entries (array/T (array/T i32/T)))])
+; Holds the reference type and constant expressions for a passive element segment.
+(struct Passive [(type Value) (entries (array/T (array/T i32/T)))])
 ; Distinguishes a host table from a local constant initializer.
 (enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
 (struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))])
@@ -439,14 +441,24 @@
               (vector/push data 11))))))
       (section out 4 data))))
 
+(fn/private element-values [(data (vector/T i32/T)) (base i32/T) (type Value) (entries (array/T (array/T i32/T)))] unit/T
+  (do (value data type)
+    (unsigned data (array/length entries))
+    (array/for-each entries (lambda [code]
+      (do (instructions data code base) (vector/push data 11))))))
+
 (fn/private element-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)
-  (declared (vector/T i32/T))] unit/T
+  (declared (vector/T i32/T)) (passive (array/T Passive))] unit/T
   (let/* [
     (data ((vector/create i32/T)))
-    (count (vector/fold tables (if (> (vector/length declared) 0) 1 0)
+    (count (vector/fold tables (+ (array/length passive) (if (> (vector/length declared) 0) 1 0))
       (lambda [n item] (+ n (array/length (get item segments))))))]
     (if (= count 0) ()
       (do (unsigned data count)
+        ; Put reachable passive segments first so later discoveries cannot shift their indices.
+        (array/for-each passive (lambda [segment]
+          (do (unsigned data 5)
+            (element-values data base (get segment type) (get segment entries)))))
         (if (> (vector/length declared) 0)
           (do (unsigned data 3)
             (vector/push data 0)
@@ -462,10 +474,7 @@
                 (vector/push data 65)
                 (signed data (get segment offset))
                 (vector/push data 11)
-                (value data (get item type))
-                (unsigned data (array/length (get segment entries)))
-                (array/for-each (get segment entries) (lambda [code]
-                  (do (instructions data code base) (vector/push data 11)))))))
+                (element-values data base (get item type) (get segment entries)))))
             (+ index 1))))
         (section out 9 data)))))
 
@@ -649,7 +658,7 @@
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
-  (data (array/T Data) :default (array/literal _))] byte-array/T
+  (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -772,7 +781,7 @@
       (section out 7 exports)
 
       (if initialize (index-section out 8 (+ base count)) ())
-      (element-section out (get heap tables) base declared)
+      (element-section out (get heap tables) base declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))

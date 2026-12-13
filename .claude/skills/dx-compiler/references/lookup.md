@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -111,6 +111,10 @@ Start in `compiler/global.dx` for name lookup, mutability and annotations in the
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
+Resolve passive entries with `body/resolve-elements` in the defining namespace and reuse the declaration token in `emit/element-slot`.
+Emit passive segments before declarative and active segments so their indices stay fixed as functions and tables become reachable.
+Run `node tests/signatures.mjs --tables` for typed entries, generic callbacks, immutable globals and control flow.
+Use `node tests/command-exports.mjs --compiler FILE.wasm passive-elements` for table and array identity, alias resolution, multibyte indices and per-instance drops.
 Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
 Test all four pairings of bootstrap and standalone providers and consumers so a shared encoding error cannot hide behind matching output.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.

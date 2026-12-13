@@ -16,7 +16,7 @@
 
 ; Distinguishes names shared across declaration categories.
 ; Keeps declarations in separate lookup spaces.
-(enum Kind (Function) (Type) (Trait) (Global) (Memory) (Data) (Table) (Tag) :derive [equal/Eq hash/Hash])
+(enum Kind (Function) (Type) (Trait) (Global) (Memory) (Data) (Elements) (Table) (Tag) :derive [equal/Eq hash/Hash])
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
 ; Retains the identity of a declaration.
 ; Stores its defining scope, source tokens and visibility.
@@ -79,6 +79,7 @@
     ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
     ((:or "tag" "import/tag") (variant _ Some (variant Kind Tag)))
     ((:or "table" "import/table") (variant _ Some (variant Kind Table)))
+    ("passive-elements" (variant _ Some (variant Kind Elements)))
     ((:or "passive-data" "data") (variant _ Some (variant Kind Data)))
     ((:or "memory" "import/memory") (variant _ Some (variant Kind Memory)))
     ((:or "global" "import/global") (variant _ Some (variant Kind Global)))

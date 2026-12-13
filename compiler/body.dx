@@ -37,6 +37,10 @@
 (struct Expr [(form reader/Form) (type signature/Type) (op Op)])
 ; Initializes consecutive slots in a table at instantiation.
 (struct Elements [(offset i32/T) (entries (array/T Expr))])
+; Keeps the type and defining token of a passive element segment across namespace aliases.
+(struct Passive [(token reader/Form) (type signature/Type) (entries (array/T Expr))])
+; Selects the source of a bulk array allocation or update.
+(enum Segment (Bytes symbol/Definition) (References Passive))
 ; Selects a local initializer or the host table supplied at instantiation.
 (enum TableOrigin (Local Expr) (Host text/T text/T))
 ; Describes a reference table with its limits and active segments.
@@ -52,9 +56,10 @@
   (Project i32/T (array/T Expr))
   (Cast bool/T signature/Type Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
+  (TableInit Table Passive (array/T Expr)) (DropElements Passive)
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table Expr (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
-  (ArrayData symbol/Definition bool/T (array/T Expr))
+  (ArraySegment Segment bool/T (array/T Expr))
   (Memory symbol/Definition memory/Access (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
@@ -1397,6 +1402,13 @@
       (let expr (try/result (named-reference scope form form id (variant _ Some type) (variant _ None) false))
         (do (try/result (require-type scope type expr "table initializer"))
           (variant _ Ok expr))))
+    ((Group 40 (:array {value (Symbol "global/get")} _))
+      (let expr (try/result (infer scope form (variant _ Some type)))
+        (match (get expr op)
+          ((GlobalGet target) :when (! (get target mutable))
+            (do (try/result (require-type scope type expr "element initializer"))
+              (variant _ Ok expr)))
+          (_ (raise (error scope form "expected an immutable element initializer"))))))
     ((Group 40 (:array {value (Symbol "ref/func")} _))
       (raise (error scope form "use a function name in an element segment")))
     (_ (table-constant scope form type))))
@@ -1418,6 +1430,50 @@
     ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref"))} inner)) (table-literal inner))
     (_ false)))
 
+(fn/private entries [(scope Scope) (items (array/T reader/Form)) (type signature/Type)]
+  (result/T (array/T Expr) signature/Error)
+  (array/try-init (- (array/length items) 1) (lambda [i]
+    (table-entry scope (array/get items (+ i 1)) type))))
+
+(fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx)
+    (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (list/empty) (variant _ None) (list/empty))))
+
+(fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
+  (let type (try/result (signature/annotation ctx annotation))
+    (match (reference/heap type)
+      ({head (Builtin) name (:or "FnRef" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
+        (variant _ Ok type))
+      (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
+
+; Resolves segment entries where the segment was declared, including private functions.
+(fn resolve-elements [(index symbol/T) (owner text/T) (file source/Source) (token reader/Form)]
+  (result/T Passive signature/Error)
+  (let/* [
+    (name (match (get token value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem file token "expected an element segment name")))))
+    (item (try/result (symbol/lookup index owner (variant _ Elements) name)
+      :map-error (lambda [_] (signature/problem file token (text/format "unknown element segment " name)))))
+    (_ (symbol/refer index file token (get item source) (get item token)))
+    (ctx (signature/context index item (get item owner)))
+    (form (get item form))
+    (items (match (get form value)
+      ((:or (Group 40 (:array _ _ {value (Group 91 items)}))
+        (Group 40 (:array _ _ _ {value (Group 91 items)}))) items)
+      (_ (raise (signature/error ctx form "expected a passive element list")))))
+    (type (match (get form value)
+      ((Group 40 (:array _ _ annotation _)) (try/result (reference-type ctx annotation)))
+      (_
+        (let nullable (array/any items (lambda [entry]
+          (match (get entry value)
+            ((Group 40 (:array {value (Symbol (:or "ref/null" "ref/null-func" "global/get"))} :rest)) true)
+            (_ false))))
+          (new signature/Type (get item source) form (if nullable "funcref" "non-null-funcref")
+            (variant _ Builtin) (array/literal signature/Type))))))
+    (scope (table-scope index item ctx type))]
+    (variant _ Ok (new Passive (get item token) type (try/result (entries scope items type))))))
+
 (fn/private table-elements [(scope Scope) (item symbol/Definition) (type signature/Type)]
   (result/T (array/T Elements) signature/Error)
   (let/* [
@@ -1432,8 +1488,7 @@
               (let/* [
                 (start (try/result (bit-word scope offset)))
                 (_ (if (< start 0) (raise (error scope offset "negative table offset")) ()))
-                (entries (try/result (array/try-init (- (array/length items) 1) (lambda [i]
-                  (table-entry scope (array/get items (+ i 1)) type)))))]
+                (entries (try/result (entries scope items type)))]
                 (variant _ Ok (vector/push out (new Elements start entries)))))
             (_ (variant _ Ok ()))))))
       (variant _ Ok (array/of-vector out)))))
@@ -1466,17 +1521,14 @@
       (_ (raise (signature/problem source token "expected a table name")))))
     (item (try/result (symbol/lookup index owner (variant _ Table) name)
       :map-error (lambda [_] (signature/problem source token (text/format "unknown table " name)))))
+    (_ (symbol/refer index source token (get item source) (get item token)))
     (ctx (signature/context index item (get item owner)))
     (form (get item form))
     (header (try/result (table-header ctx form)))
     (annotation (get header annotation))
     (minimum (get header minimum))
-    (type (try/result (signature/annotation ctx annotation)))
-    (_ (match (reference/heap type)
-      ({head (Builtin) name (:or "FnRef" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")} ())
-      (_ (raise (signature/error ctx annotation "expected a reference table")))))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx))
-    (scope (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (list/empty) (variant _ None) (list/empty)))
+    (type (try/result (reference-type ctx annotation)))
+    (scope (table-scope index item ctx type))
     (min (try/result (bit-word scope minimum)))
     (max (match (get header maximum)
       ((Some token) (variant option/T Some (try/result (bit-word scope token))))
@@ -1500,13 +1552,20 @@
     (type (get target type))
     (index (builtin scope form "i32/T"))]
     (match name
+      ("table/init"
+        (let/* [
+          (_ (try/result (check-count scope items 1 name 5)))
+          (segment (try/result (element-source scope (array/get items 2))))
+          (_ (try/result (compatible scope (array/get items 2) segment type)))
+          (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
+          (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableInit target segment args) args))))
       ("table/copy"
         (let/* [
           (_ (try/result (check-count scope items 1 name 5)))
           (from (try/result (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 2))))
           (_ (if (reference/can-copy (get from type) type) () (raise (error scope form "incompatible table elements"))))
           (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
-          (variant _ Ok (literal scope form "unit/T" (variant _ TableCopy target from args)))))
+          (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableCopy target from args) args))))
       ((:or "table/call" "table/call-values")
         (match items
           ((:array _ _ position {value (Group 91 params)} written :rest)
@@ -1535,7 +1594,7 @@
         (args (try/result (arguments scope items 2 name count (lambda [i]
           (if (= i (if (text/= name "table/grow") 0 1)) type index)))))
         (result (match name ((:or "table/size" "table/grow") index) ("table/get" type) (_ (builtin scope form "unit/T"))))]
-        (variant _ Ok (new Expr form result (variant _ TableAccess target name args))))))))
+        (variant _ Ok (strict-operation form result (variant Op TableAccess target name args) args)))))))
 
 (fn/private global-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -1664,24 +1723,56 @@
       (builtin scope form "byte-array/T")))
     (data (try/result (memory-name scope (array/get items slot) true)))
     (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
-    (variant _ Ok (strict-operation form type (variant Op ArrayData data true args) args))))
+    (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ Bytes data) true args) args))))
 
-(fn/private init-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private element-source [(scope Scope) (token reader/Form)] (result/T Passive signature/Error)
+  (resolve-elements (get scope index) (get scope owner) (get scope source) token))
+
+(fn/private compatible [(scope Scope) (token reader/Form) (segment Passive) (target signature/Type)]
+  (result/T unit/T signature/Error)
+  (if (reference/can-copy (get segment type) target) (variant _ Ok ())
+    (raise (error scope token "incompatible element segment type"))))
+
+(fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (slot (if (= (array/length items) 5) 2 1))
+    (_ (try/result (check-count scope items 1 name (+ slot 2))))
+    (segment (try/result (element-source scope (array/get items slot))))
+    (element (if (= slot 1) (get segment type)
+      (let/* [
+        (annotation (array/get items 1))
+        (type (try/result (signature/annotation (get scope context) annotation)))]
+        (do (try/result (compatible scope annotation segment type)) type))))
+    (type (array-type/of-element (get scope source) form element))
+    (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
+
+(fn/private init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 name 5)))
-    (data (try/result (memory-name scope (array/get items 1) true)))
+    (source (array/get items 1))
+    (segment (if (text/= name "array/init-elements")
+      (variant Segment References (try/result (element-source scope source)))
+      (variant Segment Bytes (try/result (memory-name scope source true)))))
     (token (array/get items 2))
-    (target (try/result (infer scope token)))
+    (hint (match segment
+      ((References item) (variant option/T Some (array-type/of-element (get scope source) form (get item type))))
+      (_ (variant option/T None))))
+    (target (try/result (infer scope token hint)))
     (type (get target type))
     (_ (if (signature/exits type) ()
-      (if (text/= name "array/init-data")
-        (try/result (numeric-element scope token
-          (try/result (array-type/require-element type (get scope source) token))))
-        (try/result (check-argument scope name 0 (builtin scope token "byte-array/T") target)))))
+      (match segment
+        ((References item) (try/result (compatible scope token item
+          (try/result (array-type/require-element type (get scope source) token)))))
+        ((Bytes _) :when (text/= name "array/init-data")
+          (try/result (numeric-element scope token
+            (try/result (array-type/require-element type (get scope source) token)))))
+        (_ (try/result (check-argument scope name 0 (builtin scope token "byte-array/T") target))))))
     (indices (try/result (arguments scope items 3 name 3 (lambda [_] (builtin scope form "i32/T")))))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
-    (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArrayData data false args) args))))
+    (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
 
 (fn/private byte-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -2558,10 +2649,15 @@
         (text-operation scope form items name))
       (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
-      ((:or "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
+      ("elements/drop"
+        (do (try/result (check-count scope items 1 name 1))
+          (let segment (try/result (element-source scope (array/get items 1)))
+            (variant _ Ok (literal scope form "unit/T" (variant Op DropElements segment))))))
+      ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
       ((:or "array/from-data" "byte-array/from-data") (from-data scope form items name))
-      ((:or "array/init-data" "byte-array/init-data") (init-data scope form items name))
+      ("array/from-elements" (from-elements scope form items name))
+      ((:or "array/init-elements" "array/init-data" "byte-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
       ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
@@ -2574,7 +2670,7 @@
           (annotation (array/get items 1))
           (element (try/result (signature/annotation (get scope context) annotation)))
           (_ (match (signature/underlying element)
-            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T" "unit/T" "Nullable")} ())
+            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T" "unit/T" "Nullable" "funcref")} ())
             (_ (raise (error scope annotation "expected a defaultable element type")))))
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]

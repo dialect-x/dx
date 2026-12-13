@@ -1,3 +1,4 @@
+import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
 import {checkBase64} from './base64.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
@@ -4000,82 +4001,7 @@ assert.equal(defaultArrays['exit-size'](), 42)
 
 checkArrayData((input, modules) => compile(input, modules))
 
-const callbacks = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import app/hooks :as h)
-(fn make [(at i32/T) (n i32/T)] (array/T funcref) (array/from-elements h/entries at n))
-(fn read [(a (array/T funcref)) (at i32/T)] funcref (array/get a at))
-(fn patch [(a (array/T funcref)) (to i32/T) (from i32/T) (n i32/T)] unit/T
-  (array/init-elements h/entries a to from n))
-(fn drop [] unit/T (elements/drop h/entries))
-(export "first" h/first)
-(export "second" h/second)`, new Map([['app/hooks', `
-(fn first [] i32/T 42)
-(fn second [] i32/T 7)
-(passive-elements entries [first (ref/null-func) second])`]])))).exports
-const hooks = callbacks.make(0, 3)
-const otherHooks = callbacks.make(0, 3)
-assert.equal(callbacks.read(hooks, 0), callbacks.first)
-assert.equal(callbacks.read(hooks, 1), null)
-assert.equal(callbacks.read(hooks, 2)(), 7)
-callbacks.patch(hooks, 0, 1, 2)
-assert.equal(callbacks.read(hooks, 0), null)
-assert.equal(callbacks.read(hooks, 1), callbacks.second)
-assert.equal(callbacks.read(otherHooks, 0), callbacks.first)
-for (const [start, n] of [[3, 1], [-1, 1], [0, -1]]) {
-  assert.throws(() => callbacks.make(start, n), WebAssembly.RuntimeError)
-}
-assert.throws(() => callbacks.patch(hooks, 2, 0, 2), WebAssembly.RuntimeError)
-assert.throws(() => callbacks.patch(hooks, 0, 2, 2), WebAssembly.RuntimeError)
-assert.equal(callbacks.read(hooks, 0), null)
-callbacks.make(3, 0)
-callbacks.drop()
-assert.equal(callbacks.read(otherHooks, 0)(), 42)
-assert.throws(() => callbacks.make(0, 1), WebAssembly.RuntimeError)
-assert.throws(() => callbacks.patch(hooks, 0, 0, 1), WebAssembly.RuntimeError)
-callbacks.patch(hooks, 3, 0, 0)
-
-{
-  const library = `
-(type/alias F (FnRef i32/T i32/T))
-(type/alias Slot (Nullable F))
-(fn/private inc [(x i32/T)] i32/T (+ x 1))
-(fn/private twice [(x i32/T)] i32/T (* x 2))
-(passive-elements steps F [inc twice])
-(passive-elements choices Slot [(ref/null F) twice])`
-  const source = `
-(import pkg/callbacks :as cb)
-(fn build [] (array/T cb/F) (array/from-elements cb/steps 0 2))
-(fn choices [] (array/T cb/Slot) (array/from-elements cb/choices 0 2))
-(fn (call-at A) [(ignored A) (at i32/T)] i32/T
-  (apply (array/get (array/from-elements cb/steps at 1) 0) 20))
-(fn invoke [(at i32/T)] i32/T (call-at true at))
-(fn read [(slots (array/T cb/Slot)) (at i32/T)] i32/T
-  (match (array/get slots at) (null -1) ((non-null f) (f 20))))
-(fn patch [(slots (array/T cb/Slot)) (dst i32/T) (src i32/T) (n i32/T)] unit/T
-  (array/init-elements cb/steps slots dst src n))
-(fn erased [] funcref
-  (let slots (array/new-default funcref 1)
-    (do (array/init-elements cb/choices slots 0 1 1) (array/get slots 0))))
-(fn early [] i32/T (do (array/init-elements cb/steps (return 17) (trap) 0 1) 0))
-(fn discard [] unit/T (elements/drop cb/steps))`
-  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, new Map([['pkg/callbacks', library]])))).exports
-  const slots = api.choices()
-  const contents = () => [0, 1].map(i => api.read(slots, i))
-  assert.deepEqual(contents(), [-1, 40])
-  assert.deepEqual([0, 1].map(api.invoke), [21, 40])
-  assert.equal(api.erased()(20), 40)
-  assert.equal(api.early(), 17)
-  for (const [dst, src] of [[1, 0], [0, 1]]) {
-    assert.throws(() => api.patch(slots, dst, src, 2), WebAssembly.RuntimeError)
-    assert.deepEqual(contents(), [-1, 40])
-  }
-  api.patch(slots, 0, 0, 2)
-  assert.deepEqual(contents(), [21, 40])
-  api.discard()
-  assert.deepEqual(contents(), [21, 40])
-  assert.throws(() => api.build(), WebAssembly.RuntimeError)
-  api.patch(slots, 2, 0, 0)
-}
+checkPassiveElements((input, modules) => compile(input, modules))
 
 {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`

@@ -1636,6 +1636,27 @@ function checkPackedFields() {
 }
 
 function checkReferenceTables() {
+  for (const expression of [
+    '(table/copy slots slots (return 17) (trap) 1)',
+    '(table/fill slots (return 17) (trap) 1)',
+    '(table/init slots seed (return 17) (trap) 1)',
+    '(table/get slots (return 17))',
+  ]) {
+    compareEmission(`(table slots funcref 1) (passive-elements seed [])
+(fn f [] i32/T ${expression})`, [[]])
+  }
+  compareEmission(`
+(type/alias Step (FnRef i32/T i32/T))
+(fn (identity A) [(value A)] A value)
+(fn/private step [(n i32/T)] i32/T (+ n 1))
+(global saved Step (ref/func step))
+(table slots Step 2 :init (ref/func step))
+(elements slots 1 [(global/get saved)])
+(passive-elements entries Step [identity (global/get saved)])
+(fn f [(x i32/T)] i32/T
+  (do (table/init slots entries 0 0 2)
+    (+ (apply (table/get slots 0) x) (apply (array/get (array/from-elements entries 1 1) 0) x))))`, [[0], [20]])
+
   compareEmission(`
 (fn (identity A) [(value A)] A value)
 (fn/private step [(n i32/T)] i32/T (+ n 1))
@@ -2581,13 +2602,15 @@ try {
     if (process.argv[2] === '--numeric') {
       checkNumericConversions()
       checkMemory()
+    } else if (process.argv[2] === '--tables') {
+      checkReferenceTables()
     } else {
       if (process.argv[2] !== '--exports') checkAssociated()
       if (process.argv[2] !== '--items') checkEmission()
     }
     console.log(`dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--tables'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

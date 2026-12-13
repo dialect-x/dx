@@ -129,6 +129,32 @@
       "(global index i64/T (i64/literal \"1\")) (data m (global/get index) [])")
       (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) " form) "")))))))
 
+(test "passive elements use their own namespace and the defining module's private functions"
+  (result/is-ok (check
+    "(import dep :as d) (fn f [] unit/T (do (table/init d/x d/x 0 0 1) (elements/drop d/x) (data/drop d/x)))"
+    "(fn/private x [] i32/T 1) (table x funcref 1) (passive-data x [0]) (passive-elements x [x])")))
+
+(test "unused element declarations and copies reject incompatible types and missing entries"
+  (array/all (array/literal text/T
+    "(passive-elements)"
+    "(passive-elements bad)"
+    "(passive-elements bad i32/T [])"
+    "(passive-elements bad [missing])"
+    "(passive-elements bad non-null-funcref [(ref/null-func)])"
+    "(passive-elements bad (FnRef bool/T) [value])"
+    "(global (mut slot) funcref (ref/null-func)) (passive-elements bad [(global/get slot)])"
+    "(fn f [] unit/T (elements/drop missing))"
+    "(fn f [] unit/T (elements/drop entries 1))"
+    "(fn f [] unit/T (table/init slots entries 0 0))"
+    "(fn f [] unit/T (table/init slots entries (return ()) false 0))"
+    "(fn f [] unit/T (table/init slots missing 0 0 1))"
+    "(table typed (FnRef i32/T) 1 :init (ref/func value)) (fn f [] unit/T (table/init typed entries 0 0 1))"
+    "(fn f [] (array/T i32/T) (array/from-elements i32/T entries 0 1))"
+    "(fn f [(a (array/T non-null-funcref))] unit/T (array/init-elements entries a 0 0 1))"
+    "(fn f [] unit/T (array/init-elements entries (return ()) 0 false 0))")
+    (lambda [form] (! (result/is-ok (check (text/format
+      "(fn value [] i32/T 42) (table slots funcref 1) (passive-elements entries [(ref/null-func)]) " form) ""))))))
+
 (test "memory and data names resolve independently through namespace aliases"
   (result/is-ok (check
     "(import dep :as d) (fn f [] unit/T (do (memory/init d/x d/x 0 0 1) (data/drop d/x)))"
