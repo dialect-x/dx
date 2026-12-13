@@ -308,7 +308,10 @@ fn TypeEnv::collect_traits(
       let table : Map[String, String] = Map([])
       let bounds : Array[Set[String]] = params.map(_ => Set([]))
       for entry in entries {
-        if entry is List([Symbol("type"), Symbol(_), _]) {
+        if entry is List([Symbol("type"), Symbol(_) as token, _]) {
+          if registry.probe is Some(query) {
+            query.observe_contract(owner, token, associated=true)
+          }
           continue
         }
         guard entry is List([Symbol(label) as token, Symbol(target)]) else {
@@ -319,6 +322,9 @@ fn TypeEnv::collect_traits(
         }
         if table.contains(label) {
           raise DuplicateName(label)
+        }
+        if registry.probe is Some(query) {
+          query.observe_contract(owner, token)
         }
         let binding = MethodBinding::{ owner, label, token, target, }
         let template = self.resolve_method(
@@ -486,6 +492,12 @@ fn TypeEnv::resolve_method(
 ) -> FunctionTemplate raise CompileError {
   guard registry.templates.get(binding.target) is Some(target) else {
     raise binding.mismatch(registry.privacy, UnknownTarget)
+  }
+  if registry.probe is Some(query) &&
+    query.definition is Some(MethodTarget(marker)) &&
+    physical_equal(marker, binding.token) &&
+    target.keyword is Symbol("fn" | "fn/private") {
+    query.definition = Some(FunctionKeyword(target.keyword))
   }
   let count = prefix + sig.params.length()
   if target.type_params.length() != count {
@@ -781,6 +793,9 @@ fn Scope::method_call(
     error => raise trait_lookup_error(self.registry.documents, head, error)
   }
   let sig = self.records.traits[declaring][label]
+  if self.registry.probe is Some(query) {
+    query.observe_contract(declaring, callee)
+  }
   if sig.is_static != (head is Symbol("method/static")) {
     let expected = if sig.is_static { "method/static" } else { "method" }
     if source_token_position(self.registry.documents, head)

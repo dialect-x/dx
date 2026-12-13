@@ -94,7 +94,7 @@ fn NominalScope::trait_name(
   form : Form,
   public_api~ : Bool = false,
 ) -> Form raise CompileError {
-  match form {
+  let resolved = match form {
     Symbol(name) if self.traits.get(name) is Some(key) =>
       if public_api && key.has_prefix("{") {
         raise PrivateTraitInInterface(name)
@@ -105,6 +105,10 @@ fn NominalScope::trait_name(
       raise unknown_trait_at_token(self.documents, form, name)
     _ => self.import_name(form, kind="trait")
   }
+  if self.query is Some(query) && resolved is Symbol(key) {
+    query.observe_trait(form, key)
+  }
+  resolved
 }
 
 ///|
@@ -810,7 +814,7 @@ fn NominalScope::declaration(
       }
       List(out)
     }
-    List([Symbol("trait" | "trait/private" as tag), name, .. methods]) => {
+    List([Symbol("trait" | "trait/private" as tag), name, .. entries]) => {
       let public_api = tag == "trait"
       let out = [Symbol("trait"), self.trait_name(name)]
       guard out[1] is Symbol(owner) else { raise InvalidTrait }
@@ -820,11 +824,11 @@ fn NominalScope::declaration(
         in_signature: true,
         enclosing_trait: Some(owner),
       }
-      let (parents, methods) = trait_header(methods)
+      let (parents, methods) = trait_header(entries)
       if !parents.is_empty() {
         out.push(Keyword("extends"))
-        for parent in parents {
-          out.push(self.trait_name(Symbol(parent), public_api~))
+        for i in 0..<parents.length() {
+          out.push(self.trait_name(entries[i + 1], public_api~))
         }
       }
       for item in associated_names(methods, self.documents) {
@@ -836,7 +840,7 @@ fn NominalScope::declaration(
       for entry in methods {
         let entry_form = match entry {
           List([.. prefix, Keyword("default") as marker, target]) =>
-            List([..prefix, marker, self.import_name(target)])
+            List([..prefix, marker, self.method_target(marker, target)])
           _ => entry
         }
         out.push(
@@ -877,7 +881,7 @@ fn NominalScope::declaration(
             out.push(List([marker, name, scope.annotation(value, public_api)]))
           }
           List([label, target]) =>
-            out.push(List([label, self.import_name(target)]))
+            out.push(List([label, self.method_target(label, target)]))
           _ => out.push(entry)
         }
       }
@@ -1162,6 +1166,9 @@ fn scope_private_types(
         name
       } else {
         prefix + name
+      }
+      if privacy.annotation_query is Some(query) {
+        query.trait_declarations[key] = form
       }
       traits[name] = key
     }

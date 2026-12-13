@@ -7,6 +7,7 @@ priv struct TypeProbe {
   declaration : String?
   mut generic_alias : (FunctionTemplate, Int32?)?
   type_declarations : Map[String, Form]
+  trait_declarations : Map[String, Form]
   mut definition_token : Form?
   mut definition : Definition?
   mut answer : String?
@@ -42,6 +43,7 @@ fn SourceDocument::type_probe(
           declaration: queried_declaration(forms, token, owner~),
           generic_alias: None,
           type_declarations: Map([]),
+          trait_declarations: Map([]),
           definition_token: None,
           definition: None,
           answer: None,
@@ -58,6 +60,67 @@ priv enum Definition {
   Field(Form)
   FunctionKeyword(Form)
   NamedType(String)
+  TraitName(String)
+  MethodTarget(Form)
+  AssociatedUse(String)
+}
+
+///|
+/// The referenced trait can be loaded later. Keep its qualified key apart
+/// from type names, which belong to a different namespace.
+fn TypeProbe::observe_trait(
+  self : TypeProbe,
+  token : Form,
+  key : String,
+) -> Unit {
+  if self.definition_token is Some(selected) && physical_equal(token, selected) {
+    self.definition = Some(TraitName(key))
+  }
+}
+
+///|
+/// The checked owner can be an ancestor of the written trait. Only search
+/// its original member tokens when the selected use is a member label.
+fn TypeProbe::observe_contract(
+  self : TypeProbe,
+  owner : String,
+  token : Form,
+  associated~ : Bool = false,
+) -> Unit {
+  guard self.definition_token is Some(selected) &&
+    physical_equal(token, selected) &&
+    token is Symbol(label) &&
+    self.trait_declarations.get(owner) is Some(List([_, _, .. entries])) else {
+    return
+  }
+  for entry in entries {
+    let binder = match entry {
+      List([Symbol("type"), name]) if associated => name
+      List([List([name, ..]), _, _, ..]) if !associated => name
+      List([name, _, _, ..]) if !associated => name
+      _ => continue
+    }
+    if binder is Symbol(name) && name == label {
+      self.definition = Some(Binder(binder))
+      return
+    }
+  }
+}
+
+///|
+/// Qualification rewrites the target name, but the implementation label
+/// or default marker survives until the checker resolves the function.
+fn NominalScope::method_target(
+  self : NominalScope,
+  marker : Form,
+  target : Form,
+) -> Form {
+  if self.query is Some(query) &&
+    query.definition_token is Some(selected) &&
+    physical_equal(selected, target) {
+    query.definition = Some(MethodTarget(marker))
+  }
+  self.import_name(target)
 }
 
 ///|
@@ -113,10 +176,20 @@ fn NominalScope::observe_parameter(
 ) -> Unit {
   guard self.query is Some(query) &&
     query.definition_token is Some(selected) &&
-    physical_equal(selected, token) &&
-    self.parameter_header is List([_, .. params]) else {
+    physical_equal(selected, token) else {
     return
   }
+  if self.enclosing_trait is Some(owner) {
+    // A method parameter below takes precedence over outer names.
+    query.definition = Some(
+      if name == "Self" {
+        TraitName(owner)
+      } else {
+        AssociatedUse(owner)
+      },
+    )
+  }
+  guard self.parameter_header is List([_, .. params]) else { return }
   for param in params {
     let binder = match param {
       List([id, ..]) => id
@@ -192,6 +265,13 @@ fn TypeProbe::report_definition(
       }
       return
     }
+    Some(TraitName(key)) => {
+      if self.trait_declarations.get(key) is Some(List([_, binder, ..])) {
+        report_token(binder)
+      }
+      return
+    }
+    Some(MethodTarget(_) | AssociatedUse(_)) => return
     Some(FunctionKeyword(keyword)) => keyword
   }
   // Resolution can rewrite the binder. The original fn keyword survives,
@@ -450,6 +530,14 @@ fn TypeProbe::observe_member_declaration(
   records : TypeEnv,
   registry : FunctionRegistry,
 ) -> Unit {
+  // Inherited items cannot be resolved during qualification because the
+  // parent may be declared later or in another namespace.
+  if self.definition is Some(AssociatedUse(owner)) &&
+    self.definition_token is Some(token) {
+    ignore(records.item_owner(owner, token)) catch {
+      _ => ()
+    }
+  }
   // The type and definition callbacks may select different defaults.
   // Resolve both before returning an already known expression type.
   if self.answer is None ||

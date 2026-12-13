@@ -201,7 +201,7 @@ fn TypeEnv::item_owner(
   token : Form,
 ) -> String raise CompileError {
   guard token is Symbol(name) else { raise InvalidTrait }
-  self.method_owner(owner, name, associated=true) catch {
+  let declaring = self.method_owner(owner, name, associated=true) catch {
     UnknownMethod(_, _) =>
       raise associated_type_error(
         self.privacy.documents,
@@ -216,6 +216,10 @@ fn TypeEnv::item_owner(
       )
     err => raise err
   }
+  if self.privacy.annotation_query is Some(query) {
+    query.observe_contract(declaring, token, associated=true)
+  }
+  declaring
 }
 
 ///|

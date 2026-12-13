@@ -129,6 +129,9 @@ fn PrivateFunctions::prepare_derivations(
         raise UnsupportedDerive(requested)
       }
     }
+    if self.annotation_query is Some(query) {
+      query.observe_trait(token, trait_name)
+    }
     if self.documents is Some(_) {
       self.derive_sources[name] = forms[index]
     }

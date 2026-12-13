@@ -1637,6 +1637,24 @@ async function checkAll() {
     assert.deepEqual(await request('definition 2 22'), {ok: true, definition: dep + ':' + target})
     assert.deepEqual(await request(), {ok: true})
   }
+  // Moving a contract to a parent leaves the written trait and signature intact.
+  writeFileSync(file, '(import dep :as m)\n(fn (read (T m/Read)) [(x T)] i32/T\n  (method m/Read value x))')
+  for (const [declaration, target] of [
+    ['(trait Read (value [Self] i32/T))', '1:14'],
+    ['(trait Read :extends Base)\n(trait Base (value [Self] i32/T))', '2:14'],
+    ['(trait Read (other [Self] i32/T))', null],
+    ['(trait Read (value [Self] i32/T))', '1:14'],
+  ]) {
+    writeFileSync(dep, declaration)
+    if (target) {
+      assert.deepEqual(await request('definition 3 11'), {ok: true, definition: dep + ':1:8'})
+      assert.deepEqual(await request('definition 3 18'), {ok: true, definition: dep + ':' + target})
+    } else {
+      const error = await request('definition 3 18')
+      assert.equal(error.ok, false)
+      assert.deepEqual(error, await request())
+    }
+  }
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
   const signature = () => request('type 2 27')

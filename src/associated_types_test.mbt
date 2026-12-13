@@ -142,6 +142,42 @@ let projection_library =
   #|(impl First array/T)
 
 ///|
+test "trait definitions separate inherited contracts from the written trait" {
+  let source =
+    #|(import lib :as r)
+    #|(fn (head (T r/First)) [(xs T)] (type/of r/First Item T)
+    #|  (method r/First get xs))
+    #|(trait Child :extends r/First (copy [Self Item] Item))
+  let session = @dx.CompileSession::new()
+  let plain = @dx.compile_source_with_loader(source, _ => projection_library)
+  for
+    (line, column, row, col) in [
+      (2, 14, 2, 8),
+      (2, 42, 2, 8),
+      (2, 50, 1, 19),
+      (3, 11, 2, 8),
+      (3, 19, 1, 26),
+      (4, 23, 2, 8),
+      (4, 43, 1, 19),
+      (4, 49, 1, 19),
+    ] {
+    let locations = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => projection_library,
+      session~,
+      definition_at=(
+        line,
+        column,
+        fn(owner, l, c) { locations.push((owner, l, c)) },
+      ),
+    )
+    assert_eq(locations, [("lib", row, col)], msg="\{line}:\{column}")
+    assert_eq(wat, plain)
+  }
+}
+
+///|
 test "associated types preserve declaring trait aliases and structural private results" {
   let source =
     #|(import lib :as r)

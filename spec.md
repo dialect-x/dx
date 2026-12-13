@@ -246,9 +246,11 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 [Go to definition](.claude/skills/dx/references/commands.md#querying-types) follows function references across namespaces and imports. Local uses resolve to their lexical bindings, including captured parameters, sequential bindings, pattern variables and inlined function aliases. Field labels and enum cases lead to declarations on the resolved type, including generic instances and imported aliases. Named type annotations lead to the written declaration, preserving aliases as separate steps and respecting type parameter shadowing. `dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
 
+Trait references lead to the named trait. Method and associated type labels lead to their declaring trait’s member, even through inheritance. Implementation and default function references lead to the function body. See the [four targets in one implementation](.claude/skills/dx/references/commands.md#querying-types).
+
 ## Next small milestone
 
-Follow trait references to their declarations. Start with trait bounds, `impl` headers, method calls and `type/of` projections. Resolve imported aliases and private traits, including same-named traits in separate namespaces. Keep the trait declaration distinct from the method contract and concrete implementation.
+Reduce cached script startup time. Measure compiler selection separately from command execution with the [warm launch benchmark](bench/README.md#warm-command-launches). Compare repeated launches before and after the change. Verify that edits, deletions, toolchain changes and failed builds cannot silently run stale code.
 
 ## Design goals
 

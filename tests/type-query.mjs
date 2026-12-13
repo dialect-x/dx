@@ -285,6 +285,38 @@ try {
     }
   }
   assert.equal(definitionAt(5, annotations[4].lastIndexOf('b') + 1), join(cwd, file) + ':4:12')
+  // Identical trait names and signatures still have separate declarations.
+  const readTrait = '(trait Read (read [Self] i32/T))'
+  writeFileSync(left, readTrait)
+  writeFileSync(right, '\n' + readTrait)
+  const traits = [
+    '(import left :as a)',
+    '(import right :as b)',
+    '(trait/private Read (read [Self] i32/T) (make [i32/T] Self :static))',
+    '(fn/private identity [(x i32/T)] i32/T x)',
+    '(impl Read i32/T (read identity) (make identity))',
+    '(fn run [] i32/T (method/static Read make i32/T 42))',
+    '(fn (combine (T a/Read b/Read)) [(x T)] i32/T',
+    '  (+ (method a/Read read x) (method b/Read read x)))',
+    '(fn (constant A) [(x A)] i32/T 1)',
+    '(trait Fallback (value [Self] i32/T :default constant))',
+  ]
+  writeFileSync(join(cwd, file), traits.join('\n'))
+  const column = (line, name) => traits[line - 1].indexOf(name) + 1
+  const localTarget = (line, name) => join(cwd, file) + ':' + line + ':' + column(line, name)
+  const follow = (line, name) => definitionAt(line, column(line, name))
+  assert.equal(run(0, 'definition', file, '5', String(column(5, 'Read'))).stdout, localTarget(3, 'Read') + '\n')
+  assert.equal(follow(3, 'Self'), localTarget(3, 'Read'))
+  assert.equal(follow(5, 'read'), localTarget(3, 'read'))
+  assert.equal(follow(5, 'identity'), localTarget(4, 'identity'))
+  assert.equal(follow(6, 'Read'), localTarget(3, 'Read'))
+  assert.equal(follow(6, 'make'), localTarget(3, 'make'))
+  assert.equal(follow(10, 'constant'), localTarget(9, 'constant'))
+  for (const [name, path, row] of [['a/Read', left, 1], ['b/Read', right, 2]]) {
+    assert.equal(follow(7, name), path + ':' + row + ':8')
+    assert.equal(follow(8, name), path + ':' + row + ':8')
+    assert.equal(definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
+  }
   // Standalone checks normally skip qualification. A query on a valid
   // type must still report a later source error exactly as dx check does.
   writeFileSync(join(cwd, file), '(struct T [])\n(fn bad [(x T)] bool/T 42)')
