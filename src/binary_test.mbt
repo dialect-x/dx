@@ -19,8 +19,8 @@ test "binary emission preserves WAT fallback and check-only behavior" {
   let prefer_binary = bytes => outputs.push(bytes)
   for
     source in [
-      "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b (i32/* 2 (if true (x b) 1))))",
-      "(fn x [] i32/T 42) (fn y [] i32/T (if true (x) 1))", "(fn x [] bool/T true)",
+      "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b (i32/* 2 (if/likely true (x b) 1))))",
+      "(fn x [] i32/T 42) (fn y [] i32/T (if/unlikely true (x) 1))", "(fn x [] bool/T true)",
       "(module/name \"example\") (fn x [] i32/T 42)",
     ] {
     let expected = @dx.compile_source_with_loader(source, _ => "")
@@ -98,5 +98,20 @@ test "binary emission keeps argument calls ordinary and tail calls final" {
   assert_eq(
     outputs[0],
     b"\x00asm\x01\x00\x00\x00\x01\x0a\x02\x60\x00\x01\x7f\x60\x01\x7f\x01\x7f\x03\x03\x02\x00\x01\x07\x05\x01\x01f\x00\x00\x0a\x0f\x02\x08\x00\x41\x01\x10\x01\x12\x01\x0b\x04\x00\x20\x00\x0b",
+  )
+}
+
+///|
+test "binary emission encodes an integer comparison and both conditional arms" {
+  let source = "(fn f [(x i32/T)] i32/T (if (= x 0) 1 2))"
+  let outputs = []
+  let text = @dx.compile_source_with_loader(source, _ => "", prefer_binary=bytes => {
+    outputs.push(bytes)
+  })
+  assert_eq(text, "")
+  assert_eq(outputs.length(), 1)
+  assert_eq(
+    outputs[0],
+    b"\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x05\x01\x01f\x00\x00\x0a\x11\x01\x0f\x00\x20\x00\x41\x00\x46\x04\x7f\x41\x01\x05\x41\x02\x0b\x0b",
   )
 }

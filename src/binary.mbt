@@ -42,7 +42,7 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
         out.write_leb128(index.reinterpret_as_uint())
       }
       Visit(expr, tail~) => {
-        guard expr.ty == I32 else { return false }
+        guard expr.ty is (I32 | BoolType) else { return false }
         match (expr.op, expr.operands) {
           (I32Const(value), []) => {
             out.write_byte(0x41)
@@ -51,6 +51,29 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
           (LocalGet(slot), []) => {
             out.write_byte(0x20)
             out.write_leb128(slot.reinterpret_as_uint())
+          }
+          (Plain("i32.const 0"), []) => out.write_bytesview(b"\x41\x00")
+          (Plain("i32.const 1"), []) => out.write_bytesview(b"\x41\x01")
+          (Plain("i32.eqz"), [value]) => {
+            pending.push(Emit(0x45))
+            pending.push(Visit(value, tail=false))
+          }
+          (Conditional(None, ..), [condition, yes, no]) => {
+            guard yes.op is ThenArm &&
+              yes.operands is [then_expr] &&
+              no.op is ElseArm &&
+              no.operands is [else_expr] else {
+              return false
+            }
+            // Both arms inherit tail position. The condition must resume
+            // here to select an arm, even in a tail-recursive function.
+            pending.push(Emit(0x0b)) // end
+            pending.push(Visit(else_expr, tail~))
+            pending.push(Emit(0x05)) // else
+            pending.push(Visit(then_expr, tail~))
+            pending.push(Emit(0x7f)) // i32 block result
+            pending.push(Emit(0x04)) // if
+            pending.push(Visit(condition, tail=false))
           }
           (DirectCall(index, _), args) => {
             // No imports or command pruning, so checked function indices
@@ -62,6 +85,16 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
           }
           (Plain(op), [left, right]) => {
             let opcode : Byte = match op {
+              "i32.eq" => 0x46
+              "i32.ne" => 0x47
+              "i32.lt_s" => 0x48
+              "i32.lt_u" => 0x49
+              "i32.gt_s" => 0x4a
+              "i32.gt_u" => 0x4b
+              "i32.le_s" => 0x4c
+              "i32.le_u" => 0x4d
+              "i32.ge_s" => 0x4e
+              "i32.ge_u" => 0x4f
               "i32.add" => 0x6a
               "i32.sub" => 0x6b
               "i32.mul" => 0x6c

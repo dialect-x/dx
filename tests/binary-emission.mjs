@@ -74,7 +74,33 @@ export function checkBinaryEmission(compile) {
     '(fn backward [] i32/T (tail 2))',
   ].join('\n'), {tail: 4, ordinary: 51, backward: 6}, [4])
 
-  const conditional = '(if true (x) 0)'
+  // Each row gives the expected results for (-1, 1) and (7, 7).
+  const comparisons = [
+    ['=', 0, 1], ['!=', 1, 0], ['<', 1, 0], ['>', 0, 0], ['<=', 1, 1], ['>=', 0, 1],
+    ['i32/less-unsigned', 0, 0], ['i32/greater-unsigned', 1, 0],
+    ['i32/less-equal-unsigned', 0, 1], ['i32/greater-equal-unsigned', 1, 1],
+  ]
+  const compare = check(comparisons.map(([op], i) =>
+    '(fn cmp' + i + ' [(x i32/T) (y i32/T)] i32/T (if (' + op + ' x y) 1 0))').join('\n'),
+    Object.fromEntries(comparisons.map(([, value], i) => ['cmp' + i, value])), [-1, 1])
+  for (const [i, [op, , equal]] of comparisons.entries()) {
+    assert.equal(compare['cmp' + i](7, 7), equal, op)
+  }
+
+  const branches = check([
+    '(fn down [(x i32/T)] i32/T (if (= x 0) 42 (up (- x 1))))',
+    '(fn up [(x i32/T)] i32/T (if (> x 0) (down (- x 1)) 43))',
+    '(fn/private inc [(x i32/T)] i32/T (+ x 1))',
+    '(fn nested [(x i32/T)] i32/T (- 100 (if (> (inc x) 0) (inc 4) (inc 7))))',
+    '(fn invert [(x i32/T)] i32/T (if (! (= x 0)) 1 2))',
+    '(fn choose [(x i32/T)] i32/T (if (if (= x 0) false true) 9 (i32// 1 0)))',
+  ].join('\n'), {down: 42, up: 43, nested: 95, invert: 1, choose: 9}, [100_000])
+  assert.equal(branches.down(100_001), 43)
+  assert.equal(branches.nested(-1), 92)
+  assert.equal(branches.invert(0), 2)
+  assert.throws(() => branches.choose(0), WebAssembly.RuntimeError)
+
+  const conditional = '(if/likely true (x) 0)'
   for (const expr of [conditional, '(i32/- ' + conditional + ' 1)',
     '(i32/+ 1 (i32/* 2 ' + conditional + '))', '(id ' + conditional + ')']) {
     const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn id [(v i32/T)] i32/T v)'

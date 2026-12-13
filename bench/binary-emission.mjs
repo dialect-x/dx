@@ -18,7 +18,10 @@ try {
     const call = '(f' + (i - 1) + ')'
     return '(fn f' + i + ' [] i32/T ' + (i % 2 ? call : '(i32/+ 1 ' + call + ')') + ')'
   }
-  const workloads = [[1, constant], [130, constant], [130, mixed], [130, arithmetic], [130, calls]]
+  const countdown = i => '(fn f' + i + ' [(x i32/T)] i32/T (if (= x 0) ' + i + ' (f' + i + ' (- x 1))))'
+  const workloads = [
+    [1, constant], [130, constant], [130, mixed], [130, arithmetic], [130, calls], [130, countdown],
+  ]
   for (const [count, generate] of workloads) {
     const source = Array.from({length: count}, (_, i) => generate(i)).join('\n')
     const modules = new Map()
