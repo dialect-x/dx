@@ -321,13 +321,14 @@ try {
   // used before its target. The dX lookup command has no filesystem grant.
   const lookupWasm = join(cwd, 'lookup.wasm')
   run(0, 'build', join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
-  function lookup(status, input, ...args) {
-    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', lookupWasm, ...args],
+  function runLookup(status, input, grants, args) {
+    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, lookupWasm, ...args],
       {cwd, encoding: 'utf8', input})
     assert.equal(result.status, status, result.stderr)
     assert.equal(status ? result.stdout : result.stderr, '')
     return (status ? result.stderr : result.stdout).trimEnd()
   }
+  const lookup = (status, input, ...args) => runLookup(status, input, [], args)
   const inline = [
     '(namespace client (import pkg/lib :as x) (fn use [] i32/T (x/id 42)))',
     '(namespace pkg/lib :as m',
@@ -356,6 +357,46 @@ try {
   const duplicate = '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)'
   assert.throws(() => compiler.compile(duplicate, '{}'), /DuplicateName/)
   assert.equal(lookup(1, duplicate, 'fn', 'f'), '<stdin>:2:13: duplicate name f')
+  // Grant only the fixture directory. Nested imports still resolve from
+  // the entry's directory, not the importing file's directory.
+  const project = join(cwd, 'project')
+  mkdirSync(join(project, 'src', 'pkg'), {recursive: true})
+  const app = join(project, 'src', 'app.dx')
+  const leaf = join(project, 'src', 'leaf.dx')
+  const branch = join(project, 'src', 'pkg', 'branch.dx')
+  const create = (path, source) => writeFileSync(path, source, {flag: 'wx'})
+  create(leaf, '; 😀\r\n  (fn (id A) [(v A)] A v)\r\n(fn/private secret [] i32/T 3)')
+  create(branch, '(import leaf :as l) (fn go [] i32/T (l/id 42))')
+  create(join(project, 'src', 'other.dx'), '(fn (id A) [(v A)] A v)')
+  create(app, '(import leaf :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
+  const projectLookup = (status, ...args) => runLookup(status, '', ['--dir', project + '::.'],
+    ['--entry', 'src/app.dx', ...args])
+  function checkProject(name) {
+    const line = readFileSync(app, 'utf8').split('\n')[1]
+    const expected = compiler.definition_at(app, 2, line.indexOf(name) + 1)
+    assert.ok(expected.startsWith(project + '/'))
+    assert.equal(projectLookup(0, 'fn', name), expected.slice(project.length + 1))
+  }
+  checkProject('x/id')
+  checkProject('b/go')
+  assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'l/id'), 'src/leaf.dx:2:8')
+  writeFileSync(app, '(import leaf :as x)\n(fn use [] i32/T (x/secret))')
+  assert.throws(() => compiler.definition_at(app, 2, 19), /unbound name 'x\/secret'/)
+  assert.equal(projectLookup(1, 'fn', 'x/secret'), 'private fn x/secret')
+  assert.match(lookup(1, '', '--entry', 'src/app.dx', 'fn', 'x/id'), /cannot read file/)
+  writeFileSync(app, '(import other :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
+  checkProject('x/id')
+  writeFileSync(leaf, '(import pkg/branch) (fn (id A) [(v A)] A v)')
+  checkProject('b/go')
+  writeFileSync(branch, '(import leaf)\n(namespace n (fn inside [] i32/T 7))')
+  assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'n/inside'), 'src/pkg/branch.dx:2:18')
+  writeFileSync(branch, '(import leaf)\n(import absent)')
+  assert.throws(() => compiler.definition_at(app, 2, 20), /absent.dx/)
+  assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: src\/absent.dx: cannot read file/)
+  writeFileSync(branch, '(import leaf)\n(')
+  assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: unclosed delimiter/)
+  writeFileSync(branch, Buffer.from([255]))
+  assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx: invalid UTF-8 at byte 0/)
   // Standalone checks normally skip qualification. A query on a valid
   // type must still report a later source error exactly as dx check does.
   writeFileSync(join(cwd, file), '(struct T [])\n(fn bad [(x T)] bool/T 42)')

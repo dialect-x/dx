@@ -188,11 +188,20 @@ The [example](../../../../examples/time.dx) forwards the child's output and repo
 
 Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 
-## Looking up declarations in one file
+## Looking up declarations
 
 Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function. The result is `<stdin>:line:column` with one-based scalar columns. The other kinds are `type`, `trait` and `global`. Use a qualified name to follow an inline namespace alias. Use `--from PATH` with the namespace’s declared path to query its own scope, including private declarations.
 
-The dX index only reads stdin. It indexes written declarations and does not load other files, generate declarations, bind local variables or type-check bodies. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
+With `--entry FILE`, lookup follows local imports under a directory grant. For example, query the compiler’s own sources from the repository root.
+
+```sh
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx fn symbols/lookup
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx --from sources fn modules/collect
+```
+
+Use a relative entry path under the grant. The entry’s parent is the source root. Every import `a/b` refers to `a/b.dx` there, even from a nested module. A file registers its inline namespaces before any of its imports are followed. `--from` accepts a loaded module path without the extension. Locations use the containing file’s grant-relative path. The entry’s own namespace is its filename without `.dx`. With no `--entry`, lookup only reads stdin.
+
+The index follows written declarations. It leaves `std/` dependencies unresolved, ignores manifests and does not generate declarations, bind local variables or type-check bodies. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
 
 ## Querying types
 

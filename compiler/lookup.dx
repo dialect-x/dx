@@ -1,5 +1,5 @@
-(import modules)
-(import reader)
+(import sources)
+(import std/option)
 (import symbols)
 (import std/array)
 (import std/cli)
@@ -13,33 +13,45 @@
     ((Trait) "trait")
     ((Global) "global")))
 
-(fn/private resolve [(source text/T) (owner text/T) (kind symbols/Kind) (name text/T)] (result/T text/T text/T)
-  (let/* [(doc (try-result (reader/read source)
-    :map-error (lambda [error] (reader/format-error "<stdin>" source error))))
-    (file (try-result (modules/collect "" doc)
-      :map-error (lambda [error] (modules/format-error "<stdin>" source error))))
+(fn/private read [(path text/T)] (result/T text/T text/T)
+  (match (cli/read-file-text path)
+    ((Ok source) (variant _ Ok source))
+    ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
+    ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
+
+(fn/private program [(entry (option/T text/T))] (result/T sources/Program text/T)
+  (match entry
+    ((Some path) (result/map-error (sources/load path read) sources/format-error))
+    ((None)
+      (match (cli/read-stdin-text)
+        ((Err _) (raise "cannot read source"))
+        ((Ok source) (result/map-error (sources/single (new sources/Source "<stdin>" source))
+          sources/format-error))))))
+
+(fn/private resolve [(entry (option/T text/T)) (owner (option/T text/T)) (kind symbols/Kind) (name text/T)]
+  (result/T text/T text/T)
+  (let/* [(input (try-result (program entry)))
     (explain (lambda [(error symbols/Error)] text/T
       (match error
-        ((Duplicate at label) (reader/diagnostic "<stdin>" source at (text/format "duplicate name " label)))
+        ((Duplicate source at label) (text/format (sources/location source at) ": duplicate name " label))
         ((MissingScope path) (text/format "namespace unavailable in input: " path))
         ((Unknown _) (text/format "unknown " (spelling kind) " " name))
         ((Private _) (text/format "private " (spelling kind) " " name)))))
-    (index (try-result (symbols/collect file) :map-error explain))
-    (item (try-result (symbols/lookup index owner kind name) :map-error explain))]
-    (variant _ Ok (reader/location "<stdin>" source (get (get item token) start)))))
+    (index (try-result (symbols/collect input) :map-error explain))
+    (start (option/value-or owner (get input entry)))
+    (item (try-result (symbols/lookup index start kind name) :map-error explain))]
+    (variant _ Ok (sources/location (get item source) (get (get item token) start)))))
 
-(fn/private run [(owner text/T) (kind symbols/Kind) (name text/T)] unit/T
-  (match (cli/read-stdin-text)
-    ((Err _) (do (cli/eprintln "cannot read source") (cli/exit 1)))
-    ((Ok source)
-      (match (resolve source owner kind name)
-        ((Ok location) (cli/println location))
-        ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
+(fn/private run [(entry (option/T text/T)) (owner (option/T text/T)) (kind symbols/Kind) (name text/T)] unit/T
+  (match (resolve entry owner kind name)
+    ((Ok location) (cli/println location))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 (fn main [] unit/T
-  (cli/parse-as "lookup" "Locate a declaration in one dX source file on stdin."
-    (cli/combine3
-      (cli/option-or "from" "" "f" "PATH" "Resolve from this inline namespace.")
+  (cli/parse-as "lookup" "Locate a declaration in stdin or a local dX project."
+    (cli/combine4
+      (cli/option "entry" "e" "FILE" "Load this file and local imports under the granted directory.")
+      (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal symbols/Kind
         (variant _ Function) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/required "name" "Local name or alias-qualified reference.")

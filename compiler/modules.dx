@@ -27,12 +27,14 @@
   (new T owner (get body name) (get body explicit)
     (array/of-vector (get body imports)) (array/of-vector (get body declarations))))
 
+(fn valid-path [(name text/T)] bool/T
+  (and (! (text/= name "")) (! (text/contains name ":")) (! (text/contains name "\\"))
+    (! (text/contains name "\u0000"))
+    (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
+
 (fn/private valid [(name text/T) (inline bool/T)] bool/T
-  (and (! (text/starts-with name "/")) (! (text/ends-with name "/")) (! (text/contains name "//"))
-    (or (! inline)
-      (and (! (text/= name "std")) (! (text/starts-with name "std/"))
-        (! (text/contains name ":")) (! (text/contains name "\\")) (! (text/contains name "\u0000"))
-        (! (array/any (text/split name "/") (lambda [part] (or (text/= part ".") (text/= part "..")))))))))
+  (and (valid-path name)
+    (! (and inline (or (text/= name "std") (text/starts-with name "std/"))))))
 
 (fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
   (name text/T) (alias text/T)] (result/T unit/T Error)

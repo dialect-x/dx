@@ -1,4 +1,4 @@
-(import modules)
+(import sources)
 (import reader)
 (import std/array)
 (import std/equal)
@@ -13,10 +13,10 @@
 ; and the enclosing declaration for later signature and body checks.
 (enum Kind (Function) (Type) (Trait) (Global) :derive [equal/Eq hash/Hash])
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
-(struct Definition [(owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
+(struct Definition [(source sources/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
 (struct/opaque T [(scopes (map/T text/T Scope))])
-(enum Error (Duplicate i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
+(enum Error (Duplicate sources/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
   (match tag
@@ -34,7 +34,7 @@
     ((Group 40 (:array name :rest)) name)
     (_ head)))
 
-(fn/private declare [(scope Scope) (owner text/T) (form reader/Form)] (result/T unit/T Error)
+(fn/private declare [(scope Scope) (unit sources/Unit) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ((Group _ (:array {value (Symbol tag)} head :rest))
       (match (category tag)
@@ -46,24 +46,23 @@
                 (let/* [(key (new Key kind name)) (table (get scope definitions))
                   (private (text/contains tag "/private"))]
                   (if (map/contains table key)
-                    (raise (variant Error Duplicate (get token start) name))
-                    (variant _ Ok (map/put table key (new Definition owner token form private))))))
+                    (raise (variant Error Duplicate (get unit source) (get token start) name))
+                    (variant _ Ok (map/put table key (new Definition (get unit source) (get (get unit body) owner) token form private))))))
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 
-(fn/private register [(index T) (body modules/T)] (result/T unit/T Error)
-  (let/* [(scope (new Scope (map/create) (map/create))) (owner (get body owner))]
+(fn/private register [(index T) (unit sources/Unit)] (result/T unit/T Error)
+  (let/* [(body (get unit body)) (scope (new Scope (map/create) (map/create))) (owner (get body owner))]
     (do
       (array/for-each (get body imports) (lambda [binding]
         (map/put (get scope aliases) (get binding alias) (get binding target))))
-      (try-result (array/try-for-each (get body declarations) (lambda [form] (declare scope owner form))))
+      (try-result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
-(fn collect [(file modules/File)] (result/T T Error)
+(fn collect [(program sources/Program)] (result/T T Error)
   (let index (new T (map/create))
     (do
-      (try-result (register index (get file entry)))
-      (try-result (array/try-for-each (get file namespaces) (lambda [body] (register index body))))
+      (try-result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       (variant _ Ok index))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)

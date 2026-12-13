@@ -1,0 +1,56 @@
+(import sources)
+(import symbols)
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(test "shared dependencies and cycles read each path once in depth-first order"
+  (let/* [(reads ((vector/create text/T)))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (do (vector/push reads path)
+        (match path
+          ("src/app.dx" (variant _ Ok "(import a) (import b) (import a) (import std/text)"))
+          ("src/a.dx" (variant _ Ok "(import nested/c)"))
+          ("src/nested/c.dx" (variant _ Ok "(import a) (import app) (fn f [] i32/T 42)"))
+          ("src/b.dx" (variant _ Ok "(import nested/c :as x)"))
+          (_ (raise path))))))]
+    (match (sources/load "src/app.dx" load)
+      ((Err _) false)
+      ((Ok program)
+        (and (match (array/of-vector reads)
+          ((:array "src/app.dx" "src/a.dx" "src/nested/c.dx" "src/b.dx") true)
+          (_ false))
+          (match (symbols/collect program)
+            ((Err _) false)
+            ((Ok index)
+              (match (symbols/lookup index "b" (variant _ Function) "x/f")
+                ((Ok {source {path "src/nested/c.dx"} owner "nested/c"}) true)
+                (_ false)))))))))
+
+(test "inline imports are registered early and share their containing source"
+  (match (sources/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok "(import n) (namespace n (import leaf))"))
+      ("leaf.dx" (variant _ Ok "(fn f [] i32/T 1)"))
+      (_ (variant _ Err path)))))
+    ((Ok {units (:array {source first} {source second body {owner "n"}} {body {owner "leaf"}})})
+      (ref/same first second))
+    (_ false)))
+
+(test "duplicate inline owners across files are rejected at the second declaration"
+  (match (sources/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok "(import other) (namespace n)"))
+      ("other.dx" (variant _ Ok "\n(namespace n)"))
+      (_ (variant _ Err path)))))
+    ((Err error) (text/= (sources/format-error error) "other.dx:2:1: duplicate name n"))
+    (_ false)))
+
+(test "invalid import paths never reach the loader"
+  (array/all (array/literal text/T "../a" "a/./b" "a//b" "a:b" "a\\b")
+    (lambda [target]
+      (match (sources/load "main.dx" (lambda [file]
+        (if (text/= file "main.dx") (variant _ Ok (text/format "(import " target ")")) (trap))))
+        ((Err (Module _ _)) true)
+        (_ false)))))

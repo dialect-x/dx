@@ -1,19 +1,15 @@
 (import symbols)
-(import modules)
-(import reader)
+(import sources)
 (import std/array)
 (import std/result)
 
 (fn/private index [(source text/T)] symbols/T
-  (match (reader/read source)
+  (match (sources/single (new sources/Source "<test>" source))
     ((Err _) (trap))
-    ((Ok doc)
-      (match (modules/collect "" doc)
-        ((Err _) (trap))
-        ((Ok file)
-          (match (symbols/collect file)
-            ((Ok table) table)
-            ((Err _) (trap))))))))
+    ((Ok program)
+      (match (symbols/collect program)
+        ((Ok table) table)
+        ((Err _) (trap))))))
 
 (test "a function, type and mutable global can share a spelling"
   (let table (index "(fn F [] i32/T 1) (struct F []) (global (mut F) i32/T 2)")

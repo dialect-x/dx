@@ -1,0 +1,106 @@
+(import modules)
+(import reader)
+(import std/array)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(type/alias Loader (-> text/T (result/T text/T text/T)))
+(struct Source [(path text/T) (text text/T)])
+(struct Unit [(source Source) (body modules/T)])
+(struct Program [(entry text/T) (units (array/T Unit))])
+(enum Error (Read Source reader/Error) (Module Source modules/Error)
+  (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
+
+(fn location [(source Source) (at i32/T)] text/T
+  (reader/location (get source path) (get source text) at))
+
+(fn format-error [(error Error)] text/T
+  (match error
+    ((Read s e) (reader/format-error (get s path) (get s text) e))
+    ((Module s e) (modules/format-error (get s path) (get s text) e))
+    ((InvalidEntry file) (text/format "expected a relative .dx entry path: " file))
+    ((Unavailable file why) (text/format file ": " why))
+    ((Import s at file why) (text/format (location s at) ": " file ": " why))))
+
+(struct/private State [(by-name (map/T text/T Unit)) (units (vector/T Unit))])
+
+(fn/private create [] State
+  (new State (map/create) (vector/create)))
+
+(fn/private add [(state State) (source Source) (body modules/T)] Unit
+  (let item (new Unit source body)
+    (do (map/put (get state by-name) (get body owner) item)
+      (vector/push (get state units) item)
+      item)))
+
+; Publish every namespace in a file before following its first import.
+(fn/private register [(state State) (source Source) (owner text/T)] (result/T Unit Error)
+  (let/* [(doc (try-result (reader/read (get source text))
+    :map-error (lambda [e] (variant Error Read source e))))
+    (file (try-result (modules/collect owner doc)
+      :map-error (lambda [e] (variant Error Module source e))))
+    (entry (add state source (get file entry)))]
+    (do
+      (try-result (array/try-for-each (get (get file entry) imports)
+        (lambda [(binding modules/Binding)] (result/T unit/T Error)
+          (let target (get binding target)
+            (if (and (get binding inline) (map/contains (get state by-name) target))
+              (raise (variant Error Module source
+                (variant modules/Error Duplicate (get (get binding form) start) target)))
+              (variant _ Ok ()))))))
+      (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
+      (variant _ Ok entry))))
+
+(fn single [(source Source)] (result/T Program Error)
+  (let state (create)
+    (do (try-result (register state source ""))
+      (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
+
+(struct/private Frame [(unit Unit) (next i32/T)])
+
+(fn/private dependency [(state State) (root text/T) (load Loader) (source Source)
+  (binding modules/Binding)] (result/T Unit Error)
+  (let target (get binding target)
+    (match (map/get (get state by-name) target)
+      ((Some item) (variant _ Ok item))
+      ((None)
+        (let/* [(file (path/join root (text/format target ".dx")))
+          (content (try-result (apply load file)
+            :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
+          (register state (new Source file content) target))))))
+
+; Registration and traversal are separate. Forward inline references are
+; already registered, but their own imports still need a first visit.
+(fn/private walk [(state State) (root text/T) (load Loader) (seen (set/T text/T))
+  (pending (list/T Frame))] (result/T unit/T Error)
+  (match pending
+    ((Empty) (variant _ Ok ()))
+    ((Link frame rest)
+      (let/* [(unit (get frame unit)) (imports (get (get unit body) imports)) (i (get frame next))]
+        (if (= i (array/length imports)) (walk state root load seen rest)
+          (let/* [(binding (array/get imports i)) (target (get binding target))
+            (more (list/prepend (new Frame unit (+ i 1)) rest))]
+            (if (or (text/starts-with target "std/") (! (set/insert seen target)))
+              (walk state root load seen more)
+              (let child (try-result (dependency state root load (get unit source) binding))
+                (walk state root load seen (list/prepend (new Frame child 0) more))))))))))
+
+(fn load [(entry text/T) (read Loader)] (result/T Program Error)
+  (if (! (and (modules/valid-path entry) (text/ends-with entry ".dx")))
+    (raise (variant Error InvalidEntry entry))
+    (let/* [(leaf (option/value-or (path/file-name entry) ""))
+      (owner (text/slice leaf 0 (- (text/code-unit-length leaf) 3)))
+      (parent (path/parent entry)) (root (if (text/= parent ".") "" parent))
+      (state (create)) (seen ((set/create text/T)))
+      (content (try-result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
+      (first (try-result (register state (new Source entry content) owner)))]
+      (do
+        (set/insert seen owner)
+        (try-result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))
+        (variant _ Ok (new Program owner (array/of-vector (get state units))))))))
