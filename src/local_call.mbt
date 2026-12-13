@@ -1066,6 +1066,84 @@ fn Scope::declared_call_result(self : Scope, name : String) -> ValueType? {
 }
 
 ///|
+// Infer from siblings in declaration order, then return only supplied
+// operands in written order. Defaults cannot name a caller's lambda.
+fn Scope::callback_arguments(
+  self : Scope,
+  template : FunctionTemplate,
+  head : Form,
+  explicit : ArrayView[Form]?,
+  args : ArrayView[Form],
+  later : Map[String, SiblingEvidence?],
+  hint : ValueType?,
+  propagated_result : ValueType?,
+) -> (Array[(Form, Form)], Map[String, ValueType])? raise CompileError {
+  let (ordered, positions, order) = self.registry.call_operands(
+    template,
+    head,
+    explicit is Some(_),
+    args,
+  )
+  guard ordered.length() == template.params.length() else { return None }
+  let params = template.type_params
+  let mut known = Map([])
+  if explicit is Some(_) {
+    self.bind_call_types(template, head, explicit, known)
+  }
+  for i, arg in ordered {
+    // Synthesized defaults cannot refer to locals in the caller.
+    if positions is Some(indices) && indices[i] is None {
+      continue
+    }
+    let pattern = template.argument_pattern(i, positions)
+    guard !params.is_empty() &&
+      !pattern.parameters_bound(params, known) &&
+      self.sibling_evidence(arg, later, expected=Some((pattern, params)))
+      is Some(evidence) else {
+      continue
+    }
+    // Do not retain a partial substitution from a mismatched sibling.
+    let trial = known.copy()
+    if self.evidence_type(evidence) is Some(ty) {
+      self.records.unify_argument(pattern, ty, params, trial) catch {
+        _ => continue
+      }
+    } else if evidence
+      is GenericResult({ target: ConstructorResult(_, partial), .. }) &&
+      !partial.is_empty() {
+      let pattern = self.records.expand_outer_aliases(pattern, params)
+      self.records.share_nominal_result(
+        { pattern, params, bindings: trial, },
+        partial,
+      ) catch {
+        _ => continue
+      }
+    }
+    known = trial
+  }
+  if !params.is_empty() {
+    self.records.infer_item_parameters(template, known)
+    // Preserve explicit types and supplied arguments before using the
+    // surrounding result to fill any remaining callback inputs.
+    known = self
+      .call_result_context(template, known, hint, propagated_result)
+      .unwrap_or(known)
+  }
+  let supplied = []
+  for index in 0..<ordered.length() {
+    let i = match order {
+      Some(indices) => indices[index]
+      None => index
+    }
+    if positions is Some(indices) && indices[i] is None {
+      continue
+    }
+    supplied.push((ordered[i], template.argument_pattern(i, positions)))
+  }
+  Some((supplied, known))
+}
+
+///|
 /// Collect evidence only. The ordinary call checker still evaluates the
 /// operands and validates the call in source order. Never resolve a name
 /// against a declaration if a later local could replace it.
@@ -1118,63 +1196,21 @@ fn Scope::single_callback_hints(
       }
     }
   }
-  let (ordered, positions, _) = self.registry.call_operands(
-    template,
-    head,
-    explicit is Some(_),
-    args,
-  )
-  guard ordered.length() == template.params.length() else { return Map([]) }
-  let params = template.type_params
-  let mut known = Map([])
-  if explicit is Some(_) {
-    self.bind_call_types(template, head, explicit, known)
+  guard self.callback_arguments(
+      template, head, explicit, args, later, hint, propagated_result,
+    )
+    is Some((supplied, known)) else {
+    return Map([])
   }
+  let params = template.type_params
   let wanted : Map[String, Form] = Map([])
   let pending = []
-  for i, arg in ordered {
-    // Synthesized defaults cannot refer to locals in the caller.
-    if positions is Some(indices) && indices[i] is None {
-      continue
-    }
-    let pattern = template.argument_pattern(i, positions)
+  for (arg, pattern) in supplied {
     if arg is Symbol(id) && !wanted.contains(id) {
       wanted[id] = pattern
     } else {
       pending.push(arg)
     }
-    guard !params.is_empty() &&
-      !pattern.parameters_bound(params, known) &&
-      self.sibling_evidence(arg, later, expected=Some((pattern, params)))
-      is Some(evidence) else {
-      continue
-    }
-    // Do not retain a partial substitution from a mismatched sibling.
-    let trial = known.copy()
-    if self.evidence_type(evidence) is Some(ty) {
-      self.records.unify_argument(pattern, ty, params, trial) catch {
-        _ => continue
-      }
-    } else if evidence
-      is GenericResult({ target: ConstructorResult(_, partial), .. }) &&
-      !partial.is_empty() {
-      let pattern = self.records.expand_outer_aliases(pattern, params)
-      self.records.share_nominal_result(
-        { pattern, params, bindings: trial, },
-        partial,
-      ) catch {
-        _ => continue
-      }
-    }
-    known = trial
-  }
-  if !params.is_empty() {
-    self.records.infer_item_parameters(template, known)
-    // Preserve explicit types and supplied arguments before using the
-    // surrounding result to fill any remaining callback inputs.
-    known = self
-      .call_result_context(template, known, hint, propagated_result)
-      .unwrap_or(known)
   }
   // An alias can expose a new candidate as we walk backwards. Remember
   // uses seen before we knew its name, up to the binding that shadows it.
@@ -1211,6 +1247,7 @@ fn Scope::single_callback_hints(
 
 ///|
 priv enum LambdaUseTask {
+  Callback(Array[ValueType?])
   Inspect(Form)
   Bind(String, SiblingEvidence?)
   Restore(String, SiblingEvidence??)
@@ -1248,6 +1285,65 @@ fn Scope::repeated_lambda_inputs(
     }
   }
   let pending : Array[LambdaUseTask] = [Inspect(body)]
+  fn named_call(
+    head : Form,
+    explicit : ArrayView[Form]?,
+    args : ArrayView[Form],
+  ) -> Bool raise CompileError {
+    guard head is Symbol(id) &&
+      !later.contains(id) &&
+      self.visible_call_name(id) is Some(resolved) else {
+      return false
+    }
+    validate_function_name(resolved)
+    let template = match self.local_binding(id) {
+      Some(GenericAlias(t)) => t
+      Some(_) => return false
+      None => {
+        guard self.registry.templates.get(self.declaration_key(resolved))
+          is Some(t) else {
+          return false
+        }
+        t
+      }
+    }
+    if !args.any(arg => arg is Symbol(arg_name) && targets_lambda(arg_name)) {
+      for i = args.length() - 1; i >= 0; i = i - 1 {
+        pending.push(Inspect(args[i]))
+      }
+      return true
+    }
+    guard self.callback_arguments(
+        template,
+        head,
+        explicit,
+        args,
+        later,
+        None,
+        None,
+      )
+      is Some((supplied, known)) else {
+      return false
+    }
+    for i = supplied.length() - 1; i >= 0; i = i - 1 {
+      let (arg, pattern) = supplied[i]
+      if arg is Symbol(arg_name) && targets_lambda(arg_name) {
+        let signature = self.records.callback_hints(
+          pattern,
+          template.type_params,
+          known,
+        ) catch {
+          _ => None
+        }
+        if signature is Some(parts) && parts.length() == slots.length() {
+          pending.push(Callback(parts))
+        }
+      } else {
+        pending.push(Inspect(arg))
+      }
+    }
+    true
+  }
   fn scoped(
     pattern : Form,
     value : SiblingEvidence?,
@@ -1270,6 +1366,20 @@ fn Scope::repeated_lambda_inputs(
   }
   while pending.pop() is Some(task) {
     match task {
+      Callback(parts) => {
+        calls += 1
+        for i, param in params {
+          if slots[i] is None &&
+            param.needs_lambda_input() &&
+            parts[i] is Some(ty) {
+            slots[i] = Some(ty)
+            missing -= 1
+          }
+        }
+        if calls >= 2 && missing == 0 {
+          return Some(slots)
+        }
+      }
       Bind(id, value) => later[id] = value
       Restore(id, Some(value)) => later[id] = value
       Restore(id, None) => later.remove(id)
@@ -1297,7 +1407,9 @@ fn Scope::repeated_lambda_inputs(
         }
         pending.push(Inspect(subject))
       }
-      Inspect(List([Symbol(head), .. args])) => {
+      Inspect(List([List([Symbol(_) as token, .. types]), .. args])) =>
+        ignore(named_call(token, Some(types), args) catch { _ => false })
+      Inspect(List([Symbol(head) as token, .. args])) => {
         let operands = match (head, args) {
           ("apply", [Symbol(id), .. rest]) if targets_lambda(id) => Some(rest)
           _ if direct_call(head) => Some(args)
@@ -1344,8 +1456,12 @@ fn Scope::repeated_lambda_inputs(
             | ">"
             | ">="
             | "return" => ()
-            _ if self.declared_call_result(head) is Some(_) => ()
-            _ => continue
+            _ => {
+              let scheduled = named_call(token, None, args) catch { _ => false }
+              if scheduled || self.declared_call_result(head) is None {
+                continue
+              }
+            }
           }
         }
         for i = args.length() - 1; i >= 0; i = i - 1 {

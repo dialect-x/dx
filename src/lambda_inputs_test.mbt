@@ -541,11 +541,11 @@ test "a fixed callback parameter supplies a local lambda signature" {
 }
 
 ///|
-test "a fixed callback parameter requires one use and an unshadowed callee" {
+test "a fixed callback needs a visible callee and independent evidence" {
   for
     body in [
       "(invoke f f)", "(let other f (invoke f 2))", "(let invoke (lambda [(n i32/T)] n) (invoke f 2))",
-      "(let f 42 (invoke f 2))", "(invoke f (f 1))",
+      "(let f 42 (invoke f 2))", "(let invoke (lambda [(action (-> bool/T bool/T)) (n bool/T)] 42) (+ (invoke f true) (invoke f false)))",
     ] {
     let source =
       $|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -619,9 +619,8 @@ test "generic receiver infers local callback from a sibling in either argument o
 test "generic receiver needs independent evidence for a local callback" {
   for
     body in [
-      "(let alias f (let y (f 1) (invoke alias n)))", "(let alias f (invoke alias f))",
-      "(invoke f (f 1))", "(let n (f 1) (invoke f n))", "(let n (+ n 1) (invoke f n))",
-      "(let invoke 0 (invoke f n))", "(invoke f f)", "(do (invoke f n) (invoke f n))",
+      "(let alias f (invoke alias f))", "(let n (+ n 1) (invoke f n))", "(let invoke 0 (invoke f n))",
+      "(invoke f f)", "(do (invoke f (trap)) (invoke f (trap)))",
     ] {
     // Keep the function result from supplying the missing input type.
     let source =
@@ -1241,7 +1240,7 @@ test "match siblings infer local callbacks without capturing pattern bindings" {
 }
 
 ///|
-test "match siblings preserve coverage, guard, arm and repeated use diagnostics" {
+test "match siblings preserve coverage, guard and arm diagnostics" {
   for
     (arms, expected) in [
       ("(true 41)", @dx.MissingCaseAt("", 4, 15, "bool/T", "false")),
@@ -1252,10 +1251,6 @@ test "match siblings preserve coverage, guard, arm and repeated use diagnostics"
       ("(true :when 0 41) (_ 0)", @dx.GuardTypeAt("", 4, 38, "i32/T")),
       (
         "(true (return 42)) (false (trap))",
-        @dx.CannotInferLambdaParameterAt("", 3, 22, "n"),
-      ),
-      (
-        "(true :when (= (step 0) 1) 41) (_ 0)",
         @dx.CannotInferLambdaParameterAt("", 3, 22, "n"),
       ),
     ] {
@@ -1309,12 +1304,11 @@ test "sequence siblings infer callback inputs from the final lexical scope" {
 }
 
 ///|
-test "sequence siblings reject repeated uses and unreachable input evidence" {
+test "sequence siblings reject missing or unreachable input evidence" {
   for
     input in [
-      "(do (step 7) 41)", "(let step (step 41) step)", "(let/* [(step (step 41)) (n step)] n)",
-      "(let/* [(n (step 41)) (step 0)] n)", "(do (return 7) 41)", "(let n (trap) 41)",
-      "(let/* [(n true) (n (+ 20 21))] n)", "(let x (let y (do (trap) 41) y) 41)",
+      "(do (return 7) 41)", "(let n (trap) 41)", "(let/* [(n true) (n (+ 20 21))] n)",
+      "(let x (let y (do (trap) 41) y) 41)",
     ] {
     let source =
       $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
@@ -1473,4 +1467,80 @@ test "repeated alias conflicts point at the written argument" {
       Some(@dx.ArgumentTypeAt("", 4, column, name, 1, "i32/T", "bool/T")),
     )
   }
+}
+
+///|
+test "a callback can also be called while computing its sibling argument" {
+  for
+    input in [
+      "(do (step 7) 41)", "(let step (step 41) step)", "(let/* [(step (step 41)) (n step)] n)",
+      "(let/* [(n (step 41)) (step 0)] n)", "(match true (true :when (= (step 0) 1) 41) (_ 0))",
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    for command in [false, true] {
+      let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+      assert_eq(
+        @dx.compile_source_with_loader(source, _ => "", command~),
+        @dx.compile_source_with_loader(explicit, _ => "", command~),
+        msg=input,
+      )
+    }
+  }
+}
+
+///|
+test "repeated callback aliases share one input in type queries and generated code" {
+  let source =
+    #|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
+    #|(fn answer [] i32/T
+    #|  (let/* [(add (lambda [x] (+ x 1)))
+    #|    (next add)]
+    #|    (+ (invoke add 19) (invoke :n 21 :action next))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for (line, column) in [(3, 12), (4, 6), (5, 16), (5, 46)] {
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> i32/T i32/T)"])
+      assert_eq(wat, expected)
+    }
+  }
+}
+
+///|
+test "conflicting callback signatures blame the labeled alias" {
+  let source =
+    #|(fn count [(step (-> i32/T i32/T))] i32/T (step 42))
+    #|(fn flag [(step (-> bool/T i32/T))] i32/T (step true))
+    #|(fn answer [] i32/T
+    #|  (let/* [(f (lambda [x] 21))
+    #|    (g f)]
+    #|    (+ (count f) (flag :step g))))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.LabeledArgumentTypeAt(
+        "", 6, 30, "flag", "step", "(-> bool/T i32/T)", "(-> i32/T i32/T)",
+      ),
+    ),
+  )
 }

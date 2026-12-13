@@ -185,7 +185,7 @@ async function checkCallbacks() {
     }
   }
   // The callback captures the outer seed. Its input follows the alias
-  // even after seed is rebound, and a dependent initializer blocks inference.
+  // after rebinding. A direct call can supply the missing input in an initializer.
   {
     const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',
       '(fn run [(seed i32/T)] i32/T',
@@ -194,7 +194,7 @@ async function checkCallbacks() {
       '    (arg seed)',
       '    (seed 42)]',
       '    (invoke keep arg)))'].join('\n')
-    for (const [init, type] of [['true', 'bool/T'], ['(keep 1)', null], ['"ok"', 'text/T'], ['41', 'i32/T']]) {
+    for (const [init, type] of [['true', 'bool/T'], ['(keep 1)', 'i32/T'], ['(keep (trap))', null], ['"ok"', 'text/T'], ['41', 'i32/T']]) {
       writeFileSync(file, source.replace('true', init))
       await compare(type !== null)
       if (type) {
@@ -203,6 +203,26 @@ async function checkCallbacks() {
         assert.deepEqual(await request('type 7 13'), {ok: true, type: `(-> ${type} i32/T)`})
       } else {
         assert.match((await request()).diagnostic, /:3:26: cannot infer the type of lambda parameter 'x'/)
+      }
+    }
+  }
+  // Changing just the imported receiver updates the shared callback type.
+  {
+    writeFileSync(file, ['(import dep :as d)',
+      '(fn run [] i32/T',
+      '  (let/* [(step (lambda [x] 21)) (next step)]',
+      '    (+ (d/first step) (d/second :action next))))'].join('\n'))
+    const receiver = (name, type, value) =>
+      `(fn ${name} [(action (-> ${type} i32/T))] i32/T (action ${value}))`
+    const count = ['i32/T', '1']
+    const flag = ['bool/T', 'true']
+    for (const [a, b] of [[count, count], [count, flag], [flag, flag], [count, count]]) {
+      writeFileSync(dep, receiver('first', ...a) + '\n' + receiver('second', ...b))
+      await compare(a === b)
+      if (a === b) {
+        assert.deepEqual(await request('type 3 26'), {ok: true, type: a[0]})
+      } else {
+        assert.match((await request()).diagnostic, /argument :action .*expects .*bool.*got .*i32/)
       }
     }
   }

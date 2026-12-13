@@ -182,9 +182,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Repeated local calls](.claude/skills/dx/references/types.md#function-values) can infer a shared lambda signature from direct calls and `apply`. For example, `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))` evaluates to 42. Calls through plain immutable aliases contribute to the same signature. Rebinding a name hides only that name, including in a match arm. The checker validates each argument against the shared signature and keeps ordinary closure evaluation.
 
+[Repeated callback arguments](.claude/skills/dx/references/types.md#function-values) can infer lambda inputs from fixed and generic named functions. Labeled arguments, explicit type arguments and immutable callback aliases work together. A lambda can also be called directly while computing an argument for a function that receives it.
+
 ## Next small milestone
 
-Infer local lambda inputs when multiple calls to a named function pass the same callback. Start with a fixed parameter of type `(-> i32/T i32/T)` and `(+ (invoke add 19) (invoke add 21))`. Check aliases, labeled arguments, conflicting receiver signatures and shadowed functions. Keep ordinary call checking responsible for evaluation and diagnostics.
+Use a known callback result to guide the body of a repeatedly passed local lambda. For example, a receiver expecting `(-> i32/T (option/T i32/T))` should allow `(lambda [x] (variant _ Some x))`. Check both untyped and annotated parameters, conflicting result types and an independent body when no receiver supplies a result.
 
 ## Design goals
 
