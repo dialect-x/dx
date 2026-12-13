@@ -1,0 +1,56 @@
+(import std/option)
+
+(fn/private (single A) [(xs (array/T A)) (fallback A)] A
+  (match xs
+    ((:array x) x)
+    (_ fallback)))
+
+(test "array patterns require the exact length before reading elements"
+  (and (= (single (array/literal _) 42) 42)
+    (= (single (array/literal _ 42) 0) 42)
+    (= (single (array/literal _ 1 2) 42) 42)
+    (single (array/literal _ true) false)))
+
+(test "array alternatives choose the correct binding and evaluate the subject once"
+  (let count (array/literal _ 0)
+    (match (do (array/set count 0 (+ 1 (array/get count 0))) (array/literal _ 0 42))
+      ((:or (:array x) (:array 0 x)) (and (= x 42) (= (array/get count 0) 1)))
+      (_ false))))
+
+(struct/private Row [(cells (array/T (option/T i32/T)))])
+
+(test "nested array patterns short circuit and inspect constructor payloads"
+  (let run (lambda [(row Row)]
+    (match row
+      ({cells (:array (Some (:range 40 42)) (None))} true)
+      (_ false)))
+    (and (run (new Row (array/literal _ (variant _ Some 42) (variant _ None))))
+      (bool/! (run (new Row (array/literal _))))
+      (bool/! (run (new Row (array/literal _ (variant _ None) (variant _ None))))))))
+
+(test "a failed guard can replace an element through an alias"
+  (let xs (array/literal _ false)
+    (match xs
+      ((:array true) false)
+      ((:as (:array false) alias) :when (do (array/set alias 0 true) false) false)
+      ((:array true) true)
+      (_ false))))
+
+(test "a successful guard keeps the original reference binding"
+  (let xs (array/literal _ (array/literal _ 42))
+    (match xs
+      ((:array row) :when (do (array/set xs 0 (array/literal _ 0)) true)
+        (= (array/get row 0) 42))
+      (_ false))))
+
+(test "array patterns in enum payloads distinguish empty and nested arrays"
+  (let run (lambda [(xs (option/T (array/T (array/T i32/T))))]
+    (match xs
+      ((Some (:array)) 1)
+      ((Some (:array (:array n))) n)
+      ((Some _) 2)
+      ((None) 3)))
+    (and (= (run (variant _ Some (array/literal _))) 1)
+      (= (run (variant _ Some (array/literal _ (array/literal _ 42)))) 42)
+      (= (run (variant _ Some (array/literal _ (array/literal _)))) 2)
+      (= (run (variant _ None)) 3))))

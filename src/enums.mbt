@@ -401,6 +401,8 @@ priv enum PatternSpace {
   TextValue(String)
   TextExcept(@hashset.HashSet[String])
   IntegerRange(ValueType, Int64, Int64)
+  ArrayItems(String, Array[PatternSpace])
+  OtherLengths(String, @hashset.HashSet[Int32])
   RecordFields(Int32, String, Array[PatternSpace])
   Constructor(Int32, String, Int32, Array[PatternSpace])
 }
@@ -614,6 +616,27 @@ fn TypeEnv::split_pattern(
       }
       (fields, product, args => Constructor(index, name, tag, args))
     }
+    ArrayItems(name, fields) => {
+      // Split out this length once, then use the ordinary product algorithm
+      // for its elements. Other lengths stay together, without enumerating them.
+      let size = fields.length()
+      let product = match region {
+        ArrayItems(_, args) if args.length() == size => args.copy()
+        AnyValue | OtherLengths(_, _) => {
+          let excluded = match region {
+            OtherLengths(_, lengths) => lengths
+            _ => @hashset.HashSet::empty()
+          }
+          if excluded.contains(size) {
+            return (None, [region])
+          }
+          remaining.push(OtherLengths(name, excluded.insert(size)))
+          Array::make(size, AnyValue)
+        }
+        _ => return (None, [region])
+      }
+      (fields, product, args => ArrayItems(name, args))
+    }
     RecordFields(index, name, fields) => {
       let product = match region {
         AnyValue => Array::make(fields.length(), AnyValue)
@@ -657,6 +680,9 @@ fn TypeEnv::after_pattern_guard(
     return if changed { Some(Alternatives(updated, None)) } else { None }
   }
   let fields = match region {
+    // A guard can replace any element through an alias, but length is fixed.
+    ArrayItems(name, items) if items.iter().any(item => !(item is AnyValue)) =>
+      return Some(ArrayItems(name, Array::make(items.length(), AnyValue)))
     Constructor(_, _, _, fields) | RecordFields(_, _, fields) => fields
     _ => return None
   }
@@ -740,6 +766,7 @@ fn TypeEnv::check_nested_choices(
     }
     Constructor(index, name, tag, fields) =>
       (fields, parts => Constructor(index, name, tag, parts))
+    ArrayItems(name, fields) => (fields, parts => ArrayItems(name, parts))
     RecordFields(index, name, fields) =>
       (fields, parts => RecordFields(index, name, parts))
     _ => return
@@ -779,7 +806,9 @@ fn TypeEnv::missing_pattern(
         },
       )
     AnyValue => MissingCase(owner, label)
-    RecordFields(_, name, _) => MissingCase(name, self.record_witness(region))
+    OtherLengths(name, _) => MissingCase(name, "_")
+    ArrayItems(name, _) | RecordFields(_, name, _) =>
+      MissingCase(name, self.record_witness(region))
     Constructor(index, name, tag, fields) => {
       let label = self.enums[index].cases[tag].label
       for field in fields {
@@ -807,6 +836,13 @@ fn TypeEnv::record_witness(self : TypeEnv, space : PatternSpace) -> String {
     IntegerRange(_, low, _) => low.to_string()
     TextValue(literal) => @json.Json::string(literal).stringify()
     BinaryCase(_, value) => value.to_string()
+    ArrayItems(_, items) => {
+      let parts = [":array"]
+      for item in items {
+        parts.push(self.record_witness(item))
+      }
+      "(" + parts.join(" ") + ")"
+    }
     RecordFields(index, _, fields) => {
       let parts = []
       for i, field in fields {
@@ -1104,6 +1140,31 @@ fn Scope::check_pattern(
   if form is Symbol(name) {
     self.record_pattern_binding(name, { token: form, value, }, projections)
     return AnyValue
+  }
+  if form is List([Keyword("array"), .. items]) {
+    guard value.ty is ArrayType(index, name) else {
+      raise ExpectedArray(value.ty.name())
+    }
+    // pattern_condition short-circuits in insertion order. No element
+    // projection may run until this exact length test has succeeded.
+    if tests is Some(conditions) {
+      conditions.push(
+        scalar_literal_test(
+          self.array_length(value),
+          items.length().to_string(),
+        ),
+      )
+    }
+    let fields = []
+    for i, item in items {
+      let projected = strict_operation(
+        self.records.array_elements[index],
+        Plain("array.get $a\{index}"),
+        [value, { ty: I32, op: Plain("i32.const \{i}"), operands: [], }],
+      )
+      fields.push(self.check_pattern(item, projected, projections, tests))
+    }
+    return ArrayItems(name, fields)
   }
   if form.is_binding_pattern() && !(value.ty is EnumType(_, _)) {
     if !(value.ty is Record(_, _)) {
@@ -1861,7 +1922,7 @@ fn Scope::check_match(
   let (enum_index, name, cases) = match value.ty {
     EnumType(index, name) =>
       (Some(index), name, self.records.enums[index].cases)
-    Record(_, name) => (None, name, [])
+    Record(_, name) | ArrayType(_, name) => (None, name, [])
     _ => {
       let fallback = ExpectedEnum(value.ty.name())
       if arms is [List([pattern, ..]), ..] {
@@ -1887,7 +1948,7 @@ fn Scope::check_match(
       }
     })
   let seen : Map[String, Int32] = Map([])
-  // Enums start with the tag-only fast path. Records have one product of fields.
+  // Only enums can start with the tag-only fast path.
   let mut remaining : Array[PatternSpace]? = if enum_index is None {
     Some([AnyValue])
   } else {
@@ -1936,6 +1997,7 @@ fn Scope::check_match(
             has_default = true
           }
         }
+        List([Keyword("array"), ..]) => ()
         _ if enum_index is None && !pattern.is_binding_pattern() =>
           raise InvalidPattern
         List([Symbol(label), ..]) =>

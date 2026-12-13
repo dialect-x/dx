@@ -5,8 +5,9 @@
   (do (cli/write-bytes bytes) (variant result/T Ok ())))
 
 (fn main [] unit/T
-  (let args (cli/args)
-    (if (!= (array/length args) 1) (cli/exit 2)
-      (match (cli/fold-file (array/get args 0) () copy)
+  (match (cli/args)
+    ((:array path)
+      (match (cli/fold-file path () copy)
         ((Err e) (cli/exit e))
-        ((Ok _) ())))))
+        ((Ok _) ())))
+    (_ (cli/exit 2))))

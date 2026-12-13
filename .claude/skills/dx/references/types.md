@@ -250,6 +250,28 @@ Declare a file-local enum with `(enum/private State (Idle) (Busy i32/T))` or a g
 
 Declare a public enum with module-private cases using `(enum/opaque (T Item) (Empty) (Held Item))`. Clients can name the type, pass it through functions, and bind it as a whole inside another pattern. Construction and constructor patterns require the declaring module, including nested patterns, alternatives, and generic specializations. A type alias preserves that ownership. The hidden payload can contain file-private types.
 
+### Exact array patterns
+
+Use `(:array)` for an empty array and `(:array first second)` for exactly two elements. Brackets such as `[first second]` still match a pair. The subject must have type `(array/T A)`. Its expression runs once. Each arm checks the length before reading any elements. End with a wildcard to handle all remaining lengths.
+
+```dx
+(fn/private score [(args (array/T text/T))] i32/T
+  (match args
+    ((:array) 0)
+    ((:array (:or "list" "show")) 1)
+    ((:array "open" path) :when (> (text/code-unit-length path) 0) 2)
+    (_ -1)))
+
+(test "a command pattern checks arity and content"
+  (and (= (score (array/literal _)) 0)
+    (= (score (array/literal _ "show")) 1)
+    (= (score (array/literal _ "open" "file.dx")) 2)
+    (= (score (array/literal _ "open" "")) -1)
+    (= (score (array/literal _ "show" "extra")) -1)))
+```
+
+Elements can use the same nested patterns as enum payloads. For example, `(Some (:array x))` extracts the only item in a present array. Use `(:as (:array x) xs)` to keep the array itself. A guard can mutate an array. A successful guard keeps the bindings it saw, while a failed guard lets later arms inspect the updated elements. See [copy](../../../../examples/copy.dx) and [cat](../../../../examples/cat.dx) for command argument handling.
+
 ### Parameterized enums
 
 Declare type parameters on the enum name. Apply the name to concrete types anywhere a type annotation or constructor owner is accepted.

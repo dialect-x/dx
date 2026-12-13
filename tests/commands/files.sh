@@ -14,6 +14,9 @@ check_pipeline() {
   [[ ! -s out ]]
 }
 check_pipeline "$repo/dx" run "$repo/examples/copy.dx"
+status=0
+"$repo/dx" run "$repo/examples/copy.dx" first second < pipeline-input > out || status=$?
+[[ $status == 2 && ! -s out ]]
 "$repo/dx" build "$repo/examples/copy.dx" -o copy.wasm
 check_pipeline wasmtime run -W gc=y,function-references=y,tail-call=y copy.wasm
 if [[ ${1-} == --native ]]; then

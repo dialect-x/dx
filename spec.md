@@ -66,6 +66,8 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies. The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility. [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
+[Exact array patterns](.claude/skills/dx/references/types.md#exact-array-patterns) match `(:array)` or a fixed number of element patterns. The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards. The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
+
 [Pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the opening delimiter of a mismatched pair or record pattern and show the actual type. The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
 
 [Duplicate pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) distinguish a repeated field from a repeated variable and point to the second occurrence. The [discard tests](tests/discards_test.dx) cover repeated `_` and shadowing across separate bindings.
@@ -250,7 +252,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Reduce cached script startup time. Measure compiler selection separately from command execution with the [warm launch benchmark](bench/README.md#warm-command-launches). Compare repeated launches before and after the change. Verify that edits, deletions, toolchain changes and failed builds cannot silently run stale code.
+Extend array matching to a fixed prefix with an ignored remainder. Start with the [hello script](examples/hello.dx), where only the first argument matters. Check coverage across exact and open lengths, guard fallthrough and nested element patterns. Avoid allocating a slice for ignored elements. Keep the startup benchmark as a separate performance check.
 
 ## Design goals
 

@@ -6,9 +6,9 @@
 
 (fn main [] unit/T
   (let/* [(args (cli/args))
-    (copied (match (array/length args)
-      (0 (cli/fold-stdin () (lambda [acc chunk]
+    (copied (match args
+      ((:array) (cli/fold-stdin () (lambda [acc chunk]
         (do (cli/write-bytes chunk) (variant result/T Ok acc)))))
-      (1 (cli/with-open-write (array/get args 0) copy-to-file))
+      ((:array path) (cli/with-open-write path copy-to-file))
       (_ (variant result/T Err 2))))]
     (match copied ((Ok _) ()) ((Err e) (cli/exit e)))))

@@ -119,6 +119,8 @@ Use [iter/of-tree and std/digraph](references/standard-library.md#trees-and-grap
 
 For small datasets with reusable views, follow [test-groups.dx](../../../tools/test-groups.dx). Declare the row type, keep literal constructors together and expose a fresh iterator per query. Put output in a separate command such as [test-report.dx](../../../tools/test-report.dx). Use [table selectors](references/commands.md#typed-tables) to inspect and edit literal cells. Verify computed views with `dx run`.
 
+For [array patterns](references/types.md#exact-array-patterns), test shorter and longer subjects, including an empty nested array. Establish the length before projecting elements. On guard failure keep the length fact and forget mutable contents. Check both a guard that replaces a reference and one that falls through after mutation with `./dx test tests/array_patterns_test.dx`.
+
 Use [field shorthand](references/types.md#field-shorthand) for same-name fields in `new`, `with` and record patterns. For syntax shared across patterns, test that record-only forms are rejected in positional pair patterns. When expanding syntax in the reader, test both diagnostic locations and `form_ranges` so selectors see each written token once.
 
 For [callback inference benchmarks](../../../bench/README.md#callback-inputs-in-the-resident-checker), exercise deep initializers on the default stack with `node --liftoff-only bench/callback-inputs.mjs`. Optimized execution can hide stack growth. Test a flat chain of bodies and a chain nested in initializer position. Interleave bindings with effectful `do` prefixes to expose recursion between checker paths. Run `tests/commands.sh command-reachability` to verify order and early exit.
