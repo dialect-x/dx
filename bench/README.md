@@ -365,11 +365,11 @@ Repeated checks for unconditional exits accounted for most of the extra cost at 
 
 ### Many callbacks in one binding chain
 
-The `local` workload binds independent callbacks in one `let/*`, then passes each to the same locally declared function in a `do`. The receiver supplies the input type. The control annotates every callback. Each timed edit changes the literal passed by the receiver. The runner checks the first and last parameter types, queries the last again after an edit, compares generated command WAT and checks a failing edit against fresh diagnostics. To isolate a workload, pass its name after the baseline path, for example `node --liftoff-only bench/callback-inputs.mjs 15 base.wasm local`. Use `''` in place of the path for one compiler.
+The `local` workload binds independent callbacks in one `let/*`, then passes each to the same locally declared function in a `do`. The `named` workload moves that receiver to the top level. The receiver supplies the input type. The control annotates every callback. Both workloads edit a literal in the caller’s `do` so the checker revisits the callback bindings. Editing only a top-level receiver body can leave the caller cached. The runner checks the first and last parameter types, queries the last again after an edit, compares generated command WAT and checks a failing edit against fresh diagnostics. To isolate a workload, pass its name after the baseline path, for example `node --liftoff-only bench/callback-inputs.mjs 15 base.wasm local`. Use `''` in place of the path for one compiler.
 
 The checker previously scanned the remaining bindings for every callback. After a second inference request in a chain it now indexes first uses at local calls. A prior mention, alias or nested use leaves inference to the full scope-aware scan. The index stores syntax so the checker resolves types in binding order.
 
-Median milliseconds per edit against `dd6f2b5`, with five warmups and 15 samples on Linux, Core i9-9980HK, Node 26.15.0 with `--liftoff-only` and Moon 0.1.20261207.
+The original `local` workload edited the literal inside the local receiver. Median milliseconds per edit against `dd6f2b5`, with five warmups and 15 samples on Linux, Core i9-9980HK, Node 26.15.0 with `--liftoff-only` and Moon 0.1.20261207.
 
 | Callbacks | Previous inferred | Indexed inferred | Previous annotated | Indexed annotated |
 | ---: | ---: | ---: | ---: | ---: |
@@ -378,6 +378,23 @@ Median milliseconds per edit against `dd6f2b5`, with five warmups and 15 samples
 | 128 | 158.73 | 13.02 | 12.93 | 12.36 |
 
 A seven-sample run of all workloads measured 54.92 to 7.44 ms at 128 callbacks. Compare within each run. The separate 1,024-binding `results` workload varied from 60.29 to 113.38 ms in that run and from 35.24 to 34.01 ms in an isolated nine-sample repeat. Its typed inputs and lack of callback arguments bypass the new index.
+
+### Fixed signatures on named functions
+
+The index also handles top-level functions with fixed signatures. It matches labels in written order, skips omitted defaults and respects shadowing by any local binding. The checker resolves each callback at its original binding. Generic calls still use the full scan to infer their own type arguments.
+
+Paired medians in milliseconds against `706add9` on the same machine and toolchain, with five warmups and 15 samples per row. The two workloads ran separately. Compare each new result with the baseline on its own row.
+
+| Receiver | Callbacks | Previous inferred | Current inferred | Previous annotated | Current annotated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Named | 16 | 1.97 | 1.15 | 0.98 | 0.98 |
+| Named | 64 | 16.17 | 3.73 | 3.25 | 3.39 |
+| Named | 128 | 55.51 | 7.30 | 6.08 | 6.04 |
+| Local | 16 | 4.30 | 4.32 | 3.71 | 3.64 |
+| Local | 64 | 12.15 | 12.32 | 10.31 | 10.12 |
+| Local | 128 | 7.02 | 7.05 | 6.22 | 6.14 |
+
+An independent nine-sample run measured 88.45 to 9.39 ms for 128 callbacks passed to the named function.
 
 ## Derived enum equality
 

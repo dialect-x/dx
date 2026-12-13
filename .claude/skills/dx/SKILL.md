@@ -183,7 +183,7 @@ For inference across bindings, shadow a captured name with a different type at t
 
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs. Use the [isolated benchmark](../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup. Check failing output order with `tests/commands.sh dx-test doc-test`.
 
-When adding lookahead from local bindings, run the [callback benchmark](../../../bench/README.md#callback-inputs-in-the-resident-checker). Compare inferred and annotated results as the chain grows. A scan from every binding can be quadratic even if each individual walk is iterative.
+When adding lookahead from local bindings, run the [callback benchmark](../../../bench/README.md#callback-inputs-in-the-resident-checker). Compare inferred and annotated results as the chain grows. A scan from every binding can be quadratic even if each individual walk is iterative. For warm inference measurements, edit the function that contains the bindings in every workload. Changing only a callee body can leave the caller cached. Check the first and last inferred types and compare a failing edit with a fresh check.
 
 For local call inference and closure optimizations run `moon test src/command_reachability_test.mbt` before integration. It covers call diagnostics, captures and handlers that a lambda name filter misses. If an optimization removes an environment read, test the direct path and retain a separate escaping case that exercises the field layout.
 

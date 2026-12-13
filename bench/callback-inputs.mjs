@@ -12,6 +12,7 @@ if (process.argv[3]) binaries.unshift(readFileSync(process.argv[3]))
 const shapes = {
   calls: [1, 32, 128],
   local: [16, 64, 128],
+  named: [16, 64, 128],
   chain: [32, 256, 1024],
   nested: [16, 64, 256],
   results: [64, 256, 1024],
@@ -33,14 +34,17 @@ function program(shape, size, annotated, edit) {
 (fn main [] unit/T (do (answer) ()))`
   }
   const arg = annotated ? '(n i32/T)' : 'n'
-  if (shape === 'local') {
+  if (shape === 'local' || shape === 'named') {
     const names = Array.from({length: size}, (_, i) => 'step' + i)
     const bindings = names.map(name => `(${name} (lambda [${arg}] i32/T (+ n 1)))`)
+    const receiver = `(run (lambda [(f (-> i32/T i32/T))] (f 41)))`
+    const declaration = `(fn run [(f (-> i32/T i32/T))] i32/T (f 41))`
+    if (shape === 'local') bindings.push(receiver)
     return `(fn answer [] i32/T
   (let/* [
-    ${bindings.join('\n    ')}
-    (run (lambda [(f (-> i32/T i32/T))] (f ${edit})))]
-    (do ${names.map(name => '(run ' + name + ')').join(' ')})))
+    ${bindings.join('\n    ')}]
+    (do ${edit} ${names.map(name => '(run ' + name + ')').join(' ')})))
+${shape === 'named' ? declaration : ''}
 (fn main [] unit/T (do (answer) ()))`
   }
   let value = String(edit)
@@ -88,11 +92,11 @@ for (const [shape, sizes] of Object.entries(shapes)) {
       assert.equal(compiler.check(entry), '')
       const column = source.split('\n')[2].indexOf(annotated || shape === 'results' ? '(n i32/T)' : '[n]') + 2
       assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
-      if (shape === 'local') {
+      if (shape === 'local' || shape === 'named') {
         const last = size + 2
         const lastColumn = column + String(size - 1).length - 1
         assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
-        source = source.replace('(f 41)', '(f 42)')
+        source = program(shape, size, annotated, 42)
         assert.equal(compiler.check(entry), '')
         assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
       }

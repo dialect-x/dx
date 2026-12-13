@@ -114,15 +114,19 @@ async function checkCallbacks() {
   {
     writeFileSync(file, `(import dep :as d)
 (fn answer [] i32/T
-  (let step (lambda [n] 42)
-    (let run (lambda [] (d/invoke step)) (run))))`)
+  (let/* [(step (lambda [n] 42))
+    (other (lambda [m] 42))
+    (run (lambda [] (d/invoke step)))]
+    (do (run) (d/invoke :f other))))`)
     for (const [type, value] of [['i32/T', '41'], ['bool/T', 'false'], [null, null], ['text/T', '"ok"']]) {
       writeFileSync(dep, type
         ? `(fn invoke [(f (-> ${type} i32/T))] i32/T (f ${value}))`
         : '(fn invoke [(f i32/T)] i32/T f)')
       await compare(type !== null, true)
       if (type) {
-        assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} i32/T)`})
+        for (const position of ['3 12', '4 6']) {
+          assert.deepEqual(await request('type ' + position), {ok: true, type: `(-> ${type} i32/T)`})
+        }
       } else {
         assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
       }

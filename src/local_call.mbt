@@ -1283,16 +1283,33 @@ fn Scope::valid_local_callee(self : Scope, id : String) -> Bool {
 }
 
 ///|
+priv enum IndexedCallback {
+  LocalParameter(Form)
+  NamedParameter(Form)
+}
+
+///|
 // Index the first use of each independent lambda once per binding chain.
-// Only a complete local parameter can settle every slot at once. Leave
-// aliases, earlier mentions and nested calls to the general use walker.
+// Only a complete parameter can settle every slot at once. Leave generic
+// substitutions, aliases and earlier mentions to the general use walker.
 fn Scope::local_callback_inputs(
   self : Scope,
   chain : Form,
-) -> Map[String, (Form, Form)] {
+) -> Map[String, (Form, IndexedCallback)] {
   let hints = Map([])
-  let receivers : Map[String, ArrayView[Form]] = Map([])
+  // Even a binding with no known signature hides a top-level receiver.
+  let receivers : Map[String, ArrayView[Form]?] = Map([])
   let unused : Map[String, Form] = Map([])
+  fn observe(arg : Form, input : IndexedCallback?) -> Unit {
+    if arg is Symbol(name) && unused.get(name) is Some(binder) {
+      if input is Some(parameter) {
+        hints[name] = (binder, parameter)
+      }
+      unused.remove(name)
+    } else if arg is List(_) {
+      visit_mentions([arg], name => unused.remove(name))
+    }
+  }
   fn inspect(expr : Form) -> Unit {
     if unused.is_empty() {
       return
@@ -1304,23 +1321,51 @@ fn Scope::local_callback_inputs(
       _ => None
     }
     if call is Some((id, args)) &&
-      receivers.get(id) is Some(inputs) &&
+      receivers.get(id) is Some(Some(inputs)) &&
       inputs.length() == args.length() {
       unused.remove(id)
       for i, arg in args {
-        if arg is Symbol(name) && unused.get(name) is Some(binder) {
-          let (_, annotation) = inputs[i].binding_target()
-          if annotation is Some(ty) && ty.first_type_hole() is None {
-            hints[name] = (binder, ty)
-          }
-          unused.remove(name)
-        } else if arg is List(_) {
-          visit_mentions([arg], name => unused.remove(name))
-        }
+        let (_, annotation) = inputs[i].binding_target()
+        observe(
+          arg,
+          match annotation {
+            Some(ty) if ty.first_type_hole() is None => Some(LocalParameter(ty))
+            _ => None
+          },
+        )
       }
-    } else {
-      visit_mentions([expr], name => unused.remove(name))
+      return
     }
+    if expr is List([Symbol(id) as head, .. args]) &&
+      !receivers.contains(id) &&
+      args.any(arg => arg is Symbol(name) && unused.contains(name)) &&
+      self.local_binding(id) is None &&
+      self.visible_call_name(id) is Some(resolved) &&
+      self.registry.templates.get(self.declaration_key(resolved))
+      is Some(template) &&
+      template.type_params.is_empty() &&
+      self.valid_local_callee(id) {
+      // Reuse the call checker's written order, including labels and
+      // omitted defaults. Invalid calls retain their normal diagnostics.
+      let supplied = self.callback_arguments(
+        template,
+        head,
+        None,
+        args,
+        Map([]),
+        None,
+        None,
+      ) catch {
+        _ => None
+      }
+      if supplied is Some((operands, _)) {
+        for (arg, pattern) in operands {
+          observe(arg, Some(NamedParameter(pattern)))
+        }
+        return
+      }
+    }
+    visit_mentions([expr], name => unused.remove(name))
   }
   let mut tail = chain
   while tail is List([Symbol("let"), binder, init, body]) {
@@ -1328,13 +1373,13 @@ fn Scope::local_callback_inputs(
     let (pattern, _) = binder.binding_target()
     pattern_names(pattern, id => {
       unused.remove(id)
-      receivers.remove(id)
+      receivers[id] = None
     })
     if binder is Symbol(id) &&
       id != "_" &&
       init is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), ..]) {
       unused[id] = binder
-      receivers[id] = inputs
+      receivers[id] = Some(inputs)
     }
     tail = body
   }
@@ -1390,7 +1435,7 @@ fn Scope::local_lambda_signature(
   params : ArrayView[Form],
   body : Form,
   infer_result~ : Bool,
-  first_input~ : Form?,
+  first_input~ : IndexedCallback?,
 ) -> (Array[ValueType?], CallbackResultHint?)? {
   // simple_sibling copies this marker for plain aliases. The normal
   // binding stack then hides and restores each alias independently.
@@ -1425,10 +1470,24 @@ fn Scope::local_lambda_signature(
   }
   // Resolve only at the original binder so type registration and errors
   // retain their source order. An unusable hint leaves the scan intact.
-  if first_input is Some(annotation) {
-    schedule_callback(self.records.resolve_type(annotation, self.decl.bindings)) catch {
-      _ => ()
+  match first_input {
+    Some(LocalParameter(annotation)) =>
+      schedule_callback(
+        self.records.resolve_type(annotation, self.decl.bindings),
+      ) catch {
+        _ => ()
+      }
+    Some(NamedParameter(pattern)) => {
+      let signature = self.records.callback_hints(pattern, [], Map([])) catch {
+        _ => None
+      }
+      if signature is Some(parts) &&
+        parts.length() == slots.length() &&
+        parts.all(part => part is Some(_)) {
+        pending.push(Callback(parts, None))
+      }
     }
+    None => ()
   }
   if pending.is_empty() {
     pending.push(Inspect(body))

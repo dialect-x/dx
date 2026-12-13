@@ -642,6 +642,65 @@ test "local receivers supply the visible callback type in both binding orders" {
 }
 
 ///|
+test "indexed named callbacks follow written labels before fixing inputs" {
+  let source =
+    #|(fn run [(f (-> i32/T i32/T)) (n i32/T)] i32/T (f n))
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [x] x))
+    #|    (step (lambda [x] i32/T 42))]
+    #|    (do (first 1)
+    #|      (run :n (step true) :f step))))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.LabeledArgumentTypeAt(
+        "", 6, 30, "run", "f", "(-> i32/T i32/T)", "(-> bool/T i32/T)",
+      ),
+    ),
+  )
+}
+
+///|
+test "indexed named callbacks preserve fixed and independent generic inputs" {
+  let source =
+    #|(fn run [(f (-> i32/T i32/T)) (n i32/T :default 41)] i32/T (f n))
+    #|(fn (through A) [(f (-> A i32/T)) (n A)] i32/T (f n))
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [x] x))
+    #|    (add (lambda [n] (+ n 1)))
+    #|    (pick (lambda [ok] (if ok 42 0)))
+    #|    (inc (lambda [v] (+ v 1)))]
+    #|    (do (run first) (run :f add) (through pick true) (through inc 41))))
+    #|(export "compute" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source
+    .replace(old="[x]", new="[(x i32/T)]")
+    .replace(old="[n]", new="[(n i32/T)]")
+    .replace(old="[ok]", new="[(ok bool/T)]")
+    .replace(old="[v]", new="[(v i32/T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for (line, ty) in [(5, "i32/T"), (6, "bool/T"), (7, "i32/T")] {
+      let types = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, 6, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> " + ty + " i32/T)"])
+      assert_eq(got, expected)
+    }
+  }
+}
+
+///|
 test "indexed local callbacks keep earlier evidence and conflict locations" {
   let source =
     #|(fn answer [] i32/T

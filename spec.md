@@ -212,9 +212,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Local callback checking](bench/README.md#many-callbacks-in-one-binding-chain) indexes first uses when several lambdas in a binding chain need inference. At 128 callbacks the median warm check fell from 159 to 13 ms in a paired run. Earlier uses, shadowing and aliases still follow lexical scope.
 
+[Named functions with fixed signatures](bench/README.md#fixed-signatures-on-named-functions) also use the callback index. Label order and omitted defaults follow ordinary call checking. A paired run with 128 callbacks measured 55.5 ms before and 7.3 ms after this change.
+
 ## Next small milestone
 
-Measure the same binding chain with a top-level function receiving each callback. If repeated scans dominate, share the work for fixed signatures. Preserve shadowing, argument order and source locations. Include labeled arguments, a changed imported receiver and generic calls that must still infer from their own arguments. Compare warm timings, type queries, diagnostics and command output against the local receiver workload.
+Measure independent callbacks passed to a generic receiver in one binding chain. Start with `(fn (through A B) [(f (-> A B)) (x A)] B (f x))` and literal arguments. If repeated scans dominate, index calls whose inputs can be determined independently. Keep substitutions local to each call and leave open results to the lambda body. Compare type queries, errors, generated code and paired timings, including alternating input types and reordered labels.
 
 ## Design goals
 
