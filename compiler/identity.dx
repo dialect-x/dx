@@ -49,8 +49,8 @@
               (do (if nested (vector/push out 254) ()) valid)))))
       ({head (Builtin) name "array/T" args (:array item)}
         (do (vector/push out 33) (encode out entry (signature/underlying item) true)))
-      ({head (Builtin) name "->"}
-        (do (vector/push out 36)
+      ({head (Builtin) name (:or "->" "FnRef")}
+        (do (vector/push out (if (text/= (get type name) "FnRef") 37 36))
           (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
             (do (vector/push out 254) valid))))
       ({head (Builtin) name name}

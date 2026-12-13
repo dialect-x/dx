@@ -267,10 +267,14 @@ Include a phantom type argument, a tag-only enum and an identity longer than 32 
 Check the marker encoding against `src/heap_groups.mbt` and `src/generic_enums.mbt`.
 Use the defining namespace for the marker even when the caller imports it under an alias.
 
-For callbacks, exchange closures between the bootstrap and generated modules in both directions.
+For callbacks, exchange closures and native references between the bootstrap and generated modules in both directions.
+Use `node tests/signatures.mjs --exports` to check the native boundary.
+Call a private identity function through a returned reference with a raw boolean argument of 7 and expect 1.
+A predicate that only tests for zero would hide a missing normalization step.
 Reject a callback with the same Wasm field types but a different boolean or unit position.
 Bind one captured variable two lambdas out and check another capture through mutation of a shared object.
-For an indirect call, evaluate the callee once before the arguments and reload its code field last.
+For an indirect call, evaluate the callee once before the arguments and load its code reference last.
+Only a closure needs a field lookup and an implicit environment argument.
 
 For recursive layouts, reserve all member indices before writing fields and keep the nominal markers after all members.
 Sort by UTF-16 length and then by code unit to match the bootstrap.

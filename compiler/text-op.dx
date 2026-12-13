@@ -118,21 +118,29 @@
       (new binary/Function (array/literal binary/Value text) text
         (array/literal binary/Value int int int) (array/of-vector out)))))
 
+; Test the full quotient before branching because a wide quotient can have zero low bits.
+(fn/private divide-ten [(out (vector/T i32/T)) (wide bool/T) (slot i32/T)] unit/T
+  (do (append out (array/literal i32/T 32 slot (if wide 66 65) 10 (if wide 127 109) 34 slot))
+    (if wide (append out (array/literal i32/T 80 69)) ())
+    (append out (array/literal i32/T 13 0 11))))
+
 ;; Use to reserve space for a decimal integer.
 ;; Count the sign and at least one digit with signed division toward zero.
-(fn decimal-length [] binary/Function
-  (let int (variant binary/Value I32)
-    (new binary/Function (array/literal binary/Value int) int (array/literal binary/Value int)
-      (array/literal i32/T
-        32 0 65 0 72 33 1                 ; count = value < 0
-        3 64
-        32 1 65 1 106 33 1                ; count one digit
-        32 0 65 10 109 34 0 13 0 11       ; repeat while the quotient is nonzero
-        32 1))))
+(fn decimal-length [(wide bool/T)] binary/Function
+  (let/* [
+    (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))]
+    (do (append out (array/literal i32/T
+      32 0 (if wide 66 65) 0 (if wide 83 72) 33 1
+      3 64 32 1 65 1 106 33 1))
+      (divide-ten out wide 0)
+      (append out (array/literal i32/T 32 1))
+      (new binary/Function (array/literal binary/Value (if wide (variant _ I64) int)) int
+        (array/literal binary/Value int) (array/of-vector out)))))
 
 ;; Use to fill a measured decimal field.
 ;; Write digits backwards into the packed output and return the field start.
-(fn write-decimal [(heap binary/Heap)] binary/Function
+(fn write-decimal [(heap binary/Heap) (wide bool/T)] binary/Function
   (let/* [
     (type (binary/text-type heap))
     (text (variant binary/Value Ref type))
@@ -142,17 +150,19 @@
       ; Parameters hold the output, exclusive end and signed input.
       ; Keep the dividend nonpositive so the minimum signed integer fits.
       (append out (array/literal i32/T
-        32 2 65 0 72 34 3 69 4 64         ; if the input is nonnegative
-        65 0 32 2 107 33 2 11             ; negate it
+        32 2 (if wide 66 65) 0 (if wide 83 72) 34 3 69 4 64         ; if the input is nonnegative
+        (if wide 66 65) 0 32 2 (if wide 125 107) 33 2 11             ; negate it
         3 64
         32 0 32 1 65 1 107 34 1           ; output, --end
-        65 48 32 2 65 10 111 107))        ; '0' - signed remainder
+        65 48 32 2 (if wide 66 65) 10 (if wide 129 111)))
+      (if wide (vector/push out 167) ())
+      (vector/push out 107)                ; '0' - signed remainder
       (array-op out 14 type)
+      (divide-ten out wide 2)
       (append out (array/literal i32/T
-        32 2 65 10 109 34 2 13 0 11       ; divide by ten and repeat
         32 3 4 64                          ; if negative
         32 0 32 1 65 1 107 34 1 65 45))   ; output, --end, '-'
       (array-op out 14 type)
       (append out (array/literal i32/T 11 32 1))
-      (new binary/Function (array/literal binary/Value text int int) int
+      (new binary/Function (array/literal binary/Value text int (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))

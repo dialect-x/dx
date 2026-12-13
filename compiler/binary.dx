@@ -196,7 +196,7 @@
 
 ;; Use to describe a member of a recursive group.
 ;; Describe an array, a record, a callback or an enum with case payloads.
-(enum Shape (Closure (array/T Value)) (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
+(enum Shape (Native (array/T Value)) (Closure (array/T Value)) (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
 
 ;; Use to retain the nominal identity of a grouped type.
 ;; Associate its layout with the marker to write after all member bodies.
@@ -263,8 +263,8 @@
 
 ;; Use to emit a function reference for a callback.
 ;; Declare the function and assign its recursive code signature.
-(fn callback [(heap Heap) (index i32/T) (base i32/T)] unit/T
-  (map/put (get heap callbacks) index (- base 1)))
+(fn declare-function [(heap Heap) (index i32/T) (signature i32/T)] unit/T
+  (map/put (get heap callbacks) index signature))
 
 ; A recursion group occupies one section entry and one heap index per subtype.
 ; Every member in a marked mixed group gets a delimiter, including unnamed arrays.
@@ -282,13 +282,21 @@
           ((Closure _) 1)
           ((Cases cases) (if (has-payload cases) (array/length cases) (if (> size 0) 1 0)))
           (_ 0)))
-        (width (match (get item shape) ((Closure _) 128) (_ 32)))]
+        (width (match (get item shape) ((:or (Closure _) (Native _)) 128) (_ 32)))]
         (+ total (+ (+ 1 extra) (+ (if mixed 1 0) (i32// (+ size (- width 1)) width))))))))
     (start (next-index heap))]
     (do (array/for-each members (lambda [item]
       (let out ((vector/create i32/T))
         (do (if (= start (next-index heap)) (do (vector/push out 78) (unsigned out count)) ())
           (match (get item shape)
+            ((Native parts)
+              (let count (- (array/length parts) 1)
+                (do (vector/push out 96)
+                  (unsigned out count)
+                  (iter/for-each (iter/range 0 count) (lambda [i] (value out (array/get parts i))))
+                  (unsigned out 1)
+                  (value out (array/get parts count))
+                  (vector/push entries (array/of-vector out)))))
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
             ((Record fields) (do (write-struct out fields) (vector/push entries (array/of-vector out))))
@@ -296,7 +304,7 @@
       (if marked
         (array/for-each members (lambda [item]
           (do (if mixed (vector/push entries (array/literal i32/T 96 0 0)) ())
-            (write-marker heap (get item marker) 0 (match (get item shape) ((Closure _) true) (_ false)))))) ())
+            (write-marker heap (get item marker) 0 (match (get item shape) ((:or (Closure _) (Native _)) true) (_ false)))))) ())
       (set heap grouped (+ (get heap grouped) (- count 1))))))
 
 ;; Use to encode a record reference.

@@ -303,6 +303,8 @@ function checkFormatting(min, max, pack, read) {
   for (let power = 10; power <= 1e9; power *= 10) {
     for (const n of [power - 1, power, power + 1]) values.push(n, -n)
   }
+  compare('(fn f [(n i64/T)] text/T (text/format n "/" -1 "/" n))',
+    [-(1n << 63n), -42949672960n, -1n, 0n, 1n, 42949672960n, (1n << 63n) - 1n].map(n => [n]))
   const numbers = compare('(fn f [(n i32/T)] text/T (text/format n))', values.map(n => [n]))
   const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
@@ -1190,6 +1192,42 @@ function checkWasi() {
   assert.deepEqual(result.stdout, Buffer.concat([data, Buffer.from('0\n')]))
 }
 
+function checkNativeReferences() {
+  const source = `
+(fn step [(x i32/T)] i32/T (+ x 1))
+(fn/private identity [(x bool/T)] bool/T x)
+(fn number [] (FnRef i32/T i32/T) (let step 0 (ref/func step)))
+(fn flag [] (FnRef bool/T bool/T) (ref/func identity))
+(fn run [(g (FnRef i32/T i32/T))] i32/T (apply g 41))
+(fn test-flag [(g (FnRef bool/T bool/T))] bool/T (apply g true))`
+  const name = ['step', 'number', 'flag', 'run', 'test-flag']
+  const bytes = query(source, 0, {kind: 'emit', name})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const expected = assemble(compiler.compile(source, '{}'))
+  for (const [producer, consumer] of [[actual, expected], [expected, actual]]) {
+    assert.equal(producer.flag()(7), 1)
+    assert.equal(consumer.run(producer.number()), 42)
+    assert.equal(consumer['test-flag'](producer.flag()), 1)
+    assert.throws(() => consumer.run(producer.flag()), TypeError)
+  }
+  compareEmission(`
+(struct Box [(read (FnRef Box bool/T)) (value bool/T)])
+(fn/private read [(box Box)] bool/T (get box value))
+(fn f [(b bool/T)] bool/T
+  (let box (new Box (ref/func read) b)
+    (! (apply (get box read) box))))`, [[0], [1]])
+  const host = `
+(import/fn next "host" "next" [i32/T] i32/T)
+(fn f [] i32/T (apply (ref/func next) 41))`
+  const module = new WebAssembly.Module(query(host, 0, {kind: 'emit'}))
+  assert.equal(new WebAssembly.Instance(module, {host: {next: x => x + 1}}).exports.f(), 42)
+  writeFileSync(entry, '(import std/argument) (fn f [] argument/Spec (argument/integer "count"))')
+  const spec = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  assert.ok(new WebAssembly.Instance(new WebAssembly.Module(spec)).exports.f())
+  const wrong = '(fn step [] i32/T 1) (fn f [] (-> i32/T) (ref/func step))'
+  assert.match(query(wrong, 1, {kind: 'emit'}), /FnRef/)
+}
+
 function checkExports() {
   const source = `
 (fn/private step [(x i32/T)] i32/T (+ x 1))
@@ -1285,6 +1323,7 @@ function checkEmission() {
   const min = -2147483648
   const max = 2147483647
   const {pack, read} = textAdapter()
+  checkNativeReferences()
   checkExports()
   checkBindings()
   checkHostImports()
@@ -1353,7 +1392,7 @@ function checkEmission() {
   compareEmission(`(fn f [(x i32/T)] i32/T (let/* [${locals}] (+ x127 x0)))`, [[-42], [max]])
   // Resolve the same spelling in two namespaces and lower the imported body.
   writeFileSync(join(dir, 'math.dx'), '(fn step [(x i32/T)] i32/T (- x 7))', {flag: 'wx'})
-  writeFileSync(entry, '(import math) (fn step [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (math/step (step 48)))')
+  writeFileSync(entry, '(import math) (fn step [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (apply (ref/func math/step) (step 48)))')
   const imported = query('', 0, {root: dir, file: 'main.dx', kind: 'emit'})
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(imported)).exports.f(), 42)
   // Specialize one helper at two scalar types and reuse its i32 instance.

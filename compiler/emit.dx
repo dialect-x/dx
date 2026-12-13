@@ -15,6 +15,7 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/bool)
 (import std/iter)
 (import std/map)
 (import std/option)
@@ -27,7 +28,7 @@
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (hash bool/T)])
-(enum/private Work (User Instance) (Derived Derivation) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
+(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
@@ -144,7 +145,7 @@
 
 ; Assign an index on discovery, before lowering the callee.
 ; A recursive edge reuses its existing index even when its body is still in progress.
-(fn/private same-work [(left Work) (right Work)] bool/T
+(fn/private can-reuse [(left Work) (right Work)] bool/T
   (match left
     ((Derived item)
       (match right
@@ -154,14 +155,20 @@
         (_ false)))
     ((Callback _) false)
     ((Validate) (match right ((Validate) true) (_ false)))
-    ((DecimalLength) (match right ((DecimalLength) true) (_ false)))
-    ((WriteDecimal) (match right ((WriteDecimal) true) (_ false)))
+    ((DecimalLength wide) (match right ((DecimalLength other) (bool/= wide other)) (_ false)))
+    ((WriteDecimal wide) (match right ((WriteDecimal other) (bool/= wide other)) (_ false)))
     ((FromUnits) (match right ((FromUnits) true) (_ false)))
     ((Slice) (match right ((Slice) true) (_ false)))
     ((Equal) (match right ((Equal) true) (_ false)))
+    ; A direct call may reuse a normalized entry even if the caller already normalized its arguments.
+    ; A native reference must never reuse an internal body that trusts raw host values.
+    ((Entry item)
+      (match right
+        ((Entry known) (ref/same (get item target) (get known target)))
+        (_ false)))
     ((User item)
       (match right
-        ((User known)
+        ((:or (User known) (Entry known))
           (and (ref/same (get item target) (get known target))
             (signature/same-types (get item types) (get known types))))
         (_ false)))))
@@ -169,7 +176,7 @@
 (fn/private enqueue [(queue (vector/T Work)) (item Work) (i i32/T)] i32/T
   (match (vector/maybe-get queue i)
     ((None) (do (vector/push queue item) i))
-    ((Some known) (if (same-work item known) i (enqueue queue item (+ i 1))))))
+    ((Some known) (if (can-reuse item known) i (enqueue queue item (+ i 1))))))
 
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
   (let out (get state out)
@@ -511,18 +518,19 @@
             ((:or "array/fill" "byte-array/fill") (do (gc out 16 index) (constant out 0)))
             (_ (do (gc out 17 index) (binary/unsigned out index) (constant out 0)))))))))
 
-(struct/private Fragment [(slot i32/T) (decimal bool/T)])
+(struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
 
 (fn/private fragment [(state State) (arg body/Expr) (type i32/T)] (result/T Fragment signature/Error)
   (let out (get state out)
     (do (try/result (expression state arg false))
       (match (concrete state (get arg type))
-        ({name "i32/T"} (variant _ Ok (new Fragment (save state (variant _ I32)) true)))
-        ({name "text/T"} (variant _ Ok (new Fragment (save state (variant _ Ref type)) false)))
+        ({name "i32/T"} (variant _ Ok (new Fragment (save state (variant _ I32)) (variant _ Some false))))
+        ({name "i64/T"} (variant _ Ok (new Fragment (save state (variant _ I64)) (variant _ Some true))))
+        ({name "text/T"} (variant _ Ok (new Fragment (save state (variant _ Ref type)) (variant _ None))))
         ({name "unit/T"}
           (do (vector/push out 26)
             (literal state "()")
-            (variant _ Ok (new Fragment (save state (variant _ Ref type)) false))))
+            (variant _ Ok (new Fragment (save state (variant _ Ref type)) (variant _ None)))))
         ({name "bool/T"}
           (do (vector/push out 4)
             (binary/value out (variant _ Ref type))
@@ -530,7 +538,7 @@
             (vector/push out 5)
             (literal state "false")
             (vector/push out 11)
-            (variant _ Ok (new Fragment (save state (variant _ Ref type)) false))))
+            (variant _ Ok (new Fragment (save state (variant _ Ref type)) (variant _ None)))))
         (_ (raise (signature/problem (get state source) (get arg form) "unsupported format argument")))))))
 
 (fn/private measure [(state State) (parts (array/T Fragment))] i32/T
@@ -541,8 +549,9 @@
     (do (array/for-each parts (lambda [part]
       (do (load out cursor)
         (load out (get part slot))
-        (if (get part decimal) (call state (variant _ DecimalLength) false)
-          (do (vector/push out 251) (vector/push out 15)))
+        (match (get part decimal)
+          ((Some wide) (call state (variant _ DecimalLength wide) false))
+          ((None) (do (vector/push out 251) (vector/push out 15))))
         (vector/push out 106)
         (vector/push out 34)
         (binary/unsigned out cursor)
@@ -566,22 +575,24 @@
       (do (load out target)
         (load out cursor)
         (load out slot)
-        (if (get part decimal)
-          (do (call state (variant _ WriteDecimal) false)
-            (vector/push out 33)
-            (binary/unsigned out cursor))
-          (do (vector/push out 251)
-            (vector/push out 15)
-            (vector/push out 107)
-            (vector/push out 34)
-            (binary/unsigned out cursor)
-            (load out slot)
-            (constant out 0)
-            (load out slot)
-            (vector/push out 251)
-            (vector/push out 15)
-            (gc out 17 type)
-            (binary/unsigned out type)))
+        (match (get part decimal)
+          ((Some wide)
+            (do (call state (variant _ WriteDecimal wide) false)
+              (vector/push out 33)
+              (binary/unsigned out cursor)))
+          ((None)
+            (do (vector/push out 251)
+              (vector/push out 15)
+              (vector/push out 107)
+              (vector/push out 34)
+              (binary/unsigned out cursor)
+              (load out slot)
+              (constant out 0)
+              (load out slot)
+              (vector/push out 251)
+              (vector/push out 15)
+              (gc out 17 type)
+              (binary/unsigned out type))))
         (fill-text state type target cursor parts (- remaining 1))))))
 
 (fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T unit/T signature/Error)
@@ -591,7 +602,7 @@
     (parts (try/result (array/try-map args (lambda [arg] (fragment state arg type)))))]
     (match parts
       ((:array) (variant _ Ok (literal state "")))
-      ((:array {slot index decimal false}) (variant _ Ok (load out index)))
+      ((:array {slot index decimal (None)}) (variant _ Ok (load out index)))
       (_ (let/* [
         (cursor (measure state parts))
         (_ (load out cursor))
@@ -736,7 +747,7 @@
       (vector/push out 11)
       (variant _ Ok (payload state input (- 1 failure) slot)))))
 
-(fn/private closure-base [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+(fn/private callback-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (match (try/result (layout state type))
     ((Ref base) (variant _ Ok base))
     (_ (raise (signature/problem (get state source) (get type token) "expected a callback")))))
@@ -747,7 +758,7 @@
   (let/* [
     (plan (get state plan))
     (heap (get plan heap))
-    (base (try/result (closure-base state (get expr type))))
+    (base (try/result (callback-index state (get expr type))))
     (parts (get (concrete state (get expr type)) args))
     (count (array/length parts))
     (params (try/result (array/try-init count (lambda [(i i32/T)] (result/T binary/Value signature/Error)
@@ -778,7 +789,7 @@
       (vector/fold (get inner out) () (lambda [_ b] (vector/push code b)))
       (vector/push (get plan queue) (variant _ Callback
         (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))))
-      (binary/callback heap index base)
+      (binary/declare-function heap index (- base 1))
       (vector/push out 210) (binary/function-index out index)
       (array/for-each captures (lambda [item] (read-slot state (get item outer))))
       (variant _ Ok (gc out 0 env)))))
@@ -791,17 +802,18 @@
   (let/* [
     (out (get state out))
     (type (concrete state (get callee type)))
-    (base (try/result (closure-base state type)))
+    (native (text/= (get (signature/underlying type) name) "FnRef"))
+    (base (try/result (callback-index state type)))
     (_ (try/result (expression state callee false)))
     (local (save state (variant _ Ref base)))]
-    (do (load out local)
+    (do (if native () (load out local))
       (match payload
         ((Some index) (load out index))
         ((None) (try/result (arguments state (get type args) args))))
       (load out local)
-      (gc out 2 base) (binary/unsigned out 0)
+      (if native () (do (gc out 2 base) (binary/unsigned out 0)))
       (vector/push out (if tail 21 20))
-      (variant _ Ok (binary/unsigned out (- base 1))))))
+      (variant _ Ok (binary/unsigned out (if native base (- base 1)))))))
 
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
@@ -905,6 +917,21 @@
         (let work (try/result (instance state (get expr form) target types))
           (do (try/result (arguments state (get signature args) args))
             (variant _ Ok (call state work tail)))))
+      ((Native target)
+        (let/* [
+          (plan (get state plan))
+          (base (try/result (callback-index state (get expr type))))
+          (parts (get (get expr type) args))
+          (boundary (iter/any (iter/range 0 (- (array/length parts) 1)) (lambda [i]
+            (match (signature/underlying (array/get parts i))
+              ({name (:or "bool/T" "unit/T")} true)
+              (_ false)))))
+          (item (new Instance target (array/literal signature/Type) (variant _ Some (get state origin))))
+          (work (if boundary (variant Work Entry item) (variant Work User item)))
+          (index (enqueue (get plan queue) work 0))]
+          (do (binary/declare-function (get plan heap) index base)
+            (vector/push out 210)
+            (variant _ Ok (binary/function-index out index)))))
       ((Call callee args) (invoke state callee args tail))
       ((:or (Function _ _) (Lambda _ _)) (closure state expr))
       ((Default)
@@ -1099,7 +1126,7 @@
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
       (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (array/of-vector out))))))
 
-(fn/private reachable [(plan Plan) (exports i32/T)
+(fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
     ((None) (variant _ Ok (array/of-vector out)))
@@ -1107,15 +1134,16 @@
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
         ((Callback code) code)
-        ((User target) (try/result (lower plan target (< (vector/length out) exports))))
+        ((Entry target) (try/result (lower plan target true)))
+        ((User target) (try/result (lower plan target false)))
         ((Equal) (text-op/equal (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
-        ((DecimalLength) (text-op/decimal-length))
-        ((WriteDecimal) (text-op/write-decimal (get plan heap)))
+        ((DecimalLength wide) (text-op/decimal-length wide))
+        ((WriteDecimal wide) (text-op/write-decimal (get plan heap) wide))
         ((FromUnits) (text-op/from-code-units (get plan heap)))
         ((Slice) (text-op/slice (get plan heap))))
         (do (vector/push out body)
-          (reachable plan exports out))))))
+          (reachable plan out))))))
 
 ;; Use to compile checked entries together.
 ;; Share reachable functions and literals across the selected exports.
@@ -1128,7 +1156,7 @@
       (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))]
     (do
       (array/for-each targets (lambda [target]
-        (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))))))
-      (let functions (try/result (reachable plan (array/length targets) (vector/create)))
+        (vector/push (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))))))
+      (let functions (try/result (reachable plan (vector/create)))
         (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan literals))
           (memory/layouts (get plan memories))))))))

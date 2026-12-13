@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile native typed function references in the dX backend.
-Start with `FnRef`, `ref/func` and `apply` on monomorphic functions and validate calls through imported and local functions.
-Preserve the distinction between native references and closures with captured environments.
-Test references in recursive GC layouts with the conversion callbacks in [std/argument.dx](std/argument.dx).
+Compile `variant/fn` in the dX backend.
+Start with the single-payload constructor passed to `scoped-file` by [read-file-text](std/cli.dx).
+Reuse the ordinary closure representation and check the payload and result against the selected enum case.
+Test a generic enum and reject a missing case or a mismatched callback type.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit main` to find the next gap in compiling the compiler command itself.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1202,7 +1202,13 @@ An inline error mapper has its own return boundary and can capture locals.
 Named mapper functions are direct calls.
 Other mapper values use an indirect call on the failure path.
 
-Lambdas and named function values share a callback representation.
+The dX backend supports single-result `FnRef` signatures and `ref/func` for monomorphic named functions.
+The name resolves to a function declaration even when a local binding has the same spelling.
+A native reference needs only the code signature and takes no environment argument.
+The backend can compile the integer option in [std/argument.dx](std/argument.dx) with its native conversion callback.
+Generic native references and native result vectors still require the bootstrap compiler.
+
+Lambdas and ordinary named function values share a closure representation.
 A recursion group pairs the code signature with an open struct containing the function reference.
 Captured values occupy immutable fields of a subtype and nested lambdas forward outer bindings by binder identity.
 The code receives the closure before its explicit arguments.
@@ -1231,7 +1237,7 @@ The comparison suite reads both fields of the [reader’s](compiler/reader.dx) p
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).
 Slices validate the selected UTF-16 range.
-The backend lowers `text/format` for text, signed 32-bit integers, booleans and unit.
+The backend lowers `text/format` for text, signed 32-bit and 64-bit integers, booleans and unit.
 It evaluates arguments in order, measures the output and fills one packed array from the end.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
 Equal literals share one global initialized at startup from passive little-endian data.

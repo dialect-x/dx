@@ -28,7 +28,7 @@
 ;; Use to dispatch on expression behavior.
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
-  (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
+  (Native symbol/Definition) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (Memory symbol/Definition text/T (array/T Expr))
   (Method symbol/Definition text/T (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
@@ -229,8 +229,9 @@
 (fn/private unbound [(scope Scope) (token reader/Form) (name text/T)] signature/Error
   (error scope token (text/format "unbound name '" name "'")))
 
-(fn/private target [(scope Scope) (token reader/Form) (name text/T)] (result/T Target signature/Error)
-  (match (local scope name)
+(fn/private target [(scope Scope) (token reader/Form) (name text/T)
+  (declared-only bool/T :default false)] (result/T Target signature/Error)
+  (match (if declared-only (variant (option/T Local) None) (local scope name))
     ((Some entry) (variant _ Ok (variant _ Bound (new Expr token (get entry type) (variant Op Local (get entry token))))))
     ((None)
       (match (symbol/lookup (get scope index) (get scope owner) (variant _ Function) name)
@@ -551,7 +552,7 @@
   (name text/T) (start i32/T) (target Expr)] (result/T Expr signature/Error)
   (let type (signature/underlying (get target type))
     (match type
-      ({head (Builtin) name "->" args types}
+      ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
           (count (- (array/length types) 1))
           (args (try/result (arguments scope items start name count (lambda [i] (array/get types i)))))]
@@ -1058,6 +1059,18 @@
           ((:array _ base (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
             (copy-record scope form base group entries))
           (_ (raise (error scope form "expected a record and named fields")))))
+      ("ref/func"
+        (match items
+          ((:array _ (:as {value (Symbol id)} token))
+            (match (try/result (target scope token id :declared-only true))
+              ((Declared sig)
+                (if (= (array/length (get sig variables)) 0)
+                  (variant _ Ok (new Expr form
+                    (new signature/Type (get scope source) form "FnRef" (variant _ Builtin) (arrow sig))
+                    (variant Op Native (get sig definition))))
+                  (raise (error scope token "generic native references are unsupported"))))
+              (_ (raise (unbound scope token id)))))
+          (_ (raise (error scope form "expected a function name")))))
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)
