@@ -20,7 +20,7 @@ test "binary emission preserves WAT fallback and check-only behavior" {
   for
     source in [
       "(fn x [] i32/T (let label \"abc\" 42))", "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b (i32/* 2 (if/likely true (x b) 1))))",
-      "(fn x [] i32/T 42) (fn y [] i32/T (if/unlikely true (x) 1))", "(fn x [] bool/T true)",
+      "(fn x [] i32/T 42) (fn y [] i32/T (if/unlikely true (x) 1))", "(fn x [(flag bool/T)] bool/T flag)",
       "(module/name \"example\") (fn x [] i32/T 42)",
     ] {
     let expected = @dx.compile_source_with_loader(source, _ => "")
@@ -128,5 +128,19 @@ test "binary emission groups local declarations and numbers slots after paramete
   assert_eq(
     outputs[0],
     b"\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x05\x01\x01f\x00\x00\x0a\x13\x01\x11\x01\x02\x7f\x02\x7f\x20\x00\x21\x01\x20\x01\x21\x02\x20\x02\x0b\x0b",
+  )
+}
+
+///|
+test "binary emission preserves the named unit callback group" {
+  let outputs = []
+  let text = @dx.compile_source_with_loader("(fn f [] unit/T ())", _ => "", prefer_binary=bytes => {
+    outputs.push(bytes)
+  })
+  assert_eq(text, "")
+  assert_eq(outputs.length(), 1)
+  assert_eq(
+    outputs[0],
+    b"\x00asm\x01\x00\x00\x00\x01\x0b\x01\x4e\x02\x60\x00\x01\x7f\x60\x01\x7d\x00\x03\x02\x01\x00\x07\x05\x01\x01f\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b\x00\x11\x04name\x04\x0a\x01\x00\x07native0",
   )
 }

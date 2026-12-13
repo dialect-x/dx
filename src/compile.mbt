@@ -4404,7 +4404,9 @@ fn compile_with_sources(
     return ""
   }
   if binary && prefer_binary is Some(report) {
-    if encode_scalar_module(registry, deferred, explicit_exports, exports)
+    if encode_scalar_module(
+        registry, records, deferred, explicit_exports, exports,
+      )
       is Some(bytes) {
       report(bytes)
       return ""
@@ -4622,26 +4624,8 @@ fn compile_with_sources(
       (decl.result == UnitType || imports[index].results is Some(_)) {
       continue
     }
-    if !decl.bindings.is_empty() {
-      continue
-    }
-    let marked = needs_callback_marker(decl.result) ||
-      decl.params.any(p => needs_callback_marker(p.1))
-    // A callback can belong to a recursive group with its parameters or
-    // result. An inline function signature would create a singleton type
-    // instead. Reuse the group's explicit type for direct exports and imports.
-    if marked ||
-      (
-        !records.native_signatures.is_empty() &&
-        (!decl.result.is_scalar() || decl.params.any(p => !p.1.is_scalar()))
-      ) {
-      let parts = decl.params.map(p => p.1)
-      parts.push(decl.result)
-      if marked {
-        registry.native_target_types[index] = records.native_index(parts)
-      } else if records.native_indices.get(parts) is Some(sig) {
-        registry.native_target_types[index] = sig
-      }
+    if decl.callback_type(records) is Some(sig) {
+      registry.native_target_types[index] = sig
     }
   }
   let header = StringBuilder()

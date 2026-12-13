@@ -12,16 +12,16 @@ fn scalar_module_candidate(
 }
 
 ///|
-/// Local booleans have the same Wasm storage as integers. Keep public
-/// signatures restricted to i32 until host adapters are supported.
+/// Boolean and unit parameters need host adapters. Results and locals
+/// use the ordinary i32 storage representation.
 fn scalar_body_candidate(
   decl : Function,
   body : CheckedExpr,
   locals : Array[ValueType],
 ) -> Bool {
-  decl.result == I32 &&
+  decl.result is (I32 | BoolType | UnitType) &&
   decl.params.all(param => param.1 == I32) &&
-  locals.all(ty => ty is (I32 | BoolType)) &&
+  locals.all(ty => ty is (I32 | BoolType | UnitType)) &&
   body.op
   is (I32Const(_)
   | LocalGet(_)
@@ -67,7 +67,7 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
         out.write_leb128(index.reinterpret_as_uint())
       }
       Visit(expr, tail~) => {
-        guard expr.ty is (I32 | BoolType) else { return false }
+        guard expr.ty is (I32 | BoolType | UnitType) else { return false }
         match (expr.op, expr.operands) {
           (I32Const(value), []) => {
             out.write_byte(0x41)
@@ -165,36 +165,111 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
 }
 
 ///|
+fn scalar_signature(out : @buffer.Buffer, arity : Int32) -> Unit {
+  out.write_byte(0x60)
+  out.write_leb128(arity.reinterpret_as_uint())
+  for i = 0; i < arity; i = i + 1 {
+    out.write_byte(0x7f)
+  }
+  out.write_bytesview(b"\x01\x7f")
+}
+
+///|
+/// Named recursive groups precede inline function types. A group counts
+/// once in the type section but each marker consumes its own type index.
+/// Return the type name map for the trailing custom section.
+fn scalar_types(
+  out : @buffer.Buffer,
+  records : TypeEnv,
+  declarations : Array[Function],
+) -> @buffer.Buffer {
+  let native = declarations.map(decl => decl.callback_type(records))
+  let groups = @buffer.Buffer()
+  let names = @buffer.Buffer()
+  let indices = []
+  let mut next = 0
+  names.write_leb128(records.native_signatures.length().reinterpret_as_uint())
+  for id, parts in records.native_signatures {
+    indices.push(next)
+    let name = @utf8.encode("native\{id}")
+    names.write_leb128(next.reinterpret_as_uint())
+    names.write_leb128(name.length().reinterpret_as_uint())
+    names.write_bytesview(name)
+    let markers = callback_markers(parts)
+    groups.write_byte(0x4e)
+    groups.write_leb128((1 + markers.length()).reinterpret_as_uint())
+    scalar_signature(groups, parts.length() - 1)
+    for marker in markers {
+      groups.write_byte(0x60)
+      groups.write_leb128(marker.length().reinterpret_as_uint())
+      for ty in marker {
+        groups.write_byte(
+          match ty {
+            I64 => 0x7e
+            F32 => 0x7d
+            _ => 0x7f
+          },
+        )
+      }
+      groups.write_byte(0)
+    }
+    next += 1 + markers.length()
+  }
+  let functions = @buffer.Buffer()
+  functions.write_leb128(declarations.length().reinterpret_as_uint())
+  let inline_types : Map[Int32, Int32] = Map([])
+  for i, decl in declarations {
+    let arity = decl.params.length()
+    let index = match native[i] {
+      Some(id) => indices[id]
+      None =>
+        match inline_types.get(arity) {
+          Some(index) => index
+          None => {
+            let index = next + inline_types.length()
+            inline_types[arity] = index
+            scalar_signature(groups, arity)
+            index
+          }
+        }
+    }
+    functions.write_leb128(index.reinterpret_as_uint())
+  }
+  let types = @buffer.Buffer()
+  types.write_leb128(
+    (indices.length() + inline_types.length()).reinterpret_as_uint(),
+  )
+  types.write_bytesview(groups.to_bytes())
+  binary_section(out, 1, types)
+  binary_section(out, 3, functions)
+  names
+}
+
+///|
 fn encode_scalar_module(
   registry : FunctionRegistry,
+  records : TypeEnv,
   bodies : Array[(CheckedExpr, Array[ValueType])],
   explicit : Bool,
   exports : Array[(String, ExportTarget)],
 ) -> Bytes? raise CompileError {
   let out = @buffer.Buffer()
   out.write_bytesview(b"\x00asm\x01\x00\x00\x00")
-  // Every parameter and result is i32, so arity determines the signature.
-  // Assign type indices in first-use order, independently of function indices.
-  let signatures : Map[Int32, Int32] = Map([])
-  let arities = []
-  let functions = @buffer.Buffer()
+  // Only the callback groups introduced by scalar results are supported.
+  if records.uses_text ||
+    records.uses_bytes ||
+    !records.types.is_empty() ||
+    !records.enums.is_empty() ||
+    !records.signatures.is_empty() ||
+    !records.native_signatures.is_empty() ||
+    !records.array_elements.is_empty() {
+    return None
+  }
   let code = @buffer.Buffer()
   let labels = []
-  functions.write_leb128(bodies.length().reinterpret_as_uint())
   code.write_leb128(bodies.length().reinterpret_as_uint())
   let body = @buffer.Buffer()
   for index, checked in bodies {
-    let arity = registry.functions[index].params.length()
-    let signature = match signatures.get(arity) {
-      Some(id) => id
-      None => {
-        let id = arities.length()
-        signatures[arity] = id
-        arities.push(arity)
-        id
-      }
-    }
-    functions.write_leb128(signature.reinterpret_as_uint())
     if registry.implicit_export(index, 0, explicit) {
       labels.push((registry.functions[index].name, index))
     }
@@ -213,22 +288,12 @@ fn encode_scalar_module(
     code.write_leb128(body.length().reinterpret_as_uint())
     code.write_bytesview(body.to_bytes())
   }
-  let types = @buffer.Buffer()
-  types.write_leb128(arities.length().reinterpret_as_uint())
-  for arity in arities {
-    types.write_byte(0x60)
-    types.write_leb128(arity.reinterpret_as_uint())
-    for i = 0; i < arity; i = i + 1 {
-      types.write_byte(0x7f)
-    }
-    types.write_bytesview(b"\x01\x7f")
-  }
-  binary_section(out, 1, types)
-  binary_section(out, 3, functions)
   for (label, target) in exports {
     guard target is FunctionIndex(index) else { return None }
     labels.push((label, index))
   }
+  // Register types only after all fallback checks have succeeded.
+  let names = scalar_types(out, records, registry.functions)
   if !labels.is_empty() {
     let section = @buffer.Buffer()
     section.write_leb128(labels.length().reinterpret_as_uint())
@@ -243,5 +308,11 @@ fn encode_scalar_module(
     binary_section(out, 7, section)
   }
   binary_section(out, 10, code)
+  if !records.native_signatures.is_empty() {
+    let section = @buffer.Buffer()
+    section.write_bytesview(b"\x04name")
+    binary_section(section, 4, names)
+    binary_section(out, 0, section)
+  }
   Some(out.to_bytes())
 }

@@ -119,6 +119,43 @@ export function checkBinaryEmission(compile) {
     '(v' + i + ' (+ ' + (i ? 'v' + (i - 1) : 'n') + ' 1))')
   check('(fn many [(n i32/T)] i32/T (let/* [' + bindings.join(' ') + '] v128))', {many: 131}, [2])
 
+  check('(fn main [] unit/T ())', {main: 0})
+  const results = check([
+    '(fn integer [(n i32/T)] i32/T (i32// 24 n))',
+    '(fn positive [(n i32/T)] bool/T (> n 0))',
+    '(fn discard [(n i32/T)] unit/T (let _ (integer n) ()))',
+    '(fn again [(n i32/T)] unit/T (discard n))',
+    '(fn main [] unit/T (if (positive 1) (again 4) (discard 0)))',
+    '(export "alias" discard)',
+  ].join('\n'), {integer: 6, positive: 1, discard: 0, again: 0, main: 0, alias: 0}, [4])
+  assert.equal(results.positive(-1), 0)
+  assert.equal(results.alias, results.discard)
+  assert.throws(() => results.again(0), WebAssembly.RuntimeError)
+
+  // The result is the final marker position. At 128 parameters it starts
+  // another marker type and shifts the following native and inline indices.
+  check([
+    '(fn before [' + params.slice(0, 127).join(' ') + '] unit/T ())',
+    '(fn after [' + params.slice(0, 128).join(' ') + '] unit/T ())',
+    '(fn flag [] bool/T true)',
+    '(fn number [] i32/T 7)',
+  ].join('\n'), {before: 0, after: 0, flag: 1, number: 7}, args)
+
+  // Each distinct unit signature adds two types, so the last named
+  // function type has index 128 even though there are only 65 functions.
+  const units = args.slice(0, 65).map((_, i) =>
+    '(fn u' + i + ' [' + params.slice(0, i).join(' ') + '] unit/T ())')
+  check(units.join('\n'), Object.fromEntries(units.map((_, i) => ['u' + i, 0])), args)
+
+  for (const source of [
+    '(fn x [(b bool/T)] unit/T ())',
+    '(fn x [(v unit/T)] i32/T 1)',
+    '(fn main [] unit/T (let _ "text" ()))',
+    '(fn main [] unit/T (if/likely true () ()))',
+  ]) {
+    assert.equal(compiler.compile_fixture(source, '{}'), compiler.compile(source, '{}'))
+  }
+
   const conditional = '(if/likely true (x) 0)'
   for (const expr of ['(let label "abc" 42)', conditional, '(i32/- ' + conditional + ' 1)',
     '(i32/+ 1 (i32/* 2 ' + conditional + '))', '(id ' + conditional + ')']) {

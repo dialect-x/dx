@@ -20,8 +20,10 @@ try {
   }
   const countdown = i => '(fn f' + i + ' [(x i32/T)] i32/T (if (= x 0) ' + i + ' (f' + i + ' (- x 1))))'
   const bindings = i => '(fn f' + i + ' [(n i32/T)] i32/T (let/* [(x (+ n ' + i + ')) (y (- x 3))] (* x y)))'
+  const unit = i => '(fn f' + i + ' [(n i32/T)] unit/T (let _ (i32// ' + i + ' n) ()))'
   const workloads = [
-    [1, constant], [130, constant], [130, mixed], [130, arithmetic], [130, calls], [130, countdown], [130, bindings],
+    [1, constant], [130, constant], [130, mixed], [130, arithmetic], [130, calls],
+    [130, countdown], [130, bindings], [130, unit],
   ]
   for (const [count, generate] of workloads) {
     const source = Array.from({length: count}, (_, i) => generate(i)).join('\n')

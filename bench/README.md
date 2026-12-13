@@ -575,16 +575,17 @@ Run `tests/commands.sh command-reachability` for byte-by-byte checks across star
 
 ## Direct binary emission for fixtures
 
-Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths compile identical source in the same resident session. The benchmark warms each path, checks that direct emission skips the WAT file, alternates timing order and compares every output byte outside the timed interval. The constant workload returns negative integers. The mixed workload alternates constants and identity functions to exercise two shared signatures. Each arithmetic function computes `2 * x - (x + i)` for its own function index `i`. The call chain starts at a constant and alternates tail calls with calls inside an addition. Each countdown function calls itself in the final arm of an integer comparison until its argument reaches zero. Each bindings function computes two dependent locals with `let/*` and returns their product. Compare paths within each row. The session stays warm across workloads.
+Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths compile identical source in the same resident session. The benchmark warms each path, checks that direct emission skips the WAT file, alternates timing order and compares every output byte outside the timed interval. The constant workload returns negative integers. The mixed workload alternates constants and identity functions to exercise two shared signatures. Each arithmetic function computes `2 * x - (x + i)` for its own function index `i`. The call chain starts at a constant and alternates tail calls with calls inside an addition. Each countdown function calls itself in the final arm of an integer comparison until its argument reaches zero. The bindings workload computes two dependent locals with `let/*` and returns their product. The unit workload discards a division and shares one named callback signature. Compare paths within each row. The session stays warm across workloads.
 
 | Functions | Wasm bytes | WAT and assembly | Direct |
 |---|---:|---:|---:|
-| 1 constant | 35 | 2.38 ms | 0.11 ms |
-| 130 constants | 1,678 | 8.79 ms | 3.12 ms |
-| 65 constants and 65 identities | 1,650 | 9.36 ms | 1.88 ms |
-| 130 arithmetic functions | 2,849 | 13.56 ms | 4.31 ms |
-| 130 functions in a call chain | 1,805 | 11.37 ms | 3.22 ms |
-| 130 recursive countdowns | 3,761 | 16.49 ms | 5.48 ms |
-| 130 functions with dependent bindings | 4,539 | 14.34 ms | 3.75 ms |
+| 1 constant | 35 | 5.30 ms | 0.28 ms |
+| 130 constants | 1,678 | 10.23 ms | 4.43 ms |
+| 65 constants and 65 identities | 1,650 | 3.22 ms | 0.65 ms |
+| 130 arithmetic functions | 2,849 | 13.11 ms | 4.38 ms |
+| 130 functions in a call chain | 1,805 | 10.46 ms | 2.89 ms |
+| 130 recursive countdowns | 3,761 | 16.58 ms | 5.61 ms |
+| 130 functions with dependent bindings | 4,539 | 14.60 ms | 3.98 ms |
+| 130 functions returning unit | 2,875 | 11.13 ms | 2.49 ms |
 
 These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. The WAT path includes file I/O and starting the assembler. Direct emission includes the base64 transfer from the compiler to JavaScript. The measurements exclude compiler startup and apply only to resident library fixtures. The CLI still assembles WAT.

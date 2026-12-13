@@ -137,23 +137,58 @@ fn needs_callback_marker(ty : ValueType) -> Bool {
 }
 
 ///|
+/// Reuse a callback's explicit type when an inline signature would lose
+/// the identity of its recursive group.
+fn Function::callback_type(self : Function, records : TypeEnv) -> Int32? {
+  if !self.bindings.is_empty() {
+    return None
+  }
+  let marked = needs_callback_marker(self.result) ||
+    self.params.any(p => needs_callback_marker(p.1))
+  if !marked &&
+    (
+      records.native_signatures.is_empty() ||
+      (self.result.is_scalar() && self.params.all(p => p.1.is_scalar()))
+    ) {
+    return None
+  }
+  let parts = self.params.map(p => p.1)
+  parts.push(self.result)
+  if marked {
+    Some(records.native_index(parts))
+  } else {
+    records.native_indices.get(parts)
+  }
+}
+
+///|
 /// Encode each source position, including the result. Chunk long signatures
 /// so the extra types stay within Wasm parameter limits.
-fn emit_callback_marker(out : StringBuilder, parts : Array[ValueType]) -> Unit {
+fn callback_markers(parts : Array[ValueType]) -> Array[Array[ValueType]] {
+  let chunks = []
   for i, part in parts {
     if i % 128 == 0 {
-      out.write_string(" (type (func (param")
+      chunks.push([])
     }
-    out.write_string(
-      match part {
-        BoolType => " i64"
-        UnitType => " f32"
-        _ => " i32"
-      },
-    )
-    if i % 128 == 127 || i + 1 == parts.length() {
-      out.write_string(")))")
+    let marker = match part {
+      BoolType => I64
+      UnitType => F32
+      _ => I32
     }
+    chunks[i / 128].push(marker)
+  }
+  chunks
+}
+
+///|
+fn emit_callback_marker(out : StringBuilder, parts : Array[ValueType]) -> Unit {
+  for chunk in callback_markers(parts) {
+    out.write_string(" (type (func (param")
+    for marker in chunk {
+      out.write_char(' ')
+      out.write_string(marker.wat())
+    }
+    out.write_string(")))")
   }
 }
 
