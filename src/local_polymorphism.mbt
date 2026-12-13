@@ -94,7 +94,7 @@ fn Scope::local_forwarder(
     self.local_binding(name) is (None | Some(GenericAlias(_, _))) &&
     self.generic_callback(name) is Some(template) &&
     template.params.length() == inputs.length() &&
-    template.defaults.is_empty() else {
+    !template.defaults.any(value => value is Optional(_)) else {
     return None
   }
   let names = Set([])
@@ -103,9 +103,21 @@ fn Scope::local_forwarder(
   }
   // The operands are just local names. Resolve labels to declaration
   // slots here, leaving evaluation of the caller's expressions to finish_call.
-  let (args, _, _) = self.registry.call_operands(template, target, false, args)
+  let (args, positions, _) = self.registry.call_operands(
+    template, target, false, args,
+  )
+  // call_operands fills omitted defaults. Only written operands can stand
+  // for lambda parameters, and the lambda itself always has fixed arity.
+  if positions is Some(slots) && slots.any(slot => slot is None) {
+    return None
+  }
+  let fixed = if template.defaults.is_empty() {
+    template
+  } else {
+    { ..template, defaults: [], }
+  }
   guard args.length() == inputs.length() &&
-    template.forwarded(inputs, args) is Some(visible) else {
+    fixed.forwarded(inputs, args) is Some(visible) else {
     return None
   }
   if self.registry.probe is Some(probe) {

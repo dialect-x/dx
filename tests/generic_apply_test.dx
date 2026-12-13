@@ -197,3 +197,31 @@
 (test "labeled forwarders stop at the first written exit"
   (do (global/set count 0)
     (and (= (leave-forwarder) 42) (= (global/get count) 0))))
+
+(namespace selection
+  (fn (pick A) [(x A) (y A) (first bool/T :default true)] A
+    (if first x y)))
+
+(test "forwarding lambdas pass explicit defaults while an alias still accepts omission"
+  (let/* [(source selection/pick)
+    (pick (lambda [flag a b] (source :first flag :y b :x a)))]
+    (do (global/set count 0)
+      (and (= (pick false (next) (next)) 2)
+        (apply pick true true false)
+        (= (global/get count) 2)
+        (= (source 42 0) 42)))))
+
+(test "positional forwarding lambdas override a default through apply"
+  (let pick (lambda [a b flag] (apply selection/pick a b flag))
+    (and (pick false true false)
+      (= (pick 42 0 true) 42))))
+
+(test "an omitted default inside a lambda still uses the target default"
+  (let pick (lambda [x y unused] (selection/pick :y y :x x))
+    (and (= (pick 42 0 false) 42)
+      (= (pick 7 0 true) 7))))
+
+(test "a direct optional call inside a lambda still wraps its payload"
+  (let box (lambda [x] (wrap x))
+    (and (= (o/value-or (box 42) 0) 42)
+      (= (o/value-or (apply box 7) 0) 7))))

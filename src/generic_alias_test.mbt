@@ -319,3 +319,59 @@ test "labeled forwarding lambdas diagnose the written imported call" {
     )
   }
 }
+
+///|
+test "forwarding lambdas supply imported defaults without inheriting omissions" {
+  let lib =
+    #|(fn (pick A) [(x A) (y A) (first bool/T :default true)] A
+    #|  (if first x y))
+  for
+    (params, args, first, second, signature) in [
+      (
+        "a b flag", "a b flag", "true false true", "0 42 false", "(-> A A bool/T A)",
+      ),
+      (
+        "flag a b", ":first flag :y b :x a", "true true false", "false 0 42", "(-> bool/T A A A)",
+      ),
+    ] {
+    let source =
+      $|(import pick :as p)
+      $|(fn answer [] i32/T
+      $|  (let f (lambda [\{params}] (p/pick \{args}))
+      $|    (if (f \{first}) (f \{second}) 0)))
+      $|(export "probe" answer)
+      $|(fn main [] unit/T ())
+    for command in [false, true] {
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => lib,
+        command~,
+        type_at=(3, 8, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, [signature])
+      assert_eq(
+        wat,
+        @dx.compile_source_with_loader(
+          source,
+          _ => lib.replace(old=" :default true", new=""),
+          command~,
+        ),
+      )
+      let missing = source.replace(
+        old="(f " + first + ")",
+        new="(f true false)",
+      )
+      let err = try {
+        ignore(@dx.compile_source_with_loader(missing, _ => lib, command~))
+        None
+      } catch {
+        e => Some(e)
+      }
+      assert_eq(
+        err,
+        Some(@dx.CallArityAt("", 4, 10, "f", 3, 2, type_arguments=false)),
+      )
+    }
+  }
+}

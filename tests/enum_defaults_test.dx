@@ -74,3 +74,8 @@
 
 (test "a named construction can omit an opaque field across namespaces"
   (jobs/valid (get (new jobs/Request {}) key)))
+
+(test "forwarding lambdas supply a generic enum default explicitly"
+  (let pick (lambda [item fallback] (choose :item item :fallback fallback))
+    (and (pick (variant _ Chosen true) false)
+      (= (pick (variant _ Empty) 42) 42))))

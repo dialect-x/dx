@@ -252,7 +252,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls and `apply` sites. The binding must be unannotated and used only for calls or plain aliases. A lambda that escapes as a value still receives a single contextual signature.
 
-[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. The call inside the lambda can use the target’s parameter labels. Calls to the lambda remain positional. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
+[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. The call inside the lambda can use the target’s parameter labels and supply every parameter marked `:default`. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. With prefix matching in hello, seven local samples gave medians of 90 ms for hello and 103 ms for completion. Moon's selection alone took 58 ms. [Scripts with host grants](bench/README.md#source-scripts-with-host-grants) use a temporary runner that loads Wasm separately and prefers the SDK’s shared runtime. This cut directory listing and process capture startup by about three quarters. Keep the 50 ms goal open and preserve source and compiler invalidation.
 
@@ -270,7 +270,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Allow a [local forwarding lambda](.claude/skills/dx/references/types.md#function-values) to specialize at multiple types when it explicitly supplies every argument of a generic function with trailing `:default` parameters. Keep the lambda’s own arity fixed. Test a reordered labeled call, imported aliases, two result types and a missing argument. Keep `:optional` payload wrapping separate.
+Extend [local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) to generic targets with `:optional` parameters. Distinguish a direct call that wraps a payload in `Some` from `apply`, which takes the declared option unchanged. Check inferred input types, a reordered call, explicit `None`, a nested option and arity errors through aliases. Preserve evaluation order and a fixed lambda signature at each specialization.
 
 ## Design goals
 

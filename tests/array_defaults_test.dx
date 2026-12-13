@@ -17,6 +17,13 @@
     (and (ref/same xs (items xs))
       (ref/same xs (for-item :values xs :seed 0)))))
 
+(test "forwarding lambdas preserve supplied arrays at independent element types"
+  (let/* [(keep (lambda [xs] (items xs)))
+    (numbers (array/literal _ 42))
+    (flags (array/literal _ true))]
+    (and (ref/same numbers (keep numbers))
+      (ref/same flags (apply keep flags)))))
+
 (struct (Batch A) [(mut values (Items A) :default (array/literal _)) (seed A)])
 
 (test "default array fields are fresh and copies retain their references"
