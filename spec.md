@@ -182,11 +182,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Repeated local calls](.claude/skills/dx/references/types.md#function-values) can infer a shared lambda signature from direct calls and `apply`. For example, `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))` evaluates to 42. Calls through plain immutable aliases contribute to the same signature. Rebinding a name hides only that name, including in a match arm. The checker validates each argument against the shared signature and keeps ordinary closure evaluation.
 
-[Repeated callback arguments](.claude/skills/dx/references/types.md#function-values) can infer lambda inputs from fixed and generic named functions. Labeled arguments, explicit type arguments and immutable callback aliases work together. A lambda can also be called directly while computing an argument for a function that receives it.
+[Repeated callback arguments](.claude/skills/dx/references/types.md#function-values) can infer lambda inputs from fixed and generic named functions. Labeled arguments, explicit type arguments and immutable callback aliases work together. A lambda can also be called directly while computing an argument for a function that receives it. A concrete callback result guides the body even with annotated inputs or earlier direct calls. When the result stays open the checker uses the body.
 
 ## Next small milestone
 
-Use a known callback result to guide the body of a repeatedly passed local lambda. For example, a receiver expecting `(-> i32/T (option/T i32/T))` should allow `(lambda [x] (variant _ Some x))`. Check both untyped and annotated parameters, conflicting result types and an independent body when no receiver supplies a result.
+Carry partial generic result information into repeated callbacks. For a receiver expecting `(-> i32/T (result/T A text/T))`, let `(lambda [x] (variant _ Ok x))` determine `A` while the receiver fixes the error type. Preserve the concrete result path, check contradictory receivers and reject a result with insufficient evidence.
 
 ## Design goals
 

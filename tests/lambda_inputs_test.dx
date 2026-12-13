@@ -213,3 +213,33 @@
     (other pick)
     (flag true)]
     (= (+ ((from-flag bool/T) pick flag) (from-flag other flag)) 42)))
+
+(fn/private unwrap [(wrap (-> i32/T (option/T i32/T))) (n i32/T)] i32/T
+  (option/value-or (wrap n) 0))
+
+(test "a later receiver supplies the result after two direct calls"
+  (let/* [(wrap (lambda [x] (variant _ Some x)))
+    (first (wrap 10))
+    (second (apply wrap 11))]
+    (= (+ (option/value-or first 0) (+ (option/value-or second 0) (unwrap wrap 21))) 42)))
+
+(test "a typed input leaves the callback result open through an alias"
+  (let/* [(wrap (lambda [(x i32/T)] (if (> x 0) (variant _ Some x) (variant _ None))))
+    (next wrap)]
+    (= (+ (unwrap wrap 42) (unwrap next 0)) 42)))
+
+(test "a later fixed result fills the hole left by a generic receiver"
+  (let/* [(wrap (lambda [x] (option/T _) (variant _ Some x)))
+    (first (invoke wrap 20))]
+    (= (+ (option/value-or first 0) (unwrap wrap 22)) 42)))
+
+(test "generic receivers leave an independent result to the callback body"
+  (let positive (lambda [x] (> x 0))
+    (and (invoke positive 1) (! (invoke positive 0)))))
+
+(fn/private delayed [(wrap (-> i32/T (option/T i32/T)))] (-> i32/T i32/T)
+  (lambda [(n i32/T)] (unwrap wrap n)))
+
+(test "callback results flow through an expression in callee position"
+  (let wrap (lambda [(x i32/T)] (variant _ Some x))
+    (= (+ (apply (delayed wrap) 19) (apply (delayed wrap) 23)) 42)))

@@ -13,9 +13,22 @@ const shapes = {
   calls: [1, 32, 128],
   chain: [32, 256, 1024],
   nested: [16, 64, 256],
+  results: [64, 256, 1024],
 }
 
 function program(shape, size, annotated, edit) {
+  if (shape === 'results') {
+    // Typed parameters need no input hints. Looking for a possible result
+    // at every binding used to scan the remaining chain over and over.
+    const result = annotated ? 'i32/T ' : ''
+    const bindings = Array.from({length: size}, (_, i) =>
+      `(step${i} (lambda [(n i32/T)] ${result}(+ n 1)))`)
+    return `(fn answer [] i32/T
+  (let/* [
+    ${bindings.join('\n    ')}]
+    (step0 ${edit})))
+(fn main [] unit/T (do (answer) ()))`
+  }
   const arg = annotated ? '(n i32/T)' : 'n'
   let value = String(edit)
   if (shape === 'chain') {
@@ -59,7 +72,7 @@ for (const [shape, sizes] of Object.entries(shapes)) {
     for (const {compiler, annotated} of runs) {
       source = program(shape, size, annotated, 41)
       assert.equal(compiler.check(entry), '')
-      const column = source.split('\n')[2].indexOf(annotated ? '(n i32/T)' : '[n]') + 2
+      const column = source.split('\n')[2].indexOf(annotated || shape === 'results' ? '(n i32/T)' : '[n]') + 2
       assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
       const output = compiler.compile_command(entry, source)
       wat ??= output

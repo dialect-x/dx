@@ -790,7 +790,7 @@ This inference applies to an unannotated binding and a final call to a named fun
     (invoke add 41)) 42))
 ```
 
-When several named calls receive the same lambda, they must agree on its input types. A generic function can supply a concrete input from another argument or an explicit type argument. Each call resolves its own type parameters. The callback keeps one signature across all uses, including calls through aliases. A conflicting call reports the incompatible argument. The lambda body must still determine its result type when the checker infers inputs from repeated uses.
+When several named calls receive the same lambda, they must agree on its input types. A generic function can supply a concrete input from another argument or an explicit type argument. Each call resolves its own type parameters. The callback keeps one signature across all uses, including calls through aliases. A conflicting call reports the incompatible argument. A known callback result also guides the lambda body, even if its inputs are already annotated. When no call supplies a concrete result, the body can determine it independently.
 
 ```dx
 (fn (run-step A B) [(action (-> A B)) (value A)] B (action value))
@@ -799,6 +799,19 @@ When several named calls receive the same lambda, they must agree on its input t
   (let/* [(add (lambda [x] (+ x 1)))
     (next add)]
     (= (+ (run-step add 19) (run-step :value 21 :action next)) 42)))
+```
+
+Here `unwrap` supplies the enum owner for `Some`. The checker can use that result even if direct calls appear before the callback argument. When two functions require different results, the later call reports the conflicting signature.
+
+```dx
+(import std/option)
+
+(fn unwrap [(wrap (-> i32/T (option/T i32/T))) (n i32/T)] i32/T
+  (option/value-or (wrap n) 0))
+
+(test "repeated callbacks supply the result enum"
+  (let wrap (lambda [x] (variant _ Some x))
+    (= (+ (unwrap wrap 19) (unwrap wrap 23)) 42)))
 ```
 
 A supplied `:optional` argument contributes its payload type. In this example `step` receives a function and dX wraps it in `Some` at the call. Omitting `fallback` leaves its default in place. If an optional input is absent, you can supply the missing type explicitly. Write `_` for type arguments the checker can still infer.

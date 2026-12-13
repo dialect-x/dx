@@ -1802,6 +1802,14 @@ fn Scope::check_let_chain(
   let mut searched = false
   let mut candidate = None
   let mut callbacks = None
+  let mut candidates = None
+  fn needs_result(init : Form, name : String) -> Bool {
+    guard init.may_infer_callback_result() else { return false }
+    if candidates is None {
+      candidates = Some(callback_candidates(form))
+    }
+    candidates is Some(names) && names.contains(name)
+  }
   let mut inline_target = None
   let mut deferred = None
   let mut aliases : Array[(Form, Form)] = []
@@ -1879,7 +1887,7 @@ fn Scope::check_let_chain(
         let value = if name != "_" &&
           init is List([Symbol("lambda") as head, .. forms]) &&
           forms is [List([Symbol("list"), .. params]), ..] &&
-          params.any(p => p.needs_lambda_input()) {
+          (params.any(p => p.needs_lambda_input()) || needs_result(init, name)) {
           if callbacks is None {
             callbacks = Some(
               inner.single_callback_hints(chain, hint, propagated_result),
@@ -1895,7 +1903,12 @@ fn Scope::check_let_chain(
                 slot.known,
               ),
             )
-          } else if inner.repeated_lambda_inputs(name, params, body)
+          } else if inner.repeated_lambda_signature(
+              name,
+              params,
+              body,
+              infer_result=needs_result(init, name),
+            )
             is Some(signature) {
             inner.check_lambda(head, forms, Some(signature))
           } else {

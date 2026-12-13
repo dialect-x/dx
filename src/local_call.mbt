@@ -1246,6 +1246,31 @@ fn Scope::single_callback_hints(
 }
 
 ///|
+// A typed lambda can only gain a result hint if its name occurs as a
+// value (including the initializer of an alias). Index candidates once
+// per chain. The actual lookup below still checks scope and shadowing.
+fn callback_candidates(chain : Form) -> Set[String] {
+  let names = Set([])
+  let pending = [chain]
+  while pending.pop() is Some(form) {
+    match form {
+      Symbol(id) => names.insert(id)
+      List([Symbol("let"), _, init, body]) => {
+        pending.push(init)
+        pending.push(body)
+      }
+      List([Symbol("lambda"), ..]) => ()
+      List([Symbol("apply"), Symbol(_), .. args]) | List([_, .. args]) =>
+        for arg in args {
+          pending.push(arg)
+        }
+      _ => ()
+    }
+  }
+  names
+}
+
+///|
 priv enum LambdaUseTask {
   Callback(Array[ValueType?])
   Inspect(Form)
@@ -1256,11 +1281,12 @@ priv enum LambdaUseTask {
 ///|
 // Repeated calls supply one monomorphic signature. Never lower an argument
 // here. The ordinary call checks own source locations, effects and conflicts.
-fn Scope::repeated_lambda_inputs(
+fn Scope::repeated_lambda_signature(
   self : Scope,
   name : String,
   params : ArrayView[Form],
   body : Form,
+  infer_result~ : Bool,
 ) -> Array[ValueType?]? {
   // simple_sibling copies this marker for plain aliases. The normal
   // binding stack then hides and restores each alias independently.
@@ -1283,6 +1309,12 @@ fn Scope::repeated_lambda_inputs(
     if param.needs_lambda_input() {
       missing += 1
     }
+  }
+  // Direct calls can fix the inputs before a later callback supplies
+  // the result. With no such use the body still infers its own result.
+  let output = params.length()
+  fn complete() -> Bool {
+    calls >= 2 && missing == 0 && (!infer_result || slots[output] is Some(_))
   }
   let pending : Array[LambdaUseTask] = [Inspect(body)]
   fn named_call(
@@ -1376,7 +1408,10 @@ fn Scope::repeated_lambda_inputs(
             missing -= 1
           }
         }
-        if calls >= 2 && missing == 0 {
+        if infer_result && slots[output] is None {
+          slots[output] = parts[output]
+        }
+        if complete() {
           return Some(slots)
         }
       }
@@ -1430,7 +1465,7 @@ fn Scope::repeated_lambda_inputs(
                 missing -= 1
               }
             }
-            if calls >= 2 && missing == 0 {
+            if complete() {
               return Some(slots)
             }
           }
@@ -1471,5 +1506,9 @@ fn Scope::repeated_lambda_inputs(
       _ => ()
     }
   }
-  None
+  if calls >= 2 && missing == 0 {
+    Some(slots)
+  } else {
+    None
+  }
 }

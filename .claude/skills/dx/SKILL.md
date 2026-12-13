@@ -179,6 +179,8 @@ Run `tests/commands.sh command-reachability --timings` for command optimization 
 
 For inference across bindings, shadow a captured name with a different type at the call and query both uses in command and library mode. For aliases, also shadow the original function and call a surviving alias. Test reserved names with matching arity so an arity mismatch cannot mask a mistaken call target. Check both a standalone file and one with imports. The checker can see either a written `let/*` or its expansion into nested `let` forms. See [lambda input tests](../../../src/lambda_inputs_test.mbt).
 
+When adding lookahead from local bindings, run the [callback benchmark](../../../bench/README.md#callback-inputs-in-the-resident-checker). Compare inferred and annotated results as the chain grows. A scan from every binding can be quadratic even if each individual walk is iterative.
+
 For local call inference and closure optimizations run `moon test src/command_reachability_test.mbt` before integration. It covers call diagnostics, captures and handlers that a lambda name filter misses. If an optimization removes an environment read, test the direct path and retain a separate escaping case that exercises the field layout.
 
 For partial annotations, preserve the reader’s underscore tokens through module resolution with `NominalScope::expression_type`. Test a missing payload through the CLI and query two distinct holes in a generic body after multiple specializations. When combining hints, check the inferred signature against each original annotation. Include a reordered alias and an unused alias parameter so expansion cannot silently discard a constraint.

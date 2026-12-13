@@ -1544,3 +1544,61 @@ test "conflicting callback signatures blame the labeled alias" {
     ),
   )
 }
+
+///|
+test "repeated receivers guide enum results with inferred and annotated inputs" {
+  for param in ["x", "(x i32/T)"] {
+    let source =
+      $|(import std/option)
+      $|(fn use [(f (-> i32/T (option/T i32/T)))] i32/T (option/value-or (f 21) 0))
+      $|(fn answer [] i32/T
+      $|  (let/* [(wrap (lambda [\{param}] (variant _ Some x)))
+      $|    (next wrap)]
+      $|    (+ (use wrap) (use :f next))))
+      $|(export "run" answer)
+      $|(fn main [] unit/T ())
+    let explicit = source.replace(
+      old="variant _",
+      new="variant (option/T i32/T)",
+    )
+    for command in [false, true] {
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(5, 6, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> i32/T (option/T i32/T))"])
+      assert_eq(
+        wat,
+        @dx.compile_source_with_loader(explicit, _ => "", command~),
+      )
+    }
+  }
+}
+
+///|
+test "a repeated callback result conflict points to the second argument" {
+  let source =
+    #|(import std/option)
+    #|(fn use [(f (-> i32/T (option/T i32/T)))] i32/T (option/value-or (f 42) 0))
+    #|(fn raw [(f (-> i32/T i32/T))] i32/T (f 42))
+    #|(fn answer [] i32/T
+    #|  (let wrap (lambda [x] (variant _ Some x))
+    #|    (+ (use wrap) (raw wrap))))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.ArgumentTypeAt(
+        "", 6, 24, "raw", 1, "(-> i32/T i32/T)", "(-> i32/T (option/T i32/T))",
+      ),
+    ),
+  )
+}

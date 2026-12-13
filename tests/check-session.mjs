@@ -226,6 +226,26 @@ async function checkCallbacks() {
       }
     }
   }
+  // Only the result changes. Recheck the inferred enum owner and
+  // invalidate the cached alias when one receiver expects a raw integer.
+  {
+    const source = ['(import std/option)',
+      '(fn use [(f (-> i32/T (option/T i32/T)))] i32/T (option/value-or (f 21) 0))',
+      '(fn raw [(f (-> i32/T i32/T))] i32/T (f 21))',
+      '(fn run [] i32/T',
+      '  (let/* [(wrap (lambda [(x i32/T)] (variant _ Some x)))',
+      '    (next wrap)]',
+      '    (+ (use wrap) (SECOND next))))'].join('\n')
+    for (const second of ['use', 'raw', 'use']) {
+      writeFileSync(file, source.replace('SECOND', second))
+      await compare(second === 'use')
+      if (second === 'use') {
+        assert.deepEqual(await request('type 6 6'), {ok: true, type: '(-> i32/T (option/T i32/T))'})
+      } else {
+        assert.match((await request()).diagnostic, /argument 1 of 'raw' expects .*got .*option/)
+      }
+    }
+  }
   // A changed annotation must invalidate the earlier callback signature.
   {
     const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',

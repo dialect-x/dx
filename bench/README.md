@@ -324,7 +324,7 @@ A clean build costs time up front. Compare the savings over repeated launches be
 
 Run `node --liftoff-only bench/callback-inputs.mjs 15` on an idle machine. An optional second argument names a saved checker Wasm file for a paired comparison. The runner alternates session order, discards five warmups and reports median milliseconds per changed source. Each session sees only literal edits. Source generation, type queries, command output comparisons and diagnostic checks run outside the timer.
 
-The workloads vary the number of independent callback calls, the length of a flat `let/*` alias chain and the depth of nested initializers. Each has a control with an explicit callback parameter type. Compare columns within a row. CPU frequency and compilation tier can move absolute times considerably between runs.
+The workloads vary the number of independent callback calls, the length of a flat `let/*` alias chain and the depth of nested initializers. Each has a control with an explicit callback parameter type. The `results` workload instead binds many lambdas with typed parameters in a single `let/*` and calls one directly. Its control writes each result type explicitly. Use this pair to detect a checker that repeatedly scans the rest of the chain for a possible result hint. Compare columns within a row. CPU frequency and compilation tier can move absolute times considerably between runs.
 
 A paired run against `676286f` on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0.1.20261207 used 15 samples and `--stack-size=4096 --liftoff-only` for both versions. The earlier checker overflowed at depth 256 with the default stack under Liftoff.
 
