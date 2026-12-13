@@ -1,4 +1,5 @@
 (import bodies)
+(import functions)
 (import signatures)
 (import sources)
 (import symbols)
@@ -13,11 +14,11 @@
         ((Err _) (trap))
         ((Ok index) index)))))
 
-(fn/private signature [(index symbols/T) (name text/T)] signatures/T
+(fn/private signature [(index symbols/T) (name text/T)] functions/T
   (match (symbols/lookup index "" (variant _ Function) name)
     ((Err _) (trap))
     ((Ok item)
-      (match (signatures/check index item)
+      (match (functions/check index item)
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
@@ -36,7 +37,7 @@
   (let/* [(index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
     (sig (signature index "f"))]
     (match (bodies/check index sig)
-      ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item (:array))} (:array {op (Int 42) type arg}))})})
+      ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item (:array))} (:array {slot 0 value {op (Int 42) type arg}}))})})
         (and (ref/same item (get sig definition)) (signatures/same left right) (signatures/same left arg)))
       (_ false))))
 
@@ -82,7 +83,7 @@
   (let index (index-of "(fn (g A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
     (match (bodies/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array input output))}
-        (:array _ {op (Lambda (:array {type param}) {type result})}))}}) _)})
+        (:array _ {value {op (Lambda (:array {type param}) {type result})}}))}}) _)})
         (and (signatures/same param input) (signatures/same result output)
           (text/= (signatures/render-type input) "i32/T")
           (text/= (signatures/render-type output) "bool/T")))
@@ -181,7 +182,7 @@
       ((Ok tree) (match (symbols/collect tree) ((Ok found) found) (_ (trap))))
       (_ (trap))))
     (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
-    (sig (match (signatures/check index item) ((Ok checked) checked) (_ (trap))))]
+    (sig (match (functions/check index item) ((Ok checked) checked) (_ (trap))))]
     (match (bodies/check index sig)
       ((Ok {op (Do (:array
         {op (New (:array {value {op (Present {op (Int 1)})}}))}
@@ -280,8 +281,8 @@
     (sig (signature index "f"))]
     (match (bodies/check index sig)
       ((Ok {op (Call {op (Function _ (:array element))} (:array
-        {type {args (:array stored)} op (Primitive "array/literal" (:array))}
-        {type value op (Local _)}))})
+        {slot 0 value {type {args (:array stored)} op (Primitive "array/literal" (:array))}}
+        {slot 1 value {type value op (Local _)}}))})
         (and (signatures/same stored element) (signatures/same element value)
           (signatures/same element (get sig result))
           (! (signatures/same element (get (signature index "pick") result)))))
@@ -295,7 +296,7 @@
         {op (Int 1)} {op (Bool false)}))}) true)
       (_ false))))
 
-(struct/private Fixture [(index symbols/T) (sig signatures/T)])
+(struct/private Fixture [(index symbols/T) (sig functions/T)])
 
 (fn/private result-fixture [(input text/T)] Fixture
   (let/* [(load (lambda [(path text/T)] (result/T text/T text/T)
@@ -306,7 +307,7 @@
     (program (match (sources/load "main.dx" load true) ((Ok p) p) (_ (trap))))
     (index (match (symbols/collect program) ((Ok table) table) (_ (trap))))
     (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok d) d) (_ (trap))))]
-    (match (signatures/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
+    (match (functions/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
 (test "propagation keeps the source success type and the lambda return target"
   (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try-result x) (raise false))))")
@@ -383,4 +384,44 @@
   (let index (index-of "(trait A (a [Self] bool/T)) (fn (id (X A)) [(x X)] X x) (fn (f (X A) Y) [(x X) (y Y)] Y (id y))")
     (match (bodies/check index (signature index "f"))
       ((Err {message message}) (text/contains message "requires Y to implement A"))
+      (_ false))))
+
+(test "call arguments keep written order and point to the declared default"
+  (let/* [(index (index-of "(fn g [(x i32/T) (y bool/T :default true) (z i32/T :default 0)] i32/T x) (fn f [] i32/T (g :z 3 :x 1))"))
+    (target (signature index "g"))]
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Call _ (:array
+        {slot 2 label (Some {value (Keyword "z")}) value {op (Int 3)}}
+        {slot 0 label (Some {value (Keyword "x")}) value {op (Int 1)}}
+        {slot 1 label (None) value {op (Default) form token type {name "bool/T"}}}))})
+        (match (get target parameters)
+          ((:array _ {presence (Default declared)} _) (ref/same token declared))
+          (_ false)))
+      (_ false))))
+
+(test "omitted arrays specialize from a label and preserve the caller variable"
+  (let/* [(index (index-of "(fn (g A) [(x A) (xs (array/T A) :default (array/literal _))] (array/T A) xs) (fn (f X) [(x X)] (array/T X) (g :x x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Call _ (:array {slot 0 value {type item}} {slot 1 value {op (Default) type (:as {args (:array element)} xs)}}))})
+        (and (signatures/same xs (get sig result)) (signatures/same item element)))
+      (_ false))))
+
+(test "direct optional arguments wrap one payload while apply passes the stored option"
+  (let/* [(program (sources/load "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok "(import std/option :as o) (fn (g A) [(x (o/T A) :optional)] (o/T A) x) (fn f [(item (o/T bool/T))] (o/T bool/T) (do (g :x true) ((g bool/T)) (apply g item)))"))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      (_ (variant _ Err path)))) :standard true))
+    (index (match program
+      ((Ok tree) (match (symbols/collect tree) ((Ok found) found) (_ (trap))))
+      (_ (trap))))
+    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (sig (match (functions/check index item) ((Ok checked) checked) (_ (trap))))]
+    (match (bodies/check index sig)
+      ((Ok {op (Do (:array
+        {op (Call _ (:array {value {type a op (Present {op (Bool true)})}}))}
+        {op (Call _ (:array {value {type b op (Absent)}}))}
+        {op (Call _ (:array {value {type c op (Local _)}}))}))})
+        (and (signatures/same a b) (signatures/same b c) (signatures/same c (get sig result))))
       (_ false))))

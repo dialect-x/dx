@@ -1,4 +1,5 @@
 (import reader)
+(import functions)
 (import signatures)
 (import symbols)
 (import std/array)
@@ -30,8 +31,8 @@
     (_ (concrete index trait type))))
 
 ; Both explicit and inferred arguments have their final types here.
-(fn check [(index symbols/T) (caller signatures/T) (site reader/Form) (name text/T)
-  (callee signatures/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
+(fn check [(index symbols/T) (caller functions/T) (site reader/Form) (name text/T)
+  (callee functions/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
   (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)
     (let/* [(type (signatures/underlying (array/get instances (get bound slot))))
       (trait (get bound trait)) (item (get caller definition))]

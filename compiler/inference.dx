@@ -1,4 +1,5 @@
 (import reader)
+(import functions)
 (import signatures)
 (import std/array)
 (import std/option)
@@ -9,7 +10,7 @@
 ; One independent set of slots per call, in declaration order.
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
 
-(fn create [(signature signatures/T)] T
+(fn create [(signature functions/T)] T
   (of-binders (get signature variables)))
 
 (fn of-binders [(binders (array/T reader/Form))] T
@@ -91,7 +92,7 @@
 (struct Application [(state T) (types (array/T signatures/Type))
   (arguments (array/T signatures/Type)) (holes (array/T signatures/Type))])
 
-(fn explicit [(ctx signatures/Context) (signature signatures/T) (types (array/T signatures/Type))
+(fn explicit [(ctx signatures/Context) (signature functions/T) (types (array/T signatures/Type))
   (written (array/T reader/Form))] (result/T Application signatures/Error)
   (let/* [(slots ((vector/create signatures/Type))) (variables (get signature variables))
     (args (try-result (array/try-init (array/length variables)
@@ -133,9 +134,9 @@
             (variant _ Ok ())))
         (_ (variant _ Ok ()))))))
 
-(fn check-argument [(plan Application) (i i32/T) (actual signatures/Type)]
+(fn check-argument [(plan Application) (input signatures/Type) (actual signatures/Type)]
   (result/T unit/T signatures/Error)
-  (let pattern (signatures/underlying (array/get (get plan types) i))
+  (let pattern (signatures/underlying input)
     (if (array/any (get plan arguments) (lambda [arg] (ref/same arg pattern)))
       (check-shape (get plan state) pattern actual)
       (variant _ Ok ()))))

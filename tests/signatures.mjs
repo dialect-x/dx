@@ -40,6 +40,8 @@ try {
   execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
   for (const input of [
     '(fn f [] unit/T ())',
+    '(fn f [(x i32/T :default 1)] i32/T x)',
+    '(fn/private f [(s text/T :default "") (u unit/T :default ())] text/T s)',
     '(fn f [(_ bool/T) (_ i32/T)] unit/T ())',
     '(fn (f A B) [(x A) (g (-> A B))] B (apply g x))',
     '(trait Key (value [Self] i32/T)) (fn (f (A Key)) [(x A)] A x)',
@@ -57,6 +59,13 @@ try {
 
   for (const input of [
     '(fn f [(x i32/T) (x bool/T)] i32/T x)',
+    '(fn f [(x i32/T :default true)] i32/T x)',
+    '(fn f [(x i32/T :default 1) (y i32/T)] i32/T x)',
+    '(fn f [(x i32/T :default (+ 1 2))] i32/T x)',
+    '(fn (f A) [(x A :default 1)] A x)',
+    '(fn f [(x i32/T :default (array/literal _))] i32/T x)',
+    '(enum E (More bool/T)) (fn f [(x E :default (variant _ More))] E x)',
+    '(fn f [(x bool/T :optional)] bool/T x)',
     '(fn f [(x i32/T)] Missing x)',
     '(fn f [(x (array/T Missing))] unit/T ())',
     '(namespace n (struct/private T [])) (fn f [(x n/T)] unit/T ())',
@@ -120,7 +129,9 @@ try {
   const standardBody = {...local, kind: 'body', standard: true}
   const result = '(import std/result)\n'
   const alias = '(import std/result :as r)\n(type/alias (R T) (r/T T bool/T))\n'
-  const optional = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n' +
+  const maybe = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n'
+  const optionalArg = maybe + '(fn (maybe A) [(x (Maybe A) :optional)] (Maybe A) x)\n'
+  const optional = maybe +
     '(struct (Row A) [(mut item (Maybe A) :optional) (count i32/T :default 0)])\n'
   for (const input of [
     '(import std/map)\n(fn f [] (map/T text/T bool/T) (map/create))',
@@ -138,6 +149,10 @@ try {
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
       '(variant _ Ok (try-result x :map-error (lambda [b] "bad"))))',
     result + '(fn f [] (-> (result/T bool/T text/T)) (lambda [] (raise "bad")))',
+    optionalArg + '(fn f [] (o/T bool/T) (maybe))',
+    optionalArg + '(fn f [] (o/T bool/T) (maybe true))',
+    optionalArg + '(fn f [] (o/T bool/T) ((maybe bool/T) :x true))',
+    optionalArg + '(fn f [] (o/T bool/T) (apply maybe (variant (o/T bool/T) None)))',
     optional + '(fn f [] (Row bool/T) (new {}))',
     optional + '(fn f [] bool/T (let r (new Row {item true}) (o/value-or (get r item) false)))',
     optional + '(fn f [(x (o/T bool/T))] (Row bool/T) (new Row x 1))',
@@ -164,6 +179,8 @@ try {
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try-result x :map-error 1)))',
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
       '(variant _ Ok (try-result x :map-error (lambda [b] true))))',
+    optionalArg + '(fn f [] (o/T bool/T) ((maybe bool/T) 1))',
+    optionalArg + '(fn f [] (o/T bool/T) (apply maybe true))',
     optional + '(fn f [] (Row bool/T) (new Row {item 1}))',
     optional + '(fn f [(r (Row i32/T))] (Row i32/T) (with r {item 1}))',
   ]) {
@@ -184,11 +201,19 @@ try {
   for (const [file, name, kind = 'signature'] of [
     ...bodies('compiler/reader.dx', ['read', 'scan']),
     ...bodies('compiler/traits.dx', ['concrete', 'satisfies', 'check']),
-    ...['create', 'add', 'register', 'format-error', 'dependency', 'walk'].map(name => ['compiler/sources.dx', name, 'body']),
+    ...bodies('compiler/sources.dx', ['single', 'register', 'walk', 'load']),
+    ...bodies('compiler/defaults.dx', ['payload', 'presence', 'check']),
+    ...bodies('compiler/arguments.dx', ['positional', 'labeled', 'plan']),
     ...bodies('compiler/modules.dx', ['begin-scope', 'bind', 'collect']),
     ['compiler/coverage.dx', 'segment-end', 'body'],
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
-    ['compiler/inference.dx', 'of-binders', 'body'],
+    ...bodies('compiler/inference.dx', ['of-binders', 'substitute', 'instances']),
+    ...bodies('compiler/functions.dx', ['parameter', 'check', 'check-in']),
+    ...bodies('compiler/signatures.dx', ['underlying', 'annotation', 'variables']),
+    ...bodies('compiler/patterns.dx', ['shape', 'arm', 'exhaustive']),
+    ...bodies('compiler/arrays.dx', ['element', 'require-element']),
+    ...bodies('compiler/variants.dx', ['cases', 'lookup']),
+    ...bodies('compiler/records.dx', ['fields', 'named']),
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
     ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
     ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
@@ -196,10 +221,10 @@ try {
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
-    ['compiler/propagation.dx', 'destination', 'body'], ['compiler/sources.dx', 'single', 'body'],
+    ...bodies('compiler/propagation.dx', ['destination', 'open-success']),
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
-    ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
-    ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
+    ['compiler/bodies.dx', 'arrow', 'body'],
+    ['compiler/signatures.dx', 'underlying'], ['compiler/functions.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
     const key = file + ':' + kind
@@ -221,10 +246,14 @@ try {
   assert.equal(query(pair, 0, {kind: 'body', name: ['b', 'a', 'b']}), '(-> bool/T)\n(-> i32/T)\n(-> bool/T)')
   assert.equal(query(pair, 1, {kind: 'body', name: ['a', 'missing']}), 'unknown body missing')
   assert.match(query('', 1, {standard: true}), /--std requires --entry/)
-  assert.match(query('', 1, {root: '.', file: 'compiler/signatures.dx', name: 'check'}),
+  assert.match(query('', 1, {root: '.', file: 'compiler/functions.dx', name: 'check'}),
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
+  const defaults = '(fn/private g [(x i32/T) (y bool/T :default true)] i32/T x) '
+  const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
+  const pick = args => '(fn pick [(x i32/T) (flag bool/T) (y i32/T :default 1)] i32/T (if flag x y)) ' +
+    '(fn f [] i32/T (pick ' + args + '))'
   const keyTrait = '(trait Key (value [Self] i32/T)) '
   const bounded = keyTrait + '(fn (id (A Key)) [(x A)] A x) '
   const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
@@ -235,6 +264,17 @@ try {
   const arrayMatch = arms => '(fn f [(xs (array/T bool/T))] i32/T (match xs ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    '(fn f [(x i32/T)] i32/T (i32/>>> (i32/^ (i32/<< x 2) (i32/| x 7)) 1))',
+    defaults + '(fn f [] i32/T (g 1))',
+    defaults + '(fn f [] i32/T (g 1 false))',
+    defaults + '(fn f [] i32/T (apply g 1 false))',
+    defaults + '(fn f [] (-> i32/T bool/T i32/T) g)',
+    empty + '(fn f [] (array/T bool/T) (empty))',
+    empty + '(fn f [] (array/T bool/T) ((empty bool/T)))',
+    '(namespace n (enum/opaque E (End)) (fn g [(x E :default (variant _ End))] E x)) (fn f [] n/E (n/g))',
+    pick(':flag true :x 1'),
+    pick(':flag true 1 :x 2'),
+    '(fn (g A B) [(h (-> A B)) (x A)] B (h x)) (fn f [] bool/T (g :x 1 :h (lambda [x] (< x 2))))',
     '(enum E (End)) (fn f [(x E)] bool/T (ref/same x (variant _ End)))',
     '(fn f [(x (array/T bool/T))] bool/T (ref/same x (array/literal _)))',
     bounded + '(struct K []) (fn v [(x K)] i32/T 0) (impl Key K (value v)) (fn f [(x K)] K (id x))',
@@ -385,6 +425,22 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    defaults + '(fn f [] i32/T (g))',
+    defaults + '(fn f [] i32/T (g 1 true false))',
+    defaults + '(fn f [] i32/T (g 1 2))',
+    defaults + '(fn f [] i32/T (apply g 1))',
+    defaults + '(fn f [] i32/T (let h g (h 1)))',
+    empty + '(fn f [] unit/T (do (empty) ()))',
+    '(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',
+    '(fn g [(x i32/T) (y bool/T)] i32/T x) (fn f [] i32/T (g :y 1 :x true))',
+    pick(':flag true :x true'),
+    pick(':flag true false :x 1'),
+    pick(':foo :y 1'),
+    pick(':nope true'),
+    pick('1 :x 2'),
+    pick(':y 3 :x 1'),
+    pick(':x 1'),
+    pick(':flag true :x 2 1'),
     bounded + '(fn f [] i32/T (id 1))',
     bounded + '(fn f [] (-> bool/T bool/T) id)',
     bounded + '(fn (f T) [(x T)] T ((id T) x))',
@@ -633,7 +689,6 @@ try {
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)
   assert.match(query('(fn f [(x (type/of Trait Item A))] A x)', 1), /unsupported type constructor/)
-  assert.match(query('(fn f [(x i32/T :default 1)] i32/T x)', 1), /unsupported parameter/)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

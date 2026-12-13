@@ -2,6 +2,7 @@
 (import coverage)
 (import records)
 (import reader)
+(import functions)
 (import signatures)
 (import sources)
 (import variants)
@@ -18,12 +19,12 @@
   (Array (array/T T) bool/T)
   (Case reader/Form variants/Case (array/T text/T) (array/T T)))
 (struct Projection [(label reader/Form) (field records/Field) (pattern T)])
-(struct Alternative [(pattern T) (parameters (array/T signatures/Parameter))])
-(struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
+(struct Alternative [(pattern T) (parameters (array/T functions/Parameter))])
+(struct Arm [(pattern T) (parameters (array/T functions/Parameter))
   (guard (option/T reader/Form)) (body reader/Form)])
 
 (struct/private Scope [(ctx signatures/Context) (source sources/Source)
-  (seen (set/T text/T)) (parameters (vector/T signatures/Parameter))])
+  (seen (set/T text/T)) (parameters (vector/T functions/Parameter))])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signatures/Error
   (new signatures/Error (get scope source) site message))
@@ -32,7 +33,7 @@
   (result/T unit/T signatures/Error)
   (if (text/= name "_") (variant _ Ok ())
     (if (set/insert (get scope seen) name)
-      (do (vector/push (get scope parameters) (new signatures/Parameter token type))
+      (do (vector/push (get scope parameters) (new functions/Parameter token type (variant _ Required)))
         (variant _ Ok ()))
       (raise (error scope token (text/format "duplicate binding '" name "'"))))))
 
@@ -52,7 +53,7 @@
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
     (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
 
-(fn/private binding-name [(param signatures/Parameter)] text/T
+(fn/private binding-name [(param functions/Parameter)] text/T
   (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
 
 (fn/private choice [(scope Scope) (type signatures/Type) (form reader/Form)]
@@ -208,14 +209,14 @@
     ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (product pattern (array/map (children op) shape)))))
 
-(fn/private lookup [(params (array/T signatures/Parameter)) (name text/T)] (option/T signatures/Parameter)
+(fn/private lookup [(params (array/T functions/Parameter)) (name text/T)] (option/T functions/Parameter)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
 
 (fn/private compatible [(source sources/Source) (first Alternative) (item Alternative)]
   (result/T unit/T signatures/Error)
   (let/* [(site (get (get item pattern) form)) (expected (get first parameters)) (actual (get item parameters))]
     (do (try-result (array/try-for-each expected
-      (lambda [(param signatures/Parameter)] (result/T unit/T signatures/Error)
+      (lambda [(param functions/Parameter)] (result/T unit/T signatures/Error)
         (let name (binding-name param)
           (match (lookup actual name)
             ((None) (raise (new signatures/Error source site (text/format "alternative does not bind '" name "'"))))

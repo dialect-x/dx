@@ -8,6 +8,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
+| Function headers, defaults and labeled calls | `functions.dx`, `defaults.dx`, `arguments.dx`, `bodies.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
 | Generic bounds and inherited traits | `signatures.dx`, `symbols.dx`, `traits.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
 | Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
@@ -38,6 +39,10 @@ For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix st
 For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`. Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling. Resolve the alias body in the defining scope and display its expansion in the function’s scope. Compare declaration identity separately from rendered text.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
+
+For labeled calls, reverse two arguments with conflicting types to verify which parameter determines inference. Inspect the typed arguments separately to confirm they keep source evaluation order. Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once. Compare a direct call with `apply` and a stored function.
+
+After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`. A cycle back to the entry can give one declaration two identities. Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 
 For explicit calls, compare the caller’s written type token separately from the callee’s declaration. Test two holes in one annotation with distinct inferred types. When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
 

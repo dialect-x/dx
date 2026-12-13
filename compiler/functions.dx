@@ -1,0 +1,56 @@
+(import defaults)
+(import reader)
+(import signatures)
+(import symbols)
+(import std/array)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct Parameter [(token reader/Form) (type signatures/Type) (presence defaults/Presence)])
+(struct T [(bounds (array/T signatures/Bound)) (definition symbols/Definition) (variables (array/T reader/Form))
+  (parameters (array/T Parameter)) (result signatures/Type) (body reader/Form) (body-context signatures/Context)])
+
+(fn parameter [(ctx signatures/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signatures/Error)
+  (match (get form value)
+    ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
+      (if (and (! (text/= name "_")) (! (set/insert seen name)))
+        (raise (signatures/error ctx token (text/format "duplicate binding '" name "'")))
+        (let/* [(type (try-result (signatures/annotation ctx written)))
+          (mode (try-result (defaults/presence ctx (signatures/source ctx) name type parts 2 false)))]
+          (variant _ Ok (new Parameter token type mode)))))
+    (_ (raise (signatures/error ctx form "unsupported parameter declaration")))))
+
+(fn check [(index symbols/T) (item symbols/Definition)] (result/T T signatures/Error)
+  (check-in index item (get item owner)))
+
+; Resolve names at the definition but render types in the caller's scope.
+(fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T signatures/Error)
+  (let ctx (signatures/context index item owner)
+    (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
+        {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
+        (let/* [(bounds ((vector/create signatures/Bound)))
+          (vars (try-result (signatures/variables ctx header (variant _ Some bounds)))) (seen ((set/create text/T)))
+          (inputs (try-result (array/try-init (- (array/length params) 1)
+            (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
+          (_ (try-result (array/try-fold inputs false
+            (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signatures/Error)
+              (match (get param presence)
+                ((Required) :when trailing (raise (signatures/error ctx (get param token) "required parameter follows a default")))
+                ((Required) (variant _ Ok false))
+                (_ (variant _ Ok true)))))))
+          (output (try-result (signatures/annotation ctx result)))
+          (body-context (signatures/for-body ctx))]
+          (variant _ Ok (new T (array/of-vector bounds) item vars inputs output body body-context))))
+      (_ (raise (signatures/error ctx (get item token) "expected a function with a written result type"))))))
+
+(fn render [(signature T)] text/T
+  (let out (text/builder)
+    (do (text/append out "(-> ")
+      (array/for-each (get signature parameters) (lambda [param]
+        (do (text/append out (signatures/render-type (get param type))) (text/append out " "))))
+      (text/append out (signatures/render-type (get signature result)))
+      (text/append out ")")
+      (text/of-builder out))))

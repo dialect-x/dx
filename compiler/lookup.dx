@@ -1,4 +1,5 @@
 (import bodies)
+(import functions)
 (import signatures)
 (import sources)
 (import std/option)
@@ -58,12 +59,12 @@
     :map-error (lambda [error] (explain query name error)))
     (match query
       ((:or (Signature) (Body))
-        (let signature (try-result (signatures/check index item) :map-error signatures/format-error)
+        (let signature (try-result (functions/check index item) :map-error signatures/format-error)
           (do
             (match query
               ((Body) (do (try-result (bodies/check index signature) :map-error signatures/format-error) ()))
               (_ ()))
-            (variant _ Ok (signatures/render signature)))))
+            (variant _ Ok (functions/render signature)))))
       (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
 
 ; Share one source graph and declaration index. Buffer answers until every

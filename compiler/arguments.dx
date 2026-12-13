@@ -1,0 +1,100 @@
+(import reader)
+(import functions)
+(import signatures)
+(import sources)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Supplied expressions stay in evaluation order. Slots address the full
+; signature, including any parameters that get their values by omission.
+(struct Input [(slot i32/T) (label (option/T reader/Form)) (value reader/Form)])
+(struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
+
+(fn/private required [(parameter functions/Parameter)] bool/T
+  (match (get parameter presence) ((Required) true) (_ false)))
+
+(fn/private positional [(source sources/Source) (token reader/Form) (name text/T)
+  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+  (let/* [(total (array/length params)) (given (- (array/length items) 1))]
+    (if (or (= given total) (and (< given total) (! (required (array/get params given)))))
+      (variant _ Ok (new Plan
+        (array/init given (lambda [i] (new Input i (variant _ None) (array/get items (+ i 1)))))
+        (array/init (- total given) (lambda [i] (+ given i)))))
+      (let minimum (array/fold params 0 (lambda [n p] (if (required p) (+ n 1) n)))
+        (raise (new signatures/Error source token (text/format "'" name "' expects "
+          (if (= minimum total) "" (text/format minimum " to ")) total
+          (if (and (= minimum 1) (= total 1)) " argument, got " " arguments, got ") given)))))))
+
+(struct/private Call [(source sources/Source) (name text/T) (items (array/T reader/Form))
+  (labels (map/T text/T i32/T)) (seen (array/T bool/T)) (inputs (vector/T Input))])
+
+(fn/private error [(call Call) (token reader/Form) (message text/T)] signatures/Error
+  (new signatures/Error (get call source) token (text/format "'" (get call name) "': " message)))
+
+(fn/private keyword [(form reader/Form)] bool/T
+  (match (get form value) ((Keyword _) true) (_ false)))
+
+; A positional value after a label must occupy the next slot, even
+; when the label moved backwards and that slot was already filled.
+(fn/private scan [(call Call) (at i32/T) (cursor i32/T)] (result/T unit/T signatures/Error)
+  (let items (get call items)
+    (if (= at (array/length items)) (variant _ Ok ())
+      (let/* [(token (array/get items at)) (seen (get call seen))
+        (input (match (get token value)
+          ((Keyword label)
+            (let next (+ at 1)
+              (if (or (= next (array/length items)) (keyword (array/get items next)))
+                (raise (error call token (text/format "missing value for :" label)))
+                (match (map/get (get call labels) label)
+                  ((None) (raise (error call token (text/format "unknown argument label :" label))))
+                  ((Some i) :when (array/get seen i)
+                    (raise (error call token (text/format "argument :" label " supplied twice"))))
+                  ((Some i) (new Input i (variant _ Some token) (array/get items next)))))))
+          (_
+            (if (or (>= cursor (array/length seen)) (array/get seen cursor))
+              (raise (error call token "expected a labeled argument"))
+              (new Input cursor (variant _ None) token)))))]
+        (do
+          (array/set seen (get input slot) true)
+          (vector/push (get call inputs) input)
+          (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
+
+(fn/private labeled [(source sources/Source) (token reader/Form) (name text/T)
+  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+  (let/* [(indices (array/init (array/length params) (lambda [i] i)))
+    (call (new Call source name items (map/create) (array/repeat false (array/length params)) (vector/create)))
+    (_ (array/for-each indices (lambda [i]
+      (match (get (get (array/get params i) token) value)
+        ((Symbol label) :when (! (text/= label "_")) (map/put (get call labels) label i))
+        (_ ())))))
+    (_ (try-result (scan call 1 0)))
+    (inputs (array/of-vector (get call inputs)))
+    (omitted (array/filter indices (lambda [i] (! (array/get (get call seen) i)))))]
+    (match (array/find omitted (lambda [i] (required (array/get params i))))
+      ((None) (variant _ Ok (new Plan inputs omitted)))
+      ((Some i)
+        (let/* [(missing (match (get (get (array/get params i) token) value)
+          ((Symbol label) :when (! (text/= label "_")) (text/format ":" label))
+          (_ (text/of-i32 (+ i 1)))))
+          (skipped (array/find-map inputs (lambda [input]
+            (if (> (get input slot) i) (get input label) (variant _ None)))))]
+          (raise (error call (option/value-or skipped token) (text/format "missing required argument " missing))))))))
+
+(fn plan [(source sources/Source) (token reader/Form) (name text/T)
+  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+  (if (array/any items keyword)
+    (labeled source token name params items)
+    (positional source token name params items)))
+
+; Inference and diagnostics follow parameter order. Each entry is the
+; position of a supplied value in the source, skipping omitted slots.
+(fn order [(plan Plan)] (array/T i32/T)
+  (let/* [(inputs (get plan supplied)) (n (array/length inputs))
+    (slots (array/repeat -1 (+ n (array/length (get plan omitted)))))]
+    (do (array/fold inputs 0 (lambda [i input]
+      (do (array/set slots (get input slot) i) (+ i 1))))
+      (array/filter slots (lambda [i] (>= i 0))))))

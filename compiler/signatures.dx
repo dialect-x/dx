@@ -6,7 +6,6 @@
 (import std/map)
 (import std/option)
 (import std/result)
-(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -14,16 +13,21 @@
 (enum Head (Exit) (Builtin) (Variable reader/Form) (Named symbols/Definition)
   (Alias symbols/Definition Type) (Substitution Type))
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
-(struct Parameter [(token reader/Form) (type Type)])
 (struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbols/Definition)])
-(struct T [(bounds (array/T Bound)) (definition symbols/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result Type) (body reader/Form) (body-context Context)])
 (struct Error [(source sources/Source) (token reader/Form) (message text/T)])
 
 (struct/opaque Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
   (variables (map/T text/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)])
 
-(fn/private error [(ctx Context) (token reader/Form) (message text/T)] Error
+(fn context [(index symbols/T) (item symbols/Definition) (display text/T)] Context
+  (new Context index display item (map/create) (list/empty) (! (get item private))))
+
+(fn for-body [(ctx Context)] Context
+  (with ctx {public-interface false}))
+
+(fn source [(ctx Context)] sources/Source (get (get ctx item) source))
+
+(fn error [(ctx Context) (token reader/Form) (message text/T)] Error
   (new Error (get (get ctx item) source) token message))
 
 (fn format-error [(problem Error)] text/T
@@ -203,7 +207,7 @@
           (variant _ Ok token))))
     (_ (raise (error ctx token "unsupported generic parameter")))))
 
-(fn/private variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
+(fn variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
   (result/T (array/T reader/Form) Error)
   (match (get header value)
     ((Symbol _) (variant _ Ok (array/literal reader/Form)))
@@ -269,32 +273,6 @@
       (template ctx token name items))
     (_ (variant _ Ok (new Constructor (try-result (annotation ctx form)) (array/literal reader/Form))))))
 
-(fn parameter [(ctx Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter Error)
-  (match (get form value)
-    ((Group 40 (:array (:as {value (Symbol name)} token) type))
-      (if (and (! (text/= name "_")) (! (set/insert seen name)))
-        (raise (error ctx token (text/format "duplicate binding '" name "'")))
-        (variant _ Ok (new Parameter token (try-result (annotation ctx type))))))
-    (_ (raise (error ctx form "unsupported parameter declaration")))))
-
-(fn check [(index symbols/T) (item symbols/Definition)] (result/T T Error)
-  (check-in index item (get item owner)))
-
-; Resolve names at the definition but render types in the caller's scope.
-(fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T Error)
-  (let ctx (new Context index owner item (map/create) (list/empty) (! (get item private)))
-    (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
-        {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
-        (let/* [(bounds ((vector/create Bound)))
-          (vars (try-result (variables ctx header (variant _ Some bounds)))) (seen ((set/create text/T)))
-          (inputs (try-result (array/try-init (- (array/length params) 1)
-            (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
-          (output (try-result (annotation ctx result)))
-          (body-context (new Context index owner item (get ctx variables) (list/empty) false))]
-          (variant _ Ok (new T (array/of-vector bounds) item vars inputs output body body-context))))
-      (_ (raise (error ctx (get item token) "expected a function with a written result type"))))))
-
 (fn underlying [(type Type)] Type
   (match (get type head)
     ((:or (Alias _ value) (Substitution value)) (underlying value))
@@ -331,12 +309,3 @@
     ((:or (Alias _ value) (Substitution value)) (render-type value))
     (_ (if (= (array/length (get type args)) 0) (get type name)
       (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") ")")))))
-
-(fn render [(signature T)] text/T
-  (let out (text/builder)
-    (do (text/append out "(-> ")
-      (array/for-each (get signature parameters) (lambda [param]
-        (do (text/append out (render-type (get param type))) (text/append out " "))))
-      (text/append out (render-type (get signature result)))
-      (text/append out ")")
-      (text/of-builder out))))

@@ -3,17 +3,48 @@
 (import sources)
 (import variants)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
-; Check the declaration before substituting the constructor's type arguments.
+(enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variants/Case) (Optional reader/Form))
+
+(fn payload [(type signatures/Type)] (option/T signatures/Type)
+  (match (signatures/underlying type)
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+      (variant _ Some item))
+    (_ (variant _ None))))
+
+(fn presence [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
+  (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signatures/Error)
+  (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
+    (let/* [(marker (array/get parts start)) (remaining (- (array/length parts) start))]
+      (match (get marker value)
+        ((Keyword "packed") :when (and field (>= remaining 2) (<= start 3))
+          (presence ctx source name type parts (+ start 2) field))
+        ((Keyword "default") :when (= remaining 2)
+          (let value (array/get parts (+ start 1))
+            (match (get value value)
+              ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} (:as {value (Symbol label)} token)))
+                (let item (try-result (check-case ctx source name type marker label))
+                  (variant _ Ok (variant _ CaseDefault value token item))))
+              (_ (do (try-result (check source name type marker value))
+                (variant _ Ok (variant _ Default value)))))))
+        ((Keyword "optional") :when (= remaining 1)
+          (match (payload type)
+            ((Some _) (variant _ Ok (variant _ Optional marker)))
+            ((None) (raise (new signatures/Error source marker
+              (text/format "optional " (if field "field" "parameter") " '" name "' expects (option/T Item)"))))))
+        (_ (raise (new signatures/Error source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
+
+; Validate before specializing a call or a constructor.
 (fn/private concrete [(type signatures/Type)] bool/T
   (match (get type head)
     ((Variable _) false)
     ((Substitution bound) (concrete bound))
     (_ (array/all (get type args) concrete))))
 
-(fn check-case [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
+(fn/private check-case [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (label text/T)] (result/T variants/Case signatures/Error)
   (if (! (variants/is-enum type))
     (raise (new signatures/Error source marker (text/format "variant default for '" name "' needs an enum type")))
@@ -23,7 +54,7 @@
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
         (raise (new signatures/Error source marker (text/format "case '" label "' " context " requires a payload")))))))
 
-(fn check [(source sources/Source) (name text/T) (type signatures/Type)
+(fn/private check [(source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
   (let/* [(expected (signatures/underlying type))
     (label (text/format "default for '" name "'"))]

@@ -29,10 +29,10 @@ Use `signature` in place of `fn` to check one header and print its arrow type in
 
 ```sh
 ./dx run compiler/lookup.dx signature map < std/array.dx
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signatures.dx signature check
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/functions.dx signature check
 ```
 
-The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations and simple binders. It resolves function type parameter bounds such as `(K hash/Hash)` and inherited requirements. The printed arrow omits the bounds. It does not check the function body. Run `./dx check FILE` for full validation.
+The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T signatures/Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations and simple binders. It resolves function type parameter bounds such as `(K hash/Hash)` and inherited requirements. The printed arrow omits the bounds. It does not check the function body. Run `./dx check FILE` for full validation.
 
 ### Checking one function body
 
@@ -44,7 +44,9 @@ printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run com
 
 The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. Calls can be recursive because only the selected function’s body is checked.
 
-Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body begin-scope bind collect` to exercise map and set constraints. Inspect `signatures/T` for the resolved bounds and `traits/check` for the check after argument inference. A type parameter can use the bounds of its own binder. A concrete key needs an implementation of each required trait, including parents. The checker uses `ref/same` to compare declaration identities.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body begin-scope bind collect` to exercise map and set constraints. Inspect `functions/T` for the resolved bounds and `traits/check` for the check after argument inference. A type parameter can use the bounds of its own binder. A concrete key needs an implementation of each required trait, including parents. The checker uses `ref/same` to compare declaration identities.
+
+For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/sources.dx body load`. The printed arrow includes the trailing boolean. Direct calls may omit it or name it with `:standard`. Use `arguments/plan` to inspect written values and omitted slots, then `arguments/order` for the permutation used by type inference. Check `bodies/Argument` for the final slot and label. Only direct calls wrap optional payloads and insert omitted values. A stored function and `apply` take the complete arrow.
 
 Explicit calls put the type arguments in the call head. For example, `((list/empty Frame))` has one type argument and no value arguments. Use `_` for individual unknowns, as in `((pick i32/T _) 1 true)`. Nested holes such as `(-> _ _)` can resolve independently. The numeric subset includes `i64/literal` with signed decimal text, `f64/reinterpret-i64`, `f64/from-i32`, `i32/truncate-saturating-f64` and `f64/=`.
 
