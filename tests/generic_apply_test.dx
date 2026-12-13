@@ -130,3 +130,29 @@
   (let/* [(keep (lambda [x] x))
     (forward (lambda [x] (apply keep x)))]
     (and (keep true) (= (forward 42) 42) (forward true))))
+
+(fn/private (choose A B) [(x A) (_ B)] A x)
+
+(test "a swapped forwarder evaluates operands once in caller order"
+  (let/* [(last (lambda [a b] (choose b a)))
+    (again last)]
+    (do (global/set count 0)
+      (and (= (last (next) (next)) 2)
+        (apply again 42 true)
+        (= (last false 42) 42)
+        (= (global/get count) 2)))))
+
+(fn/private (select-first A B C) [(x A) (_ B) (_ C)] A x)
+
+(test "a three-way rotation composes with another forwarding lambda"
+  (let/* [(rotate (lambda [a b c] (apply select-first c a b)))
+    (middle (lambda [x y z] (rotate z x y)))]
+    (and (rotate 0 "dx" true)
+      (= (rotate false true 42) 42)
+      (middle "dx" true 0)
+      (= (apply middle true 42 "dx") 42))))
+
+(test "swapped forwarders infer a callback from its argument"
+  (let run (lambda [value f] (invoke f value))
+    (and (= (run 41 (lambda [x] (+ x 1))) 42)
+      (apply run true identity))))

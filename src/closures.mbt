@@ -138,8 +138,7 @@ fn Scope::lookup(
   guard self.visible_call_name(name) is Some(resolved) else {
     raise MissingImport(name)
   }
-  let key = self.call_key(name, resolved)
-  guard self.registry.templates.get(key) is Some(template) else {
+  guard self.call_template(name, resolved) is Some(template) else {
     raise self.unbound_name(form)
   }
   let bindings = self.records.callback_bindings(template, name, signature)

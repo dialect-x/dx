@@ -824,6 +824,7 @@ fn Scope::method_call(
       equalities: sig.equalities,
       params: sig.args.map(ty => (Symbol("_"), ty)),
       result: sig.result,
+      forward_order: None,
       defaults: [],
       body: head,
     }

@@ -565,6 +565,7 @@ fn collect_host_functions(
         equalities: [],
         bounds: Map([]),
         params: annotations,
+        forward_order: None,
         defaults: [],
         result,
         body: Null,

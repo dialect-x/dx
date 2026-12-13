@@ -15,6 +15,8 @@ priv struct FunctionTemplate {
   name : String
   type_params : Array[String]
   params : Array[(Form, Form)]
+  // A local forwarder maps each visible parameter to a declaration slot.
+  forward_order : Array[Int32]?
   // Trailing parameters with defaults or optional payloads.
   defaults : Array[ParameterDefault]
   result : Form
@@ -1202,15 +1204,15 @@ fn Scope::operand_needs_sibling(
 ///|
 // Native references use function_key directly and always name declarations.
 // A generic alias inside a lambda is resolved without a runtime capture.
-fn Scope::call_key(
+fn Scope::call_template(
   self : Scope,
   written : String,
   resolved : String,
-) -> String raise CompileError {
+) -> FunctionTemplate? raise CompileError {
   if self.local_binding(written) is Some(GenericAlias(template)) {
-    return template.name
+    return Some(template)
   }
-  self.function_key(resolved)
+  self.registry.templates.get(self.function_key(resolved))
 }
 
 ///|
@@ -1220,7 +1222,7 @@ fn Scope::named_callback(
 ) -> FunctionTemplate? raise CompileError {
   guard self.visible_call_name(name) is Some(resolved) &&
     self.lexical_value(name) is None &&
-    self.registry.templates.get(self.call_key(name, resolved)) is Some(template) else {
+    self.call_template(name, resolved) is Some(template) else {
     return None
   }
   Some(template)
@@ -1719,11 +1721,10 @@ fn Scope::begin_call(
     Symbol(token) => token
     _ => name
   }
-  let key = self.call_key(written, name)
-  if key == "text/format" && explicit is None {
+  if name == "text/format" && explicit is None {
     return Done(self.format_text(callee, args))
   }
-  guard self.registry.templates.get(key) is Some(template) else {
+  guard self.call_template(written, name) is Some(template) else {
     raise self.unbound_name(
       callee,
       usage=if explicit is Some(args) && !args.is_empty() {
@@ -2376,6 +2377,24 @@ fn Scope::finish_call(
       types[0],
       types[types.length() - count:].to_owned(),
       operands,
+    )
+  }
+  if template.forward_order is Some(order) {
+    // Check in lambda order, then call the original specialization. Composing
+    // the slot maps keeps argument evaluation in the caller's written order.
+    if query is Some(probe) {
+      probe.signature(self.registry, template.instantiate(types, self.records))
+    }
+    let original = self.registry.templates[template.name]
+    let idx = self.registry.specialize(original, types, self.records)
+    let (written, slots) = match call.evaluation_order {
+      None => (operands, order)
+      Some(indices) =>
+        (indices.map(i => operands[i]), indices.map(i => order[i]))
+    }
+    return self.ordered_operation(
+      self.registry.direct_call(idx, written),
+      slots,
     )
   }
   let idx = self.registry.specialize(template, types, self.records)

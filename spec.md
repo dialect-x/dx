@@ -232,13 +232,13 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls and `apply` sites. The binding must be unannotated and used only for calls or plain aliases. A lambda that escapes as a value still receives a single contextual signature.
 
-[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass every parameter unchanged and in order to a generic function. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
+[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. The latest local medians were 88 ms for hello and 102 ms for completion. Moon's selection alone took 55 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
 
 ## Next small milestone
 
-Extend [local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) to pass each parameter once in any order. Start with a two-argument swap. Preserve left-to-right evaluation of the caller's arguments, show the reordered signature in type queries and check the target's trait bounds at each call. Keep duplicated and omitted parameters outside this rule.
+Extend [reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) to nullable `i31/T` elements. Start with a local table, null initialization, reads, writes and growth. Run a WasmGC fixture that distinguishes null from packed zero and checks a negative value. Reject incompatible element types and indirect calls. Then cover imports, segments and binary recovery.
 
 ## Design goals
 

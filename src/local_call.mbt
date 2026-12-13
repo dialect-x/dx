@@ -1259,8 +1259,7 @@ fn Scope::single_callback_hints(
   validate_function_name(resolved) catch {
     _ => return Map([])
   }
-  guard self.registry.templates.get(self.call_key(name, resolved))
-    is Some(template) else {
+  guard self.call_template(name, resolved) is Some(template) else {
     return Map([])
   }
   // Read each initializer before shadowing its name. Even an unknown

@@ -784,19 +784,19 @@ A **projection** is a lambda that returns one of its parameters directly. When a
 
 For `second`, a type query at the binding reports `(-> T0 T1 T1)`. The first call specializes it to `(-> i32/T bool/T bool/T)`. All arguments still run once in source order, including the discarded first argument. The compiler shares code for calls with the same input types.
 
-A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once, in order, to a generic function. The call can use direct syntax or `apply`. The checker resolves the target at the binding and checks its trait bounds independently at each use.
+A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. The call can use direct syntax or `apply`. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
 ```dx
 (import std/option :as o)
 
 (test "a forwarding lambda keeps the relationship between inputs and result"
-  (let unwrap (lambda [item fallback] (o/value-or item fallback))
+  (let unwrap (lambda [fallback item] (o/value-or item fallback))
     (and
-      (= (unwrap (variant o/T None) 42) 42)
-      (apply unwrap (variant o/T Some true) false))))
+      (= (unwrap 42 (variant o/T None)) 42)
+      (apply unwrap false (variant o/T Some true)))))
 ```
 
-A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the forwarding lambda or its target shows the generic signature. A query on a parameter shows the corresponding input type.
+A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the lambda shows its inputs in local order. A query on the target shows the declaration’s order. For example, the first input of `unwrap` is the fallback value and the first input of `o/value-or` is an option. Duplicating or omitting a parameter keeps the lambda at one signature.
 
 Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias with no default or optional parameters. A computed argument, runtime capture, explicit annotation or use of the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
 

@@ -6,7 +6,7 @@ priv enum LocalLambdaBody {
 
 ///|
 /// Each candidate has a signature independent of its uses. A forwarding
-/// call must pass the original inputs once each in declaration order.
+/// call must pass the original inputs once each.
 fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
@@ -23,7 +23,10 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     | List([Symbol(name) as target, .. args]) if args.length() ==
       inputs.length() => {
       for i, param in inputs {
-        guard param is Symbol(id) && id != "_" && id != name && args[i] == param else {
+        guard param is Symbol(id) &&
+          id != "_" &&
+          id != name &&
+          args[i] is Symbol(_) else {
           return None
         }
       }
@@ -31,6 +34,41 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     }
     _ => None
   }
+}
+
+///|
+/// Check parameters in lambda order, keeping the original declaration for
+/// specialization. Each input has a unique name and the arities match, so
+/// looking up every input rules out captures and repeated arguments.
+fn FunctionTemplate::forwarded(
+  self : FunctionTemplate,
+  inputs : ArrayView[Form],
+  args : ArrayView[Form],
+) -> FunctionTemplate? {
+  if inputs == args {
+    return Some(self)
+  }
+  let positions = Map([])
+  for slot, arg in args {
+    guard arg is Symbol(id) else { return None }
+    positions[id] = slot
+  }
+  let slots = []
+  for param in inputs {
+    guard param is Symbol(id) && positions.get(id) is Some(slot) else {
+      return None
+    }
+    slots.push(slot)
+  }
+  let order = match self.forward_order {
+    None => slots
+    Some(previous) => slots.map(slot => previous[slot])
+  }
+  Some({
+    ..self,
+    params: slots.map(slot => self.params[slot]),
+    forward_order: Some(order),
+  })
 }
 
 ///|
@@ -56,20 +94,24 @@ fn Scope::local_forwarder(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
+  guard template.forwarded(inputs, args) is Some(visible) else { return None }
   if self.registry.probe is Some(probe) {
-    if physical_equal(probe.token, binder) ||
-      physical_equal(probe.token, head) ||
-      physical_equal(probe.token, target) {
+    if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
+      probe.generic_alias = Some((visible, None))
+    }
+    if physical_equal(probe.token, target) {
       probe.generic_alias = Some((template, None))
     }
     for i, input in inputs {
-      if physical_equal(probe.token, input) ||
-        physical_equal(probe.token, args[i]) {
+      if physical_equal(probe.token, input) {
+        probe.generic_alias = Some((visible, Some(i)))
+      }
+      if physical_equal(probe.token, args[i]) {
         probe.generic_alias = Some((template, Some(i)))
       }
     }
   }
-  Some(template)
+  Some(visible)
 }
 
 ///|
@@ -102,6 +144,7 @@ fn Scope::local_projection(
         name: key,
         type_params: vars,
         params,
+        forward_order: None,
         defaults: [],
         result: params[result].1,
         body: params[result].0,

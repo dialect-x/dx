@@ -181,3 +181,79 @@ test "forwarding lambdas require a direct positional call without captures" {
     assert_eq(err, Some(expected), msg=body)
   }
 }
+
+///|
+test "reordered forwarding lambdas distinguish the local and target signatures" {
+  let source =
+    #|(fn (choose A B) [(a A) (b B)] A a)
+    #|(fn answer [] i32/T
+    #|  (let pick (lambda [x y] (choose y x))
+    #|    (if (pick 0 true) (apply pick false 42) 0)))
+    #|(export "probe" answer)
+    #|(fn main [] unit/T ())
+  for command in [true, false] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> B A A)"),
+        (3, 14, "(-> B A A)"),
+        (3, 22, "B"),
+        (3, 24, "A"),
+        (3, 28, "(-> A B A)"),
+        (3, 35, "A"),
+        (3, 37, "B"),
+        (4, 10, "(-> i32/T bool/T bool/T)"),
+        (4, 30, "(-> bool/T i32/T i32/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "reordered forwarding lambdas check the bound on the moved argument" {
+  for (header, ty) in [("bad [(t Token)]", "Token"), ("(bad T) [(t T)]", "T")] {
+    let source =
+      $|(import std/hash)
+      $|(struct Token [])
+      $|(fn (code (A hash/Hash) B) [(x A) (_ B)] i32/T (hash/of x))
+      $|(fn \{header} i32/T
+      $|  (let f (lambda [x y] (code y x))
+      $|    (do (f t 42) (apply f 42 t))))
+    let forms = @dx.read(source)
+    let err = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", ty)))
+  }
+}
+
+///|
+test "reordered forwarding lambdas cannot repeat or replace a parameter" {
+  for args in ["x x", "x captured"] {
+    let source =
+      $|(fn (choose A B) [(a A) (b B)] A a)
+      $|(fn answer [(captured bool/T)] i32/T
+      $|  (let f (lambda [x y] (choose \{args}))
+      $|    (do (f true 0) (f 42 0))))
+    let forms = @dx.read(source)
+    let err = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(@dx.TypeMismatch("bool/T", "i32/T")))
+  }
+}

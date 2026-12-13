@@ -124,6 +124,21 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 4 22'), {ok: true, type: '(-> i32/T i32/T)'})
     }
   }
+  // Changing only the forwarding order must refresh the local signature.
+  writeFileSync(dep, '(fn (pick A B) [(a A) (b B)] A a)')
+  for (const [args, type] of [
+    ['x y', '(-> A B A)'],
+    ['y x', '(-> B A A)'],
+    ['x x', null],
+    ['y x', '(-> B A A)'],
+  ]) {
+    writeFileSync(file, `(import dep :as d)
+(fn answer [] unit/T
+  (let pick (lambda [x y] (d/pick ${args}))
+    (do (pick true 42) (apply pick 42 true) ())))`)
+    await compare(type !== null)
+    if (type) assert.deepEqual(await request('type 3 8'), {ok: true, type})
+  }
   // Force a second lookup in the same chain. The indexed receiver must
   // follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
