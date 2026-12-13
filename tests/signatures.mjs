@@ -79,11 +79,12 @@ function checkScalarMatches(min, max) {
   compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]])
 }
 
-function checkReader(min, max, pack) {
+function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
   const file = 'compiler/reader.dx'
   const expected = assemble(compiler.compile(readFile(file) + `
 (fn probe [(c i32/T)] bool/T (separator c))
+(fn mark [(c i32/T)] text/T (delimiter c))
 (fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
 (fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`, '{}'))
   function emit(name) {
@@ -93,6 +94,15 @@ function checkReader(min, max, pack) {
   const separator = emit('separator')
   for (let c = 0; c <= 0xffff; c++) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
   for (const c of [min, -1, 0x10000, max]) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
+
+  const delimiter = emit('delimiter')
+  for (const code of [0, 34, 40, 41, 91, 93, 123, 125, 0xd7ff, 0xe000, 0xffff]) {
+    assert.equal(read(delimiter(code)), read(expected.mark(code)), 'delimiter ' + code)
+  }
+  for (const code of [min, -1, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0x10000, max]) {
+    assert.throws(() => expected.mark(code), WebAssembly.RuntimeError)
+    assert.throws(() => delimiter(code), WebAssembly.RuntimeError)
+  }
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
   for (const kind of ['atom', 'comment']) {
@@ -112,6 +122,74 @@ function checkReader(min, max, pack) {
   }
 }
 
+function checkIntArrays(min, max, readText) {
+  // Read and write the unpacked array with a third module. Both compilers
+  // must agree on its element width, mutability and reference identity.
+  const ints = assemble(`(module
+    (type $a (array (mut i32)))
+    (func (export "make") (param i32) (result (ref $a)) (array.new_default $a (local.get 0)))
+    (func (export "put") (param (ref $a) i32 i32) (array.set $a (local.get 0) (local.get 1) (local.get 2)))
+    (func (export "get") (param (ref $a) i32) (result i32) (array.get $a (local.get 0) (local.get 1)))
+    (func (export "len") (param (ref $a)) (result i32) (array.len (local.get 0))))`)
+  function pack(...xs) {
+    const value = ints.make(xs.length)
+    xs.forEach((x, i) => ints.put(value, i, x))
+    return value
+  }
+  function read(value) {
+    return Array.from({length: ints.len(value)}, (_, i) => ints.get(value, i)).join(',')
+  }
+
+  const samples = [[], [1], [1, 2], [0, 3, 9], [4, 0, 7], [5, 6, 7], [0, 0, 8, 9]]
+  const matchArray = arms => compareEmission(
+    '(fn f [(a (array/T i32/T))] i32/T (match a ' + arms + '))', samples.map(xs => [pack(...xs)]))
+  matchArray('((:array) 50) ((:array x) x) ((:array (:range 1 5) y :rest) y) (_ 0)')
+  matchArray('((:or (:array 0 x y :rest) (:array y 0 x :rest)) :when (> y 0) (- x y)) (_ 99)')
+  matchArray('((:or (:as (:array 1 :rest) all) (:as (:array 4 :rest) all)) (array/length all)) (_ 0)')
+  compareEmission('(fn/private (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) ' +
+    '(fn f [] (array/T i32/T) ((empty i32/T)))', [[]], {read})
+  const xs = pack(min, 1, max)
+  const empty = pack()
+  const bytes = compareEmission('(fn/private (id A) [(x A)] A x) ' +
+    '(fn f [(a (array/T i32/T))] (array/T i32/T) (id a))', [[xs], [empty]])
+  const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.match(wat, /\(array \(mut i32\)\)/)
+  assert.doesNotMatch(wat, /\bi16\b/)
+  compareEmission('(fn f [(a (array/T i32/T))] i32/T (array/length a))', [[xs], [empty]])
+  compareEmission('(fn f [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))',
+    [[xs, 0], [xs, 2]], {traps: [[xs, -1], [xs, 3], [empty, 0]]})
+  compareEmission('(fn f [(x i32/T)] (array/T i32/T) (array/literal i32/T 7 x (+ x 1)))',
+    [[min], [max]], {read})
+  // Cross the engine's array.new_fixed limit with a dynamic initializer.
+  compareEmission(`(fn f [(x i32/T)] (array/T i32/T) (array/literal i32/T x ${'0 '.repeat(10000)}9))`,
+    [[max]], {read})
+  compareEmission('(fn f [(n i32/T)] (array/T i32/T) (array/repeat -9 n))',
+    [[0], [1], [129]], {read, traps: [[-1]]})
+  compareEmission('(fn f [] bool/T (ref/same (array/literal i32/T) (array/literal i32/T)))', [[]])
+  compareEmission('(fn f [(i i32/T)] (array/T i32/T) ' +
+    '(let a (array/repeat 0 3) (do (array/set a i 99) a)))',
+    [[0], [2]], {read, traps: [[-1], [3]]})
+  compareEmission('(fn f [(i i32/T) (n i32/T)] (array/T i32/T) ' +
+    '(let a (array/literal i32/T 1 2 3 4) (do (array/fill a i -7 n) a)))',
+    [[0, 4], [1, 2], [4, 0]], {read, traps: [[-1, 1], [1, 4], [5, 0]]})
+  compareEmission('(fn f [(i i32/T) (j i32/T) (n i32/T)] (array/T i32/T) ' +
+    '(let a (array/literal i32/T 1 2 3 4) (do (array/copy a i a j n) a)))',
+    [[0, 1, 3], [1, 0, 3], [4, 4, 0]], {read, traps: [[0, 1, 4], [1, 0, 4], [0, 0, -1]]})
+
+  // Validate only the selected range, before packing each unit into i16.
+  const units = pack(-1, 65, 0xd83d, 0xde42, 0xffff, 0x10000)
+  compareEmission('(fn f [(a (array/T i32/T)) (lo i32/T) (hi i32/T)] text/T ' +
+    '(text/from-code-units a lo hi))',
+    [[units, 1, 5], [units, 2, 4], [units, 3, 3], [empty, 0, 0]], {
+      read: readText,
+      traps: [[units, 0, 1], [units, 5, 6], [units, 2, 3], [units, 3, 4],
+        [units, -1, 0], [units, 4, 2], [units, 6, 7], [pack(0xd800, 65), 0, 2]],
+    })
+  compareEmission('(fn f [(a (array/T i32/T))] text/T ' +
+    '(if (= (array/length a) 0) "empty" (text/from-code-units a 0 (array/length a))))',
+    [[empty], [pack(65, 66)]], {read: readText})
+}
+
 function checkTextEmission(min, max) {
   // Use the same independent packed array with both compiler outputs.
   const text = assemble(`(module
@@ -128,7 +206,8 @@ function checkTextEmission(min, max) {
   function read(value) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
-  checkReader(min, max, pack)
+  checkReader(min, max, pack, read)
+  checkIntArrays(min, max, read)
   const a = pack('A🙂B')
   const b = pack('A🙂B')
   const c = pack('A🙂C')

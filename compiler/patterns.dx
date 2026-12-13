@@ -212,6 +212,16 @@
 (fn/private lookup [(params (array/T functions/Parameter)) (name text/T)] (option/T functions/Parameter)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
 
+; The checker validates the same names in every alternative. Lowering
+; uses the matching token even when a later pattern changes their order.
+(fn corresponding [(choice Alternative) (token reader/Form)] reader/Form
+  (match (get token value)
+    ((Symbol name)
+      (match (lookup (get choice parameters) name)
+        ((Some param) (get param token))
+        (_ (trap))))
+    (_ (trap))))
+
 (fn/private compatible [(source sources/Source) (first Alternative) (item Alternative)]
   (result/T unit/T signatures/Error)
   (let/* [(site (get (get item pattern) form)) (expected (get first parameters)) (actual (get item parameters))]

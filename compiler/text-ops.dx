@@ -1,46 +1,80 @@
 (import binary)
-(import std/bytes)
+(import std/array)
+(import std/vector)
 
-; Type index zero is the packed UTF-16 array. The module writer appends
-; the final end instruction. Each helper is shared by all its call sites.
+; The module writer appends the final end instruction. Each helper is
+; shared by all its call sites, with type indices assigned on first use.
+(fn/private append [(out (vector/T i32/T)) (bytes (array/T i32/T))] unit/T
+  (array/for-each bytes (lambda [b] (vector/push out b))))
+
+(fn/private array-op [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
+  (do (vector/push out 251)
+    (vector/push out opcode)
+    (binary/unsigned out type)))
 
 ; Parameters 0..2 hold source, start, end. Locals 3..6 hold the result,
 ; the source index, the current code unit and the pending high surrogate flag.
-(fn slice [] binary/Function
-  (let/* [(text (variant binary/Value Text)) (int (variant binary/Value I32))]
-    (new binary/Function (array/literal binary/Value text int int) text
-      (array/literal binary/Value text int int int) true
-      (bytes/of-array (array/literal i32/T
+(fn/private copy [(source i32/T) (target i32/T) (packed bool/T)] binary/Function
+  (let/* [(text (variant binary/Value Ref target)) (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))]
+    (do
+      (append out (array/literal i32/T
         32 1 32 2 75                       ; start > end, unsigned
         32 2 32 0 251 15 75 114            ; or end > array.len(source)
         4 64 0 11                          ; trap before allocating
-        32 2 32 1 107 251 7 0 33 3        ; result = array.new_default(end - start)
+        32 2 32 1 107))                    ; end - start
+      (array-op out 7 target)              ; array.new_default
+      (append out (array/literal i32/T
+        33 3                               ; store result
         32 1 33 4                          ; index = start
         2 64 3 64                          ; block, loop
         32 4 32 2 70 13 1                 ; exit at end
-        32 0 32 4 251 13 0 33 5           ; unit = array.get_u(source, index)
+        32 0 32 4))                        ; source, index
+      (array-op out (if packed 13 11) source) ; array.get_u or array.get
+      (append out (array/literal i32/T 33 5))
+      (if packed ()
+        (do (append out (array/literal i32/T 32 5 65))
+          (binary/signed out 65535)
+          (append out (array/literal i32/T 75 4 64 0 11)))) ; trap if unit > 65535, unsigned
+      (append out (array/literal i32/T
         32 6 32 5 65 10 118 65 55 70 71   ; pending != (unit >>> 10 == 55)
         4 64 0 11                          ; trap on missing or unexpected low surrogate
         32 5 65 10 118 65 54 70 33 6      ; pending = (unit >>> 10 == 54)
-        32 3 32 4 32 1 107 32 5 251 14 0  ; result[index - start] = unit
+        32 3 32 4 32 1 107 32 5))         ; result, index - start, unit
+      (array-op out 14 target)             ; array.set
+      (append out (array/literal i32/T
         32 4 65 1 106 33 4 12 0           ; increment index and repeat
         11 11                              ; end loop and block
         32 6 4 64 0 11                    ; trap on trailing high surrogate
-        32 3)))))                          ; return result
+        32 3))                             ; return result
+      (new binary/Function (array/literal binary/Value (variant _ Ref source) int int) text
+        (array/literal binary/Value text int int int) (binary/bytes out)))))
+
+(fn slice [(heap binary/Heap)] binary/Function
+  (let text (binary/text-type heap)
+    (copy text text true)))
+
+(fn from-code-units [(heap binary/Heap)] binary/Function
+  (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
 ; Parameters 0 and 1 hold the two arrays. Locals 2 and 3 hold length and index.
-(fn equal [] binary/Function
-  (let/* [(text (variant binary/Value Text)) (int (variant binary/Value I32))]
-    (new binary/Function (array/literal binary/Value text text) int
-      (array/literal binary/Value int int) true
-      (bytes/of-array (array/literal i32/T
+(fn equal [(heap binary/Heap)] binary/Function
+  (let/* [(type (binary/text-type heap)) (text (variant binary/Value Ref type))
+    (int (variant binary/Value I32)) (out ((vector/create i32/T)))]
+    (do
+      (append out (array/literal i32/T
         32 0 32 1 211 4 64 65 1 15 11     ; return true on ref.eq
         32 0 251 15 34 2 32 1 251 15 71   ; save length and compare lengths
         4 64 65 0 15 11                    ; return false on mismatch
         3 64                               ; loop
         32 3 32 2 70 4 64 65 1 15 11      ; return true at end
-        32 0 32 3 251 13 0                ; array.get_u(left, index)
-        32 1 32 3 251 13 0 71             ; compare with array.get_u(right, index)
-        4 64 65 0 15 11                    ; return false on mismatch
+        32 0 32 3))
+      (array-op out 13 type)               ; array.get_u(left, index)
+      (append out (array/literal i32/T 32 1 32 3))
+      (array-op out 13 type)               ; array.get_u(right, index)
+      (append out (array/literal i32/T
+        71 4 64 65 0 15 11                ; return false on mismatch
         32 3 65 1 106 33 3 12 0           ; increment index and repeat
-        11 0)))))                          ; end loop, unreachable
+        11 0))                             ; end loop, unreachable
+      (new binary/Function (array/literal binary/Value text text) int
+        (array/literal binary/Value int int) (binary/bytes out)))))

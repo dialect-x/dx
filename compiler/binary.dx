@@ -34,23 +34,27 @@
 (fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
 
-(enum Value (I32) (Text) :derive [equal/Eq])
+(enum Value (I32) (Ref i32/T) :derive [equal/Eq])
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
-  (uses-text bool/T) (instructions bytes/T)])
+  (instructions bytes/T)])
 
-; Reference type zero is reserved only when a reachable signature, local
-; or instruction needs the packed UTF-16 array.
-(fn/private text-reference [(type Value)] bool/T
-  (match type ((Text) true) ((I32) false)))
+; Lowering requests heap types in first-use order. Their indices remain
+; stable when function signatures are added after lowering.
+(struct/opaque Heap [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
-(fn/private needs-text [(item Function)] bool/T
-  (or (get item uses-text) (text-reference (get item result))
-    (array/any (get item parameters) text-reference) (array/any (get item locals) text-reference)))
+(fn heap [] Heap
+  (new Heap (map/create) (vector/create)))
+
+(fn text-type [(heap Heap)] i32/T
+  (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 119 1)))
+
+(fn int-array-type [(heap Heap)] i32/T
+  (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 127 1)))
 
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
-    ((Text) (do (vector/push out 100) (signed out 0)))))
+    ((Ref index) (do (vector/push out 100) (signed out index)))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)
   (let/* [(out ((vector/create i32/T))) (params (get item parameters))]
@@ -97,26 +101,31 @@
 
 ; Each literal owns one nullable global and one passive data segment.
 ; The start function fills the globals once and drops the source bytes.
-(fn/private globals [(out (vector/T i32/T)) (count i32/T)] unit/T
+(fn/private globals [(out (vector/T i32/T)) (count i32/T) (text-index i32/T)] unit/T
   (let fields ((vector/create i32/T))
     (do (unsigned fields count)
       (iter/for-each (iter/range 0 count) (lambda [_]
-        (array/for-each (array/literal i32/T 99 0 1 208 0 11) (lambda [b] (vector/push fields b)))))
+        (do (vector/push fields 99)
+          (signed fields text-index)
+          (vector/push fields 1)
+          (vector/push fields 208)
+          (signed fields text-index)
+          (vector/push fields 11))))
       (section out 6 fields))))
 
-(fn/private initializer [(code (vector/T i32/T)) (literals (array/T text/T))] unit/T
+(fn/private initializer [(code (vector/T i32/T)) (literals (array/T text/T)) (text-index i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       (array/fold literals 0 (lambda [index literal]
         (do
-          ; array.new_data 0 index takes a byte offset and an element count.
+          ; array.new_data takes a byte offset and an element count.
           (vector/push body 65)
           (signed body 0)
           (vector/push body 65)
           (signed body (text/code-unit-length literal))
           (vector/push body 251)
           (vector/push body 9)
-          (unsigned body 0)
+          (unsigned body text-index)
           (unsigned body index)
           (vector/push body 36)
           (unsigned body index)
@@ -146,7 +155,7 @@
 
 ; Function indices are positions in the reachable array. The entry at
 ; index zero is the sole export. Calls in each body use those same indices.
-(fn module [(name text/T) (items (array/T Function))
+(fn module [(name text/T) (items (array/T Function)) (heap Heap)
   (literals (array/T text/T) :default (array/literal _))] bytes/T
   (let/* [(out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -158,13 +167,13 @@
     (code ((vector/create i32/T)))
     (count (array/length items))
     (initialize (> (array/length literals) 0))
+    (text-index (if initialize (text-type heap) -1))
     (total (if initialize (+ count 1) count))]
     (do
       (if (= count 0) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
-      (if (or initialize (array/any items needs-text))
-        (vector/push entries (array/literal i32/T 94 119 1)) ())
+      (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
       (unsigned functions total)
       (array/for-each items (lambda [item]
         (unsigned functions (type-index indices entries (function-type item)))))
@@ -175,7 +184,7 @@
         (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)
       (section out 3 functions)
-      (if initialize (globals out (array/length literals)) ())
+      (if initialize (globals out (array/length literals) text-index) ())
 
       (match (utf8/encode name)
         ((Ok data) (append label data))
@@ -191,7 +200,7 @@
           (index-section out 12 (array/length literals))) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item)))
-      (if initialize (initializer code literals) ())
+      (if initialize (initializer code literals text-index) ())
       (section out 10 code)
       (if initialize (data-section out literals) ())
       (bytes out))))
