@@ -85,12 +85,6 @@
 
 ; A marker adds sibling function types without changing the fields of a live object.
 ; Split the encoded name into groups of 32 bytes with four scalar parameters per byte.
-(fn/private begin-group [(heap Heap) (header (vector/T i32/T)) (extra i32/T) (marker (array/T i32/T))] unit/T
-  (let count (+ extra (i32// (+ (array/length marker) 31) 32))
-    (do (vector/push header 78)
-      (unsigned header (+ count 1))
-      (set heap grouped (+ (get heap grouped) count)))))
-
 (fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T)] unit/T
   (if (>= start (array/length marker)) ()
     (let/* [
@@ -107,23 +101,40 @@
         (vector/push (get heap entries) (array/of-vector out))
         (write-marker heap marker end)))))
 
-;; Use to encode a record reference.
-;; Intern the field layout in declaration order and return the heap index.
-(fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))] i32/T
+(fn/private write-struct [(out (vector/T i32/T)) (fields (array/T Field))] unit/T
+  (do (vector/push out 95)
+    (unsigned out (array/length fields))
+    (array/for-each fields (lambda [field]
+      (do (value out (get field type))
+        (vector/push out (if (get field mutable) 1 0)))))))
+
+(fn/private write-array [(out (vector/T i32/T)) (element Value)] unit/T
+  (do (vector/push out 94)
+    (value out element)
+    (vector/push out 1)))
+
+;; Use to reserve an array outside a recursive group.
+;; Intern the mutable element layout and distinguish boolean and unit arrays with sibling signatures.
+(fn array-type [(heap Heap) (element Value) (name text/T)] i32/T
   (let/* [
     (out ((vector/create i32/T)))
-    (marked (> (array/length marker) 0))]
-    (do (if marked (begin-group heap out 0 marker) ())
-      (vector/push out 95)
-      (unsigned out (array/length fields))
-      (array/for-each fields (lambda [field]
-        (do (value out (get field type))
-          (vector/push out (if (get field mutable) 1 0)))))
-      (if marked
-        (let index (vector/length (get heap entries))
-          (do (vector/push (get heap entries) (array/of-vector out))
-            (write-marker heap marker 0)
-            index))
+    (special (match name ((:or "bool/T" "unit/T") true) (_ false)))]
+    (do (if special (do (vector/push out 78) (unsigned out 2)) ())
+      (write-array out element)
+      (if special
+        (let/* [
+          (entries (get heap entries))
+          (key name)]
+          (match (map/get (get heap indices) key)
+            ((Some index) index)
+            ((None)
+              (let index (vector/length entries)
+                (do (map/put (get heap indices) key index)
+                  (vector/push entries (array/of-vector out))
+                  (vector/push entries (if (text/= name "bool/T")
+                    (array/literal i32/T 96 0 0) (array/literal i32/T 96 1 127 0)))
+                  (set heap grouped (+ 1 (get heap grouped)))
+                  index)))))
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
 ;; Use to address an enum across function boundaries.
@@ -151,21 +162,28 @@
       (sized out digits)
       (array/of-vector out))))
 
-; A group occupies one type section entry but each subtype consumes its own heap index.
-; Equal payloads still need separate positions because group order determines external identity.
-;; Use to exchange tagged values between modules.
-;; Write one recursion group containing the open base and its ordered final subtypes.
-(fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
+;; Use to describe a member of a recursive group.
+;; Select a mutable array, an ordered record or an enum with case payloads.
+(enum Shape (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
+
+;; Use to retain the nominal identity of a grouped type.
+;; Associate its layout with the marker to write after all member bodies.
+(struct Member [(shape Shape) (marker (array/T i32/T))])
+
+;; Use to plan references before writing a recursive group.
+;; Return the next available heap index.
+(fn next-index [(heap Heap)] i32/T (vector/length (get heap entries)))
+
+(fn/private has-payload [(cases (array/T (array/T Value)))] bool/T
+  (array/any cases (lambda [parts] (> (array/length parts) 0))))
+
+(fn/private write-cases [(heap Heap) (header (vector/T i32/T)) (cases (array/T (array/T Value))) (marked bool/T)] unit/T
   (let/* [
     (entries (get heap entries))
-    (base (vector/length entries))
-    (payload (array/any cases (lambda [parts] (> (array/length parts) 0))))
-    (extra (if payload (array/length cases) (if (> (array/length marker) 0) 1 0)))
-    (header ((vector/create i32/T)))]
-    (do (begin-group heap header extra marker)
-      (array/for-each (array/literal i32/T 80 0 95 1 127 0) (lambda [b] (vector/push header b)))
+    (base (next-index heap))]
+    (do (array/for-each (array/literal i32/T 80 0 95 1 127 0) (lambda [b] (vector/push header b)))
       (vector/push entries (array/of-vector header))
-      (if payload
+      (if (has-payload cases)
         (array/for-each cases (lambda [parts]
           (let out ((vector/create i32/T))
             (do (vector/push out 79)
@@ -178,9 +196,54 @@
               (array/for-each parts (lambda [item]
                 (do (value out item) (vector/push out 0))))
               (vector/push entries (array/of-vector out))))))
-        (if (> extra 0) (vector/push entries (case-count (array/length cases))) ()))
-      (write-marker heap marker 0)
-      (new Enum base payload))))
+        (if marked (vector/push entries (case-count (array/length cases))) ())))))
+
+; A recursion group occupies one section entry and one heap index per subtype.
+; Every member in a marked mixed group gets a delimiter, including unnamed arrays.
+;; Use to emit mutually dependent heap types.
+;; Write member definitions in planned order followed by their identity markers.
+(fn group [(heap Heap) (members (array/T Member))] unit/T
+  (let/* [
+    (entries (get heap entries))
+    (marked (array/any members (lambda [item] (> (array/length (get item marker)) 0))))
+    (mixed (and marked (> (array/length members) 1)))
+    (count (array/fold members 0 (lambda [total item]
+      (let/* [
+        (size (array/length (get item marker)))
+        (extra (match (get item shape)
+          ((Cases cases) (if (has-payload cases) (array/length cases) (if (> size 0) 1 0)))
+          (_ 0)))]
+        (+ total (+ (+ 1 extra) (+ (if mixed 1 0) (i32// (+ size 31) 32))))))))
+    (start (next-index heap))]
+    (do (array/for-each members (lambda [item]
+      (let out ((vector/create i32/T))
+        (do (if (= start (next-index heap)) (do (vector/push out 78) (unsigned out count)) ())
+          (match (get item shape)
+            ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
+            ((Record fields) (do (write-struct out fields) (vector/push entries (array/of-vector out))))
+            ((Array element) (do (write-array out element) (vector/push entries (array/of-vector out)))))))))
+      (if marked
+        (array/for-each members (lambda [item]
+          (do (if mixed (vector/push entries (array/literal i32/T 96 0 0)) ())
+            (write-marker heap (get item marker) 0)))) ())
+      (set heap grouped (+ (get heap grouped) (- count 1))))))
+
+;; Use to encode a record reference.
+;; Intern an unmarked field layout or emit a group carrying its nominal marker.
+(fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))] i32/T
+  (if (= (array/length marker) 0)
+    (let out ((vector/create i32/T))
+      (do (write-struct out fields)
+        (type-index (get heap indices) (get heap entries) (array/of-vector out))))
+    (let index (next-index heap)
+      (do (group heap (array/literal Member (new Member (variant _ Record fields) marker))) index))))
+
+;; Use to exchange tagged values between modules.
+;; Write one recursion group containing the open base and its ordered final subtypes.
+(fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
+  (let base (next-index heap)
+    (do (group heap (array/literal Member (new Member (variant _ Cases cases) marker)))
+      (new Enum base (has-payload cases)))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)
   (let/* [

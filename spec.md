@@ -749,11 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [signature checker’s](compiler/signature.dx) `type-params` helper.
-Start with arrays of non-null references and preserve the element type for literals, reads, writes and patterns.
-Group mutually recursive records, enums and arrays so the reader’s `Form` and `Value` can refer to one another.
-Pass a bootstrap-created form to the emitted helper and compare the returned children by reference.
-Exercise an atom, an empty group and nested groups.
+Compile the [reader’s](compiler/reader.dx) `field-context` and `open-group` functions.
+Check and specialize reachable standard-library helpers on demand, starting with the vector operations on `Form`.
+Compare ordinary groups, field groups and synthetic heads against the bootstrap.
+Keep unreachable standard-library bodies out of emitted programs.
 
 ## Design goals
 
@@ -1085,7 +1084,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 410 function bodies across all 27 non-test dX modules directly under `compiler/`.
+Together these cover 429 function bodies across all 28 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1099,7 +1098,12 @@ The backend supports `f64/T` values, equality, conversion from `i32/T` and satur
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 The output needs no host imports.
-Arrays with elements other than `i32/T`, recursive data types and host functions still require the bootstrap.
+Host functions and general closures still require the bootstrap.
+
+The [layout planner](compiler/layout.dx) groups mutually recursive records, enums and arrays by strongly connected component.
+It orders each component by the UTF-16 length of the type name and then by code unit.
+The [signature checker’s](compiler/signature.dx) `type-params` helper receives syntax trees parsed by the bootstrap and preserves the identity of their children.
+Expanding generic cycles still produce a diagnostic.
 
 The backend emits `raise`, `try/result` and `try/option`.
 It evaluates the operand once and reuses a matching failure object when no conversion is needed.
@@ -1113,13 +1117,13 @@ The writer includes those bytes in sibling function signatures in the same WasmG
 This distinguishes values with identical field layouts without adding fields to each instance.
 The entry module’s own declarations remain unmarked.
 
-Nonrecursive enums use a WasmGC recursion group with an open tag struct.
+Enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.
 The group and case positions determine whether separately compiled modules can exchange these values.
 Patterns check the tag before casting to the subtype and reading the payload.
 The comparison suite passes the same five error cases to the [reader’s](compiler/reader.dx) `format-error` function compiled by both backends.
 
-Nonrecursive records use WasmGC structs with fields in declaration order.
+Records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
 Named construction evaluates inputs in written order.
 Field reads and writes preserve identity through aliases.
@@ -1136,9 +1140,10 @@ The reader’s `location` and `diagnostic` functions exercise this path with Uni
 Equal literals share one global initialized at startup from passive little-endian data.
 The writer omits unused helpers, literal storage and GC types.
 
-Integer arrays use mutable WasmGC arrays of unpacked 32-bit elements.
+Mutable WasmGC arrays support integer, boolean, unit, double and non-null reference elements.
+Boolean and unit arrays have different group markers from integer arrays even though all three use 32-bit storage.
 The backend handles literals, repetition, length, indexed reads and writes, fill and overlapping copy.
-Large literals initialize a fresh array in source order with bounded operand stack use.
+Large literals seed a fresh array with the first element and evaluate the remaining elements once in source order with bounded operand stack use.
 The writer assigns heap type indices on demand.
 Integer arrays alone require no packed text type.
 `text/from-code-units` checks the selected integers and validates UTF-16 before returning text.
@@ -1146,7 +1151,7 @@ The comparison suite exercises this path through the reader’s own `delimiter` 
 
 Matches evaluate the subject once.
 Arms run in order and support integer, boolean and text literals, inclusive integer ranges, alternatives, aliases, guards and wildcards.
-Integer array patterns test exact lengths or prefixes before loading elements.
+Array patterns test exact lengths or prefixes before loading elements.
 Alternative bindings follow the first matching choice, even when later choices bind the same names at different positions.
 The comparison suite emits the private `separator` predicate directly from [the reader](compiler/reader.dx) and checks its result against the bootstrap for every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.

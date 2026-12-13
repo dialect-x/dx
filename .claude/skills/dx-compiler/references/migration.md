@@ -6,7 +6,7 @@ Start with the relevant stage.
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
-| Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx` | `./dx test compiler/binary_test.dx` |
+| Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary_test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
 | Forms and spans | `reader.dx`, `range.dx` | `tests/commands.sh source-ranges` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source_test.dx` |
@@ -218,3 +218,8 @@ For imported types, test both directions of interop with a bootstrap producer an
 Include a phantom type argument, a tag-only enum and an identity longer than 32 bytes.
 Check the marker encoding against `src/heap_groups.mbt` and `src/generic_enums.mbt`.
 Use the defining namespace for the marker even when the caller imports it under an alias.
+
+For recursive layouts, reserve all member indices before writing fields and keep the nominal markers after all members.
+Sort by UTF-16 length and then by code unit to match the bootstrap.
+Test arrays nested through records separately from unbounded generic expansion.
+Check that the original parsed children cross the module boundary by reference.

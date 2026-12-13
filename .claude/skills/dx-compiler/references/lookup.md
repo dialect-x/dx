@@ -127,6 +127,10 @@ The foreign constructors in `checkReader` build all five cases in the same recur
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 
+To inspect the recursive layout of a syntax tree, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signature.dx emit type-params | wasm-tools print -`.
+The record, enum cases and array of children share a recursion group.
+See `checkTypeParams` for interop with the bootstrap parser.
+
 For diagnostics check stderr, a nonzero exit status and empty stdout.
 See [migration tests](migration.md#executable-output) for coverage.
 

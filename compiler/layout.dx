@@ -1,0 +1,206 @@
+(import binary)
+(import identity)
+(import record)
+(import signature)
+(import symbol)
+(import variant)
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(enum/private Shape (Array signature/Type) (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
+(struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
+  (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
+
+;; Use to share storage decisions across reachable functions.
+;; Track concrete types and the active stack of Tarjan's component search.
+(struct/opaque T [(entry text/T) (symbols symbol/T) (heap binary/Heap)
+  (nodes (vector/T Node)) (mut stack (list/T Node))])
+
+;; Use to prepare layout for one module.
+;; Bind the entry namespace and symbol index to the module's heap registry.
+(fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap)] T
+  (new T entry symbols heap (vector/create) (list/empty)))
+
+;; Use to lower record operations.
+;; Pair the resolved declaration fields with the assigned heap index.
+(struct Record [(fields (array/T record/Field)) (index i32/T)])
+
+(fn/private known [(state T) (type signature/Type) (i i32/T)] (option/T Node)
+  (match (vector/maybe-get (get state nodes) i)
+    ((Some item) :when (! (signature/same (get item type) type)) (known state type (+ i 1)))
+    ((:as _ found) found)))
+
+(fn/private scalar [(state T) (type signature/Type)] (option/T binary/Value)
+  (match type
+    ({head (Builtin) name "text/T"} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
+    ({head (Builtin) name "f64/T"} (variant _ Some (variant _ F64)))
+    ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Some (variant _ I32)))
+    ({head (Exit)} (variant _ Some (variant _ I32)))
+    (_ (variant _ None))))
+
+(fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
+  (match type
+    ({head (Builtin) name "array/T" args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
+    ({head (Named item)}
+      (let/* [
+        (owner (get item owner))
+        (ctx (signature/context (get state symbols) item owner))
+        (source (get type source))
+        (site (get type token))]
+        (if (variant/is-enum type)
+          (variant _ Ok (variant _ Cases (try/result (variant/cases ctx type source site))))
+          (variant _ Ok (variant _ Fields (try/result (record/fields ctx owner type source site)))))))
+    (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
+
+; Use declaration names so a local import alias cannot reorder the group.
+(fn/private name [(state T) (input signature/Type)] text/T
+  (let/* [
+    (type (signature/underlying input))
+    (base (match (get type head)
+      ((Named item)
+        (let/* [
+          (owner (get item owner))
+          (label (symbol/spelling (get state symbols) owner item))]
+          (if (get item private)
+            (text/format "{" (if (text/= owner (get state entry)) "" owner) "}" label)
+            (if (text/= owner (get state entry)) label (text/format owner "/" label)))))
+      (_ (get type name))))
+    (args (get type args))]
+    (if (= (array/length args) 0) base
+      (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
+
+(fn/private has-payload [(cases (array/T variant/Case))] bool/T
+  (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
+
+; The base and its subtypes precede all nominal markers.
+(fn/private reserve [(index i32/T) (node Node)] i32/T
+  (do (set node index index)
+    (match (get node shape)
+      ((Cases cases) :when (has-payload cases) (+ (+ index 1) (array/length cases)))
+      ((Cases _) :when (> (array/length (get node marker)) 0) (+ index 2))
+      (_ (+ index 1)))))
+
+(fn/private assigned [(state T) (input signature/Type)] binary/Value
+  (let type (signature/underlying input)
+    (match (scalar state type)
+      ((Some value) value)
+      ((None) (match (known state type 0)
+        ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
+        (_ (trap)))))))
+
+(fn/private member [(state T) (node Node)] binary/Member
+  (let shape (match (get node shape)
+    ((Array element) (variant binary/Shape Array (assigned state element)))
+    ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
+      (new binary/Field (assigned state (get field type)) (get field mutable))))))
+    ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
+      (array/map (get item payload) (lambda [part] (assigned state part))))))))
+    (new binary/Member shape (get node marker))))
+
+(fn/private pop-group [(state T) (root Node) (items (vector/T Node))] (array/T Node)
+  (match (get state stack)
+    ((Empty) (trap))
+    ((Link node rest)
+      (do (set state stack rest)
+        (vector/push items node)
+        (if (ref/same node root) (array/of-vector items) (pop-group state root items))))))
+
+(fn/private finish [(state T) (root Node)] unit/T
+  (let/* [
+    (heap (get state heap))
+    (nodes (pop-group state root (vector/create)))]
+    (if (and (= (array/length nodes) 1) (! (get root cycle)))
+      (let item (member state root)
+        (set root index (match (get item shape)
+          ((Record fields) (binary/struct-type heap fields (get item marker)))
+          ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
+          ((Array element) (match (get root shape)
+            ((Array type) (binary/array-type heap element (get type name)))
+            (_ (trap)))))))
+      ; The ABI orders by UTF-16 length first and then by code units.
+      (let/* [
+        (lexical (array/sorted-by nodes (lambda [node] (name state (get node type)))))
+        (ordered (array/sorted-by lexical (lambda [node] (text/code-unit-length (name state (get node type))))))]
+        (do (array/fold ordered (binary/next-index heap) reserve)
+          (binary/group heap (array/map ordered (lambda [node] (member state node)))))))))
+
+; Substitution retains the original argument object through every alias.
+; A repeated declaration grows without bound when a slot contains its own earlier argument under another constructor.
+(fn/private wraps [(input signature/Type) (argument signature/Type)] bool/T
+  (array/any (get (signature/underlying input) args) (lambda [part]
+    (or (ref/same (signature/underlying part) argument) (wraps part argument)))))
+
+(fn/private grows [(parent signature/Type) (type signature/Type) (i i32/T)] bool/T
+  (and (< i (array/length (get type args)))
+    (or (wraps (array/get (get type args) i) (signature/underlying (array/get (get parent args) i)))
+      (grows parent type (+ i 1)))))
+
+(fn/private edge [(state T) (parent Node) (input signature/Type) (path (list/T signature/Type))]
+  (result/T unit/T signature/Error)
+  (let type (signature/underlying input)
+    (match (scalar state type)
+      ((Some _) (variant _ Ok ()))
+      ((None)
+        (let low (match (known state type 0)
+          ((Some node)
+            (do (if (ref/same node parent) (set parent cycle true) ())
+              (if (< (get node index) 0) (get node order) (get parent low))))
+          ((None) (get (try/result (visit state type path)) low)))
+          (variant _ Ok (if (< low (get parent low)) (set parent low low) ())))))))
+
+(fn/private visit [(state T) (type signature/Type) (path (list/T signature/Type))]
+  (result/T Node signature/Error)
+  (let/* [
+    (shape (try/result (describe state type)))
+    (_ (match (list/find path (lambda [parent]
+      (and (signature/same-head type parent) (grows parent type 0))))
+      ((Some _)
+        (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported")))
+      (_ ())))
+    (next (match shape ((Array _) path) (_ (list/prepend type path))))
+    (order (vector/length (get state nodes)))
+    (marker (match shape
+      ((Array _) (array/literal i32/T))
+      (_ (identity/marker (get state entry) type))))
+    (node (new Node type shape marker order order false -1))]
+    (do (vector/push (get state nodes) node)
+      (set state stack (list/prepend node (get state stack)))
+      (try/result (match shape
+        ((Array element) (edge state node element next))
+        ((Fields fields) (array/try-for-each fields (lambda [field] (edge state node (get field type) next))))
+        ((Cases cases) (array/try-for-each cases (lambda [item]
+          (array/try-for-each (get item payload) (lambda [part] (edge state node part next))))))))
+      (if (= (get node low) order) (finish state node) ())
+      (variant _ Ok node))))
+
+(fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
+  (match (known state type 0)
+    ((Some node) (variant _ Ok node))
+    ((None) (visit state type (list/empty)))))
+
+;; Use to lower a concrete parameter, result or local.
+;; Resolve dependencies and return its Wasm storage type.
+(fn value [(state T) (type signature/Type)] (result/T binary/Value signature/Error)
+  (match (scalar state type)
+    ((Some item) (variant _ Ok item))
+    ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))
+
+;; Use to address the fields of a concrete record.
+;; Resolve its heap group and return its fields in declaration order.
+(fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
+  (let node (try/result (resolve state type))
+    (match (get node shape)
+      ((Fields fields) (variant _ Ok (new Record fields (get node index))))
+      (_ (trap)))))
+
+;; Use to lower an enum case or payload pattern.
+;; Locate the base tag type and its case subtypes.
+(fn enum-layout [(state T) (type signature/Type)] (result/T binary/Enum signature/Error)
+  (let node (try/result (resolve state type))
+    (match (get node shape)
+      ((Cases cases) (variant _ Ok (new binary/Enum (get node index) (has-payload cases))))
+      (_ (trap)))))

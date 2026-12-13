@@ -362,8 +362,9 @@ function checkEnums(read) {
       (match (get (new Holder (variant Wide C69 n)) value)
         ((C69 x) x)
         (_ 0)))`, [[42]])
-  assert.match(query('(enum Loop (End) (Next Loop)) (fn f [(x Loop)] Loop x)', 1, {kind: 'emit'}),
-    /recursive enum layout/)
+  compareEmission(`(enum Loop (End) (Next Loop))
+    (fn f [(n i32/T)] i32/T
+      (match (variant Loop Next (variant Loop End)) ((Next (End)) n) (_ 0)))`, [[42]])
   compareEmission(choice + '(fn f [] bool/T (ref/same (variant Choice Empty) (variant Choice Empty)))', [[]])
 }
 
@@ -413,8 +414,71 @@ function checkRecords(read) {
     (fn f [(n i32/T)] i32/T
       (match (new Row (array/literal i32/T n) (array/literal i32/T 10))
         ((:or {a (:array 0) b xs} {a xs}) (array/get xs 0))))`, [[0], [5]])
-  assert.match(query('(struct Cycle [(next Cycle)]) (fn f [(x Cycle)] Cycle x)', 1, {kind: 'emit'}),
-    /recursive record layout/)
+  compareEmission('(struct Cycle [(next Cycle)]) (fn f [(x Cycle)] Cycle x)', [])
+  compareEmission(`(struct Item [(names (array/T text/T))])
+    (fn f [] i32/T
+      (let xs (array/literal Item (new Item (array/literal text/T "ok")))
+        (array/length (get (array/get xs 0) names))))`, [[]])
+  compareEmission(`(enum (Chain A) (End A) (Next (Chain i32/T)))
+    (fn f [] i32/T
+      (match (variant (Chain bool/T) Next (variant (Chain i32/T) End 42))
+        ((Next (End x)) x) (_ 0)))`, [[]])
+  assert.match(query('(struct (Grow A) [(next (Grow (array/T A)))]) (fn f [(x (Grow i32/T))] unit/T ())',
+    1, {kind: 'emit'}), /expanding generic layout/)
+}
+
+function checkTypeParams(pack) {
+  const file = 'compiler/signature.dx'
+  const modules = Object.fromEntries(['reader', 'source', 'symbol', 'module'].map(name =>
+    [name, readFile('compiler/' + name + '.dx')]))
+  const host = assemble(compiler.compile(readFile(file) + `
+(fn parse [(s text/T)] reader/Form
+  (match (reader/read s)
+    ((Ok doc) (array/get (get doc roots) 0))
+    (_ (trap))))
+(fn expected [(head reader/Form)] (array/T reader/Form) (type-params head))
+(fn count [(items (array/T reader/Form))] i32/T (array/length items))
+(fn child [(items (array/T reader/Form)) (i i32/T)] reader/Form (array/get items i))`, JSON.stringify(modules)))
+  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'type-params'})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['type-params']
+  for (const input of ['Foo', '()', '(Box A)', '(Pair (Box A) B)', '[a b]', '(Tree (Node (Leaf 1)))']) {
+    const form = host.parse(pack(input))
+    const expected = host.expected(form)
+    const children = actual(form)
+    assert.equal(host.count(children), host.count(expected), input)
+    if (input.startsWith('(')) assert.equal(children, expected, input)
+    for (let i = 0; i < host.count(expected); i++) {
+      assert.equal(host.child(children, i), host.child(expected, i), input)
+    }
+  }
+}
+
+function checkReferenceArrays(pack, read) {
+  const a = pack('a')
+  const b = pack('🙂')
+  compareEmission(`(fn f [(a text/T) (b text/T) (i i32/T)] text/T
+    (let xs (array/repeat a 4)
+      (do (array/set xs 1 b)
+        (array/fill xs 2 b 2)
+        (array/copy xs 1 xs 0 3)
+        (array/get xs i))))`, [0, 1, 2, 3].map(i => [a, b, i]), {traps: [[a, b, -1], [a, b, 4]]})
+  compareEmission(`(fn f [(s text/T)] text/T
+    (match (array/literal text/T s "tail")
+      ((:array "a" x) x)
+      ((:array x :rest) x)
+      (_ "")))`, [[a], [b]], {read})
+  compareEmission(`(struct Node [(children (array/T Node)) (value i32/T)])
+    (fn f [(n i32/T)] bool/T
+      (let leaf (new Node (array/literal Node) n)
+        (let root (new Node (array/literal Node leaf) 0)
+          (match root ({children (:array child)} (ref/same leaf child)) (_ false)))))`, [[42]])
+  compareEmission(`(fn f [(x text/T)] text/T
+    (let xs (array/literal text/T x ${'x '.repeat(10000)}"last") (array/get xs 10001)))`, [[b]], {read})
+  compareEmission(`(fn f [(b bool/T)] bool/T
+    (let xs (array/literal bool/T b false)
+      (match xs ((:array x _) x) (_ false))))`, [[0], [1]])
+  compareEmission('(fn f [] i32/T (array/length (array/literal unit/T () ())))', [[]])
+  compareEmission('(fn f [(x f64/T)] f64/T (array/get (array/literal f64/T x) 0))', [[1.5], [NaN]])
 }
 
 function checkIntArrays(min, max, readText) {
@@ -508,6 +572,8 @@ function checkTextEmission(min, max) {
     (fn f [(x f64/T) (b bool/T)] f64/T
       (let n (if b x (f64/from-i32 2)) (choose :b b :y x :x n)))`,
     [[NaN, 1], [-0, 1], [0.25, 0], [Infinity, 1]])
+  checkTypeParams(pack)
+  checkReferenceArrays(pack, read)
   checkSourceErrors(pack, read)
   checkNominalTypes()
   checkEnums(read)

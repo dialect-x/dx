@@ -227,3 +227,19 @@
       (array/literal i32/T 120 255 89)))]
     (and (= first 0) (= second 2) (= (get flags base) 5)
       (= (binary/text-type heap) 8))))
+
+(test "array heap indices distinguish boolean and unit markers and reuse equal reference layouts"
+  (let/* [
+    (heap (binary/heap))
+    (int (variant binary/Value I32))
+    (ints (binary/int-array-type heap))
+    (flags (binary/array-type heap int "bool/T"))
+    (units (binary/array-type heap int "unit/T"))
+    (text (variant binary/Value Ref (binary/text-type heap)))]
+    (and (= ints 0) (= flags 1) (= units 3)
+      (= (binary/array-type heap int "i32/T") ints)
+      (= (binary/array-type heap int "bool/T") flags)
+      (= (binary/array-type heap int "unit/T") units)
+      (= (binary/array-type heap text "text/T") 6)
+      (= (binary/array-type heap text "text/T") 6)
+      (= (binary/next-index heap) 7))))
