@@ -15,11 +15,11 @@
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Parameter [(token reader/Form) (type Type)])
 (struct T [(definition symbols/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result Type) (body reader/Form)])
+  (parameters (array/T Parameter)) (result Type) (body reader/Form) (body-context Context)])
 (struct Error [(source sources/Source) (token reader/Form) (message text/T)])
 
-(struct/private Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
-  (variables (map/T text/T Type)) (aliases (list/T symbols/Definition))])
+(struct/opaque Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
+  (variables (map/T text/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)])
 
 (fn/private error [(ctx Context) (token reader/Form) (message text/T)] Error
   (new Error (get (get ctx item) source) token message))
@@ -47,7 +47,7 @@
 (fn/private expand [(ctx Context) (token reader/Form) (item symbols/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
   (if (recursive (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
-    (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/prepend item (get ctx aliases)))
+    (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/prepend item (get ctx aliases)) (! (get item private)))
       (do
         (try-result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
           (let param (array/get params (+ i 1))
@@ -68,7 +68,7 @@
           ((MissingScope path) (text/format "namespace unavailable in input: " path))
           (_ (text/format "unknown type '" name "'")))))))]
     (do
-      (if (and (get item private) (! (get (get ctx item) private)))
+      (if (and (get item private) (get ctx public-interface))
         (raise (error ctx token (text/format "private type in public signature: " name))) ())
       (match (get (get item form) value)
         ((Group _ (:as (:array {value (Symbol tag)} head :rest) forms))
@@ -111,7 +111,7 @@
       (_ name)))]
     (variant _ Ok (new Type (get (get ctx item) source) token display head args))))
 
-(fn/private annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
+(fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
   (match (get form value)
     ((Symbol name) (make-type ctx form name (array/literal Type)))
     ((Group 40 (:array (:as {value (Symbol (:or "type/of" "Nullable" "FnRef" "cont/T"))} token) :rest))
@@ -140,7 +140,7 @@
               (_ (raise (error ctx token "unsupported generic parameter"))))))))
     (_ (raise (error ctx header "invalid function header")))))
 
-(fn/private parameter [(ctx Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter Error)
+(fn parameter [(ctx Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Symbol name)} token) type))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
@@ -153,15 +153,16 @@
 
 ; Resolve names at the definition but render types in the caller's scope.
 (fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T Error)
-  (let ctx (new Context index owner item (map/create) (list/empty))
+  (let ctx (new Context index owner item (map/create) (list/empty) (! (get item private)))
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
         (let/* [(vars (try-result (variables ctx header))) (seen ((set/create text/T)))
           (inputs (try-result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
-          (output (try-result (annotation ctx result)))]
-          (variant _ Ok (new T item vars inputs output body))))
+          (output (try-result (annotation ctx result)))
+          (body-context (new Context index owner item (get ctx variables) (list/empty) false))]
+          (variant _ Ok (new T item vars inputs output body body-context))))
       (_ (raise (error ctx (get item token) "expected a function with a written result type"))))))
 
 (fn underlying [(type Type)] Type

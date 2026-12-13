@@ -20,7 +20,7 @@
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
-(struct/private Scope [(index symbols/T) (owner text/T) (source sources/Source) (locals (list/T Local))])
+(struct/private Scope [(index symbols/T) (owner text/T) (source sources/Source) (context signatures/Context) (locals (list/T Local))])
 
 (fn/private error [(scope Scope) (token reader/Form) (message text/T)] signatures/Error
   (new signatures/Error (get scope source) token message))
@@ -41,7 +41,7 @@
 (fn/private bind [(scope Scope) (token reader/Form) (type signatures/Type)] Scope
   (match (get token value)
     ((Symbol "_") scope)
-    ((Symbol name) (new Scope (get scope index) (get scope owner) (get scope source) (list/prepend (new Local name token type) (get scope locals))))
+    ((Symbol name) (new Scope (get scope index) (get scope owner) (get scope source) (get scope context) (list/prepend (new Local name token type) (get scope locals))))
     (_ (trap))))
 
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
@@ -143,7 +143,7 @@
         ((None) (raise (error scope form "unsupported generic function reference without an expected type")))))))
 
 (fn/private lambda-param [(scope Scope) (token reader/Form) (seen (set/T text/T))
-  (hint (option/T signatures/Type))] (result/T signatures/Parameter signatures/Error)
+  (hint (option/T signatures/Type)) (i i32/T)] (result/T signatures/Parameter signatures/Error)
   (match (get token value)
     ((Symbol name)
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
@@ -152,13 +152,32 @@
           ((Some type) (variant _ Ok (new signatures/Parameter token type)))
           ((None) (raise (error scope token (text/format "cannot infer the type of lambda parameter '"
             name "'. Add an annotation such as '(" name " i32/T)'")))))))
+    ((Group 40 (:array _ written))
+      (let param (try-result (signatures/parameter (get scope context) seen token))
+        (match hint
+          ((Some expected) :when (! (signatures/same expected (get param type)))
+            (raise (error scope written (text/format "expected " (signatures/render-type expected)
+              " for lambda parameter " (+ i 1) ", got " (signatures/render-type (get param type))))))
+          (_ (variant _ Ok param)))))
     (_ (raise (error scope token "unsupported lambda parameter")))))
+
+(fn/private lambda-result [(scope Scope) (written (option/T reader/Form)) (hint (option/T signatures/Type))]
+  (result/T (option/T signatures/Type) signatures/Error)
+  (match written
+    ((None) (variant _ Ok hint))
+    ((Some token)
+      (let type (try-result (signatures/annotation (get scope context) token))
+        (match hint
+          ((Some expected) :when (! (signatures/same expected type))
+            (raise (error scope token (text/format "lambda result expects " (signatures/render-type expected)
+              ", got " (signatures/render-type type)))))
+          (_ (variant _ Ok (variant _ Some type))))))))
 
 (fn/private enter [(scope Scope) (params (array/T signatures/Parameter))] Scope
   (array/fold params scope (lambda [env param] (bind env (get param token) (get param type)))))
 
 (fn/private callback [(scope Scope) (form reader/Form) (header reader/Form) (tokens (array/T reader/Form))
-  (body reader/Form) (hints (array/T (option/T signatures/Type)))] (result/T Expr signatures/Error)
+  (written (option/T reader/Form)) (body reader/Form) (hints (array/T (option/T signatures/Type)))] (result/T Expr signatures/Error)
   (let/* [(count (- (array/length tokens) 1)) (wanted (- (array/length hints) 1))]
     (if (and (>= wanted 0) (!= wanted count))
       (raise (error scope header (text/format "expected " wanted
@@ -166,14 +185,14 @@
       (let/* [(seen ((set/create text/T)))
         (params (try-result (array/try-init count (lambda [i]
           (lambda-param scope (array/get tokens (+ i 1)) seen
-            (if (< wanted 0) (variant _ None) (array/get hints i)))))))
-        (output (if (< wanted 0) (variant (option/T signatures/Type) None) (array/get hints count)))
+            (if (< wanted 0) (variant _ None) (array/get hints i)) i)))))
+        (output (try-result (lambda-result scope written (if (< wanted 0) (variant _ None) (array/get hints count)))))
         (value (try-result (infer (enter scope params) body output)))
         (_ (match output
           ((Some type) (try-result (require-type scope type value "lambda result")))
           ((None) ())))
         (types (array/init (+ count 1) (lambda [i]
-          (if (= i count) (get value type) (get (array/get params i) type)))))
+          (if (= i count) (option/value-or output (get value type)) (get (array/get params i) type)))))
         (type (new signatures/Type (get scope source) form "->" (variant _ Builtin) types))]
         (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
 
@@ -181,7 +200,7 @@
   (pattern signatures/Type) (result signatures/Type) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "lambda")} _ _))
+    ((Group 40 (:array {value (Symbol "lambda")} :rest))
       (let context (inference/with-result state result expected)
         (match (signatures/underlying pattern)
           ({head (Builtin) name "->"} (infer scope form (variant _ Some pattern) (variant _ Some context)))
@@ -284,8 +303,8 @@
         ((Bound expr) (variant _ Ok expr))
         ((Declared sig) (reference scope form name sig expected))
         ((Missing) (raise (unbound scope form name)))))
-    ((Group 40 (:array {value (Symbol "lambda")}
-      (:as {value (Group _ (:as (:array {value (Symbol "list")} :rest) tokens))} header) body))
+    ((Group 40 (:as (:array {value (Symbol "lambda")}
+      (:as {value (Group _ (:as (:array {value (Symbol "list")} :rest) tokens))} header) :rest) items))
       (let hints (match expected
         ((Some type) (match (signatures/underlying type)
           ({head (Builtin) name "->" args types}
@@ -295,7 +314,10 @@
                 ((None) (variant _ Some t))))))
           (_ (array/literal (option/T signatures/Type)))))
         ((None) (array/literal (option/T signatures/Type))))
-        (callback scope form header tokens body hints)))
+        (match items
+          ((:array _ _ body) (callback scope form header tokens (variant _ None) body hints))
+          ((:array _ _ result body) (callback scope form header tokens (variant _ Some result) body hints))
+          (_ (raise (error scope form "unsupported lambda form"))))))
     ((Group 40 (:array {value (Symbol "if")} condition yes no))
       (conditional scope form condition yes no expected))
     ((Group 40 (:as (:array (:as {value (Symbol "if")} token) :rest) items))
@@ -319,7 +341,7 @@
 
 (fn check [(index symbols/T) (signature signatures/T)] (result/T Expr signatures/Error)
   (let/* [(item (get signature definition))
-    (empty (new Scope index (get item owner) (get item source) (list/empty)))
+    (empty (new Scope index (get item owner) (get item source) (get signature body-context) (list/empty)))
     (scope (enter empty (get signature parameters)))
     (value (try-result (infer scope (get signature body) (variant _ Some (get signature result)))))]
     (do (try-result (require-type scope (get signature result) value "function result"))

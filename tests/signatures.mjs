@@ -150,6 +150,12 @@ try {
     '(fn (use A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let y (use 1 (lambda [n] (< n 2))) y))',
     '(fn (f A) [(xs (array/T A))] A (array/get xs (- (array/length xs) 1)))',
     '(type/alias (Vec T) (array/T T)) (fn f [(xs (Vec bool/T))] bool/T (array/get xs 0))',
+    '(fn f [] bool/T (let h (lambda [(x i32/T)] bool/T (< x 1)) (h 0)))',
+    '(fn f [] (-> bool/T i32/T i32/T) (lambda [(b bool/T) n] (if b n 0)))',
+    '(fn (f A) [] (-> A A) (lambda [(x A)] A x))',
+    '(type/alias (F A) (-> A A)) (fn (f A) [] (F A) (lambda [x] A x))',
+    '(struct/private S []) (fn f [] bool/T (do (lambda [(x S)] true) true))',
+    '(fn (use A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (use 1 (lambda [x] bool/T (< x 2))))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
@@ -191,6 +197,13 @@ try {
     '(fn f [] (-> i32/T bool/T) (lambda [x] (! x)))',
     '(fn f [] (-> i32/T bool/T) (lambda [x] x))',
     '(fn f [] (-> bool/T bool/T) (lambda [_] _))',
+    '(fn f [] (-> i32/T bool/T) (lambda [(x bool/T)] x))',
+    '(fn f [] (-> i32/T bool/T) (lambda [x] i32/T x))',
+    '(fn f [] (-> i32/T bool/T) (lambda [x] bool/T x))',
+    '(fn f [] (-> i32/T bool/T) (lambda [(x Missing)] true))',
+    '(fn f [] (-> i32/T bool/T) (lambda [x] Missing true))',
+    '(fn f [] (-> i32/T i32/T bool/T) (lambda [x (x i32/T)] true))',
+    '(fn f [] (-> i32/T i32/T bool/T) (lambda [(x i32/T) x] true))',
   ]) {
     const message = body(input, 1).replace('<stdin>', entry)
     assert.throws(() => bootstrap(input), {message}, input)

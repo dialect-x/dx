@@ -87,3 +87,18 @@
           (text/= (signatures/render-type input) "i32/T")
           (text/= (signatures/render-type output) "bool/T")))
       (_ false))))
+
+(test "lambda annotations resolve in the enclosing type scope and retain their own tokens"
+  (let/* [(index (index-of "(struct T []) (fn (f T) [] (-> T T) (lambda [(x T)] T x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Lambda (:array {type arg}) {type value}) type {args (:array _ result)}})
+        (match (get sig variables)
+          ((:array binder)
+            (and (signatures/same arg result) (signatures/same arg value)
+              (! (ref/same (get arg token) (get result token)))
+              (match (get (signatures/underlying arg) head)
+                ((Variable token) (ref/same token binder))
+                (_ false))))
+          (_ false)))
+      (_ false))))
