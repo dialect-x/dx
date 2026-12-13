@@ -246,6 +246,25 @@ async function checkCallbacks() {
       }
     }
   }
+  // The callback body supplies success. Only the imported receiver
+  // fixes the error, which must not survive an edit that reopens it.
+  {
+    writeFileSync(file, ['(import std/result :as r)', '(import dep :as d)',
+      '(fn run [] i32/T',
+      '  (let wrap (lambda [x] (variant _ Ok x))',
+      '    (+ (r/value-or (d/use wrap 19) 0) (r/value-or (d/use wrap 23) 0))))'].join('\n'))
+    for (const error of ['text/T', 'bool/T', null, 'text/T']) {
+      const result = `(r/T A ${error ?? 'E'})`
+      writeFileSync(dep, ['(import std/result :as r)',
+        `(fn (use ${error ? 'A' : 'A E'}) [(step (-> i32/T ${result})) (n i32/T)] ${result} (step n))`].join('\n'))
+      await compare(error !== null)
+      if (error) {
+        assert.deepEqual(await request('type 4 8'), {ok: true, type: `(-> i32/T (r/T i32/T ${error}))`})
+      } else {
+        assert.match((await request()).diagnostic, /cannot infer type argument 'E'/)
+      }
+    }
+  }
   // A changed annotation must invalidate the earlier callback signature.
   {
     const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',

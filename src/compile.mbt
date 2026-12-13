@@ -1909,8 +1909,8 @@ fn Scope::check_let_chain(
               body,
               infer_result=needs_result(init, name),
             )
-            is Some(signature) {
-            inner.check_lambda(head, forms, Some(signature))
+            is Some((signature, result_hint)) {
+            inner.check_lambda(head, forms, Some(signature), result_hint~)
           } else {
             inner.check_initializer(init)
           }

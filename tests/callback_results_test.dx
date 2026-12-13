@@ -840,3 +840,38 @@
   (let out (let step (lambda [n] (+ n 1))
     (o/map (let n 41 (do () (variant _ Some n))) step))
     (= (o/value-or out 0) 42)))
+
+(test "repeated result aliases supply the error while the body determines success"
+  (let/* [(check (lambda [n] (variant _ Ok (> n 0))))
+    (other check)
+    (a (run check))
+    (b (run :step other))]
+    (and (r/value-or a false) (r/value-or b false))))
+
+(test "a later receiver fills the error of an open result"
+  (let/* [(wrap (lambda [(n i32/T)] (variant _ Ok n)))
+    (a (decide wrap))
+    (b (run wrap))]
+    (= (+ (r/value-or a 0) (r/value-or b 0)) 83)))
+
+(fn/private (read-items U) [(step (Handler U (array/T i32/T)))] (r/T (array/T i32/T) U)
+  (step 0))
+
+(test "complementary receivers combine slots in either order"
+  (let/* [(left (lambda [_] (variant _ Ok (array/literal _))))
+    (a (run left))
+    (b (read-items left))
+    (right (lambda [_] (variant _ Ok (array/literal _))))
+    (c (read-items right))
+    (d (run right))]
+    (and
+      (match a ((Ok items) (= (array/length items) 0)) (_ false))
+      (match b ((Ok items) (= (array/length items) 0)) (_ false))
+      (match c ((Ok items) (= (array/length items) 0)) (_ false))
+      (match d ((Ok items) (= (array/length items) 0)) (_ false)))))
+
+(test "repeated record callbacks infer the field while a sibling fixes the phantom tag"
+  (let/* [(positive (lambda [n] (new {value (> n 0)})))
+    (a (build 42 positive))
+    (b (build :step positive :tag 0))]
+    (and (get a value) (! (get b value)))))

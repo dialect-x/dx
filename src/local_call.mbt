@@ -1272,10 +1272,35 @@ fn callback_candidates(chain : Form) -> Set[String] {
 
 ///|
 priv enum LambdaUseTask {
-  Callback(Array[ValueType?])
+  Callback(Array[ValueType?], CallbackResultHint?)
   Inspect(Form)
   Bind(String, SiblingEvidence?)
   Restore(String, SiblingEvidence??)
+}
+
+///|
+// Each receiving call has independent type parameters. Share evidence
+// through the result constructor's slots, never by matching parameter names.
+fn TypeEnv::merge_callback_result(
+  self : TypeEnv,
+  earlier : CallbackResultHint,
+  later : CallbackResultHint,
+) -> CallbackResultHint raise CompileError {
+  guard earlier.pattern is List([Symbol(owner), ..]) &&
+    later.pattern is List([Symbol(other), ..]) &&
+    owner == other else {
+    return earlier
+  }
+  let evidence = Map([])
+  self.collect_nominal_result(
+    later.pattern,
+    later.params,
+    later.bindings,
+    evidence,
+  )
+  let merged = { ..earlier, bindings: earlier.bindings.copy(), }
+  self.share_nominal_result(merged, evidence)
+  merged
 }
 
 ///|
@@ -1287,7 +1312,7 @@ fn Scope::repeated_lambda_signature(
   params : ArrayView[Form],
   body : Form,
   infer_result~ : Bool,
-) -> Array[ValueType?]? {
+) -> (Array[ValueType?], CallbackResultHint?)? {
   // simple_sibling copies this marker for plain aliases. The normal
   // binding stack then hides and restores each alias independently.
   let later : Map[String, SiblingEvidence?] = Map([])
@@ -1313,6 +1338,7 @@ fn Scope::repeated_lambda_signature(
   // Direct calls can fix the inputs before a later callback supplies
   // the result. With no such use the body still infers its own result.
   let output = params.length()
+  let mut partial = None
   fn complete() -> Bool {
     calls >= 2 && missing == 0 && (!infer_result || slots[output] is Some(_))
   }
@@ -1368,7 +1394,18 @@ fn Scope::repeated_lambda_signature(
           _ => None
         }
         if signature is Some(parts) && parts.length() == slots.length() {
-          pending.push(Callback(parts))
+          let result = if infer_result && parts[output] is None {
+            self.records.callback_result_hint(
+              pattern,
+              template.type_params,
+              known,
+            ) catch {
+              _ => None
+            }
+          } else {
+            None
+          }
+          pending.push(Callback(parts, result))
         }
       } else {
         pending.push(Inspect(arg))
@@ -1398,7 +1435,7 @@ fn Scope::repeated_lambda_signature(
   }
   while pending.pop() is Some(task) {
     match task {
-      Callback(parts) => {
+      Callback(parts, result) => {
         calls += 1
         for i, param in params {
           if slots[i] is None &&
@@ -1410,9 +1447,23 @@ fn Scope::repeated_lambda_signature(
         }
         if infer_result && slots[output] is None {
           slots[output] = parts[output]
+          if slots[output] is None &&
+            result is Some(hint) &&
+            hint.pattern is List([Symbol(owner), ..]) &&
+            self.records.templates.contains(owner) {
+            partial = match partial {
+              None => Some(hint)
+              Some(previous) =>
+                Some(
+                  self.records.merge_callback_result(previous, hint) catch {
+                    _ => previous
+                  },
+                )
+            }
+          }
         }
         if complete() {
-          return Some(slots)
+          return Some((slots, None))
         }
       }
       Bind(id, value) => later[id] = value
@@ -1466,7 +1517,7 @@ fn Scope::repeated_lambda_signature(
               }
             }
             if complete() {
-              return Some(slots)
+              return Some((slots, None))
             }
           }
         } else {
@@ -1507,7 +1558,7 @@ fn Scope::repeated_lambda_signature(
     }
   }
   if calls >= 2 && missing == 0 {
-    Some(slots)
+    Some((slots, partial))
   } else {
     None
   }

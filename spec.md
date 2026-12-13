@@ -184,9 +184,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Repeated callback arguments](.claude/skills/dx/references/types.md#function-values) can infer lambda inputs from fixed and generic named functions. Labeled arguments, explicit type arguments and immutable callback aliases work together. A lambda can also be called directly while computing an argument for a function that receives it. A concrete callback result guides the body even with annotated inputs or earlier direct calls. When the result stays open the checker uses the body.
 
+[Partial callback results](.claude/skills/dx/references/types.md#function-values) combine information from multiple uses of the same lambda. A receiver can fix the error type of `result/T` while the callback determines the success type. Receivers may also constrain complementary slots of a shared enum or record. Each call retains its own generic bindings.
+
 ## Next small milestone
 
-Carry partial generic result information into repeated callbacks. For a receiver expecting `(-> i32/T (result/T A text/T))`, let `(lambda [x] (variant _ Ok x))` determine `A` while the receiver fixes the error type. Preserve the concrete result path, check contradictory receivers and reject a result with insufficient evidence.
+Measure the feedback loop for `./dx test` on the full dX library after a compiler change, an unchanged rerun and a single test edit. Separate compiler startup, checking, Wasm assembly and execution costs. Improve the dominant recurring cost where the measurements support it. Preserve discovery order, diagnostics, test isolation and cache invalidation. Recheck the same workloads and record the results.
 
 ## Design goals
 

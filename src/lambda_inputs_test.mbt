@@ -1602,3 +1602,67 @@ test "a repeated callback result conflict points to the second argument" {
     ),
   )
 }
+
+///|
+test "repeated partial callback results retain generic scopes and query types" {
+  for param in ["x", "(x i32/T)"] {
+    let source =
+      $|(import std/result :as r)
+      $|(fn (run A) [(f (-> i32/T (r/T A text/T))) (n i32/T)] (r/T A text/T) (f n))
+      $|(fn answer [] i32/T
+      $|  (let/* [(wrap (lambda [\{param}] (variant _ Ok x)))
+      $|    (next wrap)]
+      $|    (+ (r/value-or (run wrap 19) 0) (r/value-or (run :n 23 :f next) 0))))
+      $|(export "run" answer)
+      $|(fn main [] unit/T ())
+    let explicit = source.replace(
+      old="variant _",
+      new="variant (r/T i32/T text/T)",
+    )
+    for command in [true, false] {
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(5, 6, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> i32/T (r/T i32/T text/T))"])
+      assert_eq(
+        wat,
+        @dx.compile_source_with_loader(explicit, _ => "", command~),
+      )
+    }
+  }
+}
+
+///|
+test "partial receiver conflicts and unresolved slots blame the original tokens" {
+  for
+    (first, second, expected) in [
+      ("open", "open", @dx.CannotInferTypeArgumentAt("", 6, 34, "_", "E")),
+      (
+        "run",
+        "other",
+        @dx.ArgumentTypeAt(
+          "", 7, 66, "other", 1, "(-> i32/T (result/T i32/T bool/T))", "(-> i32/T (result/T i32/T text/T))",
+        ),
+      ),
+    ] {
+    let source =
+      $|(import std/result)
+      $|(fn (run A) [(f (-> i32/T (result/T A text/T))) (n i32/T)] (result/T A text/T) (f n))
+      $|(fn (other A) [(f (-> i32/T (result/T A bool/T))) (n i32/T)] (result/T A bool/T) (f n))
+      $|(fn (open A E) [(f (-> i32/T (result/T A E))) (n i32/T)] (result/T A E) (f n))
+      $|(fn answer [] i32/T
+      $|  (let wrap (lambda [x] (variant _ Ok x))
+      $|    (+ (result/value-or (\{first} wrap 19) 0) (result/value-or (\{second} wrap 23) 0))))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected))
+  }
+}

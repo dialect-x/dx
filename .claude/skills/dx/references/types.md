@@ -814,6 +814,21 @@ Here `unwrap` supplies the enum owner for `Some`. The checker can use that resul
     (= (+ (unwrap wrap 19) (unwrap wrap 23)) 42)))
 ```
 
+A receiver can also supply part of a generic result. Here `run` fixes the error type to `text/T`, and the payload of `Ok` determines the success type. If the calls leave both slots open, `Ok` alone cannot determine the error type.
+
+```dx
+(import std/result :as r)
+
+(fn (run A) [(wrap (-> i32/T (r/T A text/T))) (n i32/T)] (r/T A text/T)
+  (wrap n))
+
+(test "a repeated callback completes a generic result"
+  (let wrap (lambda [x] (variant _ Ok x))
+    (= (+ (r/value-or (run wrap 19) 0) (r/value-or (run wrap 23) 0)) 42)))
+```
+
+When different receivers constrain the same enum or record, the checker combines known type arguments by their positions in that type. The receivers can use unrelated parameter names. A concrete result takes precedence over partial information. Each call still checks the resulting signature. See [callback result tests](../../../../tests/callback_results_test.dx) for complementary slots and record fields.
+
 A supplied `:optional` argument contributes its payload type. In this example `step` receives a function and dX wraps it in `Some` at the call. Omitting `fallback` leaves its default in place. If an optional input is absent, you can supply the missing type explicitly. Write `_` for type arguments the checker can still infer.
 
 ```dx
