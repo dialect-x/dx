@@ -62,4 +62,6 @@ Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx b
 
 For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`. The checker recognizes `text/format` through an import of `std/text`, including aliases. It accepts text, unit, booleans and primitive numbers. General `Display` resolution still requires the bootstrap.
 
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try-result`. The enclosing function or lambda must have a known result type. The successful value can differ from the enclosing success type. A `:map-error` callback translates the operand’s error into the error expected at the return site. Inference from a mapper back into an unresolved operand still needs the bootstrap.
+
 This query covers a subset of dX. Wider numeric defaults, record and array patterns, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.

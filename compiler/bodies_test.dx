@@ -294,3 +294,36 @@
         {type {args (:array {name "bool/T"})} op (Primitive "array/repeat" (:array {op (Local _)} {op (Int 3)}))}
         {op (Int 1)} {op (Bool false)}))}) true)
       (_ false))))
+
+(struct/private Fixture [(index symbols/T) (sig signatures/T)])
+
+(fn/private result-fixture [(input text/T)] Fixture
+  (let/* [(load (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ("main.dx" (variant _ Ok (text/format "(import std/result :as r) " input)))
+      ("std/result.dx" (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
+      (_ (raise path)))))
+    (program (match (sources/load "main.dx" load true) ((Ok p) p) (_ (trap))))
+    (index (match (symbols/collect program) ((Ok table) table) (_ (trap))))
+    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok d) d) (_ (trap))))]
+    (match (signatures/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
+
+(test "propagation keeps the source success type and the lambda return target"
+  (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try-result x) (raise false))))")
+    (match (bodies/check (get fixture index) (get fixture sig))
+      ((Ok {op (Lambda _ {op (Do (:array
+        {type success op (TryResult destination {op (Local token)} (None))}
+        {type exit op (Raise target {op (Bool false)})}))})})
+        (match (get (get fixture sig) parameters)
+          ((:array {token param type {args (:array item _)}})
+            (and (ref/same token param) (signatures/same success item)
+              (signatures/exits exit) (signatures/same target destination)
+              (text/= (signatures/render-type target) "(r/T unit/T bool/T)")))
+          (_ false)))
+      (_ false))))
+
+(test "an identically shaped enum outside std/result cannot receive propagated errors"
+  (let index (index-of "(namespace r (enum (T A E) (Ok A) (Err E))) (fn f [] (r/T i32/T bool/T) (raise false))")
+    (match (bodies/check index (signature index "f"))
+      ((Err {message text}) (text/contains text "returning result/T"))
+      (_ false))))

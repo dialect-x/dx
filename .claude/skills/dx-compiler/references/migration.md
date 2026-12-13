@@ -10,6 +10,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
 | Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
+| Early exits and result propagation | `propagation.dx`, `bodies.dx` | `./dx test --filter propagation compiler/bodies_test.dx` |
 | Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
 
 Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
@@ -36,6 +37,8 @@ For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx tes
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
 
 When deferring an argument or literal element, preserve its original position in the typed operands. Check both the result type and the operand order in `bodies_test.dx`. Use distinct caller and callee binders with the same spelling to catch accidental capture. For array literals, compare the one-based element number and the source position on a mismatch.
+
+For propagation, compare a successful operand with a different enclosing success type. Check the return target on the typed node inside a lambda and verify that a mismatched error names the lambda. Check an early exit in the first arm with no contextual type. The first arm that can produce a value should determine the type.
 
 For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
 

@@ -11,7 +11,7 @@
 (import std/vector)
 
 ; Keep occurrence tokens distinct from the binders and declarations they resolve to.
-(enum Head (Builtin) (Variable reader/Form) (Named symbols/Definition)
+(enum Head (Exit) (Builtin) (Variable reader/Form) (Named symbols/Definition)
   (Alias symbols/Definition Type) (Substitution Type))
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Parameter [(token reader/Form) (type Type)])
@@ -240,6 +240,14 @@
   (match (get type head)
     ((:or (Alias _ value) (Substitution value)) (underlying value))
     (_ type)))
+
+; An early exit supplies no value. It can appear where a value is
+; expected but must never bind a type variable or determine a sibling.
+(fn exits [(type Type)] bool/T
+  (match (get type head) ((Exit) true) (_ false)))
+
+(fn accepts [(expected Type) (actual Type)] bool/T
+  (or (exits actual) (same expected actual)))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
 (fn same-head [(a Type) (b Type)] bool/T

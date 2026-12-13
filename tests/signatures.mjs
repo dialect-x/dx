@@ -114,9 +114,22 @@ try {
   // Use the same option declaration as real programs, through an alias.
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   const standardBody = {...local, kind: 'body', standard: true}
+  const result = '(import std/result)\n'
+  const alias = '(import std/result :as r)\n(type/alias (R T) (r/T T bool/T))\n'
   const optional = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n' +
     '(struct (Row A) [(mut item (Maybe A) :optional) (count i32/T :default 0)])\n'
   for (const input of [
+    result + '(fn f [] (result/T i32/T bool/T) (raise true))',
+    result + '(fn f [] (result/T bool/T i32/T) (let x (try-result (variant _ Ok 2)) (variant _ Ok (< x 4))))',
+    result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (raise true)))',
+    result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (variant _ Ok 3)))',
+    result + '(fn f [] (result/T bool/T i32/T) (let a (match true (true (raise 2)) (false 0)) (variant _ Ok (= a 0))))',
+    result + '(fn f [] (result/T i32/T bool/T) (variant _ Ok (try-result (variant _ Ok 1))))',
+    alias + '(fn (f A) [(x (R A))] (R unit/T) (do (try-result x) (variant _ Ok ())))',
+    alias + '(fn f [(x (R i32/T))] (R bool/T) (variant _ Ok (< (try-result x) 4)))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
+      '(variant _ Ok (try-result x :map-error (lambda [b] "bad"))))',
+    result + '(fn f [] (-> (result/T bool/T text/T)) (lambda [] (raise "bad")))',
     optional + '(fn f [] (Row bool/T) (new {}))',
     optional + '(fn f [] bool/T (let r (new Row {item true}) (o/value-or (get r item) false)))',
     optional + '(fn f [(x (o/T bool/T))] (Row bool/T) (new Row x 1))',
@@ -128,6 +141,18 @@ try {
     assert.equal(query('', 0, standardBody), expected, input)
   }
   for (const input of [
+    result + '(fn f [] i32/T (raise 1))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :map-error)))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :bad 0)))',
+    result + '(fn f [] (result/T i32/T bool/T) (raise 1))',
+    result + '(fn f [] (result/T i32/T bool/T) (try-result 1))',
+    result + '(fn f [(x (result/T i32/T bool/T))] i32/T (try-result x))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try-result x)))',
+    result + '(fn f [] (result/T i32/T bool/T) (variant _ Ok (apply (lambda [] i32/T (raise true)))))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (-> (result/T bool/T text/T)) (lambda [] (variant _ Ok (try-result x))))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try-result x :map-error 1)))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
+      '(variant _ Ok (try-result x :map-error (lambda [b] true))))',
     optional + '(fn f [] (Row bool/T) (new Row {item 1}))',
     optional + '(fn f [(r (Row i32/T))] (Row i32/T) (with r {item 1}))',
   ]) {
@@ -146,6 +171,10 @@ try {
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
+    ['compiler/reader.dx', 'scan', 'body'], ['compiler/reader.dx', 'add-leaf', 'body'],
+    ['compiler/reader.dx', 'string-form', 'body'], ['compiler/reader.dx', 'leaf', 'body'],
+    ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
+    ['compiler/propagation.dx', 'destination', 'body'], ['compiler/sources.dx', 'single', 'body'],
     ['compiler/reader.dx', 'atom-end', 'body'], ['compiler/reader.dx', 'comment-end', 'body'],
     ['compiler/reader.dx', 'atom', 'body'], ['compiler/reader.dx', 'field-context', 'body'],
     ['compiler/reader.dx', 'advance', 'body'], ['compiler/reader.dx', 'delimiter', 'body'],
