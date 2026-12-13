@@ -16,6 +16,7 @@
 (import variant)
 (import std/array)
 (import std/bool)
+(import std/equal)
 (import std/iter)
 (import std/list)
 (import std/map)
@@ -31,7 +32,7 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Json Instance signature/Type signature/Type signature/Type bool/T) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
@@ -206,8 +207,8 @@
         (_ false)))
     ((Values _ type _)
       (match right ((Values _ known _) (signature/same type known)) (_ false)))
-    ((Json _ type _ _ encode)
-      (match right ((Json _ known _ _ mode) (and (bool/= encode mode) (signature/same type known))) (_ false)))
+    ((Generate _ type _ _ kind)
+      (match right ((Generate _ known _ _ mode) (and (equal/same kind mode) (signature/same type known))) (_ false)))
     ((Callback _) false)
     ((Validate) (match right ((Validate) true) (_ false)))
     ((DecimalLength wide) (match right ((DecimalLength other) (bool/= wide other)) (_ false)))
@@ -1264,7 +1265,7 @@
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
         (variant _ Ok (variant _ User (new Instance target args (variant _ Some origin))))))
     ((Values) (variant _ Ok (variant _ Values origin receiver output)))
-    ((Json encode) (variant _ Ok (variant _ Json origin receiver (array/get inputs 0) output encode)))
+    ((Generate kind) (variant _ Ok (variant _ Generate origin receiver (array/get inputs 0) output kind)))
     ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Equality)))))
     ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Hash)))))
     ((Ordering)
@@ -1385,7 +1386,7 @@
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
       (variant _ Ok (new binary/Function params result locals (array/of-vector out))))))
 
-(fn/private generated-method [(plan Plan) (origin Instance) (receiver signature/Type)
+(fn/private lower-generated [(plan Plan) (origin Instance) (receiver signature/Type)
   (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)
   (let/* [
     (bindings (inference/of-binders (array/literal reader/Form)))
@@ -1410,17 +1411,17 @@
     (values (array/map cases (lambda [item]
       (new body/Expr (get item token) receiver (variant _ Variant (get item token) item (array/literal body/Expr))))))
     (expr (new body/Expr (get receiver token) output (variant _ Primitive "array/literal" values)))]
-    (generated-method plan origin receiver (variant _ None) expr)))
+    (lower-generated plan origin receiver (variant _ None) expr)))
 
-(fn/private json-method [(plan Plan) (origin Instance) (receiver signature/Type) (input signature/Type)
-  (output signature/Type) (encode bool/T)] (result/T binary/Function signature/Error)
+(fn/private derive-method [(plan Plan) (origin Instance) (receiver signature/Type) (input signature/Type)
+  (output signature/Type) (kind trait/Generated)] (result/T binary/Function signature/Error)
   (let/* [
     (types (get plan types))
     (enum? (variant/is-enum receiver))
     (fields (if enum? (array/literal record/Field) (get (try/result (storage/record-layout types receiver)) fields)))
     (cases (if enum? (try/result (storage/enum-cases types receiver)) (array/literal variant/Case)))
-    (expr (try/result (body/json-method (get plan symbols) input receiver output fields cases encode)))]
-    (generated-method plan origin receiver (variant _ Some input) expr)))
+    (expr (try/result (body/derive-method (get plan symbols) input receiver output fields cases kind)))]
+    (lower-generated plan origin receiver (variant _ Some input) expr)))
 
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
@@ -1430,7 +1431,7 @@
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
         ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
-        ((Json origin receiver input output encode) (try/result (json-method plan origin receiver input output encode)))
+        ((Generate origin receiver input output kind) (try/result (derive-method plan origin receiver input output kind)))
         ((Callback code) code)
         ((Entry target) (try/result (lower plan target true)))
         ((User target) (try/result (lower plan target false)))

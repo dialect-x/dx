@@ -144,16 +144,24 @@
         (_ false)))
     (_ false)))
 
-;; Use to recognize array intrinsics through a local namespace alias.
-;; Return the canonical operation only for an import of the standard array module.
-(fn array-operation [(index T) (owner text/T) (name text/T)] (option/T text/T)
+;; Use to recognize intrinsic operations through a local namespace alias.
+;; Return the canonical spelling only for the corresponding standard import.
+(fn intrinsic [(index T) (owner text/T) (name text/T)] (option/T text/T)
   (match (text/split-once name "/")
-    ((Some {first alias second (:as (:or "literal" "new-default" "repeat" "get" "length" "set" "fill" "copy") op)})
-      :when (! (text/= alias "array"))
+    ((Some {first alias second op})
       (match (map/get (get index scopes) owner)
         ((Some scope)
           (match (map/get (get scope aliases) alias)
-            ((Some "std/array") (variant _ Some (text/format "array/" op)))
+            ((Some "std/array") :when (! (text/= alias "array"))
+              (match op
+                ((:or "literal" "new-default" "repeat" "get" "length" "set" "fill" "copy")
+                  (variant _ Some (text/format "array/" op)))
+                (_ (variant _ None))))
+            ((Some "std/text") :when (! (text/= alias "text"))
+              (match op
+                ((:or "=" "code-unit-length" "code-unit-at" "slice" "from-code-units")
+                  (variant _ Some (text/format "text/" op)))
+                (_ (variant _ None))))
             (_ (variant _ None))))
         (_ (variant _ None))))
     (_ (variant _ None))))

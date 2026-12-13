@@ -753,11 +753,8 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Derive `text/Display` for records and enums in the dX compiler.
-Start with the empty record and aliased trait in [the display tests](tests/derived_display_test.dx).
-Use the existing derivation checker to infer bounds for stored values and the work queue to handle recursive payloads.
-Call each field’s display method exactly once in declaration order.
-Check [JSON encoding](tests/json_encode_test.dx) for interaction with other derivations.
+Lower packed record fields in the dX compiler.
+Check [the field tests](tests/fields_test.dx) for unsigned reads, copies, derivation and pattern coverage after a guard.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1233,7 +1230,7 @@ The implementation function takes receiver variables before method variables and
 The dX compiler rejects ambiguous matches at use sites.
 Checking unused implementations for overlap still requires the bootstrap.
 
-The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
+The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
@@ -1248,11 +1245,13 @@ For a derived JSON record decoder the checker builds ordinary calls to `json/dec
 The first failed field stops construction and keeps its path in the diagnostic.
 An empty record still requires a JSON object.
 A recursive record can contain an array of itself because element bounds participate in the same derivation pass.
-The [JSON generator](compiler/json-derive.dx) encodes records in field order and uses the declaring namespace to access opaque fields.
+[Derived display](tests/derived_display_test.dx) reads each field just before formatting its value in declaration order.
+Enum cases without payloads render as their name and other cases render as a parenthesized name followed by their payloads.
+The work queue keeps display, encoding and decoding distinct for each concrete receiver.
+The [method generator](compiler/derive-form.dx) encodes records in field order and uses the declaring namespace to access opaque fields.
 Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
-The work queue keeps encoding and decoding separate for each concrete type.
 General implementation validation and other derivations still require the bootstrap.
 Trait views still require the bootstrap.
 

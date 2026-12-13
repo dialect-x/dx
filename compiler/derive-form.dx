@@ -3,6 +3,7 @@
 (import variant)
 (import std/array)
 (import std/text)
+(import std/vector)
 
 ; Keep generated syntax attached to the declaration that supplied each case or field.
 (fn/private symbol [(site reader/Form) (name text/T)] reader/Form
@@ -92,3 +93,50 @@
           (with label {value (variant _ Text (get field name))}) (encode label prefix value)))))))
     (members (group site (array/literal reader/Form (symbol site "array/literal") member) items))]
     (construct site "Object" (array/literal reader/Form members))))
+
+(fn/private literal [(site reader/Form) (value text/T)] reader/Form
+  (with site {value (variant _ Text value)}))
+
+; Interleave reads and conversions so a display method can change a later field.
+;; Use to render a record in declaration order.
+;; Emit a single formatting call using the original field labels.
+(fn display-record [(site reader/Form) (prefix text/T) (name text/T) (fields (array/T record/Field))] reader/Form
+  (let/* [
+    (start (text/format "(" name " {"))
+    (parts ((vector/create reader/Form)))]
+    (if (= (array/length fields) 0) (literal site (text/format start "})"))
+      (do
+        (vector/push parts (symbol site (text/format prefix "format")))
+        (vector/push parts (literal site start))
+        (array/for-each fields (lambda [field]
+          (let label (get field token)
+            (do
+              (vector/push parts (literal label
+                (text/format (if (= (get field index) 0) "" " ") (get field name) " ")))
+              (vector/push parts (group label (array/literal reader/Form (symbol label "get") (symbol label "value") label)))))))
+        (vector/push parts (literal site "})"))
+        (group site (array/of-vector parts))))))
+
+(fn/private display-case [(prefix text/T) (item variant/Case)] reader/Form
+  (let/* [
+    (site (get item token))
+    (name (get item name))
+    (count (array/length (get item payload)))
+    (names (array/init count (lambda [i] (symbol site (text/format "item" i)))))
+    (pattern (group site (array/literal reader/Form site) names))
+    (parts ((vector/create reader/Form)))
+    (body (if (= count 0) (literal site name)
+      (do
+        (vector/push parts (symbol site (text/format prefix "format")))
+        (vector/push parts (literal site (text/format "(" name)))
+        (array/for-each names (lambda [arg]
+          (do (vector/push parts (literal site " ")) (vector/push parts arg))))
+        (vector/push parts (literal site ")"))
+        (group site (array/of-vector parts)))))]
+    (group site (array/literal reader/Form pattern body))))
+
+;; Use to render the selected enum case.
+;; Match the receiver once and format only the active payload.
+(fn display-enum [(site reader/Form) (prefix text/T) (cases (array/T variant/Case))] reader/Form
+  (group site (array/literal reader/Form (symbol site "match") (symbol site "value"))
+    (array/map cases (lambda [item] (display-case prefix item)))))

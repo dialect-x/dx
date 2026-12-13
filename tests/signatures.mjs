@@ -1524,6 +1524,32 @@ function checkStaticMethods() {
     ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard)
 }
 
+function checkDerivedDisplay() {
+  const {read} = textAdapter()
+  compareEmission(`
+(import std/text :as t)
+(enum/private (Tree A) (Empty) (Leaf A) (Branch (Tree A) (Tree A)) :derive [t/Display])
+(struct/private Summary [(tree (Tree i32/T)) (label text/T)] :derive [t/Display])
+(fn f [(n i32/T)] text/T
+  (t/of (new Summary (variant _ Branch (variant _ Leaf n) (variant _ Empty)) "λ")))`,
+    [[0], [-2147483648], [42]], {standard: true, read})
+  compareEmission(`
+(import std/text :as t)
+(fn f [] bool/T
+  (let word (t/from-code-units (array/literal _ 65 66) 0 2)
+    (and (t/= (t/slice word 1 2) "B")
+      (= (t/code-unit-length word) 2)
+      (= (t/code-unit-at word 0) 65))))`, [[]], {standard: true})
+  const missing = `(import std/text :as t)
+(struct Hidden [])
+(struct Wrap [(data Hidden)] :derive [t/Display])
+(fn f [] text/T (t/of (new Wrap (new Hidden))))`
+  assert.throws(() => compiler.compile(missing, '{}'), /Display/)
+  writeFileSync(entry, missing)
+  assert.match(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}),
+    /data requires .*implement .*Display/)
+}
+
 function checkJsonDerivation() {
   const {pack, read} = textAdapter()
   function roundTrip(schema, type, inputs) {
@@ -2123,6 +2149,7 @@ function checkAssociated() {
   checkGlobals()
   checkFloatingPoint()
   checkEnumValues()
+  checkDerivedDisplay()
   checkJsonDerivation()
   checkStaticMethods()
   const base = `(trait Source (type Item) (read [Self] Item))

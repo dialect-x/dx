@@ -5,7 +5,7 @@
 (import array-type)
 (import coverage)
 (import inference)
-(import json-derive)
+(import derive-form)
 (import pattern)
 (import propagation)
 (import reader)
@@ -2277,7 +2277,7 @@
             (match name
               ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
               ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
-              (_ (match (symbol/array-operation (get scope index) (get scope owner) name)
+              (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
                 ((Some op) (invoke scope form items op expected guide))
                 (_ (raise (unbound scope token name))))))))))))
 
@@ -2437,30 +2437,34 @@
       (let check (try/result (decode-member scope arg (variant _ None)))
         (variant _ Ok (new Expr site output (variant Op Do (array/literal Expr check success))))))))
 
-;; Use to specialize a derived JSON method for a concrete receiver.
+;; Use to specialize a derived display or JSON method for a concrete receiver.
 ;; Resolve generated calls and patterns in the type's declaring namespace.
-(fn json-method [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
-  (fields (array/T record/Field)) (cases (array/T variant/Case)) (encode bool/T)] (result/T Expr signature/Error)
-  (if (and (! encode) (! (variant/is-enum receiver)))
+(fn derive-method [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
+  (fields (array/T record/Field)) (cases (array/T variant/Case)) (kind trait/Generated)] (result/T Expr signature/Error)
+  (if (and (match kind ((Decode) true) (_ false)) (! (variant/is-enum receiver)))
     (decoder index input receiver output fields)
     (let/* [
       (item (match (get receiver head) ((Named item) item) (_ (trap))))
       (owner (get item owner))
       (site (get item token))
       (source (get item source))
-      (helper (if encode "of" "decode"))
-      (definition (try/result (symbol/lookup index "std/json" (variant _ Function) helper)
-        :map-error (lambda [_] (signature/problem source site (text/format "missing std/json function " helper)))))
+      (namespace (match kind ((Display) "std/text") (_ "std/json")))
+      (helper (match kind ((Decode) "decode") (_ "of")))
+      (definition (try/result (symbol/lookup index namespace (variant _ Function) helper)
+        :map-error (lambda [_] (signature/problem source site (text/format "missing " namespace " function " helper)))))
       (sig (try/result (function/check index definition)))
       (ctx (signature/for-body (signature/context index item owner)))
       (scope (new Scope sig index owner source ctx
         (list/prepend (new Local "value" (get receiver token) (variant _ Known input)) (list/empty)) (variant _ Some output) false (list/empty) (variant _ None) (list/empty)))
-      (prefix (if (text/= owner "std/json") "" (text/format (symbol/prefix index owner "std/json") "/")))
-      (form (if (! encode) (json-derive/decode-enum site prefix cases)
-        (if (variant/is-enum receiver) (json-derive/encode-enum site prefix cases)
-          (json-derive/encode-record site prefix fields))))
+      (prefix (if (text/= owner namespace) "" (text/format (symbol/prefix index owner namespace) "/")))
+      (form (match kind
+        ((Display) (if (variant/is-enum receiver) (derive-form/display-enum site prefix cases)
+          (derive-form/display-record site prefix (symbol/spelling index owner item) fields)))
+        ((Decode) (derive-form/decode-enum site prefix cases))
+        ((Encode) (if (variant/is-enum receiver) (derive-form/encode-enum site prefix cases)
+          (derive-form/encode-record site prefix fields)))))
       (value (try/result (infer scope form (variant _ Some output))))]
-      (do (try/result (require-type scope output value "derived JSON method"))
+      (do (try/result (require-type scope output value "derived method"))
         (variant _ Ok value)))))
 
 ; Probe only open signatures and discard the provisional expressions.

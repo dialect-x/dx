@@ -468,13 +468,15 @@ Run `./dx test --compiler FILE.wasm tests/default_method_test.dx tests/static_me
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
-See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Decode` and `json/Encode`.
+See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Decode` and `json/Encode`.
 When a generic container needs both a trait and its parents, follow `signature/parents` in `derive/require`.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
 Run `./dx test --compiler FILE.wasm tests/bool_order_test.dx tests/duration_test.dx tests/enum_hash_test.dx`.
 For `enum/Values`, follow `check-values` in `derive.dx` and `enum-values` in `emit.dx` through ordinary array lowering.
-Follow `body/json-method` to the record decoder or to `json-derive.dx` for enum decoding and both encoders.
+Follow `body/derive-method` to the record decoder or to `derive-form.dx` for display, enum decoding and both encoders.
+When adding a generated method, include its operation in `emit/can-reuse` so different traits on one receiver get distinct bodies.
+Run `tests/derived_display_test.dx` for field read order and `tests/json_encode_test.dx` for a receiver with multiple derivations.
 The record decoder resolves helpers inside `std/json`.
 Generated forms that access opaque fields or cases use the declaration's import alias.
 When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.

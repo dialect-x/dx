@@ -81,3 +81,13 @@
         (vector/push items (new Growing (lambda [] ()))))))
       (and (t/= (t/of items) "(vector item)")
         (t/= (t/of items) "(vector item item)")))))
+
+(struct/private Snapshot [(before Growing) (mut after i32/T)] :derive [t/Display])
+
+(test "a later field is read after an earlier display method runs"
+  (let/* [
+    (slot (array/literal _ (new Snapshot (new Growing (lambda [] ())) 0)))
+    (before (new Growing (lambda [] (set (array/get slot 0) after 42))))
+    (item (new Snapshot before 0))]
+    (do (array/set slot 0 item)
+      (t/= (t/of item) "(Snapshot {before item after 42})"))))

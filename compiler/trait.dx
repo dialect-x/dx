@@ -6,6 +6,7 @@
 (import symbol)
 (import source)
 (import std/set)
+(import std/equal)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -517,9 +518,13 @@
       (array/init (+ n (array/length suffix)) (lambda [i]
         (if (< i n) (array/get prefix i) (array/get suffix (- i n))))))))
 
+;; Use to select a generated method body.
+;; Distinguish display from JSON encoding and decoding for the same receiver.
+(enum Generated (Display) (Encode) (Decode) :derive [equal/Eq])
+
 ;; Use to choose how to emit a concrete method.
 ;; Distinguish an explicit function from a generated implementation.
-(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (Json bool/T))
+(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (Generate Generated))
 
 (fn/private matches [(sig function/T) (args (array/T signature/Type))
   (inputs (array/T signature/Type)) (output signature/Type)] bool/T
@@ -634,10 +639,12 @@
                       (variant _ Ok (variant _ Hash)))
                     ({owner "std/enum" token {value (Symbol "Values")}} :when (text/= name "values")
                       (variant _ Ok (variant _ Values)))
+                    ({owner "std/text" token {value (Symbol "Display")}} :when (text/= name "display")
+                      (variant _ Ok (variant _ Generate (variant _ Display))))
                     ({owner "std/json" token {value (Symbol "Decode")}} :when (text/= name "decode")
-                      (variant _ Ok (variant _ Json false)))
+                      (variant _ Ok (variant _ Generate (variant _ Decode))))
                     ({owner "std/json" token {value (Symbol "Encode")}} :when (text/= name "encode")
-                      (variant _ Ok (variant _ Json true)))
+                      (variant _ Ok (variant _ Generate (variant _ Encode))))
                     (_ (fallback index trait name receiver inputs output failure extra))))
                 (_ (raise failure)))))
           (_ (raise failure))))

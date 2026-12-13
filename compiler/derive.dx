@@ -50,6 +50,7 @@
 
 (fn/private standard [(trait symbol/Definition)] bool/T
   (match trait
+    ({owner "std/text" token {value (Symbol "Display")}} true)
     ({owner "std/enum" token {value (Symbol "Values")}} true)
     ({owner "std/equal" token {value (Symbol "Eq")}} true)
     ({owner "std/hash" token {value (Symbol "Hash")}} true)

@@ -63,6 +63,7 @@ function checkSuites(command, cwd) {
     'tests/nominal_impl_test.dx', 'tests/nullable_impl_test.dx',
     'tests/callback_impl_test.dx', 'tests/nested_impl_test.dx',
     'tests/generic_methods_test.dx', 'tests/item_equalities_test.dx',
+    'tests/derived_display_test.dx', 'tests/json_encode_test.dx',
     'tests/fold_test.dx', 'tests/json_map_test.dx',
     'tests/nullable_patterns_test.dx', 'tests/nullable_value_test.dx',
     'tests/array_traversal_test.dx', 'tests/private_results_test.dx',
