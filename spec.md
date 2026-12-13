@@ -250,6 +250,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports. It rejects indirect calls on external tables.
 
+[Function globals](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) retain their declared signature or erased `funcref` type, nullability and mutability during Wasm recovery. Export aliases share a cell. Active and passive [function table segments](.claude/skills/dx/references/wasm-interop.md#function-tables-and-element-segments) can read immutable local or imported function globals with `(global/get seed)`. An unannotated passive segment containing such a read defaults to `funcref`.
+
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
@@ -270,7 +272,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Recover nullable `funcref` globals in the [Wasm reader](.claude/skills/dx/references/wasm-reader.md). Start with an exported mutable global initialized by `ref.null func`. Cover an immutable imported seed, multiple exports of the same storage and a host write observed through both labels. Check the whole module and a named selection. Reject unsupported reference initializers without emitting partial source.
+Recover [active element offsets](.claude/skills/dx/references/wasm-reader.md#function-tables) that read an immutable i32 global, starting with an imported offset. Select just the table and retain the offset dependency. Compare two instance-specific placements, an out-of-bounds instantiation trap and a mutable or incorrectly typed offset. Then cover constant arithmetic using the same rules as dX source.
 
 ## Design goals
 

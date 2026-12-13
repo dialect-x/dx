@@ -150,6 +150,28 @@ export function checkTypedTables(compile, {assemble, recover, recoverAll}) {
     assert.equal(read(0), 13)
     assert.equal(read(1), 13)
   }
+  const fromGlobals = assemble(`(module
+    (type $step (func (param i32) (result i32)))
+    (import "env" "seed" (global $seed funcref))
+    (func $double (type $step) local.get 0 i32.const 2 i32.mul)
+    (global $typed (ref $step) (ref.func $double))
+    (global $local funcref (global.get $typed))
+    (table $slots (export "slots") 3 funcref)
+    (elem (table $slots) (i32.const 0) funcref (global.get $seed) (global.get $local))
+    (elem $passive (ref $step) (global.get $typed))
+    (func (export "install") i32.const 2 i32.const 0 i32.const 1 table.init $slots $passive))`)
+  const selectedTable = compile(recover(fromGlobals, 'slots'))
+  for (const bytes of [fromGlobals, compile(recoverAll(fromGlobals)), selectedTable]) {
+    const {slots, install} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {seed}}).exports
+    assert.equal(typeof install, bytes === selectedTable ? 'undefined' : 'function')
+    assert.equal(slots.get(0), seed)
+    assert.equal(slots.get(1)(21), 42)
+    assert.equal(slots.get(2), null)
+    if (install) {
+      install()
+      assert.equal(slots.get(2), slots.get(1))
+    }
+  }
   const erased = assemble(`(module
     (import "env" "seed" (global funcref))
     (table (export "slots") 1 funcref (global.get 0)))`)

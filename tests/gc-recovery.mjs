@@ -5,6 +5,61 @@ function assemble(wat) {
   return execFileSync('wasm-tools', ['parse'], {input: wat})
 }
 
+function checkFunctionGlobals(compile, recover, recoverAll) {
+  const provider = assemble(`(module
+    (func $inc (export "inc") (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+    (global (export "seed") funcref (ref.func $inc)))`)
+  const env = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+  for (const [source, initial] of [
+    ['(global $slot (mut funcref) (ref.null func))', null],
+    ['(import "env" "seed" (global $seed funcref)) (global $slot (mut funcref) (global.get $seed))', env.inc],
+    ['(import "env" "inc" (func $inc (param i32) (result i32))) (global $slot (mut funcref) (ref.func $inc))', env.inc],
+  ]) {
+    const raw = assemble(`(module ${source}
+      (export "slot" (global $slot)) (export "alias" (global $slot))
+      (func (export "swap") (param funcref) (result funcref)
+        global.get $slot local.get 0 global.set $slot))`)
+    const selected = compile(recover(raw, 'slot'))
+    for (const bytes of [raw, selected, compile(recoverAll(raw))]) {
+      const module = new WebAssembly.Module(bytes)
+      assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name),
+        bytes === selected ? ['slot'] : ['slot', 'alias', 'swap'])
+      const fresh = () => new WebAssembly.Instance(module, {env}).exports
+      const {slot, alias, swap} = fresh()
+      assert.equal(slot.value, initial)
+      slot.value = env.inc
+      assert.equal(slot.value(41), 42)
+      if (alias) {
+        assert.equal(alias.value, env.inc)
+        assert.equal(swap(null), env.inc)
+        assert.equal(slot.value, null)
+        alias.value = env.inc
+        assert.equal(slot.value, env.inc)
+      }
+      assert.equal(fresh().slot.value, initial)
+      assert.equal(env.seed.value, env.inc)
+    }
+  }
+  for (const [result, expected] of [['', undefined], ['(result i32 i32) i32.const 20 i32.const 22', [20, 22]]]) {
+    const raw = assemble(`(module (func $f ${result})
+      (global (export "slot") (ref func) (ref.func $f)))`)
+    for (const bytes of [raw, compile(recover(raw, 'slot')), compile(recoverAll(raw))]) {
+      const {slot} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.deepEqual(slot.value(), expected)
+    }
+  }
+  for (const decl of [
+    '(global (export "slot") (ref func) (ref.null func))',
+    '(global (export "slot") funcref (ref.null extern))',
+    '(global $seed (mut funcref) (ref.null func)) (global (export "slot") funcref (global.get $seed))',
+    '(global $seed funcref (ref.null func)) (global (export "slot") (ref func) (global.get $seed))',
+  ]) {
+    const raw = assemble(`(module ${decl})`)
+    assert.equal(WebAssembly.validate(raw), false)
+    assert.equal(recover(raw, 'slot'), 'unsupported global type')
+  }
+}
+
 function checkGlobalExports(compile, recover, recoverAll) {
   const consumer = (type, body) => new WebAssembly.Module(assemble(`(module
     (import "m" "slot" (global $slot ${type}))
@@ -491,6 +546,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkExternTables(compile, recover, recoverAll)
   checkExternRecovery(compile, recover, recoverAll)
   checkGlobalExports(compile, recover, recoverAll)
+  checkFunctionGlobals(compile, recover, recoverAll)
   checkSegmentNames(compile, recover, recoverAll)
   const globals = compile(`(import-global seed "m" "seed" i32/T)
 (global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))

@@ -7582,6 +7582,47 @@ test "native callbacks preserve nominal type identity in recursive records" {
 }
 
 ///|
+test "function element segments accept only immutable matching globals" {
+  let base =
+    #|(import-global seed "m" "f" funcref)
+    #|(global (mut current) funcref (global/get seed))
+    #|(table hooks funcref 2)
+  let wat = @dx.compile_wat(
+    @dx.read(
+      base +
+      (
+        #|(elements hooks 0 [(global/get seed)])
+        #|(passive-elements callbacks [(global/get seed)])
+      ),
+    ),
+  )
+  assert_true(
+    wat.contains("(elem (table 0) (i32.const 0) funcref (global.get 0))"),
+  )
+  assert_true(wat.contains("(elem $segment0 funcref (global.get 0))"))
+  for
+    (form, expected) in [
+      (
+        "(elements hooks 0 [(global/get current)])",
+        @dx.MutableGlobalInitializer("current"),
+      ),
+      (
+        "(passive-elements callbacks non-null-funcref [(global/get seed)])",
+        @dx.TypeMismatch("non-null-funcref", "funcref"),
+      ),
+    ] {
+    let forms = @dx.read(base + form)
+    let err = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
+
+///|
 test "typed tables and element segments enforce dX function signatures" {
   let base =
     #|(type/alias Unary (FnRef i32/T i32/T))

@@ -1198,8 +1198,32 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   }).exports
   assert.equal(api.local.get(0)(41), 42)
 }
+{
+  const wat = `(module
+    (import "env" "slot" (global $slot (mut funcref)))
+    (export "left" (global $slot)) (export "right" (global $slot))
+    (func (export "clear") ref.null func global.set $slot)
+    (func (export "unused") unreachable))`
+  const {answer} = new WebAssembly.Instance(new WebAssembly.Module(
+    execFileSync('wasm-tools', ['parse'], {input: '(module (func (export "answer") (result i32) i32.const 42))'})
+  )).exports
+  const names = ['right', 'left', 'clear']
+  const [original, rebuilt] = recoveredModules(wat, names)
+  assert.deepEqual(WebAssembly.Module.exports(rebuilt).map(item => item.name), names)
+  for (const module of [original, rebuilt]) {
+    const slot = new WebAssembly.Global({value: 'anyfunc', mutable: true}, null)
+    const {left, right, clear} = new WebAssembly.Instance(module, {env: {slot}}).exports
+    slot.value = answer
+    assert.equal(left.value(), 42)
+    assert.equal(right.value, answer)
+    clear()
+    assert.equal(slot.value, null)
+    assert.equal(right.value, null)
+  }
+}
 for (const [field, message] of [
   ['(global (export "field") anyref (ref.null any))', /unsupported global type at index 0/],
+  ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
   ['(table (export "field") 1 anyref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],

@@ -405,11 +405,13 @@ fn emit_elements(
       }
       _ => continue
     }
-    let nullable_entries = items.any(item => {
-      item is List([Symbol("ref/null-func" | "ref/null"), ..])
+    // Global reads need expression encoding even when every entry is
+    // non-null. Without an explicit passive type, allow a nullable seed.
+    let expression_entries = items.any(item => {
+      item is List([Symbol("ref/null-func" | "ref/null" | "global/get"), ..])
     })
     let annotation = declared.unwrap_or(
-      if nullable_entries {
+      if expression_entries {
         Symbol("funcref")
       } else {
         Symbol("non-null-funcref")
@@ -420,11 +422,12 @@ fn emit_elements(
     if passive is Some(id) {
       registry.tables.segment_annotations[id] = annotation
     }
-    let typed = passive is Some(_) || !(ty is FuncRef) || nullable_entries
+    let typed = passive is Some(_) || !(ty is FuncRef) || expression_entries
     out.write_string(if typed { " " + ty.wat() } else { " func" })
     for item in items {
       match item {
-        _ if !ty.is_function_reference() => {
+        _ if !ty.is_function_reference() ||
+          item is List([Symbol("global/get"), ..]) => {
           let entry = registry.reference_entry(
             item,
             ty,

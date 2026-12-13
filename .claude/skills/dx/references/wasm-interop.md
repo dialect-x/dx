@@ -256,7 +256,7 @@ An i32 initializer accepts nested binary `+`, `-` and `*`. For example, `(global
 
 An i64 global initializer accepts `i64/+`, `i64/-` and `i64/*` over exact `i64/literal` values and immutable i64 globals. For example, `(global next i64/T (i64/+ (global/get seed) (i64/literal "1")))` wraps to the minimum signed i64 when the instance supplies the maximum signed seed.
 
-Use `(global copy f64/T (global/get seed))` to initialize a distinct global from the current instance’s `seed`. The source must be immutable and have the exact destination type. Imported sources are in scope before local definitions. Local sources become visible after their own initializer. This works for i32, i64, f32, f64 and funcref. A mutable source produces `MutableGlobalInitializer` with the source name.
+Use `(global copy f64/T (global/get seed))` to initialize a distinct global from the current instance’s `seed`. The source must be immutable and match the destination type or support implicit widening. Imported sources are in scope before local definitions. Local sources become visible after their own initializer. This works for i32, i64, f32, f64 and funcref. A mutable source produces `MutableGlobalInitializer` with the source name.
 
 A `funcref` global accepts `(ref/null-func)` or `(ref/func name)` as its initializer. For example, `(global (mut handler) funcref (ref/func handle))` stores the current instance’s function. Export it with `(export "handler" (global handler))`, then import it in a client with `(import-global (mut callback) "env" "handler" funcref)`. Writing `(global/set callback (ref/null-func))` clears the same cell in both instances. Access its current function or null from JavaScript via `.value`.
 
@@ -432,6 +432,8 @@ Declare tables, host table bindings and named passive element segments under loc
 
 Populate a table before the start function with `(elements callbacks 1 [first second])`. For the offset, use a literal slot, an immutable i32 global, or arithmetic such as `(+ (global/get base) 4)`. List named functions in slot order. A typed table or typed passive segment supplies the signature for generic entries. Imports and private functions visible in the declaring module can be used. An empty list at the table’s end is valid. To install entries later, declare `(passive-elements handlers [first second])` and use `(table/init callbacks handlers dst src count)`. Initialization can reuse the segment. `(elements/drop handlers)` discards its entries for that instance and leaves installed entries in the table.
 
+A function entry can read an immutable local or imported global. For example, `(elements callbacks 0 [(global/get seed)])` installs the current instance’s seed in slot zero. The table type determines which references are allowed. An unannotated passive segment containing a global read defaults to `funcref`. Write `(passive-elements saved non-null-funcref [(global/get seed)])` to require a non-null reference, or give the segment a specific `FnRef` type.
+
 Read a table entry with `(table/get callbacks slot)`. It returns a `funcref` that you can pass, return, capture or store. Use `(ref/is-null ref)` to test whether the entry is empty. Write an entry with `(table/set callbacks slot ref)`. To clear it, pass `(ref/null-func)` as the value. The slot runs before the value, and a successful write returns unit. Out-of-bounds reads and writes trap.
 
 Use `(ref/func name)` to reference a named function. Public functions, private functions in the current module, and host imports can all supply a reference. For example, `(table/set callbacks 0 (ref/func handle))` installs the current instance’s `handle` function. The compiler emits a declarative element segment for the reference, so the program can obtain a callback even without a table. A generic target requires an expected `FnRef` signature.
@@ -480,7 +482,7 @@ Active element segments take their target table’s signature. Declare a typed p
 
 Use `(table slots non-null-funcref 2 :init (ref/func handler))` for a table whose entries always hold functions. A local table requires a non-null initializer even at size zero. An immutable imported `non-null-funcref` global can supply the initializer. A module can also import or export the table itself.
 
-Reading a non-null table yields `non-null-funcref`. Set, fill and grow require non-null values. Use `(ref/require-non-null value)` to check a nullable `funcref` at runtime. Copying into a non-null table requires a non-null source table. An active or passive element segment used to initialize a non-null table must contain only named functions. Copying from a non-null table into a nullable table is allowed.
+Reading a non-null table yields `non-null-funcref`. Set, fill and grow require non-null values. Use `(ref/require-non-null value)` to check a nullable `funcref` at runtime. Copying into a non-null table requires a non-null source table. An active or passive element segment used to initialize a non-null table must supply non-null references. Copying from a non-null table into a nullable table is allowed.
 
 ## Memory and data segments
 
