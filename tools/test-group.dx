@@ -30,6 +30,8 @@
       (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "booleans" (variant Area Wasm) "Boolean operators and short-circuit evaluation")
+      (new Row "trait-objects" (variant Area Wasm) "Packed receivers, trait views and inherited method dispatch")
       (new Row "module-name" (variant Area Wasm) "Wasm entry names and anonymous modules")
       (new Row "packed-refs" (variant Area Wasm) "Packed text and bytes across casts and module boundaries")
       (new Row "extern-refs" (variant Area Wasm) "Opaque host references and nullability")

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 
 export function checkTraitObjects(compile) {
+  for (const [input, diagnostic] of [
+    ['(trait/object Read :type Read :pack of (read [Self] i32/T))', /the trait and packed type need distinct names/],
+    ['(trait/object Read :type T :pack of)', /expected :type and :pack names/],
+    ['(trait/object Read :type T :pack of (copy [Self] (array/T Self)))', /Self is only allowed as the first object method parameter/],
+    ['(trait/object Read :type T :pack of (same [Self Self] bool/T))', /Self is only allowed as the first object method parameter/],
+    ['(trait/object Read :type T :pack of ((map A) [Self A] A))', /generic methods cannot be packed/],
+    ['(trait/object Read :type T :pack of (make [] i32/T :static))', /static methods cannot be packed/],
+    ['(trait/object Read :type T :pack of (type Item) (read [Self] Item))', /associated types cannot be packed/],
+    ['(trait/object Read :type T :pack of (read [Self] i32/T)) (fn bad [] T (of true))', /requires bool\/T to implement Read/],
+  ]) {
+    assert.throws(() => compile(input + ' (fn run [] i32/T 42)'), diagnostic, input)
+  }
+
   {
     const api = `(trait/object Score :type T :pack pack (score [Self] i32/T))
       (trait/object Scale :type Scaled :pack of-scale (scale [Self i32/T i32/T] i32/T))
@@ -112,6 +125,11 @@ export function checkTraitObjects(compile) {
             (if (method c/Count positive x) (v/read-again x) 0))))`
     const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, modules))).exports
     assert.equal(api.run(), 42)
+    // The parent import belongs to api/count and remains invisible in store/count.
+    const hidden = new Map(modules)
+    hidden.set('store/count', modules.get('store/count') +
+      ' (fn bad [(x T)] i32/T (method r/Read current x))')
+    assert.throws(() => compile(source, hidden), /unknown trait 'r\/Read'/)
     assert.ok(Object.keys(api).every(name => !name.startsWith('store/count/') || name.endsWith('/read-again')))
   }
 

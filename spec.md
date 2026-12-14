@@ -368,6 +368,11 @@ Both compilers check method targets even when no call selects the implementation
 A target can require fewer bounds on a method parameter than the trait declares.
 It cannot require stronger bounds.
 Packed trait objects require fixed signatures.
+Both compilers support `trait/object` and `trait/view`.
+An object introduces ordinary functions for its own method labels.
+Inherited methods and methods on a view remain accessible through `method`.
+Packing evaluates the receiver once and shares it across the stored closures.
+An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
@@ -941,10 +946,13 @@ A contradictory lambda annotation reports the later type even if both results ar
 It follows the final expression of nested `let`, `let/*` and `do` forms to locate that annotation.
 An inferred array copy points at the element that conflicts with the first array.
 
+The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
+Each operand is checked even when short-circuit evaluation skips it.
+
 ## Next small milestone
 
-Support `trait/object` through the standalone compiler’s existing trait view expansion.
-Check method visibility, parent dispatch and shared mutable receivers against the runtime suite.
+Preserve branch hints in the standalone Wasm writer.
+Check nested predictions, imported function indices and body offsets with and without source maps.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

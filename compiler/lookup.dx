@@ -269,7 +269,7 @@
 (fn/private prepare [(input source/Program) (query Query) (name text/T)] (result/T Prepared text/T)
   (let/* [
     (report (lambda [(error symbol/Error)] text/T (explain query name error)))
-    (index (try/result (symbol/collect input) :map-error report))
+    (index (try/result (symbol/collect (view/headers input)) :map-error report))
     (expanded (try/result (view/expand index input) :map-error signature/format-error))
     (resolved (if (ref/same expanded input) index
       (try/result (symbol/collect expanded) :map-error report)))]

@@ -3191,7 +3191,8 @@
       ("array/repeat" (array-repeat scope form items expected))
       ((:or "array/get" "array/length" "array/set" "array/fill" "array/copy")
         (array-operation scope form items name))
-      ((:or "and" "or") (primitive scope form items name (- (array/length items) 1) "bool/T" "bool/T"))
+      ((:or "and" "bool/&&") (primitive scope form items "and" (- (array/length items) 1) "bool/T" "bool/T"))
+      ((:or "or" "bool/||") (primitive scope form items "or" (- (array/length items) 1) "bool/T" "bool/T"))
       ((:or "!" "bool/!") (primitive scope form items name 1 "bool/T" "bool/T"))
       ((:or "i32/+" "i32/-" "i32/*" "i32//" "i32/%" "i32/&" "i32/|" "i32/^"
         "i32/<<" "i32/>>" "i32/>>>" "i32/rotate-left" "i32/rotate-right" "i32/div-unsigned" "i32/rem-unsigned")

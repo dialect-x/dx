@@ -88,7 +88,7 @@
       "tag" "throw" "trait" "trap" "try" "variant" "while" "with") true)
     ((:or "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
-      "atomic/fence" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
+      "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
       "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
       "byte-array/repeat" "byte-array/set" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"

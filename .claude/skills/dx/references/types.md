@@ -3126,7 +3126,7 @@ The packed type itself implements the trait, so generic callers can use ordinary
 The method can take additional fixed-type arguments after `Self` and return a fixed type, including a record.
 Using `Self` anywhere inside an additional argument or the result is a compile-time error.
 Packing also resolves ordinary defaults and conditional implementations, including bounds on generic record arguments.
-The MoonBit compiler lowers the bound method to a typed closure.
+Both compilers lower each bound method to a typed closure that captures the shared receiver.
 The Wasm call uses a signature-checked reference call.
 
 ### Packing an existing trait

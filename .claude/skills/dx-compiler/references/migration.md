@@ -20,6 +20,7 @@ Start with the relevant stage.
 | Continuations and native result vectors | `body.dx`, `layout.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --continuations --quick` |
 | Scalar and SIMD instructions | `body.dx`, `simd.dx`, `emit.dx` | `node tests/signatures.mjs --numeric --quick` |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program.test.dx` |
+| Packed objects, trait views and inherited dispatch | `view.dx`, `lookup.dx`, `trait.dx` | `tests/run-wasm.sh trait-objects` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Associated type constraints and dispatch | `signature.dx`, `trait.dx`, `inference.dx`, `body.dx`, `emit.dx` | `node tests/signatures.mjs --items` |
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body.test.dx compiler/suggestion.test.dx` |
@@ -68,6 +69,10 @@ The runner writes each fixture and its imports into a fresh directory and invoke
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
 For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
+For packed traits, collect `view/headers` before expanding method bodies so a parent can appear later in the graph.
+Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
+When a runtime case in `tests/run-moonbit.mjs` exposes a gap, share its assertions with the standalone runner and verify that both focused groups actually run.
+For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.

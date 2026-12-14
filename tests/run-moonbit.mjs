@@ -1,3 +1,4 @@
+import {checkBooleans} from './boolean.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
 import {checkBase64} from './base64.mjs'
@@ -679,20 +680,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   assert.equal(api.empty(), 1)
 }
 
-{
-  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import std/bool :as b)
-(fn same [(x b/T) (y b/T)] b/T (b/= x y))
-(fn different [(x b/T) (y b/T)] b/T (b/!= x y))
-(fn lazy [(x b/T)] b/T
-  (b/&& (b/&&) (b/! (b/||)) (b/|| x (trap))))`))).exports
-  for (const x of [0, 1, 7]) for (const y of [0, 1, -2]) {
-    assert.equal(api.same(x, y), Number(Boolean(x) === Boolean(y)))
-    assert.equal(api.different(x, y), Number(Boolean(x) !== Boolean(y)))
-  }
-  assert.equal(api.lazy(1), 1)
-  assert.throws(() => api.lazy(0), WebAssembly.RuntimeError)
-}
+checkBooleans(compile)
 
 {
   const source = `
