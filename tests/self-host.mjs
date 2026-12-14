@@ -220,6 +220,21 @@ function checkScripts(command, cwd) {
     assert.equal(invoke('definition', ['partial.dx', String(line), String(column)], 0).stdout,
       join(script, 'partial.dx') + ':' + target + '\n')
   }
+  write('ascribed.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn run [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (as (Step _ _) (next (lambda [x] (+ x 1))))
+      (variant Step Seed 40))
+    (match step
+      ((Seed n) n)
+      ((Next f) (f 41)))))
+(test "a sibling guides a partially ascribed initializer"
+  (and (= (run true) 42) (= (run false) 40)))
+(test "an outer type guides the inner array annotation"
+  (= (array/length (as (array/T bool/T) (as (array/T _) (array/literal _)))) 0))`)
+  invoke('test', ['ascribed.dx'], 0)
   const pending = '(keep '.repeat(24) + '(next (lambda [x] x))' + ')'.repeat(24)
   write('pending.dx', `(enum (Step A B) (Next (-> A B)))
 (fn (keep T) [(x T)] T x)

@@ -221,7 +221,7 @@
     ((None)
       (match part
         ((Pending _ {value (Group 40 (:or
-          (:array {value (Symbol (:or "lambda" "if" "if/let" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
+          (:array {value (Symbol (:or "lambda" "if" "if/let" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do" "as"))} :rest)
           (:array {value (Symbol "variant")} _ :rest)
           (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} :rest)))} _) true)
         (_ false)))
@@ -548,22 +548,42 @@
         (raise (error scope (array/get (get plan variables) 0) "expected a complete type in a global initializer")))
       (_ (variant _ Ok plan)))))
 
-; Only the innermost ascription supplies a hint to the initializer.
+; Carry known arguments inward but check each original annotation from the inside out.
 (fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (binder (option/T reader/Form))
-  (stack (list/T Annotation))] (result/T Expr signature/Error)
+  (stack (list/T Annotation)) (expected (option/T signature/Type) :default (variant _ None))
+  (guide (option/T signature/Constructor) :default (variant _ None))
+  (outer (option/T reader/Form) :default (variant _ None))] (result/T Expr signature/Error)
   (let/* [
     (plan (try/result (binding-annotation scope annotation)))
     (pattern (get plan type))
     (slots (get plan variables))
-    (pending (list/prepend (new Annotation plan binder) stack))]
+    (pending (list/prepend (new Annotation plan binder) stack))
+    (state (inference/of-binders slots))
+    (_ (inference/collect-result state pattern expected guide))]
     (match (get init value)
       ((Group 40 (:array {value (Symbol "as")} next value))
-        (annotated scope next value (variant _ None) pending))
-      (_ (finish-annotations scope (if (= (array/length slots) 0)
-        (try/result (infer scope init (variant _ Some pattern)))
-        (match (empty-hole plan init)
-          ((Some hole) (raise (error scope hole (missing-annotation binder))))
-          (_ (try/result (generic-argument scope init (inference/of-binders slots) pattern))))) pending)))))
+        (annotated scope next value (variant _ None) pending
+          (inference/hint state pattern) (inference/partial state pattern) outer))
+      (_
+        (let checked (if (= (array/length slots) 0)
+          (infer scope init (variant _ Some pattern))
+          (generic-argument scope init state pattern))
+          (match checked
+            ((Ok value) (finish-annotations scope value pending))
+            ((Err problem)
+              (let cause (annotation-error plan binder init problem)
+                (match outer
+                  ((Some form) (raise (tail-error form init cause)))
+                  (_ (raise cause)))))))))))
+
+; Keep the original retry demand but point an empty literal at the annotation hole.
+(fn/private annotation-error [(plan signature/Constructor) (binder (option/T reader/Form)) (init reader/Form)
+  (problem signature/Error)] signature/Error
+  (match (get problem demand)
+    ((Invalid) problem)
+    (_ (match (empty-hole plan init)
+      ((Some hole) (with problem {token hole message (missing-annotation binder)}))
+      (_ problem)))))
 
 (fn/private finish-annotations [(scope Scope) (value Expr) (stack (list/T Annotation))] (result/T Expr signature/Error)
   (match stack
@@ -4084,12 +4104,9 @@
           ((Err problem)
             (match returned
               ((Some init)
-                ; Keep the original retry demand but point an empty literal at the local hole.
-                (let cause (match (get problem demand)
-                  ((Invalid) problem)
-                  (_ (match (option/and-then annotation (lambda [plan] (empty-hole plan init)))
-                    ((Some hole) (with problem {token hole message (missing-annotation (variant _ Some token))}))
-                    (_ problem))))
+                (let cause (match annotation
+                  ((Some plan) (annotation-error plan (variant _ Some token) init problem))
+                  (_ problem))
                   (return (finish-values rest (variant _ Err (tail-error (get site form) init cause))))))
               (_ (raise problem))))))
         (checked (match annotation
@@ -4278,7 +4295,7 @@
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))
-        (annotated scope (array/get items 1) (array/get items 2) (variant _ None) (list/empty))))
+        (annotated scope (array/get items 1) (array/get items 2) (variant _ None) (list/empty) expected guide (variant _ Some form))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
       (branches scope form items expected guide))
     ((Group 40 (:as (:array {value (Symbol "if/let")} :rest) items))

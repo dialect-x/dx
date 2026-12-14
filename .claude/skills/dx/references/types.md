@@ -3995,6 +3995,11 @@ An explicit argument such as `bool/T` in `(Step bool/T _)` stays fixed and confl
 A later `{:g}` pattern binds a new `g`, while `{g other}` binds only `other`.
 A generic function bound by name can still be called at another type before the body returns it.
 
+To give the same partial type without introducing a binding, write `(as (Step _ _) (next (lambda [x] x)))`.
+An enclosing type can fill holes in nested ascriptions.
+For example, `(as (array/T bool/T) (as (array/T _) (array/literal _)))` gives the empty array a boolean element type.
+Every written constraint still has to match the value.
+
 An enclosing generic signature can leave some or all inputs unknown.
 In this example, `increment` determines the open input of `twice`.
 The lambda takes the same input and both choices must return that type.

@@ -1331,6 +1331,11 @@ In either branch order, the seed below supplies `i32/T` for the input of `x` and
       ((Next f) (f 42)))))
 ```
 
+The branch can also use `(as (Step _ _) (next (lambda [x] x)))` directly.
+The standalone checker passes known arguments inward through nested ascriptions and checks each annotation against the completed value, starting with the innermost one.
+For example, `(as (array/T bool/T) (as (array/T _) (array/literal _)))` builds an empty boolean array.
+If the element remains unknown, the diagnostic points to the closest annotation hole.
+
 Written arguments stay fixed, including those in aliases that reorder the parameters.
 An unused alias parameter still needs an explicit argument.
 Later bindings can shadow the name, including through destructuring.
@@ -1406,9 +1411,10 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Extend sibling inference to a partial type ascription such as `(as (Step _ _) (next (lambda [x] x)))`.
-Check both branch orders and verify that an explicit argument still constrains the inferred value.
-Retain diagnostics for unresolved holes and contradictory nested ascriptions.
+Exercise [network grants](#protocols-and-host-access) with a dX client and a local test server.
+Allow one numeric loopback address and port explicitly and deny other destinations before connecting.
+Keep hostname lookup disabled and separate the pure message codec from the host adapter.
+Bound request and reply sizes, test a stalled peer and verify cleanup after success and failure.
 
 ## Design goals
 

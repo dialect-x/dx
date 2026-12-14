@@ -53,10 +53,12 @@
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ((g (Step i32/T i32/T)) (variant Step Seed 7))] g)") missing)
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] g)") missing))))
 
-(fn/private returned-choice [(annotation text/T) (reverse bool/T)] text/T
+(fn/private returned-choice [(annotation text/T) (reverse bool/T) (ascribed bool/T :default false)] text/T
   (let/* [
     (seed "(variant Step Seed 42)")
-    (factory (text/format "(let (g " annotation ") (next (lambda [x] x)) g)"))]
+    (factory (if ascribed
+      (text/format "(as " annotation " (next (lambda [x] x)))")
+      (text/format "(let (g " annotation ") (next (lambda [x] x)) g)")))]
     (text/format
       "(enum (Step A B) (Seed A) (Next (-> A B))) "
       "(type/alias (Flip B A) (Step A B)) "
@@ -82,6 +84,23 @@
         "input.dx:2:16: cannot infer '_' in the type of local 'g'" true)
       (reports "(fn f [] i32/T\n  (let x (let (g (array/T _)) (array/literal _) g) 0))"
         "input.dx:2:27: cannot infer '_' in the type of local 'g'" true))))
+
+(test "a partial ascription uses a sibling without discarding explicit constraints"
+  (let accepts (lambda [annotation reverse]
+    (let index (index-of (returned-choice annotation reverse true))
+      (result/is-ok (body/check index (signature index "f")))))
+    (and (accepts "(Step _ _)" false) (accepts "(Flip i32/T _)" true)
+      (reports (returned-choice "(Step bool/T _)" false true)
+        "argument 1 of 'Seed' expects bool/T, got i32/T")
+      (reports (returned-choice "(Extra _ i32/T _)" true true)
+        "input.dx:3:12: cannot infer '_' in type ascription" true))))
+
+(test "nested partial ascriptions preserve the innermost hole and check outer constraints"
+  (and
+    (reports "(fn f [] i32/T (let x (as (array/T _) (as (array/T _) (array/literal _))) 0))"
+      "input.dx:1:52: cannot infer '_' in type ascription" true)
+    (reports "(fn f [] i32/T (let x (as (array/T bool/T) (as (array/T i32/T) (array/literal _))) 0))"
+      "ascription expects (array/T bool/T), got (array/T i32/T)")))
 
 (test "a factory without a seed still needs a callback input"
   (reports "(enum (Step A B) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
