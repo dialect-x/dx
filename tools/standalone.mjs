@@ -36,11 +36,14 @@ export function sourceDiagnostic(message, layout) {
   return message.replace(/^([^\r\n]+?\.dx)(?=:\d+:\d+: )/, file => definitionPath(file, layout))
 }
 
+/** Selects the Wasm features required by the standalone compiler. */
+export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptions=y'
+
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], block = false) {
   const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
-  return ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+  return ['run', '-W', compilerFeatures,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
 }

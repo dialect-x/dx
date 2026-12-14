@@ -18,7 +18,7 @@ import {checkScopedFile} from './scoped-file.mjs'
 const [work, ...args] = process.argv.slice(2)
 const selected = takeCompiler(args)
 if (!work || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm]')
-const compile = moduleCompiler(work, selected)
+const compile = moduleCompiler(work, selected, {precompile: true})
 for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(selected))
 
 {
