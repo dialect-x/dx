@@ -10,7 +10,10 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/list)
+(import std/map)
 (import std/option)
+(import std/set)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -96,6 +99,52 @@
     (wrapper (with form {value (variant _ Group 40 (array/literal reader/Form head name params output form))}))]
     (new symbol/Definition (get unit source) (get (get unit body) owner) name wrapper false)))
 
+(type/alias/private Visit (-> source/Unit (result/T unit/T signature/Error)))
+(struct/private Frame [(slot i32/T) (next i32/T)])
+
+; After a failure, visit its dependencies in postorder to find the original diagnostic.
+; A shared or cyclic import enters the stack once and previously checked units retain their results.
+(fn/private diagnose [(units (array/T source/Unit)) (visit Visit) (failed i32/T)
+  (slots (map/T text/T i32/T)) (seen (set/T text/T)) (pending (list/T Frame))] (result/T unit/T signature/Error)
+  (match pending
+    ((Empty) (variant _ Ok ()))
+    ((Link frame rest)
+      (let/* [
+        (slot (get frame slot))
+        (unit (array/get units slot))
+        (imports (get (get unit body) imports))
+        (i (get frame next))]
+        (if (= i (array/length imports))
+          (do
+            (if (> slot failed) (try/result (apply visit unit)) ())
+            (diagnose units visit failed slots seen rest))
+          (let/* [
+            (target (get (array/get imports i) target))
+            (more (list/prepend (new Frame slot (+ i 1)) rest))
+            (stack (match (map/get slots target)
+              ((Some child) :when (set/insert seen target) (list/prepend (new Frame child 0) more))
+              (_ more)))]
+            (diagnose units visit failed slots seen stack)))))))
+
+; Keep loader order for functions, imports and initializers on the successful path.
+(fn/private check-units [(units (array/T source/Unit)) (visit Visit)] (result/T unit/T signature/Error)
+  (do
+    (try/result (array/try-fold units 0 (lambda [(slot i32/T) (unit source/Unit)] (result/T i32/T signature/Error)
+      (match (apply visit unit)
+        ((Ok _) (variant _ Ok (+ slot 1)))
+        ((Err problem)
+          (let/* [
+            (slots ((map/create text/T i32/T)))
+            (seen ((set/create text/T)))
+            (pending (list/prepend (new Frame slot 0) (list/empty)))]
+            (do
+              (array/fold units 0 (lambda [i item]
+                (do (map/put slots (get (get item body) owner) i) (+ i 1))))
+              (set/insert seen (get (get unit body) owner))
+              (try/result (diagnose units visit slot slots seen pending))
+              (raise problem))))))))
+    (variant _ Ok ())))
+
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
 
@@ -111,7 +160,7 @@
     (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
     (do
-      (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
+      (try/result (check-units (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (let/* [
           (module (get unit body))
           (owner (get module owner))]

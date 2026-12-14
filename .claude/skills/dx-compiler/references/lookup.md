@@ -254,6 +254,12 @@ Pass no names or `--from`.
 The first command prints `f (-> i32/T)`.
 The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces.
 It prints qualified names and arrow types in loader and declaration order only after the graph passes.
+
+When a caller masks a broken import, follow `program/check-units` and `diagnose`.
+The extra traversal runs only on failure and checks dependencies before their callers.
+Keep the order of successful checks stable because lowering consumes functions, imports and segments in loader order.
+Test a broken dependency alongside an invalid call, then fix the dependency and verify that the call error reappears.
+
 For a single entry expression, `program/check` checks the body against `i32/T` and records its synthetic definition in `Checked.expression`.
 Raw `emit main` uses that definition directly.
 Keep it out of the symbol index so `(main)` cannot resolve to its own wrapper.

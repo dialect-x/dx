@@ -102,6 +102,11 @@ function checkScripts(command, cwd) {
   write('consumer.dx', '(import typo) (fn answer [] i32/T (typo/n))')
   assert.match(invoke('check', ['consumer.dx'], 1).stderr.trim(),
     /typo\.dx:2:32: unbound name 'amout'\. Did you mean 'amount'\?$/)
+  write('shape.dx', '(struct (Box A) [(mut count A) (court A)])')
+  write('writer.dx', '(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))')
+  write('caller.dx', '(import writer) (fn answer [] unit/T (writer/n))')
+  assert.match(invoke('check', ['caller.dx'], 1).stderr.trim(),
+    /writer\.dx:3:12: record '\(s\/Box i32\/T\)' has no field 'coust'\. Did you mean 'count'\?$/)
   write('checks.dx', '(fn main [] unit/T ())\n(test "bad" missing)')
   const diagnostic = invoke('check', ['checks.dx'], 1).stderr.trim()
   assert.match(diagnostic, /checks\.dx:2:13: unbound name 'missing'/)

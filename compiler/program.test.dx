@@ -20,6 +20,26 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "a broken dependency reports its own field error before a caller arity mismatch"
+  (match (check "(import dep) (fn answer [] unit/T (dep/write))"
+    "(struct Row [(mut count i32/T)]) (fn write [(row Row)] unit/T (set row coutn 1))")
+    ((Err {source {path "dep.dx"} token {value (Symbol "coutn")} message message})
+      (text/contains message "Did you mean 'count'?"))
+    (_ false)))
+
+(test "diagnosing a cycle visits shared imports once and keeps sibling order"
+  (match (check "(import dep) (fn f [] i32/T (dep/missing))"
+    (text/format "(import app) (namespace first (fn f [] i32/T early)) "
+      "(namespace second (import first) (fn g [] i32/T late)) (fn h [] i32/T other)"))
+    ((Err {source {path "dep.dx"} token {value (Symbol "early")}}) true)
+    (_ false)))
+
+(test "a valid dependency leaves a caller failure intact"
+  (match (check "(import dep) (fn f [] i32/T (dep/get-value))"
+    "(import app) (fn get-value [(n i32/T)] i32/T n)")
+    ((Err {source {path "app.dx"} token {value (Symbol "dep/get-value")}}) true)
+    (_ false)))
+
 (test "an entry expression may use imported declarations"
   (match (check "(import dep) (dep/value)" "(fn value [] i32/T 42)")
     ((Ok (:array {signature {definition {token {value (Symbol "main")}}}} _)) true)

@@ -911,10 +911,16 @@ The standalone checker validates derived implementations even on unused records 
 It rejects empty lists of traits, unsupported derivations and overlaps with explicit implementations.
 A nested failure reports the missing element trait and the container that requires it.
 
+When a namespace fails validation, the standalone checker checks its remaining dependencies before reporting the caller error.
+Imports are visited once in dependency order even across cycles.
+Successful programs retain loader order.
+
 ## Next small milestone
 
-Prefer a diagnostic in a broken dependency to a secondary error at its caller.
-Preserve the loader order of successful programs and handle import cycles and shared dependencies.
+Match the trait diagnostics in `tests/cli-diagnostics-traits.mjs` across the bootstrap and standalone checker.
+Start with ambiguous methods, unknown traits and the reason a default method cannot implement its declaration.
+Keep the caller's spelling for imported functions and trait names.
+Share the diagnostic fixtures across compilers and compare source locations as well as messages.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
