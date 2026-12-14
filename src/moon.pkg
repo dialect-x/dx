@@ -558,6 +558,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-sorted-array",
+  command: "moon tool embed --text --name sorted_array_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-sorted-array",
+  input: "../std/sorted-array.dx",
+  output: "sorted_array_source.mbt",
+)
+
+rule(
   name: "embed-glob",
   command: "moon tool embed --text --name glob_source -i $input -o $output",
 )

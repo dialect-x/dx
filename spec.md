@@ -1496,11 +1496,17 @@ Use `order/by`, `order/by-with`, `order/reverse` and `order/then` for [custom or
 The compiler orders recursive heap members by UTF-16 name length and then by code units.
 Run `./dx test tests/order.test.dx` to exercise the same comparator across sorting, searching and lazy alignment.
 
+### Sorted array snapshots
+
+[Sorted arrays](.claude/skills/dx/references/standard-library.md#sorted-array-snapshots) cache projected keys for repeated probes.
+Insertion preserves equal-key order and merging rejects a change in key.
+Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update with a linear model.
+
 ## Next small milestone
 
-Provide a sorted array with cached keys for read-heavy data.
-Preserve the order of duplicates and reject updates that change a key.
-Compare generated insertion sequences with an independent model.
+Validate typed values after decoding with a shared predicate and result API.
+Start with user-defined rules over records and arrays, retaining field names and element indices on failure.
+Check nested paths, short-circuit behavior and bounded alternative diagnostics with an executable configuration example.
 
 ## Design goals
 
@@ -1573,8 +1579,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add stable sorted updates and compressed prefix lookup.
-   Include composable ordering, seeded sampling and shuffling, combinations, interleaving, case conversion, indentation and Unicode edit distance.
+   Add compressed prefix lookup, seeded sampling and shuffling, combinations, interleaving, case conversion, indentation and Unicode edit distance.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

@@ -14127,6 +14127,23 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "sorted array snapshots preserve key and element types without imports" {
+  let source =
+    #|(import std/sorted-array :as s)
+    #|(import std/order)
+    #|(struct Row [(rank i32/T) (name text/T)])
+    #|(fn latest [(rows (array/T Row)) (incoming Row)] text/T
+    #|  (let/* [
+    #|    (index (s/of-array-with rows (lambda [row] (get row rank)) (order/reverse order/compare)))
+    #|    (updated (s/insert index incoming))]
+    #|    (match (s/maybe-get updated (get incoming rank))
+    #|      ((Some row) (get row name))
+    #|      (_ (trap)))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "composed ordering infers the projection source from the result" {
   let source =
     #|(import std/order)

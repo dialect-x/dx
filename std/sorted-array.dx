@@ -1,0 +1,108 @@
+(import std/array)
+(import std/option)
+(import std/order)
+(import std/pair)
+(import std/result)
+
+(struct/private (Entry Item Key) [(item Item) (key Key)])
+
+; Stores a sorted snapshot with a cached key for each item.
+; Shared items, projected keys and the comparator must keep their ordering stable.
+(struct/opaque (T Item Key) [
+  (entries (array/T (Entry Item Key)))
+  (project (-> Item Key))
+  (compare (-> Key Key order/T))])
+
+; Reports a merge whose result no longer compares equal to the requested key.
+(enum Error (KeyChanged))
+
+; Projects each input once in array order and sorts a fresh snapshot stably.
+(fn (of-array-with Item Key) [(items (array/T Item)) (project (-> Item Key))
+  (compare (-> Key Key order/T))] (T Item Key)
+  (let entries (array/map items (lambda [item] (new Entry item (project item))))
+    (do
+      (array/sort-with entries (lambda [a b] (compare (get a key) (get b key))))
+      (new T entries project compare))))
+
+; Builds an ascending snapshot using the natural order of the projected keys.
+(fn (of-array Item (Key order/Ord)) [(items (array/T Item)) (project (-> Item Key))] (T Item Key)
+  (of-array-with items project order/compare))
+
+; Counts all items including duplicate keys.
+(fn (size Item Key) [(index (T Item Key))] i32/T
+  (array/length (get index entries)))
+
+; Returns a fresh array of the stored items in key order.
+(fn (values Item Key) [(index (T Item Key))] (array/T Item)
+  (array/map (get index entries) (lambda [entry] (get entry item))))
+
+(fn/private (probe Item Key) [(index (T Item Key))] (-> (Entry Item Key) Key order/T)
+  (lambda [entry key] (apply (get index compare) (get entry key) key)))
+
+; Finds the insertion point before all equal keys.
+(fn (lower-bound Item Key) [(index (T Item Key)) (key Key)] i32/T
+  (array/lower-bound-with (get index entries) key (probe index)))
+
+; Finds the insertion point after all equal keys.
+(fn (upper-bound Item Key) [(index (T Item Key)) (key Key)] i32/T
+  (array/upper-bound-with (get index entries) key (probe index)))
+
+; Returns the half-open range of matching items or an empty range at the insertion point.
+(fn (equal-range Item Key) [(index (T Item Key)) (key Key)] (pair/T i32/T i32/T)
+  (array/equal-range-with (get index entries) key (probe index)))
+
+(fn/private (matches Item Key) [(index (T Item Key)) (at i32/T) (key Key)] bool/T
+  (and (< at (size index))
+    (match (apply (get index compare) (get (array/get (get index entries) at) key) key)
+      ((Equal) true)
+      (_ false))))
+
+; Returns the first item whose cached key compares equal to the argument.
+(fn (maybe-get Item Key) [(index (T Item Key)) (key Key)] (option/T Item)
+  (let at (lower-bound index key)
+    (if (matches index at key)
+      (variant _ Some (get (array/get (get index entries) at) item))
+      (variant _ None))))
+
+(fn/private (add Item Key) [(index (T Item Key)) (at i32/T) (item Item) (key Key)] (T Item Key)
+  (let/* [
+    (entries (get index entries))
+    (n (array/length entries))
+    (out (array/repeat (new Entry item key) (+ n 1)))]
+    (do
+      (array/copy out 0 entries 0 at)
+      (array/copy out (+ at 1) entries at (- n at))
+      (with index {entries out}))))
+
+; Inserts an item after all equal keys in a new snapshot.
+(fn (insert Item Key) [(index (T Item Key)) (item Item)] (T Item Key)
+  (let key (apply (get index project) item)
+    (add index (upper-bound index key) item key)))
+
+; Returns the existing snapshot on a matching key or inserts the new item.
+(fn (insert-if-absent Item Key) [(index (T Item Key)) (item Item)] (T Item Key)
+  (let/* [
+    (key (apply (get index project) item))
+    (at (lower-bound index key))]
+    (if (matches index at key) index (add index at item key))))
+
+; Inserts a missing item or replaces the first match with the result of `(merge existing incoming)`.
+; Rejects a changed key and leaves all snapshots intact when the callback preserves its inputs.
+(fn (try-upsert Item Key) [(index (T Item Key)) (item Item) (merge (-> Item Item Item))]
+  (result/T (T Item Key) Error)
+  (let/* [
+    (project (get index project))
+    (key (project item))
+    (at (lower-bound index key))]
+    (if (! (matches index at key)) (variant _ Ok (add index at item key))
+      (let/* [
+        (entries (get index entries))
+        (merged (merge (get (array/get entries at) item) item))
+        (replacement (project merged))]
+        (match (apply (get index compare) key replacement)
+          ((Equal)
+            (let out (array/clone entries)
+              (do
+                (array/set out at (new Entry merged replacement))
+                (variant _ Ok (with index {entries out})))))
+          (_ (raise (variant Error KeyChanged))))))))

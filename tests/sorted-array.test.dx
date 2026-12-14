@@ -1,0 +1,121 @@
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/order)
+(import std/sorted-array :as s)
+
+(struct/private Row [(key i32/T) (id i32/T)] :derive [equal/Eq])
+
+(fn/private key [(row Row)] i32/T (get row key))
+
+(test "sorting and insertion preserve ties and isolate snapshot slots"
+  (let/* [
+    (a (new Row 4 1))
+    (b (new Row 4 2))
+    (c (new Row 4 3))
+    (d (new Row 1 4))
+    (input (array/literal _ a d b))
+    (base (s/of-array input key))
+    (more (s/insert base c))
+    (output (s/values more))]
+    (do
+      (array/set input 0 d)
+      (array/set output 0 b)
+      (and
+        (equal/same (s/values base) (array/literal _ d a b))
+        (equal/same (s/values more) (array/literal _ d a b c))
+        (= (s/size more) 4)
+        (ref/same more (s/insert-if-absent more a))
+        (match (s/maybe-get more 4) ((Some found) (ref/same found a)) (_ false))
+        (match (s/equal-range more 4) ([1 4] true) (_ false))))))
+
+(test "custom descending comparisons define both matching and replacement equivalence"
+  (let/* [
+    (cmp (lambda [(a i32/T) (b i32/T)] (order/compare (i32/>>> b 1) (i32/>>> a 1))))
+    (index (s/of-array-with (array/literal _ 0 4 5 2) (lambda [x] x) cmp))]
+    (and
+      (= (s/lower-bound index 5) 0)
+      (= (s/upper-bound index 4) 2)
+      (match (s/equal-range index 8) ([0 0] true) (_ false))
+      (match (s/maybe-get index 3) ((Some 2) true) (_ false))
+      (match (s/try-upsert index 5 (lambda [_ incoming] incoming))
+        ((Ok next) (equal/same (s/values next) (array/literal _ 5 5 2 0)))
+        (_ false))
+      (match (s/try-upsert index 3 (lambda [_ _] 4)) ((Err (KeyChanged)) true) (_ false))
+      (equal/same (s/values index) (array/literal _ 4 5 2 0)))))
+
+(test "projections run in input order and only on incoming and merged values after construction"
+  (let/* [
+    (calls (array/literal _ 0))
+    (project (lambda [(x i32/T)]
+      (do
+        (array/set calls 0 (+ (* 10 (array/get calls 0)) x))
+        x)))
+    (base (s/of-array (array/literal _ 3 1 2) project))
+    (added (s/insert base 4))
+    (same (s/insert-if-absent added 3))]
+    (and
+      (= (array/get calls 0) 31243)
+      (= (s/lower-bound same 2) 1)
+      (= (s/upper-bound same 2) 2)
+      (match (s/equal-range same 2) ([1 2] true) (_ false))
+      (match (s/maybe-get same 5) ((None) true) (_ false))
+      (equal/same (s/values same) (array/literal _ 1 2 3 4))
+      (= (array/get calls 0) 31243)
+      (match (s/try-upsert same 2 (lambda [old _] old))
+        ((Ok _) (= (array/get calls 0) 3124322))
+        (_ false))
+      (match (s/try-upsert same 5 (lambda [_ _] (trap)))
+        ((Ok next) (and (= (s/size next) 5) (= (array/get calls 0) 31243225)))
+        (_ false)))))
+
+(fn/private combine [(old Row) (incoming Row)] Row
+  (new Row (key old) (- (get old id) (get incoming id))))
+
+(fn/private invalid [(old Row) (incoming Row)] Row
+  (new Row (+ 1 (key old)) (get incoming id)))
+
+; Reference updates use a linear scan and rebuild the expected order from scratch.
+(fn/private append [(rows (array/T Row)) (item Row)] (array/T Row)
+  (let n (array/length rows)
+    (array/sorted-by (array/init (+ n 1) (lambda [i] (if (= i n) item (array/get rows i)))) key)))
+
+(fn/private model [(rows (array/T Row)) (item Row) (op i32/T) (lo i32/T) (hi i32/T)] (array/T Row)
+  (if (or (= lo hi) (= op 0)) (append rows item)
+    (if (= op 2)
+      (array/init (array/length rows) (lambda [i]
+        (let old (array/get rows i)
+          (if (= lo i) (combine old item) old))))
+      rows)))
+
+(fn/private replay [(index (s/T Row i32/T)) (rows (array/T Row)) (ops (array/T i32/T)) (at i32/T)] bool/T
+  (if (= at (array/length ops)) true
+    (let/* [
+      (code (array/get ops at))
+      (op (i32/& code 3))
+      (k (i32/>>> code 2))
+      (item (new Row k at))
+      (lo (array/fold rows 0 (lambda [n row] (if (< (key row) k) (+ n 1) n))))
+      (hi (array/fold rows 0 (lambda [n row] (if (<= (key row) k) (+ n 1) n))))
+      (next (match op
+        (0 (s/insert index item))
+        (1 (s/insert-if-absent index item))
+        (_
+          (let reject (and (= op 3) (< lo hi))
+            (match (s/try-upsert index item (if (= op 2) combine invalid))
+              ((Ok updated) (if reject (return false) updated))
+              ((Err (KeyChanged)) (if reject index (return false))))))))
+      (expected (model rows item op lo hi))]
+      (and
+        (equal/same (s/values index) rows)
+        (= (s/lower-bound index k) lo)
+        (= (s/upper-bound index k) hi)
+        (match (s/maybe-get index k)
+          ((None) (= lo hi))
+          ((Some first) (and (< lo hi) (equal/same first (array/get rows lo)))))
+        (equal/same (s/values next) expected)
+        (replay next expected ops (+ 1 at))))))
+
+(test "seeded updates preserve the previous snapshot and agree with a linear model" [seed]
+  (let rows (array/literal Row)
+    (replay (s/of-array rows key) rows (gen/sample (gen/repeat (gen/below 24) 30) seed) 0)))

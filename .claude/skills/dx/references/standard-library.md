@@ -377,6 +377,45 @@ Both return fresh arrays in ascending order.
 `rb-tree/is-valid` checks the ordering, balancing and cached sizes in one traversal.
 See the [sliding window example](../../../../examples/median.dx) for a queue and bag updated together.
 
+## Sorted array snapshots
+
+Use `std/sorted-array` for repeated lookups on a read-heavy collection with a derived key.
+`of-array` computes each key once in input order and keeps equal keys in that order.
+`of-array-with` also accepts a comparator on keys, such as `(order/reverse order/compare)`.
+The index owns its array slots and shares the items and keys.
+Keep them stable while snapshots are in use.
+
+```dx
+(import std/sorted-array :as index)
+
+(struct Stock [(sku text/T) (units i32/T)])
+
+(test "receive stock without changing the earlier inventory"
+  (let/* [
+    (rows (array/literal _ (new Stock "A" 2) (new Stock "B" 5)))
+    (before (index/of-array rows (lambda [row] (get row sku))))
+    (delivery (new Stock "A" 3))
+    (after (index/try-upsert before delivery (lambda [old incoming]
+      (with old {units (+ (get old units) (get incoming units))}))))]
+    (and
+      (match (index/maybe-get before "A") ((Some {units 2}) true) (_ false))
+      (match after
+        ((Ok updated) (match (index/maybe-get updated "A") ((Some {units 5}) true) (_ false)))
+        (_ false)))))
+```
+
+`maybe-get` finds the first matching item.
+`lower-bound`, `upper-bound` and `equal-range` return indices in comparator order.
+Searches take logarithmic time and use cached keys.
+`size` includes duplicates and `values` returns a fresh array in sorted order.
+
+`insert` places a new item after all equal keys.
+`insert-if-absent` returns the original snapshot for an existing key.
+`try-upsert` inserts a missing item or calls the merge function on the first match and the incoming item.
+It returns `Err KeyChanged` if the merged key compares unequal to the incoming key.
+Each change copies the array slots in linear time.
+For frequent updates, consider the [persistent tree](#persistent-ordered-collections).
+
 ## Sparse ranges
 
 Use `std/range-set` for intervals over any stable `order/Ord` keys.

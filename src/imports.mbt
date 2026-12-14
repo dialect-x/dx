@@ -286,6 +286,7 @@ fn standard_source(name : String) -> String? {
       "std/shrink" => shrink_source
       "std/diff" => diff_source
       "std/range-set" => range_set_source
+      "std/sorted-array" => sorted_array_source
       "std/glob" => glob_source
       "std/semver" => semver_source
       "std/equal" => equal_source
