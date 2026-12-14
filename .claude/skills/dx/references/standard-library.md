@@ -603,6 +603,36 @@ All four operations return `None` for an empty collection.
       (_ false))))
 ```
 
+Use `fold/group-by` to collect related items or `fold/count-by` when only their frequencies matter.
+Both functions compute the key once per item and return a map.
+Only the key needs `hash/Hash`.
+Each group has its own vector in traversal order.
+Map iteration does not guarantee any order among keys.
+Counts use `i32/T` and require storage proportional to the number of distinct keys.
+
+```dx
+(import std/fold)
+(import std/map)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+(struct Ticket [(team text/T) (number i32/T)])
+
+(test "summarize tickets by team"
+  (let/* [
+    (tickets (array/literal _ (new Ticket "ops" 1) (new Ticket "web" 2) (new Ticket "ops" 3)))
+    (groups (fold/group-by tickets (lambda [ticket] (get ticket team))))
+    (counts (fold/count-by tickets (lambda [ticket] (get ticket team))))]
+    (and (= (option/value-or (map/get counts "ops") 0) 2)
+      (match (map/get groups "ops")
+        ((Some items)
+          (match (vector/maybe-get items 1)
+            ((Some ticket) (= (get ticket number) 3))
+            (_ false)))
+        (_ false)))))
+```
+
 A pair visits `first` and then `second` directly.
 The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits.
 A fallible fold skips the second visit if the first fails.

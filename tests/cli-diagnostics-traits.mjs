@@ -2,6 +2,10 @@ import {root, file, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
 rejected([[
+  '(import std/fold :as f)', '(import std/map)', '(import std/hash :as h)', '(struct Token [])',
+  '(fn bad [] (map/T Token i32/T)', '  (f/count-by (array/literal _ 1) (lambda [_] (new Token))))',
+].join('\n')], "<input>:6:4: 'f/count-by' requires Token to implement h/Hash")
+rejected([[
   '(import std/fold :as f)', '(import std/option)', '(import std/order :as o)', '(struct Token [])',
   '(fn bad [] (option/T i32/T)', '  (f/min-by (array/literal _ 1 2) (lambda [_] (new Token))))',
 ].join('\n')], "<input>:6:4: 'f/min-by' requires Token to implement o/Ord")

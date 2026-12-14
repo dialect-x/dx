@@ -514,6 +514,10 @@ The command binary stays identical when the import is unused.
 `fold/min` and `fold/max` use the ordering methods of the item type.
 `fold/min-by` and `fold/max-by` evaluate each key once and keep the first item on a tie.
 
+[Grouping](tests/group.test.dx) evaluates the key once per item and requires only the key to implement `hash/Hash`.
+`fold/group-by` preserves traversal order in a fresh vector per key.
+`fold/count-by` keeps an `i32/T` count per key without storing the items.
+
 [Shared searches](tests/fold.test.dx) use `fold/TryFold` for `fold/any`, `fold/all`, `fold/find`, `fold/find-index` and `fold/find-map`.
 Queues preserve arrival order and remain available for another traversal.
 [Sequence searches](tests/sequence_search.test.dx) count positions from zero at the beginning of each search.
@@ -1229,10 +1233,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `fold/group-by` and `fold/count-by` for summaries of records and streams.
-Infer the key from the callback and require `hash/Hash` only for the key.
-Keep input order within each group, compute the key once per item and count without storing the items.
-Exercise collision handling, independent groups, empty inputs and a single-use cursor.
+Add `fold/try-group-by` and `fold/try-count-by` for fallible key extraction.
+Return the first projection error and leave a single-use cursor positioned after the offending item.
+Share the accumulation logic with the infallible forms.
+Test empty input, successful results, error identity and the unconsumed tail.
 
 ## Design goals
 

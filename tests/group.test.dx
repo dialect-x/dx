@@ -1,0 +1,63 @@
+(import std/array)
+(import std/equal)
+(import std/fold)
+(import std/hash)
+(import std/iter)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/vector)
+
+(struct Key [(id i32/T)] :derive [equal/Eq])
+(fn collide [(_ Key)] i32/T 0)
+(impl hash/Hash Key (hash collide))
+
+(struct Row [(id i32/T) (mut visits i32/T)])
+
+(fn project [(row Row)] Key
+  (do
+    (set row visits (+ 1 (get row visits)))
+    (new Key (get row id))))
+
+(test "empty folds allocate no groups and skip the key function"
+  (and
+    (= (map/size (fold/group-by ((list/empty bool/T)) (lambda [_] i32/T (trap)))) 0)
+    (= (map/size (fold/count-by (iter/range 0 0) (lambda [_] i32/T (trap)))) 0)))
+
+(test "groups preserve identity and order and have independent storage"
+  (let/* [
+    (a (new Row 1 0))
+    (b (new Row 2 0))
+    (c (new Row 1 0))
+    (rows (array/literal _ a b c))
+    (stream (iter/of-array rows))
+    (groups (fold/group-by stream project))]
+    (and
+      (= (map/size groups) 2)
+      (match (iter/next stream) ((None) true) (_ false))
+      (fold/all rows (lambda [row] (= (get row visits) 1)))
+      (match (map/get groups (new Key 1))
+        ((Some items)
+          (do
+            (vector/push items b)
+            (match (array/of-vector items)
+              ((:array x y z) (and (ref/same x a) (ref/same y c) (ref/same z b)))
+              (_ false))))
+        (_ false))
+      (match (map/get groups (new Key 2))
+        ((Some items) (= (vector/length items) 1))
+        (_ false))
+      (match (map/get (fold/group-by rows project) (new Key 1))
+        ((Some items) (= (vector/length items) 2))
+        (_ false)))))
+
+(test "counts project each row once and survive collisions across map growth"
+  (let/* [
+    (ids (iter/chain (iter/range 0 20) (iter/range 0 10)))
+    (rows (vector/of-iter (iter/map ids (lambda [id] (new Row id 0)))))
+    (counts (fold/count-by rows project))]
+    (and
+      (= (map/size counts) 20)
+      (fold/all rows (lambda [row] (= (get row visits) 1)))
+      (fold/all (iter/range 0 20) (lambda [id]
+        (= (option/value-or (map/get counts (new Key id)) 0) (if (< id 10) 2 1)))))))

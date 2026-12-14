@@ -1,6 +1,8 @@
 (import std/array)
+(import std/hash)
 (import std/iter)
 (import std/list)
+(import std/map)
 (import std/option)
 (import std/order)
 (import std/pair)
@@ -78,6 +80,32 @@
 ; Adds one for each item accepted by the predicate.
 (fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
+
+; Groups items in fresh vectors, preserving traversal order within each key.
+(fn (group-by A (T (Foldable (Item A))) (K hash/Hash))
+  [(xs T) (key (-> A K))] (map/T K (vector/T A))
+  (let groups ((map/create K (vector/T A)))
+    (do
+      (for-each xs (lambda [item]
+        (let k (key item)
+          (match (map/get groups k)
+            ((Some items) (vector/push items item))
+            ((None)
+              (let items ((vector/create A))
+                (do (vector/push items item) (map/put groups k items))))))))
+      groups)))
+
+; Counts items by key without storing group members.
+(fn (count-by A (T (Foldable (Item A))) (K hash/Hash))
+  [(xs T) (key (-> A K))] (map/T K i32/T)
+  (let counts ((map/create K i32/T))
+    (do
+      (for-each xs (lambda [item]
+        (let/* [
+          (k (key item))
+          (n (option/value-or (map/get counts k) 0))]
+          (map/put counts k (+ n 1)))))
+      counts)))
 
 ; Supports early failure during traversal.
 ; Extends Foldable with a fold that stops at the first error.
