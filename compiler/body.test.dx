@@ -594,6 +594,17 @@
 (test "if/let retains the pattern binder when a sibling resolves a pending variant"
   (shadowed-arm "(if/let (A x) x (variant _ A x) x)"))
 
+(test "guarded if/let infers a variant and keeps shadowed bindings local"
+  (shadowed-arm "(if/let (A x) x :when (> x 0) (variant _ A x) x)"))
+
+(test "guarded if/let checks the marker, arity and guard type"
+  (and
+    (reports "(fn f [] i32/T (if/let true false :when true 42))" "'if/let' expects 6 arguments, got 5")
+    (reports "(fn f [] i32/T (if/let true false\n  :if true 42 0))"
+      "input.dx:2:3: expected ':when' before guard in 'if/let'" true)
+    (reports "(fn f [] i32/T (if/let _ true :when\n  1 42 0))"
+      "input.dx:2:3: :when guard expects bool/T, got i32/T" true)))
+
 (test "if/let diagnoses arity, coverage and scope at the written forms"
   (and
     (reports "(fn f [] i32/T (if/let true false 42))" "'if/let' expects 4 arguments, got 3")

@@ -305,7 +305,22 @@ Names introduced by the pattern are visible only in `then`.
 ```
 
 This works like `(match value (pattern then) (_ else))`, including type inference between branches.
-A pattern that always matches makes the fallback unreachable and the compiler reports the error at the fallback expression.
+
+Add `:when` after the value to test the new bindings before choosing a branch.
+
+```dx
+(fn first-positive-or [(values (array/T i32/T)) (fallback i32/T)] i32/T
+  (if/let (:array first :rest) values :when (> first 0)
+    first
+    fallback))
+```
+
+The guard runs only if the pattern matches and must produce `bool/T` or terminate control flow.
+An empty array skips the guard and a nonpositive first element fails it.
+Both cases select the fallback in the outer scope.
+A guarded wildcard leaves the fallback reachable.
+
+Without a guard, a pattern that always matches makes the fallback unreachable and the compiler reports the error at the fallback expression.
 Use `let` for unconditional destructuring.
 
 Commands type-check both branches of an `if` before selecting the arm of a literal `true` or `false` condition.

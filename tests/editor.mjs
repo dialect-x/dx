@@ -91,17 +91,20 @@ try {
   await compare(true)
   assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('definition 5 7'), {ok: true, definition: 'app.dx:4:19'})
-  writeFileSync(file, `(enum E (A i32/T) (B))
+  for (const guard of ['', ' :when (> x 0)']) {
+    writeFileSync(file, `(enum E (A i32/T) (B))
 (fn run [(x E)] E
-  (if/let (A x) x
+  (if/let (A x) x${guard}
     (variant _ A x)
     x))`)
-  await compare(true)
-  assert.deepEqual(await request('definition 3 12'), {ok: true, definition: 'app.dx:1:10'})
-  assert.deepEqual(await request('type 3 14'), {ok: true, type: 'i32/T'})
-  assert.deepEqual(await request('definition 3 17'), {ok: true, definition: 'app.dx:2:11'})
-  assert.deepEqual(await request('definition 4 18'), {ok: true, definition: 'app.dx:3:14'})
-  assert.deepEqual(await request('definition 5 5'), {ok: true, definition: 'app.dx:2:11'})
+    await compare(true)
+    assert.deepEqual(await request('definition 3 12'), {ok: true, definition: 'app.dx:1:10'})
+    assert.deepEqual(await request('type 3 14'), {ok: true, type: 'i32/T'})
+    assert.deepEqual(await request('definition 3 17'), {ok: true, definition: 'app.dx:2:11'})
+    assert.deepEqual(await request('definition 4 18'), {ok: true, definition: 'app.dx:3:14'})
+    assert.deepEqual(await request('definition 5 5'), {ok: true, definition: 'app.dx:2:11'})
+    if (guard) assert.deepEqual(await request('definition 3 28'), {ok: true, definition: 'app.dx:3:14'})
+  }
   for (const [type, pattern, length] of [
     ['(array/T A)', 'array', 'array/length'],
     ['byte-array/T', 'bytes', 'byte-array/length'],

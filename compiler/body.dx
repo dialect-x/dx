@@ -462,12 +462,20 @@
 (fn/private if-let [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 "if/let" 4)))
+    (guarded (match items
+      ((:array _ _ _ {value (Keyword "when")} :rest) true)
+      ((:array _ _ _ marker _ _ _) (raise (error scope marker "expected ':when' before guard in 'if/let'")))
+      (_ false)))
+    (count (if guarded 6 4))
+    (_ (try/result (check-count scope items 1 "if/let" count)))
     (pattern (array/get items 1))
-    (yes (array/get items 3))
-    (no (array/get items 4))
+    (yes (array/get items (- count 1)))
+    (no (array/get items count))
     (wildcard (with no {value (variant _ Symbol "_")}))
-    (success (with pattern {value (variant _ Group 40 (array/literal reader/Form pattern yes))}))
+    (parts (if guarded
+      (array/literal reader/Form pattern (array/get items 3) (array/get items 4) yes)
+      (array/literal reader/Form pattern yes)))
+    (success (with pattern {value (variant _ Group 40 parts)}))
     (fallback (with no {value (variant _ Group 40 (array/literal reader/Form wildcard no))}))
     (arms (array/literal reader/Form (array/get items 0) (array/get items 2) success fallback))]
     (result/map-error (branches scope form arms expected guide)

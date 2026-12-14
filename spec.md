@@ -330,6 +330,8 @@ The compiler builds only the retained suffix.
 
 The self-hosted compiler checks [conditional pattern bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) as a two-arm match.
 In `(if/let pattern value then else)`, the subject runs once and only the successful branch sees the new bindings.
+An optional `:when guard` after the value runs in the pattern scope only after a match.
+A false guard selects the fallback in the outer scope.
 The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit matches and check evaluation order.
 
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
@@ -1174,10 +1176,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `(if/let pattern value :when guard then else)` through the existing match guard checker.
-Evaluate the guard only after the pattern matches and expose its bindings to the guard and successful branch.
-Check that a false guard selects the fallback in the outer scope and that a guarded wildcard leaves the fallback reachable.
-Compare effects, inferred types and diagnostics with an explicit guarded match.
+Support `(while/let pattern value body)` for consuming successive optional values.
+Evaluate the subject once per iteration and stop on the first mismatch.
+Reuse pattern checking and loop transfers so the body can bind payloads, break and continue.
+Compare with an explicit loop and match using a stateful cursor, including the final failed read.
 
 ## Design goals
 

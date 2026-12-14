@@ -28,6 +28,11 @@ function checkConditionalBindings(compile) {
 (fn run [(x i32/T)] i32/T
   (let row (if (< x 0) (variant option/T None) (variant option/T Some (new Row (> x 0) 42)))
     ${choose('(Some {active true value x})', '(do (visit 1) row)', '(visit x)', '(visit x)')}))
+(fn guarded [(x i32/T)] i32/T
+  (let row (if (< x 0) (variant option/T None) (variant option/T Some (+ x 10)))
+    ${choose('(Some x)', '(do (visit 2) row)', '(visit (+ 100 x))', '(visit x)', ' :when (> (visit x) 10)')}))
+(fn wildcard [(flag bool/T)] i32/T
+  ${choose('_', '(visit 3)', '42', '0', ' :when flag')})
 (fn prefix [(n i32/T)] i32/T
   ${choose('(:array first :rest tail)', '(array/repeat 10 n)', '(+ first (array/length tail))', '-1')})
 (fn infer [(flag bool/T)] i32/T
@@ -36,8 +41,8 @@ function checkConditionalBindings(compile) {
 (fn capture [(n i32/T)] i32/T
   (let f ${choose('(:array x)', '(array/repeat 21 n)', '(lambda [] (+ x x))', '(lambda [] n)')}
     (f)))`
-  const bytes = compile(program((p, v, yes, no) => `(if/let ${p} ${v} ${yes} ${no})`))
-  const explicit = compile(program((p, v, yes, no) => `(match ${v} (${p} ${yes}) (_ ${no}))`))
+  const bytes = compile(program((p, v, yes, no, guard = '') => `(if/let ${p} ${v}${guard} ${yes} ${no})`))
+  const explicit = compile(program((p, v, yes, no, guard = '') => `(match ${v} (${p}${guard} ${yes}) (_ ${no}))`))
   assert.deepEqual(bytes, explicit)
   const calls = []
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
@@ -45,6 +50,12 @@ function checkConditionalBindings(compile) {
   }).exports
   assert.deepEqual([-7, 0, 1].map(api.run), [-7, 0, 42])
   assert.deepEqual(calls, [1, -7, 1, 0, 1, 42])
+  calls.length = 0
+  assert.deepEqual([-1, 0, 1].map(api.guarded), [-1, 0, 111])
+  assert.deepEqual(calls, [2, -1, 2, 10, 0, 2, 11, 111])
+  calls.length = 0
+  assert.deepEqual([0, 1].map(api.wildcard), [0, 42])
+  assert.deepEqual(calls, [3, 3])
   assert.deepEqual([0, 1, 4].map(api.prefix), [-1, 10, 13])
   assert.deepEqual([0, 1].map(api.infer), [1, 0])
   assert.deepEqual([0, 1, 2].map(api.capture), [0, 42, 2])
