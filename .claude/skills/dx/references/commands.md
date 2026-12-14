@@ -1,6 +1,6 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check examples/hello.dx`.
 The path must be absolute and readable.
@@ -101,6 +101,13 @@ The temporary executable takes the linked runtime’s timestamp so separate proc
 Cache configuration errors leave execution available without caching.
 Native packages always embed the Wasm and static runtime.
 See [launch timings](../../../../bench/README.md#source-scripts-with-host-grants).
+
+## Recovering dX from Wasm
+
+Run `./dx recover module.wasm > module.dx` for a whole module or `./dx recover module.wasm first second` to select exports by name.
+Use `./dx build --module module.dx -o rebuilt.wasm` to compile the recovered declarations.
+A failed selection leaves stdout empty, so check the exit status before using redirected output.
+See the [Wasm reader](wasm-reader.md) for supported signatures and instructions.
 
 ## Source maps
 

@@ -691,7 +691,7 @@ Recovery and checking use the same compiler selection as the launcher.
   trap 'rm -rf -- "$scratch"' EXIT
   echo '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.dx"
   ./dx build --module "$scratch/answer.dx"
-  node tools/wasm-to-dx.mjs "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
+  ./dx recover "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
   ./dx build --module "$scratch/recovered.dx"
   for file in "$scratch/answer.wasm" "$scratch/recovered.wasm"; do
     node -e "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1])).then(({instance}) => console.log(instance.exports.answer()))" "$file"
@@ -701,7 +701,7 @@ Recovery and checking use the same compiler selection as the launcher.
 
 Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order.
 Supply export names after the file to select a subset in the given order.
-For example, `node tools/wasm-to-dx.mjs counter.wasm increment read` preserves the counter shared by both functions.
+For example, `./dx recover counter.wasm increment read` preserves the counter shared by both functions.
 The selection can also include i32 and i64 globals, linear memories, nullable function tables and exception tags.
 For example, selecting both a function and its exported memory lets the host inspect bytes written by the function.
 It writes a diagnostic to stderr and exits with a nonzero status when recovery fails.

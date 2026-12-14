@@ -1,7 +1,7 @@
 # Reading and writing Wasm binaries in dX
 
-Run `node tools/wasm-to-dx.mjs FILE` to recover every supported export in binary order, or add export names to recover a subset.
-Use `node tools/wasm-to-dx.mjs --compiler dx.wasm FILE [EXPORT ...]` to build the reader without MoonBit.
+Run `./dx recover FILE` to recover every supported export in binary order, or add export names to recover a subset.
+Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader without MoonBit.
 An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.
 An unsupported export in the selection fails the command before it writes source.
 To inspect a module from dX, import `std/wasm` and pass its bytes to the reader.
@@ -680,7 +680,7 @@ See [numeric array fixtures](../../../../tests/gc-recovery.mjs) for a 16-byte lo
 Run `tests/run-wasm.sh gc-recovery` for identity, evaluation order, null traps and reads across writes.
 Compare selected exports and whole-module recovery when testing duplicate type indices.
 A selected export can choose a different canonical index for the same layout.
-Use `node tools/wasm-to-dx.mjs FILE` without an export filter to see whole-module diagnostics.
+Use `./dx recover FILE` without an export filter to see whole-module diagnostics.
 
 When decoding prefixed instructions, advance past the entire subopcode before reading operands.
 Test a collision with a primary opcode, such as `0xfb 0x0a` (`array.new_elem`) followed by `0x0a` (`throw_ref`) after both indices.
@@ -867,7 +867,7 @@ Imports can have zero, one or multiple results, including mixed scalar widths.
 Signature recovery for a re-export is independent of the instruction support for calls inside a recovered body.
 An exact import or a function type with a parent, a non-final declaration, or a multi-type recursive group cannot be re-exported faithfully by this path and gives an error.
 `UnknownExport` carries the missing label.
-Run `node tools/wasm-to-dx.mjs FILE EXPORT` to write the standalone source to stdout.
+Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
 Direct function declarations and imports can mix i32, i64, f32 and f64 parameters.
 A declaration names them in Wasm order, for example `[(p0 i64/T) (p1 i32/T)]`.
@@ -1394,7 +1394,7 @@ For example, eight callbacks with 511 parameters and no results use exactly 4,09
 The enclosing function's own slots do not count toward this limit.
 Exceeding the depth limit in an exported function signature produces `CallbackDepthLimit 16`.
 Exhausting the shared size allowance produces `CallbackSizeLimit 4096`.
-Both errors identify the limit in the output of `wasm-to-dx`.
+Both errors identify the limit in the output of `dx recover`.
 These limits apply only to binary recovery.
 Handwritten dX can use deeper types.
 

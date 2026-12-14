@@ -1,9 +1,8 @@
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {isAbsolute, join} from 'node:path'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compileMoonBit} from './moonbit.mjs'
-import {localCompiler} from './local-compiler.mjs'
 import {toolModule, takeCompiler} from './standalone.mjs'
 
 /**
@@ -47,9 +46,11 @@ function recover(module, binary, names) {
  * @returns The command status and output streams without exiting the process.
  */
 export function runRecovery(args, loadReader = buildReader) {
-  if (args.length === 0) {
-    return {status: 2, stderr: 'Usage: node tools/wasm-to-dx.mjs [--compiler FILE.wasm] FILE [EXPORT ...]\n', stdout: ''}
+  const usage = 'Usage: dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]\n'
+  if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
+    return {status: 0, stderr: '', stdout: usage + 'Write dX source for the whole module or selected exports to stdout.\n'}
   }
+  if (!args.length || args[0].startsWith('-')) return {status: 2, stderr: usage, stdout: ''}
   try {
     const bytes = readFileSync(args[0])
     return {status: 0, stdout: recover(loadReader(), bytes, args.slice(1)) + '\n', stderr: ''}
@@ -62,13 +63,12 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   let compiler
   try {
-    compiler = takeCompiler(args) ?? process.env.DX_COMPILER
-    if (compiler && !isAbsolute(compiler)) throw new Error('DX_COMPILER must be an absolute path.')
+    compiler = takeCompiler(args)
   } catch (error) {
     console.error(error.message)
     process.exit(2)
   }
-  const result = runRecovery(args, () => buildReader(compiler || localCompiler()))
+  const result = runRecovery(args, () => buildReader(compiler))
   process.stdout.write(result.stdout)
   process.stderr.write(result.stderr)
   process.exitCode = result.status

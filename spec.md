@@ -5,7 +5,7 @@
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -13,6 +13,11 @@ Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the c
 The build cache checks the seed and compiler input graph including standard library imports.
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 Without a seed or with `DX_MOONBIT=1`, the checkout uses the MoonBit reference compiler.
+
+`dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
+It uses the launcher’s compiler selection to build the reader and treats the input module as data.
+A failed selection reports a diagnostic without emitting partial source.
+
 A distribution uses its bundled binary directly.
 The [distribution tool](tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
 The resulting directory can move independently of the source checkout.
@@ -1308,10 +1313,23 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Expose [Wasm recovery](tools/wasm-to-dx.mjs) as `dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]`.
-Use the same compiler selection as the other source tools and include recovery in standalone distributions and launcher help.
-Verify full and selective recovery, exact diagnostics and no partial output on failure.
-Rebuild recovered source and execute the result from a fresh distribution without MoonBit.
+Extend Wasm recovery to typed callbacks that take concrete struct or array references.
+Start with a final record or array in its own recursion group and a callback invoked through `call_ref`.
+Check that the recovered callback and its argument refer to the same type and preserve nullability.
+Compare original and rebuilt behavior and retain a diagnostic for unsupported layouts.
+
+This valid input currently fails with `unsupported function signature or mismatched tail call results`.
+Use `(array (mut i32))` in place of the struct to exercise the array case.
+
+```wat
+(module
+  (type $t (struct (field i32)))
+  (type $cb (func (param (ref $t)) (result i32)))
+  (func (export "invoke") (param (ref $cb)) (param (ref $t)) (result i32)
+    local.get 1
+    local.get 0
+    call_ref $cb))
+```
 
 ## Design goals
 

@@ -9,12 +9,12 @@ import {moduleCompiler} from './fixture.mjs'
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
   (fn answer [] i32/T (- (scale 9) 3))`), 42)
-const reverseCli = (...names) => spawnSync(process.execPath,
-  ['tools/wasm-to-dx.mjs', ...(compiler ? ['--compiler', compiler] : []), join(root, 'out.wasm'), ...names], {encoding: 'utf8'})
-const missing = reverseCli('missing')
+const reverseCli = (...names) => spawnSync('./dx',
+  ['recover', ...(compiler ? ['--compiler', compiler] : []), join(root, 'out.wasm'), ...names], {encoding: 'utf8'})
+const missing = reverseCli('answer', 'missing')
 assert.equal(missing.status, 1)
 assert.equal(missing.stdout, '')
-assert.match(missing.stderr, /unknown export/)
+assert.equal(missing.stderr, 'unknown export missing\n')
 const recovered = reverseCli('answer')
 assert.equal(recovered.status, 0, recovered.stderr)
 assert.equal(run('--file', file('recovered.dx', recovered.stdout)), 42)
