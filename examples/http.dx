@@ -1,17 +1,22 @@
 (import std/cli)
 (import std/http)
+(import std/result)
 (import std/text)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
+; Encodes a binary echo for a complete request from any transport.
+(fn echo [(request http/Request)] (result/T byte-array/T http/ResponseError)
+  (http/write-response (get request method) 200 (get request body)
+    :headers (array/literal http/Header (new http/Header "Content-Type" "application/octet-stream"))))
+
 (fn/private respond [(request http/Request)] unit/T
-  (match (http/write-response (get request method) 200 (get request body)
-    :headers (array/literal http/Header (new http/Header "Content-Type" "application/octet-stream")))
+  (match (echo request)
     ((Ok data) (cli/write-bytes data))
     ((Err _) (fail "cannot encode response"))))
 
-(fn/private inspect [(reader http/Reader) (echo bool/T)] unit/T
+(fn/private inspect [(reader http/Reader) (send-reply bool/T)] unit/T
   (match (cli/read-bytes)
     ((Err _) (fail "cannot read input"))
     ((Ok chunk)
@@ -20,9 +25,9 @@
           ((Ok _) ())
           ((Err _) (fail "incomplete request")))
         (match (http/feed reader chunk)
-          ((Ok (More)) (inspect reader echo))
+          ((Ok (More)) (inspect reader send-reply))
           ((Ok (Complete request _))
-            (if echo (respond request)
+            (if send-reply (respond request)
               (cli/println (text/format (get request method) " " (get request target)
                 " " (byte-array/length (get request body)) " bytes"))))
           ((Err (HeaderLimit)) (fail "request head too large"))

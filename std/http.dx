@@ -16,7 +16,7 @@
 
 ; Describes a malformed, unsupported, oversized or unfinished request.
 (enum Error (RequestLine) (InvalidHeader) (InvalidHost) (InvalidLength)
-  (TransferEncoding) (HeaderLimit) (BodyLimit) (Incomplete) (Closed))
+  (TransferEncoding) (UnsupportedExpectation) (HeaderLimit) (BodyLimit) (Incomplete) (Closed))
 
 (enum/private State (Reading) (Done) (Failed))
 
@@ -27,7 +27,7 @@
   (mut host bool/T) (mut length i32/T) (mut request (option/T Request))
   (mut copied i32/T) (mut state State)])
 
-; Starts a reader with a 16 KiB head limit and a 1 MiB body limit.
+; Starts a reader with up to 128 fields, a 16 KiB head limit and a 1 MiB body limit.
 (fn reader [] Reader
   (new Reader (array/new-default i32/T 16384) 0 0 false "" "" ((vector/create Header))
     false -1 (variant _ None) 0 (variant State Reading)))
@@ -104,6 +104,7 @@
 (fn/private field [(r Reader) (s text/T)] (result/T unit/T Error)
   (let end (token-end s 0)
     (do
+      (if (>= (vector/length (get r headers)) 128) (raise (variant Error HeaderLimit)) ())
       (if (or (= end 0) (!= (code s end) 58)) (raise (variant Error InvalidHeader)) ())
       (let/* [
         (name (text/slice s 0 end))
@@ -120,19 +121,27 @@
           (vector/push (get r headers) (new Header name value))
           (variant _ Ok ()))))))
 
+(fn/private begin-body [(r Reader)] (result/T unit/T Error)
+  (do
+    (if (! (get r host)) (raise (variant Error InvalidHost)) ())
+    ; Decide before allocating a body that the client may be waiting to send.
+    (if (vector/any (get r headers) (lambda [h] (same (get h name) "expect" 0)))
+      (raise (variant Error UnsupportedExpectation)) ())
+    (let/* [
+      (size (if (< (get r length) 0) 0 (get r length)))
+      (fields (array/of-vector (get r headers)))
+      (req (new Request (get r method) (get r target) fields (byte-array/repeat 0 size)))]
+      (do
+        (set r request (variant _ Some req))
+        (variant _ Ok ())))))
+
 (fn/private line-end [(r Reader)] (result/T unit/T Error)
   (let s (text/from-code-units (get r line) 0 (get r used))
     (do
       (set r used 0)
       (set r cr false)
       (if (text/= (get r method) "") (request-line r s)
-        (if (! (text/= s "")) (field r s)
-          (if (! (get r host)) (raise (variant Error InvalidHost))
-            (let body (byte-array/repeat 0 (if (< (get r length) 0) 0 (get r length)))
-              (do
-                (set r request (variant _ Some (new Request (get r method) (get r target)
-                  (array/of-vector (get r headers)) body)))
-                (variant _ Ok ())))))))))
+        (if (text/= s "") (begin-body r) (field r s))))))
 
 (fn/private consume [(r Reader) (c i32/T)] (result/T unit/T Error)
   (do
@@ -238,6 +247,7 @@
     (404 "Not Found")
     (405 "Method Not Allowed")
     (413 "Content Too Large")
+    (417 "Expectation Failed")
     (431 "Request Header Fields Too Large")
     (500 "Internal Server Error")
     (_ "")))

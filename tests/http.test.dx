@@ -1,3 +1,5 @@
+(import std/array)
+(import std/bool)
 (import std/byte-array)
 (import std/http :as wire)
 (import std/text)
@@ -221,3 +223,82 @@
         ((Ok data) (> (byte-array/length data) 1048576)) (_ false))
       (match (wire/write-response "HEAD" 200 (byte-array/repeat 1 1048577))
         ((Err (BodyLimit)) true) (_ false)))))
+
+(test "HTTP rejects expectations at the head boundary before asking for a body"
+  (let r (wire/reader)
+    (and
+      (match (wire/feed r (bytes "POST / HTTP/1.1\r\nHost: x\r\neXpEcT: 100-continue\r\nContent-Length: 42\r\n\r"))
+        ((Ok (More)) true) (_ false))
+      (match (wire/feed r (bytes "\n")) ((Err (UnsupportedExpectation)) true) (_ false))
+      (match (wire/feed r (bytes "later")) ((Err (Closed)) true) (_ false)))))
+
+(test "HTTP counts every field even when short repeated names fit the byte budget"
+  (let/* [
+    (prefix "GET / HTTP/1.1\r\nHost: x\r\n")
+    (fields (text/join (array/repeat "X:\r\n" 127) ""))
+    (head (text/format prefix fields))]
+    (and
+      (match (wire/feed (wire/reader) (bytes (text/format head "\r\n")))
+        ((Ok (Complete req _)) (= (array/length (get req headers)) 128)) (_ false))
+      (match (wire/feed (wire/reader) (bytes (text/format head "X:\r\n\r\n")))
+        ((Err (HeaderLimit)) true) (_ false)))))
+
+; Inserts a raw octet without converting it to a UTF-8 sequence.
+(fn/private accepted [(prefix text/T) (octet i32/T) (suffix text/T)] bool/T
+  (let data (bytes (text/format prefix "?" suffix))
+    (do
+      (byte-array/set data (text/code-unit-length prefix) octet)
+      (match (wire/feed (wire/reader) data)
+        ((Ok (Complete _ n)) (= n (byte-array/length data)))
+        (_ false)))))
+
+(fn/private field-accepted [(name text/T) (value text/T)] bool/T
+  (match (wire/write-response "GET" 200 (bytes "")
+    :headers (array/literal wire/Header (new wire/Header name value)))
+    ((Ok _) true)
+    (_ false)))
+
+(test "HTTP checks all byte values in methods, field names and field values"
+  (let/* [
+    (tokens "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~")
+    (head "GET / HTTP/1.1\r\nHost: local\r\n")]
+    (array/all (array/init 256 (lambda [i] i))
+      (lambda [i]
+        (let/* [
+          (ch (text/from-code-units (array/literal i32/T i) 0 1))
+          (token (text/contains tokens ch))
+          (value (or (= i 9) (and (>= i 32) (< i 127))))]
+          (and
+            (bool/= token (accepted "" i " / HTTP/1.1\r\nHost: local\r\n\r\n"))
+            (bool/= token (accepted head i ": ok\r\n\r\n"))
+            (bool/= token (field-accepted ch "ok"))
+            (bool/= value (accepted (text/format head "X: ") i "\r\n\r\n"))
+            (bool/= value (field-accepted "X" ch))))))))
+
+(fn/private tiny-reads [(r wire/Reader) (data byte-array/T) (i i32/T)] bool/T
+  (let chunk (byte-array/literal (byte-array/get data i))
+    (match (wire/feed r chunk)
+      ((Ok (More))
+        (if (< (+ i 1) (byte-array/length data)) (tiny-reads r data (+ i 1)) false))
+      ((Ok (Complete req 1))
+        (and (= (+ i 1) (byte-array/length data))
+          (text/= (get req method) "SYNC-2")
+          (text/= (get req target) "/%2B?x=a+b")
+          (text/= (get (array/get (get req headers) 1) value) "")
+          (match (get req body) ((:bytes 13 10 13 10) true) (_ false))))
+      (_ false))))
+
+(test "HTTP accepts extension methods and empty fields with single-byte reads"
+  (tiny-reads (wire/reader)
+    (bytes "SYNC-2 /%2B?x=a+b HTTP/1.1\r\nHost:local\r\nNote:\r\nContent-Length:4\r\n\r\n\r\n\r\n") 0))
+
+(test "HTTP rejects malformed versions and ambiguous whitespace in request lines"
+  (and
+    (rejects "PUT / HTTP/1.11\r\nHost: local\r\n\r\n")
+    (rejects "PUT\t/ HTTP/1.1\r\nHost: local\r\n\r\n")
+    (rejects "PUT /  HTTP/1.1\r\nHost: local\r\n\r\n")
+    (rejects " PUT / HTTP/1.1\r\nHost: local\r\n\r\n")
+    (rejects "\r\nPUT / HTTP/1.1\r\nHost: local\r\n\r\n")
+    (bad-fields "X\t: no")
+    (bad-fields "Missing-Colon")
+    (bad-fields "Transfer-Encoding: gzip\r\nTransfer-Encoding: CHUNKED")))

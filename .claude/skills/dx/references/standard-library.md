@@ -2798,6 +2798,10 @@ IPv6 literals are unsupported.
 Applications must still validate the destination and routing policy.
 
 The 16 KiB head limit includes the request line and final blank line.
+A separate limit of 128 fields including Host bounds the number of header objects.
+Exceeding either limit returns `HeaderLimit`.
+The reader rejects `Expect` at the end of the head with `UnsupportedExpectation`.
+The example sends [417 Expectation Failed](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.1) immediately so the client can retry without waiting for an interim reply.
 Headers retain their order and original spelling with spaces and tabs trimmed around values.
 A single decimal Content-Length bounds the binary body to 1 MiB.
 An absent length means zero.
@@ -2810,7 +2814,7 @@ printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc
 ```
 
 It prints `POST /upload 3 bytes` as soon as the third byte arrives.
-The current TCP exchange adapter waits for EOF before delivering a request.
+The [loopback HTTP server](../../../../examples/http-server.dx) feeds the same reader from [TCP chunks](#reading-a-request-in-chunks).
 
 ## HTTP responses
 
@@ -2887,6 +2891,29 @@ The result is `(result/T unit/T (tcp/ServeError E))`.
 The first failure stops the server and releases the listener and peer.
 Match `(Handler error)` to recover the application error or `(Transport error)` to inspect a `tcp/Error`.
 Only one listener can be active per command instance.
+
+### Reading a request in chunks
+
+Call `(tcp/serve-chunks-loopback port init step)` for a protocol that can identify a complete request before EOF.
+The same `:ready`, `:count` and `:timeout-ms` options and `tcp/ServeError` result apply.
+The [HTTP server](../../../../examples/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
+
+The callback type `(tcp/Step S E)` takes the state and a fresh byte array and returns `(result/T (option/T byte-array/T) E)`.
+Chunk boundaries have no protocol meaning.
+
+- Return `(Ok (None))` to wait for another chunk.
+- Return `(Ok (Some bytes))` to send one reply and close the peer immediately.
+- Return `(Err error)` to stop serving and report a handler error.
+
+An empty input chunk signals EOF.
+Asking for another chunk at EOF returns `(Transport (InvalidArgument))`.
+To keep serving after a malformed request, return a protocol error reply such as HTTP 400.
+A single response can span several writes.
+
+Each chunk contains up to 65,536 bytes.
+The total per direction is limited to 1,064,960 bytes, enough for the HTTP reader’s 16 KiB head and 1 MiB body.
+The entire exchange shares one deadline even if the peer keeps sending bytes.
+The HTTP example still requires fixed-length framing and does not implement HTTP chunked transfer coding.
 
 ## Processes
 

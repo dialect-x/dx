@@ -1847,9 +1847,17 @@ The host transfers bytes at offset zero of the exported `dx_tcp_memory` page.
 | --- | --- |
 | `exchange(port, size, timeout_ms)` | Sends the first `size` bytes and reads a reply through EOF into the same page. Returns the reply length. |
 | `listen(port, count, timeout_ms)` | Checks the inbound grant and opens the sole listener for this instance. |
-| `accept()` | Accepts one peer and reads its request through EOF. Returns the request length. |
-| `reply(size)` | Sends the first `size` bytes and releases the peer. The last reply also releases the listener. |
+| `accept()` | Accepts one peer and starts its exchange deadline. |
+| `read()` | Reads up to 65,536 bytes and returns the byte count or zero at EOF. |
+| `reply(size, last)` | Sends the first `size` bytes. Set `last` to zero to continue writing or one to release the peer. The final peer also releases the listener. |
 | `close()` | Releases any pending peer and listener. Repeated calls succeed. |
+
+After accepting a peer, read until the protocol has a complete request or the peer sends EOF.
+The host rejects reads after EOF or the first reply chunk.
+Only a final reply chunk can be empty.
+Each chunk fits one page and the host caps each direction at 1,064,960 bytes per accepted peer.
+A read or reply error closes both sockets.
+All chunks share the original peer deadline.
 
 Operations without a byte count return zero on success.
 Codes −1 through −5 mean denied access, invalid argument, oversized request, oversized reply and timeout respectively.

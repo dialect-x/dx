@@ -1,0 +1,38 @@
+(import http :as stream)
+(import serve)
+(import std/cli)
+(import std/http)
+(import std/option)
+(import std/result)
+(import std/tcp)
+(import std/text)
+
+(type/alias/private Reply (result/T (option/T byte-array/T) text/T))
+
+(fn/private encoded [(response (result/T byte-array/T http/ResponseError))] Reply
+  (match response
+    ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
+    ((Err _) (raise "cannot encode response"))))
+
+(fn/private reject [(status i32/T)] Reply
+  (encoded (http/write-response "GET" status (byte-array/repeat 0 0))))
+
+(fn/private receive [(reader http/Reader) (chunk byte-array/T)] Reply
+  (if (= (byte-array/length chunk) 0) (reject 400)
+    (match (http/feed reader chunk)
+      ((Ok (More)) (variant _ Ok (variant _ None)))
+      ((Ok (Complete request _)) (encoded (stream/echo request)))
+      ((Err (HeaderLimit)) (reject 431))
+      ((Err (BodyLimit)) (reject 413))
+      ((Err (UnsupportedExpectation)) (reject 417))
+      ((Err _) (reject 400)))))
+
+(fn/private listen [(port i32/T) (count i32/T) (timeout i32/T)] unit/T
+  (match (tcp/serve-chunks-loopback port http/reader receive count timeout
+    :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
+    ((Ok _) ())
+    ((Err error) (do (cli/eprintln (serve/describe port error)) (cli/exit 1)))))
+
+; Serves one binary HTTP/1.1 echo response per loopback connection.
+(fn main [] unit/T
+  (serve/launch "http-server" "Echo one HTTP/1.1 request body per connection on 127.0.0.1." listen))

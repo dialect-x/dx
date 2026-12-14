@@ -13,13 +13,14 @@
       ((None) (variant _ Ok (byte-array/repeat 0 0)))
       ((Some wire) (result/map-error (utf8/encode wire) (lambda [_] "invalid reply text"))))))
 
-(fn/private describe [(port i32/T) (error (tcp/ServeError text/T))] text/T
+; Formats listener errors for a command-line server.
+(fn describe [(port i32/T) (error (tcp/ServeError text/T))] text/T
   (match error
     ((Handler message) message)
     ((Transport (Denied)) (text/format "requires --allow-listen 127.0.0.1:" port))
     ((Transport (InvalidArgument)) "invalid listener settings")
-    ((Transport (RequestLimit)) "request exceeds 65536 bytes")
-    ((Transport (ReplyLimit)) "reply exceeds 65536 bytes")
+    ((Transport (RequestLimit)) "request exceeds the transport limit")
+    ((Transport (ReplyLimit)) "reply exceeds the transport limit")
     ((Transport (Timeout)) "listener timed out")
     ((Transport (Host n)) (text/format "TCP error " n))))
 
@@ -29,11 +30,15 @@
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (describe port error)) (cli/exit 1)))))
 
-; Serves a bounded number of JSON-RPC echo requests on loopback.
-(fn main [] unit/T
-  (cli/parse-as "serve" "Serve one JSON-RPC document per connection on 127.0.0.1."
+; Parses a loopback port, request count and timeout for a server command.
+(fn launch [(name text/T) (summary text/T) (start-server (-> i32/T i32/T i32/T unit/T))] unit/T
+  (cli/parse-as name summary
     (cli/combine3
       (cli/required-integer "port" "Server port." :min 1 :max 65535)
       (cli/integer-or "count" 1 "n" "N" :min 1 :max 1024 :help "Number of requests to serve.")
       (cli/integer-or "timeout" 10000 "t" "MS" :min 1 :max 30000 :help "Budget per accept and per exchange.")
-      serve)))
+      start-server)))
+
+; Serves a bounded number of JSON-RPC echo requests on loopback.
+(fn main [] unit/T
+  (launch "serve" "Serve one JSON-RPC document per connection on 127.0.0.1." serve))

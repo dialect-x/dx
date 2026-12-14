@@ -480,6 +480,19 @@ The flags before the source name grant separate permissions to listen and connec
 The port after the source name tells the application which endpoint to use.
 See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
 
+The [HTTP server](examples/http-server.dx) echoes a binary request body as soon as the declared number of bytes arrives.
+It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](examples/http.dx).
+Start the server and run the second command in another terminal after the readiness message.
+
+```sh
+./dx run --allow-listen 127.0.0.1:9000 examples/http-server.dx 9000 --timeout 30000
+curl --http1.1 --data-binary 'hello' http://127.0.0.1:9000/echo
+```
+
+The server returns `hello` and closes the connection.
+This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
+It returns 417 for requests with an Expect field.
+
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
 A custom encoder can rename or omit fields.
 For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {execFile, spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {request as httpRequest} from 'node:http'
 import {createConnection, createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -13,6 +14,7 @@ const work = mkdtempSync(join(tmpdir(), 'dx listener '))
 const run = promisify(execFile)
 const host = '127.0.0.1'
 const server = 'examples/serve.dx'
+const httpServer = 'examples/http-server.dx'
 const client = 'examples/request.dx'
 const active = new Set()
 
@@ -49,16 +51,40 @@ function start(program, args) {
   }
 }
 
-async function exchange(port, bytes, end = true) {
+async function echo(port, body) {
+  const req = httpRequest({host, port, method: 'POST', path: '/upload', agent: false,
+    headers: {'Content-Length': body.length}})
+  req.setTimeout(5000, () => req.destroy(new Error('HTTP response timed out')))
+  const response = once(req, 'response')
+  try {
+    req.flushHeaders()
+    req.write(body.subarray(0, 13))
+    req.end(body.subarray(13))
+    const [res] = await response
+    const chunks = []
+    for await (const chunk of res) chunks.push(chunk)
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.headers.connection, 'close')
+    assert.equal(res.headers['content-length'], String(body.length))
+    assert.deepEqual(Buffer.concat(chunks), body)
+  } finally {
+    req.destroy()
+  }
+}
+
+async function exchange(port, bytes, end = true, trickle = false) {
   const socket = createConnection({host, port})
   socket.setTimeout(5000, () => socket.destroy(new Error('peer did not close')))
   const chunks = []
+  let timer
   try {
     if (end) socket.end(bytes)
     else socket.write(bytes)
+    if (trickle) timer = setInterval(() => socket.write('x'), 50)
     for await (const chunk of socket) chunks.push(chunk)
     return Buffer.concat(chunks)
   } finally {
+    clearInterval(timer)
     socket.destroy()
   }
 }
@@ -100,7 +126,7 @@ try {
   await check('./dx', ['build', ...connect, client, '--format', 'native', '-o', request])
   await check(service, [other], 1, '', denied(other))
   if (process.env.DX_COMPILER) {
-    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'reply']], [client, ['exchange']]]) {
+    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']]]) {
       const file = join(work, source === server ? 'listen.wasm' : 'connect.wasm')
       await check('./dx', ['build', source, '-o', file])
       const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(file)))
@@ -124,12 +150,51 @@ try {
   assert.equal(invalid.error.code, -32700)
   await native.finish()
 
+  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', '7'])
+  await web.ready(ready)
+  // The host must read and write several pages even when TCP coalesces the writes.
+  const body = Buffer.alloc(1048576)
+  for (let i = 0; i < body.length; ++i) body[i] = i % 251
+  await echo(port, body)
+  const post = 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: '
+  for (const [input, end, status] of [
+    [post + '4\r\n\r\nabc', true, 400],
+    [post + '1048577\r\n\r\n', false, 413],
+    [post + '42\r\nExpect: 100-continue\r\n\r\n', false, 417],
+    [post + '1\r\nContent-Length: 2\r\n\r\n', false, 400],
+    ['GET / HTTP/1.1\r\nX: ' + 'x'.repeat(16384), false, 431],
+  ]) {
+    const response = await exchange(port, input, end)
+    assert.ok(response.toString().startsWith('HTTP/1.1 ' + status + ' '))
+    assert.ok(response.toString().endsWith('Connection: close\r\n\r\n'))
+  }
+  await echo(port, Buffer.alloc(0))
+  await web.finish()
+
+  const slow = start('./dx', ['run', ...grant, httpServer, port, '--timeout', '320'])
+  await slow.ready(ready)
+  // A fresh timeout per read would let the peer complete a 20-byte body after a second.
+  assert.equal((await exchange(port, post + '20\r\n\r\n', false, true)).length, 0)
+  await slow.finish(1, 'listener timed out\n')
+
   // Rebind inside the same Wasm instance so process exit cannot hide a leaked socket.
   const fixture = join(work, 'repeat.dx')
   const repeat = join(work, 'repeat')
   writeFileSync(fixture, `(import std/cli)
 (import std/tcp)
 (import std/result)
+(import std/option)
+(fn step [(size i32/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
+  (if (or (= size 0) (> (byte-array/length chunk) 0)) (variant _ Ok (variant _ None))
+    (variant _ Ok (variant _ Some (byte-array/repeat 42 size)))))
+(fn stream [(size i32/T)] i32/T
+  (match (tcp/serve-chunks-loopback ${port} (lambda [] size) step
+    :timeout-ms 5000 :ready (lambda [] (cli/println "stream")))
+    ((Ok _) 0)
+    ((Err (Transport (InvalidArgument))) 1)
+    ((Err (Transport (ReplyLimit))) 2)
+    ((Err (Transport (RequestLimit))) 3)
+    (_ (trap))))
 (fn handle [(data byte-array/T)] (result/T byte-array/T i32/T)
   (match (byte-array/length data)
     (1 (raise 7))
@@ -145,7 +210,8 @@ try {
     (_ (trap))))
 (fn main [] unit/T
   (if (and (= (run 2000) 1) (= (run 2000) 2) (= (run 2000) 3)
-    (= (run 300) 4) (= (run 150) 4) (= (run 2000) 0)) () (trap)))`, {flag: 'wx'})
+    (= (run 300) 4) (= (run 150) 4) (= (run 2000) 0)
+    (= (stream 0) 1) (= (stream 1064961) 2) (= (stream 1) 3) (= (stream 1064960) 0)) () (trap)))`, {flag: 'wx'})
   await check('./dx', ['build', ...grant, fixture, '--format', 'native', '-o', repeat])
   const retry = start(repeat, [])
   for (const size of [1, 2, 65537]) {
@@ -158,6 +224,13 @@ try {
   await retry.ready('ready')
   const full = Buffer.alloc(65536, 255)
   assert.deepEqual(await exchange(port, full), full)
+  const limit = 1048576 + 16384
+  for (const size of [0, 0, limit + 1]) {
+    await retry.ready('stream')
+    assert.equal((await exchange(port, Buffer.alloc(size))).length, 0)
+  }
+  await retry.ready('stream')
+  assert.deepEqual(await exchange(port, Buffer.alloc(limit)), Buffer.alloc(limit, 42))
   await retry.finish()
 } finally {
   for (const proc of active) proc.kill()

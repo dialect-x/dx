@@ -1,4 +1,4 @@
-// One EOF-delimited exchange per connection with no resolver or guest socket handles.
+// One bounded exchange per connection with no resolver or guest socket handles.
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -7,7 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { TCP_PAGE = 65536, TCP_TIMEOUT = -5 };
+enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_TIMEOUT = -5 };
 
 static int64_t tcp_millis(void) {
   struct timespec now;
@@ -28,7 +28,7 @@ static int tcp_wait(int fd, short events, int64_t deadline) {
   }
 }
 
-static int tcp_send(int fd, uint8_t *buffer, int size, int64_t deadline) {
+static int tcp_send(int fd, uint8_t *buffer, int size, int64_t deadline, int last) {
   for (int sent = 0; sent < size;) {
     int error = tcp_wait(fd, POLLOUT, deadline);
     if (error) return error;
@@ -37,23 +37,28 @@ static int tcp_send(int fd, uint8_t *buffer, int size, int64_t deadline) {
     if (count <= 0) return -256 - (count ? errno : EPIPE);
     sent += count;
   }
-  if (shutdown(fd, SHUT_WR)) return -256 - errno;
+  if (last && shutdown(fd, SHUT_WR)) return -256 - errno;
   return 0;
 }
 
-static int tcp_receive(int fd, uint8_t *buffer, int64_t deadline, int overflow) {
-  for (int used = 0;;) {
+static int tcp_recv(int fd, uint8_t *buffer, int capacity, int64_t deadline, int overflow) {
+  for (;;) {
     int error = tcp_wait(fd, POLLIN, deadline);
     if (error) return error;
-    // Only EOF distinguishes a full message from an oversized one.
+    // At the limit a one-byte probe distinguishes EOF from overflow.
     uint8_t extra;
-    ssize_t count = used == TCP_PAGE ? recv(fd, &extra, 1, 0)
-      : recv(fd, buffer + used, TCP_PAGE - used, 0);
-    if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-    if (count < 0) return -256 - errno;
-    if (!count) return used;
-    if (used == TCP_PAGE) return overflow;
-    used += count;
+    ssize_t n = capacity ? recv(fd, buffer, capacity, 0) : recv(fd, &extra, 1, 0);
+    if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+    if (n < 0) return -256 - errno;
+    return n > capacity ? overflow : (int)n;
+  }
+}
+
+static int tcp_receive(int fd, uint8_t *buffer, int64_t deadline) {
+  for (int used = 0;;) {
+    int n = tcp_recv(fd, buffer + used, TCP_PAGE - used, deadline, -4);
+    if (n <= 0) return n ? n : used;
+    used += n;
   }
 }
 
@@ -69,8 +74,8 @@ static int tcp_transfer(int fd, int port, uint8_t *buffer, int size, int64_t dea
     if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len)) return -256 - errno;
     if (error) return -256 - error;
   }
-  int error = tcp_send(fd, buffer, size, deadline);
-  return error ? error : tcp_receive(fd, buffer, deadline, -4);
+  int error = tcp_send(fd, buffer, size, deadline, 1);
+  return error ? error : tcp_receive(fd, buffer, deadline);
 }
 
 static uint8_t *tcp_buffer(wasmtime_caller_t *caller) {
@@ -111,6 +116,7 @@ static wasm_trap_t *tcp_callback(void *data, wasmtime_caller_t *caller,
 
 typedef struct {
   int listener, peer, remaining, timeout;
+  int received, sent, eof;
   int64_t deadline;
 } tcp_server_t;
 
@@ -142,8 +148,8 @@ static int tcp_listen(tcp_server_t *server, int port, int count, int timeout) {
   return 0;
 }
 
-static int tcp_accept(tcp_server_t *server, uint8_t *buffer) {
-  if (!buffer || server->listener < 0 || server->peer >= 0 || !server->remaining) return -2;
+static int tcp_accept(tcp_server_t *server) {
+  if (server->listener < 0 || server->peer >= 0 || !server->remaining) return -2;
   int64_t start = tcp_millis();
   if (start < 0) return -256 - errno;
   for (;;) {
@@ -158,21 +164,37 @@ static int tcp_accept(tcp_server_t *server, uint8_t *buffer) {
     int64_t now = tcp_millis();
     if (now < 0) return -256 - errno;
     server->deadline = now + server->timeout;
-    return tcp_receive(peer, buffer, server->deadline, -3);
+    server->received = server->sent = server->eof = 0;
+    return 0;
   }
 }
 
-static int tcp_reply(tcp_server_t *server, uint8_t *buffer, int size) {
-  if (!buffer || server->peer < 0 || size < 0) return -2;
-  if (size > TCP_PAGE) return -4;
+static int tcp_read_chunk(tcp_server_t *server, uint8_t *buffer) {
+  if (!buffer || server->peer < 0 || server->eof || server->sent) return -2;
+  int room = TCP_LIMIT - server->received;
+  int capacity = room < TCP_PAGE ? room : TCP_PAGE;
+  int n = tcp_recv(server->peer, buffer, capacity, server->deadline, -3);
+  if (n < 0) return n;
+  if (!n) server->eof = 1;
+  server->received += n;
+  return n;
+}
+
+static int tcp_reply(tcp_server_t *server, uint8_t *buffer, int size, int last) {
+  if (!buffer || server->peer < 0 || size < 0 || (last != 0 && last != 1) || (!last && !size)) return -2;
+  if (size > TCP_PAGE || size > TCP_LIMIT - server->sent) return -4;
   // Even an empty response must respect the time spent in the handler.
   int64_t now = tcp_millis();
   if (now < 0) return -256 - errno;
   if (now >= server->deadline) return TCP_TIMEOUT;
-  int status = tcp_send(server->peer, buffer, size, server->deadline);
-  close(server->peer);
-  server->peer = -1;
-  return status;
+  int status = tcp_send(server->peer, buffer, size, server->deadline, last);
+  if (status) return status;
+  server->sent += size;
+  if (last) {
+    close(server->peer);
+    server->peer = -1;
+  }
+  return 0;
 }
 
 static wasm_trap_t *listen_callback(void *data, wasmtime_caller_t *caller,
@@ -185,9 +207,18 @@ static wasm_trap_t *listen_callback(void *data, wasmtime_caller_t *caller,
 
 static wasm_trap_t *accept_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *out, size_t nresults) {
+  (void)caller; (void)args; (void)nargs; (void)nresults;
+  out->kind = WASMTIME_I32;
+  out->of.i32 = tcp_accept(data);
+  if (out->of.i32 < 0) tcp_close(data);
+  return NULL;
+}
+
+static wasm_trap_t *read_chunk_callback(void *data, wasmtime_caller_t *caller,
+    const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *out, size_t nresults) {
   (void)args; (void)nargs; (void)nresults;
   out->kind = WASMTIME_I32;
-  out->of.i32 = tcp_accept(data, tcp_buffer(caller));
+  out->of.i32 = tcp_read_chunk(data, tcp_buffer(caller));
   if (out->of.i32 < 0) tcp_close(data);
   return NULL;
 }
@@ -197,8 +228,8 @@ static wasm_trap_t *reply_callback(void *data, wasmtime_caller_t *caller,
   (void)nargs; (void)nresults;
   tcp_server_t *server = data;
   out->kind = WASMTIME_I32;
-  out->of.i32 = tcp_reply(server, tcp_buffer(caller), args[0].of.i32);
-  if (out->of.i32 < 0 || !server->remaining) tcp_close(server);
+  out->of.i32 = tcp_reply(server, tcp_buffer(caller), args[0].of.i32, args[1].of.i32);
+  if (out->of.i32 < 0 || (!server->remaining && server->peer < 0)) tcp_close(server);
   return NULL;
 }
 
@@ -224,7 +255,8 @@ static void link_tcp(wasmtime_linker_t *linker, tcp_server_t *server) {
   tcp_define(linker, server, "listen", wasm_functype_new_3_1(wasm_valtype_new_i32(),
     wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32()), listen_callback);
   tcp_define(linker, server, "accept", wasm_functype_new_0_1(wasm_valtype_new_i32()), accept_callback);
-  tcp_define(linker, server, "reply", wasm_functype_new_1_1(wasm_valtype_new_i32(),
+  tcp_define(linker, server, "read", wasm_functype_new_0_1(wasm_valtype_new_i32()), read_chunk_callback);
+  tcp_define(linker, server, "reply", wasm_functype_new_2_1(wasm_valtype_new_i32(), wasm_valtype_new_i32(),
     wasm_valtype_new_i32()), reply_callback);
   tcp_define(linker, server, "close", wasm_functype_new_0_1(wasm_valtype_new_i32()), close_callback);
 }

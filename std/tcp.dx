@@ -6,14 +6,16 @@
 
 ; Opens a bounded listener on the granted port.
 (import/fn listen "dx_tcp_v1" "listen" [i32/T i32/T i32/T] i32/T)
-; Reads one peer request through EOF into the page.
+; Accepts one peer and starts its exchange deadline.
 (import/fn accept "dx_tcp_v1" "accept" [] i32/T)
-; Sends a reply from the page and releases the peer.
-(import/fn reply "dx_tcp_v1" "reply" [i32/T] i32/T)
+; Reads one chunk into the page and returns zero at EOF.
+(import/fn read-chunk "dx_tcp_v1" "read" [] i32/T)
+; Writes a page of the reply and releases the peer on the final chunk.
+(import/fn reply "dx_tcp_v1" "reply" [i32/T i32/T] i32/T)
 ; Releases the listener and any pending peer.
 (import/fn close "dx_tcp_v1" "close" [] i32/T)
 
-; Holds one request or reply in a fixed page.
+; Holds one transfer chunk in a fixed page.
 (memory buffer 1 1)
 ; Shares the exchange buffer with the TCP adapter.
 (export "dx_tcp_memory" (memory buffer))
@@ -22,11 +24,11 @@
 ; `Host` carries the operating system error number.
 (enum Error (Denied) (InvalidArgument) (RequestLimit) (ReplyLimit) (Timeout) (Host i32/T))
 
-(fn/private store [(data byte-array/T) (i i32/T)] unit/T
-  (if (= i (byte-array/length data)) ()
+(fn/private store [(data byte-array/T) (at i32/T) (size i32/T) (i i32/T)] unit/T
+  (if (= i size) ()
     (do
-      (memory/store-byte buffer i (byte-array/get data i))
-      (store data (+ i 1)))))
+      (memory/store-byte buffer i (byte-array/get data (+ at i)))
+      (store data at size (+ i 1)))))
 
 (fn/private load [(data byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length data)) data
@@ -57,7 +59,7 @@
       (if (! (valid port timeout-ms))
         (raise (variant Error InvalidArgument)) ())
       (if (> size 65536) (raise (variant Error RequestLimit)) ())
-      (store request 0)
+      (store request 0 size 0)
       (let n (try/result (checked (exchange port size timeout-ms)))
         (if (> n 65536) (raise (variant Error ReplyLimit))
           (variant _ Ok (load (byte-array/repeat 0 n) 0)))))))
@@ -65,20 +67,80 @@
 ; Distinguishes an exchange failure from an error returned by the request handler.
 (enum (ServeError E) (Transport Error) (Handler E))
 
-(fn/private (serve E) [(remaining i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))]
+(fn/private send [(data byte-array/T) (at i32/T)] (result/T unit/T Error)
+  (let/* [
+    (remaining (- (byte-array/length data) at))
+    (size (if (> remaining 65536) 65536 remaining))]
+    (do
+      (store data at size 0)
+      (try/result (checked (reply size (if (= remaining size) 1 0))))
+      (if (= remaining size) (variant _ Ok ()) (send data (+ at size))))))
+
+; Processes one received chunk and optionally supplies the complete reply.
+(type/alias (Step S E) (-> S byte-array/T (result/T (option/T byte-array/T) E)))
+
+(fn/private (receive S E) [(state S) (step (Step S E)) (room i32/T)]
+  (result/T byte-array/T (ServeError E))
+  (let/* [
+    (size (try/result (checked (read-chunk)) :map-error (variant/fn ServeError Transport)))
+    (_ (if (or (> size 65536) (> size room)) (raise (variant _ Transport (variant Error RequestLimit))) ()))
+    (chunk (load (byte-array/repeat 0 size) 0))
+    (action (try/result (step state chunk) :map-error (variant/fn ServeError Handler)))]
+    (match action
+      ((Some data) (variant _ Ok data))
+      ((None)
+        (if (= size 0) (raise (variant _ Transport (variant Error InvalidArgument)))
+          (receive state step (- room size)))))))
+
+(fn/private (serve S E) [(remaining i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)]
   (result/T unit/T (ServeError E))
   (if (= remaining 0) (variant _ Ok ())
-    (let/* [
-      (size (try/result (checked (accept)) :map-error (variant/fn ServeError Transport)))
-      (_ (if (> size 65536) (raise (variant _ Transport (variant Error RequestLimit))) ()))
-      (input (load (byte-array/repeat 0 size) 0))
-      (output (try/result (handle input) :map-error (variant/fn ServeError Handler)))
-      (length (byte-array/length output))]
+    (do
+      (try/result (checked (accept)) :map-error (variant/fn ServeError Transport))
+      (let output (try/result (receive (init) step limit))
+        (do
+          (if (> (byte-array/length output) limit) (raise (variant _ Transport (variant Error ReplyLimit))) ())
+          (try/result (send output 0) :map-error (variant/fn ServeError Transport))
+          (serve (- remaining 1) init step limit))))))
+
+(fn/private (run S E) [(port i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)
+  (count i32/T) (timeout-ms i32/T) (ready (option/T (-> unit/T)))]
+  (result/T unit/T (ServeError E))
+  (do
+    (if (or (! (valid port timeout-ms)) (< count 1) (> count 1024))
+      (raise (variant _ Transport (variant Error InvalidArgument))) ())
+    (try/result (checked (listen port count timeout-ms)) :map-error (variant/fn ServeError Transport))
+    (match ready ((Some notify) (notify)) ((None) ()))
+    (let outcome (serve count init step limit)
+      (do (close) outcome))))
+
+; Serves one framed request per peer with up to 1,064,960 bytes in each direction.
+; Creates fresh state after each accept and calls step with successive chunks of up to 65,536 bytes.
+; Return Some to reply immediately or None to read again.
+; An empty chunk signals EOF and requires a reply or a handler error.
+(fn (serve-chunks-loopback S E) [(port i32/T) (init (-> S)) (step (Step S E))
+  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)]
+  (result/T unit/T (ServeError E))
+  (run port init step 1064960 count timeout-ms ready))
+
+(struct/private Message [(data byte-array/T) (mut size i32/T)])
+
+(fn/private message [] Message (new Message (byte-array/repeat 0 65536) 0))
+
+(fn/private (collect E) [(m Message) (chunk byte-array/T) (handle (-> byte-array/T (result/T byte-array/T E)))]
+  (result/T (option/T byte-array/T) E)
+  (let/* [
+    (n (byte-array/length chunk))
+    (size (get m size))]
+    (if (= n 0)
+      (let data (byte-array/repeat 0 size)
+        (do
+          (byte-array/copy data 0 (get m data) 0 size)
+          (variant _ Ok (variant _ Some (try/result (handle data))))))
       (do
-        (if (> length 65536) (raise (variant _ Transport (variant Error ReplyLimit))) ())
-        (store output 0)
-        (try/result (checked (reply length)) :map-error (variant/fn ServeError Transport))
-        (serve (- remaining 1) handle)))))
+        (byte-array/copy (get m data) size chunk 0 n)
+        (set m size (+ size n))
+        (variant _ Ok (variant _ None))))))
 
 ; Serves one EOF-delimited exchange per connection on the granted loopback port.
 ; Stops at the first error and releases both sockets before returning.
@@ -88,10 +150,4 @@
 (fn (serve-loopback E) [(port i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))
   (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)]
   (result/T unit/T (ServeError E))
-  (do
-    (if (or (! (valid port timeout-ms)) (< count 1) (> count 1024))
-      (raise (variant _ Transport (variant Error InvalidArgument))) ())
-    (try/result (checked (listen port count timeout-ms)) :map-error (variant/fn ServeError Transport))
-    (match ready ((Some notify) (notify)) ((None) ()))
-    (let outcome (serve count handle)
-      (do (close) outcome))))
+  (run port message (lambda [m chunk] (collect m chunk handle)) 65536 count timeout-ms ready))

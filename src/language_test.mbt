@@ -14158,7 +14158,7 @@ test "TCP listener accepts a fallible handler and a default ready callback" {
       ),
     ),
   )
-  for name in ["listen", "accept", "reply", "close"] {
+  for name in ["listen", "accept", "read", "reply", "close"] {
     assert_true(wat.contains("(import \"dx_tcp_v1\" \"" + name + "\""))
   }
   assert_false(wat.contains("wasi_snapshot_preview1"))

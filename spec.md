@@ -1401,7 +1401,10 @@ The bound does not change the Wasm signature, enforce termination or restrict lo
 ### Loopback TCP
 
 The Linux x86-64 embedded host supports [separate loopback grants](.claude/skills/dx/references/commands.md#loopback-tcp) for connecting and listening.
-The [TCP adapter](std/tcp.dx) exchanges one request and one reply through EOF with a 64 KiB limit per direction.
+The [TCP adapter](std/tcp.dx) transfers chunks of up to 64 KiB without exposing socket handles.
+The EOF-delimited client and server limit each message to 64 KiB.
+The [chunked input API](.claude/skills/dx/references/standard-library.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
+Its handler can reply before EOF and the host closes the connection after the last reply chunk.
 The [server](examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [stream responder’s handler](examples/jsonrpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
@@ -1411,10 +1414,14 @@ Run `tests/commands.sh --native tcp listener` to exercise both dX commands, deni
 The [incremental HTTP reader](.claude/skills/dx/references/standard-library.md#http-requests) consumes a bounded HTTP/1.1 request without host access.
 It preserves field order and reports the first unconsumed offset in the final chunk.
 It accepts one decimal content length or no body and rejects repeated lengths and transfer coding.
+The request head allows up to 128 fields and 16 KiB in total.
+The server rejects Expect with a final 417 response before waiting for a request body.
 The [response writer](.claude/skills/dx/references/standard-library.md#http-responses) encodes one final reply with a calculated length and connection close.
 It checks the supplied fields, suppresses payloads for HEAD and rejects content for 204, 205 and 304.
 Run `./dx test tests/http.test.dx` for split points, framing and limits.
 Run `tests/commands.sh http` to check the [inspector and binary echo command](examples/http.dx) with an open input pipe.
+The [loopback HTTP server](examples/http-server.dx) reuses the same echo function with one reader per connection.
+Run `tests/commands.sh --native listener` to exercise a 1 MiB HTTP request and reply, premature EOF and an exchange that times out while data is still arriving.
 
 ### Embedded text extension
 
@@ -1429,11 +1436,11 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Let the granted loopback listener deliver bounded chunks so a dX handler can respond before EOF.
-Keep HTTP parsing in dX and close the connection after one response.
-Reuse the same peer deadline across reads, handler work and writes.
-Test a split request from an independent HTTP client, premature EOF, size limits, timeout and port reuse.
-Keep the EOF-delimited JSON-RPC example working over the same transport.
+Add a pure URL component codec and ordered query fields.
+Split the raw target before decoding so escaped delimiters stay inside their components.
+Distinguish literal plus signs in paths from spaces in form data.
+Test UTF-8 round trips, repeated keys, empty values and precise errors for malformed escapes.
+Use the same query reader from a command and a small HTTP endpoint with an independent client.
 
 ## Design goals
 
