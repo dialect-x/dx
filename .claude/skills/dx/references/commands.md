@@ -660,8 +660,8 @@ Use `--` before a path starting with a dash.
 ```
 
 For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
-This mode caches loose files and Markdown blocks separately from the default compiler.
-Projects with `dx.lib` recompile on each run.
+This mode caches suites and Markdown blocks separately from the default compiler.
+Changing the granted workspace, a manifest, the lockfile or a verified Git snapshot invalidates the affected library suites.
 With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
 Rebuild the local compiler from this checkout if an older seed lacks test input metadata.
 A type error in an unselected test still prevents listing that file.

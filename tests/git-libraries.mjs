@@ -45,6 +45,7 @@ function exercise(format) {
   const source = '(fn get-message [] text/T "pinned 🙂")\n'
   const file = join(lib, 'src/value.dx')
   writeFileSync(file, source)
+  writeFileSync(join(lib, 'src/unused.dx'), '', {flag: 'wx'})
   writeFileSync(join(lib, 'README'), 'ignored')
   const first = commit()
   writeFileSync(file, '(fn get-message [] text/T "new")')
@@ -62,7 +63,7 @@ function exercise(format) {
   assert.equal(roots.n, 'messages')
   assert.equal(pin.commit, first)
   assert.match(pin.digest, /^[a-f0-9]{64}$/)
-  assert.deepEqual(pin.files, ['dx.lib', 'src/api.dx', 'src/value.dx'])
+  assert.deepEqual(pin.files, ['dx.lib', 'src/api.dx', 'src/unused.dx', 'src/value.dx'])
   const cached = join(app, '_build/dx-deps', pin.digest)
   const cachedFile = join(cached, 'src/value.dx')
   assert.equal(readFileSync(cachedFile, 'utf8'), source)
@@ -81,6 +82,14 @@ function exercise(format) {
   if (!compiler) assert.ok(JSON.parse(readFileSync(join(app, 'app.wasm.map'))).sources.some(s => s.endsWith('src/value.dx')))
   assert.equal(cmd(0, 'run', entry), 'pinned 🙂\n')
   assert.match(cmd(0, 'test', 'app.test.dx'), /1 passed/)
+  // Lock verification covers the whole snapshot, including sources outside the import graph.
+  const unused = join(cached, 'src/unused.dx')
+  writeFileSync(unused, 'changed')
+  assert.match(cmd(1, 'test', 'app.test.dx'), /differs from dx.lock/)
+  writeFileSync(unused, '')
+  unlinkSync(lock)
+  assert.match(cmd(1, 'test', 'app.test.dx'), /dx\.lock/)
+  writeFileSync(lock, bytes, {flag: 'wx'})
   assert.match(cmd(0, 'deps'), new RegExp(first))
   assert.deepEqual(JSON.parse(cmd(0, 'deps', '--json')).libraries[1].git,
     {repository: pin.repository, commit: first, digest: pin.digest})

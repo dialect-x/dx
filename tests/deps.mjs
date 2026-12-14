@@ -78,6 +78,13 @@ try {
   assert.equal(built.status, 0, built.stderr)
   assert.equal(built.stdout, 'shared!\n')
   assert.match(invoke(0, 'test', ...granted, 'use.test.dx', 'guide.md'), /2 passed/)
+  assert.match(invoke(1, 'test', ...compiler, 'use.test.dx'), /outside the granted directory/)
+  put('shared', '(library "common" (source "src"))')
+  assert.match(invoke(1, 'test', ...granted, 'guide.md'), /not exposed by library 'common'/)
+  put('shared', '(library "common" (source "src") (expose item))')
+  write('app/dx.lock', '{}')
+  assert.match(invoke(1, 'test', ...granted, 'use.test.dx'), /stale dx.lock/)
+  rmSync(join(app, 'dx.lock'))
   for (const mode of ['type', 'definition']) {
     const args = ['main.dx', '2', String(call.indexOf('q/read') + 1)]
     assert.equal(invoke(0, mode, ...granted, ...args), invoke(0, mode, ...args))

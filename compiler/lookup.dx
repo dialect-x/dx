@@ -68,19 +68,31 @@
     ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
 
-(fn/private libraries [(dir text/T)] (result/T library/Graph text/T)
+; Library resolution can inspect files that never become imported namespaces.
+(struct/private TestFile [(path text/T) (content (option/T text/T))])
+
+(fn/private libraries [(dir text/T) (files (option/T (vector/T TestFile)))] (result/T library/Graph text/T)
   (let/* [
+    (record (lambda [(file text/T) (content (option/T text/T))]
+      (match files
+        ((None) ())
+        ((Some items)
+          (let name (if (text/starts-with file "std/") (text/format "./" file) file)
+            (vector/push items (new TestFile name content)))))))
     (file (path/normalize (path/join dir "dx.lock")))
     (input (match (cli/read-file-text file)
       ((Ok text) (variant option/T Some text))
       ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
       ((Err (Io 44)) (variant _ None))
-      (_ (raise (text/format file ": cannot read lockfile")))))]
-    (library/resolve dir (lambda [path] (read false path)) input)))
+      (_ (raise (text/format file ": cannot read lockfile")))))
+    (_ (record file input))]
+    (library/resolve dir (lambda [(path text/T)] (result/T text/T text/T)
+      (let data (try/result (read false path))
+        (do (record path (variant _ Some data)) (variant _ Ok data)))) input)))
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
 
-(fn/private program [(input Input)] (result/T source/Program text/T)
+(fn/private program [(input Input) (files (option/T (vector/T TestFile)))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
@@ -93,7 +105,7 @@
           (variant _ None)))]
         (result/map-error
           (if (get input library)
-            (let libraries (try/result (libraries (path/parent path)))
+            (let libraries (try/result (libraries (path/parent path) files))
               (source/load-library path load standard block (library/resolver libraries)))
             (match block
               ((Some text) (source/load-block path load standard text))
@@ -293,15 +305,20 @@
 
 ; Hash the exact source snapshots checked by the compiler before expanding views.
 ; Inline namespaces share their enclosing file.
-(fn/private test-inputs [(graph source/Program)] (result/T text/T text/T)
+(fn/private test-inputs [(graph source/Program) (files (vector/T TestFile))] (result/T text/T text/T)
   (let/* [
     (seen ((set/create text/T)))
-    (units (array/filter (get graph units) (lambda [item] (set/insert seen (get (get item source) path)))))
-    (rows (try/result (array/try-map units (lambda [(item source/Unit)] (result/T text/T text/T)
-      (let/* [
-        (file (get item source))
-        (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid test source")))]
-        (variant _ Ok (text/format "[" (json/quote (get file path)) ",\"" (sha256/hex bytes) "\"]")))))))]
+    (_ (array/for-each (get graph units) (lambda [item]
+      (let file (get item source)
+        (vector/push files (new TestFile (get file path) (variant _ Some (get file text))))))))
+    (unique (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path)))))
+    (rows (try/result (array/try-map unique (lambda [(file TestFile)] (result/T text/T text/T)
+      (let digest (match (get file content)
+        ((None) "null")
+        ((Some data)
+          (let bytes (try/result (utf8/encode data) :map-error (lambda [_] "invalid test source"))
+            (json/quote (sha256/hex bytes)))))
+        (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
 ; Share one source graph and declaration index.
@@ -335,11 +352,14 @@
       ((:or (Deps) (DepsJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (libraries (try/result (libraries dir)))
+          (libraries (try/result (libraries dir (variant _ None))))
           (report (library/report libraries (match query ((DepsJson) true) (_ false))))]
           (return (variant _ Ok (variant _ Lines (array/literal text/T report))))))
       (_ ())))
-    (original (try/result (program request)))
+    (files ((vector/create TestFile)))
+    (original (try/result (program request (match query
+      ((:or (Tests) (TestList)) (variant _ Some files))
+      (_ (variant _ None))))))
     (prepared (try/result (prepare original query (if all "" (array/get names 0)))))
     (input (get prepared graph))
     (index (get prepared index))
@@ -369,11 +389,11 @@
             (let body (get test body)
               (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end) "]")))))]
           (variant _ Ok (variant _ Lines (array/literal text/T
-            (text/format "{\"tests\":[" (text/join rows ",") "],\"inputs\":" (try/result (test-inputs original)) "}"))))))
+            (text/format "{\"tests\":[" (text/join rows ",") "],\"inputs\":" (try/result (test-inputs original files)) "}"))))))
       ((Tests)
         (let/* [
           (bytes (try/result (suite/compile input index) :map-error signature/format-error))
-          (inputs (try/result (utf8/encode (try/result (test-inputs original)))
+          (inputs (try/result (utf8/encode (try/result (test-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (plain-module input index)))))

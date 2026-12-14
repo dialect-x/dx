@@ -2,8 +2,8 @@
 // Never cache results.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
@@ -19,10 +19,15 @@ function cached(path, entry, compiler, list, block, layout) {
     const {digest, suite} = JSON.parse(readFileSync(path, 'utf8'))
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
         (!list && suite.wasm === null) || hash(JSON.stringify(suite)) !== digest) return
+    if (suite.workspace !== (layout?.library ? layout.root : undefined)) return
     for (const [file, expected] of Object.entries(suite.inputs)) {
+      if (expected === null) {
+        if (lstatSync(file, {throwIfNoEntry: false})) return
+        continue
+      }
       // A symlink can now point outside the compiler's WASI grants even if the bytes match.
       if (layout && realpathSync(file) !== file) return
-      if (expected === null ? existsSync(file) : hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
+      if (hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
     }
     const module = list ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
     return {tests: suite.tests, module}
@@ -62,6 +67,7 @@ function standaloneSuite({compiler, digest}, {file, block, entry, list, path, la
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const rows = list ? report.tests : exportedTests(module)
+  if (!Array.isArray(rows)) throw new Error('Invalid test listing. Rebuild the standalone compiler from this checkout.')
   let offset = 0, line = 1, column = 1
   const tests = rows.map(([name, start, end]) => {
     if (!name.startsWith('dx.test:') || !Number.isInteger(start) || !Number.isInteger(end) ||
@@ -76,15 +82,16 @@ function standaloneSuite({compiler, digest}, {file, block, entry, list, path, la
     }
     return [name.slice('dx.test:'.length), name, line, column, source.slice(start, end)]
   })
-  if (path) {
-    const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
-    const files = list ? report.inputs : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
-    if (files) {
-      const inputs = Object.fromEntries(files.map(([name, sum]) => [definitionPath(name, layout), sum]))
-      // Do not pair old source locations or a replacement compiler with this module.
-      if (inputs[entry] === hash(source) && hash(readFileSync(compiler)) === digest) {
-        save(path, {compiler: digest, inputs, tests, wasm: list ? null : bytes.toString('base64')})
-      }
+  const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
+  const files = list ? report.inputs : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
+  if (files) {
+    const inputs = Object.fromEntries(files.map(([name, sum]) => [definitionPath(name, layout), sum]))
+    const workspace = layout.library ? layout.root : undefined
+    // A library needs an explicit record of both the manifest and the presence or absence of the lock.
+    const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
+    // Do not pair old source locations or a replacement compiler with this module.
+    if (complete && inputs[entry] === hash(source) && hash(readFileSync(compiler)) === digest) {
+      save(path, {compiler: digest, workspace, inputs, tests, wasm: list ? null : bytes.toString('base64')})
     }
   }
   return {module, tests}
@@ -192,9 +199,8 @@ export async function* compileTests(entries, list, jobs, standalone) {
           catch (error) { item.error = error.message; continue }
         }
         const key = block ? entry + '\0' + block.index : entry
-        // A source graph alone cannot prove that library manifests and locks are unchanged.
-        const path = layout?.library ? null : join(cacheDir, hash(standalone ? 'standalone\0' + key : key) + '.json')
-        if (path) item.result = cached(path, entry, compiler, list, block, layout)
+        const path = join(cacheDir, hash(standalone ? 'standalone\0' + key : key) + '.json')
+        item.result = cached(path, entry, compiler, list, block, layout)
         if (!item.result) {
           Object.assign(item, {entry, path, list, layout})
           queue.push(item)
