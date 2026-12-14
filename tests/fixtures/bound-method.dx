@@ -65,3 +65,34 @@
 (test "a zero argument application can specialize from its expected result"
   (let (item (option/T i32/T)) (apply (method/bind Empty empty true))
     (= (option/value-or item 42) 42)))
+
+(test "the first call specializes a saved method without moving the receiver"
+  (let/* [
+    (trace (array/literal _ 0))
+    (first false)
+    (pick-one (method/bind Choose choose
+      (do (array/set trace 0 (+ 1 (array/get trace 0))) first)))
+    (before (array/get trace 0))
+    (first 42)
+    (answer (pick-one 0 first))]
+    (and (= before 1) (= answer 42)
+      (= (apply pick-one 1 2) 2)
+      (= (array/get trace 0) 1))))
+
+(test "apply through a local alias supplies the method arguments"
+  (let/* [
+    (choose-one (method/bind Choose choose true))
+    (alias choose-one)]
+    (apply alias true false)))
+
+(fn/private (combine A) [(f (-> A A A)) (x A) (y A)] A (f x y))
+
+(test "a higher order call specializes a stored method"
+  (let select-value (method/bind Choose choose false)
+    (= (combine select-value 1 42) 42)))
+
+(test "a local method can infer from the result without any arguments"
+  (let/* [
+    (make (method/bind Empty empty false))
+    ((item (option/T i32/T)) (make))]
+    (= (option/value-or item 42) 42)))

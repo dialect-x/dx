@@ -3090,8 +3090,13 @@ It emits the same direct call as `method` without allocating a callback.
 ```
 
 Here `choose` has callback type `(-> i32/T i32/T i32/T)` and `answer` returns 42.
-For a stored callback, supply an expected type when the method has unresolved type parameters.
-For example, `(let (pick (-> i32/T i32/T i32/T)) (method/bind Choose choose false) (pick 0 42))` selects the same specialization in the [bound method tests](../../../../tests/fixtures/bound-method.dx).
+For a stored callback, a later call or an expected callback type can supply the missing type information.
+For example, `(let pick-one (method/bind Choose choose false) (pick-one 0 42))` chooses the same integer specialization.
+The receiver still runs once at the original binding.
+The local and its aliases share a single signature, so calling `pick-one` with two booleans later in that scope is an error.
+If the uses leave a type parameter open, supply an annotation such as `(pick-one (-> i32/T i32/T i32/T))` in the binding.
+See the [bound method tests](../../../../tests/fixtures/bound-method.dx).
+
 Use `method/static` for static methods.
 
 ### Static trait methods

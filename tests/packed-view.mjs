@@ -12,7 +12,7 @@ const fixtures = ['packed-view', 'bound-method'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /11 passed, 0 failed/)
+assert.match(suite.stdout, /15 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
@@ -36,13 +36,16 @@ try {
 (impl c/Keep i32/T (keep keep))
 (test "applied generic method"
   (let result (apply (method/bind c/Keep keep 0) 42)
-    (= result 42)))`, {flag: 'wx'})
+    (= result 42)))
+(test "saved generic method"
+  (let save (method/bind c/Keep keep 0)
+    (= (save 42) 42)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /3 passed, 0 failed/)
+  assert.match(query('test'), /4 passed, 0 failed/)
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
   assert.equal(query('type', '7', '29'), '(-> (c/Cursor i32/T) (c/Cursor i32/T))')
   assert.equal(query('definition', '7', '29'), join(cwd, 'api.dx') + ':1:14')
@@ -52,6 +55,10 @@ try {
   assert.equal(query('type', '15', '8'), 'i32/T')
   assert.equal(query('type', '15', '42'), '(-> i32/T i32/T)')
   assert.equal(query('definition', '15', '42'), join(cwd, 'api.dx') + ':4:15')
+
+  assert.equal(query('type', '18', '8'), '(-> i32/T i32/T)')
+  assert.equal(query('type', '18', '34'), '(-> i32/T i32/T)')
+  assert.equal(query('definition', '18', '34'), join(cwd, 'api.dx') + ':4:15')
 
   function reject(name, source, diagnostic) {
     const file = join(cwd, name + '.dx')
@@ -86,6 +93,23 @@ try {
   reject('apply-conflict', `(trait Choose ((choose A) [Self A A] A))
 (fn (bad (T Choose)) [(x T)] i32/T (apply (method/bind Choose choose x) 1 false))`,
     /:2:75: argument 2 of 'apply' expects i32\/T, got bool\/T/)
+  reject('local-conflict', `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [(x T)] unit/T
+  (let save (method/bind Keep keep x) (do (save 42) (save true) ())))`,
+    /:3:59: argument 1 of 'save' expects i32\/T, got bool\/T/)
+  for (const [name, body] of [['unused', '()'], ['exit', '(do (save (trap)) ())']]) {
+    reject(name, `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [(x T)] unit/T
+  (let save (method/bind Keep keep x) ${body}))`,
+      /:3:31: cannot infer method type argument 'A'/)
+  }
+  reject('local-annotation', `(trait First ((fst A B) [Self A B] A))
+(fn (first A B) [(n i32/T) (a A) (b B)] A a)
+(impl First i32/T (fst first))
+(fn f [] bool/T
+  (let (choose (-> bool/T _ i32/T)) (method/bind First fst 0)
+    (do (choose true 9) true)))`,
+    /:5:29: expected i32\/T in type argument, got bool\/T/)
   reject('hidden', `(trait/object Step :type Cursor :pack cursor (step [Self] Self))
 (fn increment [(n i32/T)] i32/T (+ n 1))
 (impl Step i32/T (step increment))

@@ -487,6 +487,11 @@ An immediate `(apply (method/bind Trait label receiver) args ...)` infers method
 It lowers to a direct method call with the receiver evaluated first.
 Editor queries show the specialized callback type without the receiver and argument errors count from the first supplied argument.
 
+An unannotated local such as `(let save (method/bind Keep keep x) (save 42))` can infer the callback signature from its use.
+The checker retains the receiver’s lexical scope while checking the arguments in the caller’s scope.
+Direct calls, `apply` and higher-order uses share one specialization across aliases.
+If the signature remains unresolved, the diagnostic points to the method label.
+
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
@@ -1270,10 +1275,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer one callback signature for a local generic method binding such as `(let save (method/bind Keep keep x) (save 42))`.
-Let a later direct call or `apply` supply the missing type information.
-Evaluate the receiver once at the original binding, even when the first call follows a side effect or shadows a receiver name.
-Reject conflicting uses and keep the original method diagnostic when no use determines the signature.
+Add `array/sort-with` and `array/sorted-with` for a comparator of type `(-> Item Item order/T)`.
+Share the stable merge sort with the existing ordered operations and preserve the once-per-item key guarantee of `array/sorted-by`.
+Use a bound comparator method to sort records without a global ordering.
+Check tie order, input preservation for the copying variant and equivalence with the natural order on generated data.
 
 ## Design goals
 

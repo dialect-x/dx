@@ -33,6 +33,11 @@ For immediate application, keep the outer call span for emission and the inner m
 Count only the arguments written after the binding in `apply` diagnostics.
 Run `node tests/signatures.mjs --views --quick` to compare the emitted bytes with direct calls.
 
+When delaying a bound method, retain the partially resolved callback signature and its defining scope.
+Check the call arguments in the caller’s scope and recheck all fixed parts of a partial annotation after specialization.
+Test a repeated method parameter against conflicting input and result annotations while a different parameter is still open.
+An exiting argument supplies no type evidence and must leave the diagnostic at the original method label.
+
 For [type projections](../../dx/references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result.
 Early unification can leave a nested projection unchecked.
 Require a mismatched callback input to fail after substitution and check source order with `./dx test tests/projections.test.dx`.
