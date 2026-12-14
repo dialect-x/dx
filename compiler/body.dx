@@ -2452,6 +2452,13 @@
           (literal-items scope form items element (array/literal Branch))))
       ((None)
         (let/* [
+          ; Keep an empty literal’s shape until private result inference can locate the missing element.
+          (_ (match (get scope path)
+            ((Link _ _) :when (= (array/length items) 2)
+              (let ctor (with plan {type (array-type/of-element (get scope source) form pattern)})
+                (raise (unresolved scope (variant _ Partial form ctor) annotation
+                  "cannot infer array element type, replace '_' with an element type"))))
+            (_ ())))
           (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern))))
           (actual (try/result (array-type/require-element (get (as-result value) type) (get scope source) form)))
           (_ (try/result (lambda-type/resolve ctx plan actual "array element")))]
@@ -2641,6 +2648,27 @@
   (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head))
     (variant/lookup cases (get scope source) token name (text/format "for " label))))
 
+; An open result slot must not obscure a conflicting payload in a fixed slot.
+; Restrict this diagnostic to types written in the current private result annotation.
+(fn/private payload-conflict [(scope Scope) (state inference/T) (types (array/T signature/Type)) (args (array/T Expr))]
+  (option/T signature/Error)
+  (let/* [
+    (_ (match (get scope path) ((Empty) (return (variant _ None))) (_ ())))
+    (written (match (get (get (get (get scope caller) definition) form) value)
+      ((Group 40 (:array _ _ _ result _)) result)
+      (_ (return (variant _ None)))))]
+    (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
+      (let/* [
+        (type (signature/underlying (inference/substitute state (array/get types i))))
+        (site (get type token))
+        (actual (get (array/get args i) type))]
+        (if (and (ref/same (get scope source) (get type source))
+          (<= (get written start) (get site start)) (<= (get site end) (get written end)))
+          (match (inference/check-shape state type actual true)
+            ((Err problem) (variant _ Some problem))
+            (_ (variant _ None)))
+          (variant _ None)))))))
+
 (fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
@@ -2660,10 +2688,12 @@
     (args (try/result (infer-inputs scope state pattern (variant _ None) count
       (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (let problem (missing-type scope pattern head label variable)
-        (match (inference/partial state pattern)
-          ((Some partial) (with problem {demand (variant _ Partial form partial)}))
-          (_ problem))))))
+      (match (payload-conflict scope state types args)
+        ((Some problem) problem)
+        (_ (let problem (missing-type scope pattern head label variable)
+          (match (inference/partial state pattern)
+            ((Some partial) (with problem {demand (variant _ Partial form partial)}))
+            (_ problem))))))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
     (_ (try/result (validate scope name payload args 0)))
     (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
@@ -3900,6 +3930,37 @@
       (do (try/result (require-type scope output value "derived method"))
         (variant _ Ok value)))))
 
+(fn/private missing-result [(sig function/T) (hole reader/Form)] signature/Error
+  (let name (match (get (get (get sig definition) token) value) ((Symbol name) name) (_ (trap)))
+    (signature/error (get sig body-context) hole
+      (text/format "cannot infer the result type of '" name "'. Replace '_' with an explicit result type"))))
+
+; Reconcile partial results with the written annotation so alias expansion cannot reorder the holes.
+; Only a pending result can contribute a shape, never an unfinished expression inside its arguments.
+(fn/private result-problem [(sig function/T) (plan signature/Constructor) (parts (array/T Branch))
+  (problem signature/Error)] signature/Error
+  (let/* [
+    (pattern (get plan type))
+    (base (signature/underlying pattern))
+    (slots (get plan variables))
+    (state (inference/of-binders slots))
+    (found (array/fold parts false (lambda [seen part]
+      (match (partial-result part)
+        ((:as (Some ctor) evidence)
+          (let actual (signature/underlying (get ctor type))
+            (match (get base head)
+              ((Variable _ _) (or seen (text/= (get actual name) "array/T")))
+              (_ :when (signature/same-head base actual)
+                (do (inference/collect-result state pattern (variant _ None) evidence) true))
+              (_ seen))))
+        (_ seen)))))]
+    (if found
+      (match (iter/find (iter/range 0 (array/length slots)) (lambda [i]
+        (match (inference/argument state i) ((None) true) (_ false))))
+        ((Some i) (missing-result sig (array/get slots i)))
+        (_ problem))
+      problem)))
+
 ; Probe only open signatures and discard the provisional expressions.
 ; The ordinary body check validates every return against the completed result.
 (fn/private infer-result [(index symbol/T) (path (list/T symbol/Definition)) (sig function/T)
@@ -3908,18 +3969,18 @@
     (item (get sig definition))
     (ctx (get sig body-context))
     (_ (match (list/find path (lambda [prior] (ref/same (get prior form) (get item form))))
-      ((Some _) (raise (signature/error ctx (get item token) "recursive private function needs a written result type")))
+      ((Some _) (raise (missing-result sig (array/get (get plan variables) 0))))
       (_ ())))
     (state (inference/of-binders (get plan variables)))
     (guide (inference/partial state (get plan type)))
     (scope (new Scope sig index (get item owner) (get item source) ctx (list/empty)
       (variant _ None) false (list/prepend item path) (variant _ None) (list/empty)))
     (body (match (get sig body) ((Some form) form) (_ (trap))))
-    (type (try/result (probe-result scope (get sig parameters) body guide)))]
+    (type (try/result (probe-result scope (get sig parameters) body guide (variant _ Some plan))))]
     (lambda-type/resolve ctx plan type "private result")))
 
 (fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
-  (guide (option/T signature/Constructor))] (result/T signature/Type signature/Error)
+  (guide (option/T signature/Constructor)) (private-plan (option/T signature/Constructor) :default (variant _ None))] (result/T signature/Type signature/Error)
   (let/* [
     (probe (new Probe guide (vector/create) (vector/create) false (variant _ None)))
     ; Bind the inputs for retries without generating parameter projections twice.
@@ -3930,7 +3991,7 @@
     (tail (match guide
       ((Some ctor) (generic-argument local body (inference/of-binders (get ctor variables)) (get ctor type)))
       (_ (infer local body))))]
-    (finish-probe local probe body tail)))
+    (finish-probe local probe body tail private-plan)))
 
 ; Reuse the checked body for ordinary lambdas without any provisional exits.
 (fn/private inferred-lambda [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
@@ -3954,7 +4015,8 @@
         (do (try/result (require-type scope type value "lambda result"))
           (variant _ Ok (with value {:type})))))))
 
-(fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))]
+(fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))
+  (private-plan (option/T signature/Constructor) :default (variant _ None))]
   (result/T signature/Type signature/Error)
   (let/* [
     (returns (get probe returns))
@@ -3971,11 +4033,16 @@
     (match hint
       ((Some type) (variant _ Ok type))
       (_ (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
-        ((Some (Pending _ _ problem)) (raise problem))
-        (_ (let demand (match (get probe failure)
-          ((Some ctor) (variant signature/Demand Partial body ctor))
-          (_ (variant _ Sibling)))
-          (raise (unresolved scope demand body "cannot infer result from an unconditional exit")))))))))
+        ((Some (Pending _ _ problem))
+          (raise (match private-plan
+            ((Some plan) (result-problem (get scope caller) plan parts problem))
+            (_ problem))))
+        (_ (match private-plan
+          ((Some plan) (raise (missing-result (get scope caller) (array/get (get plan variables) 0))))
+          (_ (let demand (match (get probe failure)
+            ((Some ctor) (variant signature/Demand Partial body ctor))
+            (_ (variant _ Sibling)))
+            (raise (unresolved scope demand body "cannot infer result from an unconditional exit")))))))))))
 
 (fn/private resolve-in [(index symbol/T) (item symbol/Definition) (owner text/T) (path (list/T symbol/Definition))]
   (result/T function/T signature/Error)

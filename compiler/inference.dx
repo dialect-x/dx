@@ -255,13 +255,14 @@
       ((Some hole) (raise hole))
       ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
 
-; If an operand cannot supply a nested hole, report the first incompatible written constructor before falling back to a missing argument diagnostic.
-(fn/private check-shape [(state T) (pattern signature/Type) (actual signature/Type)]
+; Locates the first incompatible constructor before reporting an unresolved type argument.
+; Private result annotations also check fixed slots when another slot remains open.
+(fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)]
   (result/T unit/T signature/Error)
   (let/* [
     (p (signature/underlying pattern))
     (a (signature/underlying actual))]
-    (if (or (known state pattern) (signature/exits a)) (variant _ Ok ())
+    (if (or (signature/exits a) (and (! fixed) (known state pattern))) (variant _ Ok ())
       (match (get p head)
         ((Variable _ _) (variant _ Ok ()))
         (_ :when (! (signature/same-head p a))
@@ -272,7 +273,7 @@
         (_ :when (= (array/length (get p args)) (array/length (get a args)))
           (do (try/result (array/try-fold (get p args) 0
             (lambda [(i i32/T) (child signature/Type)] (result/T i32/T signature/Error)
-              (do (try/result (check-shape state child (array/get (get a args) i)))
+              (do (try/result (check-shape state child (array/get (get a args) i) fixed))
                 (variant _ Ok (+ i 1))))))
             (variant _ Ok ())))
         (_ (variant _ Ok ()))))))

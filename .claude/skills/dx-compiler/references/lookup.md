@@ -645,6 +645,10 @@ Follow `body/resolve` for private signature inference and `body/check` for the f
 Track recursion only across open results and stop at a complete declaration.
 Keep the active definition path when entering a lambda but give the lambda its own return evidence.
 Discard provisional exits before emission and validate the completed result against every return and fallthrough.
+For unresolved annotations, match the pending expression to the result site before attributing evidence to a hole.
+Use `result-problem` to follow the remaining slots through reordered aliases.
+A pending initializer or operand keeps its own diagnostic.
+Check a conflicting fixed payload as well as a missing payload with `node tests/check-session.mjs --compiler FILE.wasm --results --cross`.
 Run `./dx test --compiler FILE.wasm tests/private_results.test.dx tests/array_traversal.test.dx` for executable coverage.
 
 For `do` after an unconditional exit, try the tail without a hint first.

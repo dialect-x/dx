@@ -364,6 +364,9 @@ Earlier statements keep their own type context.
 The checker retains lexical scope and excludes values after unconditional exits.
 
 [Private helpers](.claude/skills/dx/references/language.md#inferred-private-results) infer array elements across explicit returns and the final expression for both `_` and `(array/T _)` results.
+When no exit determines an element type, the standalone checker points to the unresolved result hole.
+For a partial enum result it follows the written order of the holes through aliases and reports a conflicting fixed payload type before a missing type.
+
 A later argument can also type both empty operands of `select`.
 Its operands and condition still run in source order.
 
@@ -1063,8 +1066,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Improve standalone diagnostics for private functions with inferred results.
-Identify the unresolved result annotation after edits to recursive calls, unconditional exits and partially inferred constructors.
+Avoid rechecking shared private result dependencies and bound stack use on long chains.
+Verify repeated dependencies, cycles, same-named helpers in different namespaces and edits that repair invalid results.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1265,7 +1268,7 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, constructor callbacks and sequential bindings against fresh checks.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, constructor callbacks, sequential bindings and private result inference against fresh checks.
 The self-host suite adds `--cross` to these checks to compare against bootstrap output.
 Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare which edits both compilers accept across the full bootstrap session suite.
 The replay also checks the outcomes of type and definition queries and compares successful answers exactly.

@@ -20,6 +20,16 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "private recursion points at the unresolved result of the original declaration"
+  (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
+    ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)
+    (_ false)))
+
+(test "an imported helper with no returning path reports its own result hole"
+  (match (check "(import dep)" "(fn/private f [] _ (trap))")
+    ((Err {source {path "dep.dx"} token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)
+    (_ false)))
+
 (test "checking rejects growing calls even before a generic function is exported"
   (and
     (match (check "(fn (g A) [(x A)] i32/T (+ 1 (g (array/literal A x))))" "")

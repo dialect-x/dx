@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'},
-  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings']
+  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -739,6 +739,44 @@ async function checkNestedCallbacks() {
       }
     }
   }
+  await checkPrivateResults()
+  await checkCallbackApplications()
+}
+
+async function checkPrivateResults() {
+  // The missing parameter can move without changing the body or the declaration name.
+  const prefix = '(import std/result) (type/alias (Flip E A) (result/T A E))\n'
+  for (const [annotation, body, missing] of [
+    ['(result/T _ _)', '(variant _ Ok 42)', 1],
+    ['(Flip _ _)', '(variant _ Ok 42)', 0],
+    ['(Flip _ _)', '(variant _ Err false)', 1],
+    ['(Flip bool/T _)', '(variant _ Ok 42)', null],
+    ['_', '(trap)', 0],
+    ['(array/T _)', '(array/literal _)', 0],
+    ['(array/T _)', '(array/literal _ 42)', null],
+  ]) {
+    const header = '(fn/private f [] ' + annotation
+    writeFileSync(file, prefix + header + ' ' + body + ')')
+    await compare(missing === null)
+    if (missing !== null) {
+      const column = (missing ? header.lastIndexOf('_') : header.indexOf('_')) + 1
+      assert.equal((await request()).diagnostic,
+        `${file}:2:${column}: cannot infer the result type of 'f'. Replace '_' with an explicit result type`)
+    }
+  }
+  // An explicit conflict takes priority over the missing error type.
+  for (const [body, token, message] of [
+    ['(result/T bool/T _) (variant _ Ok 42)', 'bool/T', 'expected bool/T in type argument, got i32/T'],
+    ['(result/T bool/T _) (variant result/T Ok 42)', 'bool/T', 'expected bool/T in type argument, got i32/T'],
+    ['(result/T (array/T bool/T) _) (variant _ Ok (array/literal i32/T 1))', 'bool/T', 'expected bool/T in type argument, got i32/T'],
+    ['_ (let x (array/literal _) 42)', '_)', "cannot infer array element type, replace '_' with an element type"],
+    ['_ (variant result/T Ok 42)', 'result/T', "cannot infer type argument 'E' for 'result/T'"],
+  ]) {
+    const line = '(fn/private f [] ' + body + ')'
+    writeFileSync(file, prefix + line)
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:2:${line.indexOf(token) + 1}: ${message}`)
+  }
   // A body edit can change the element inferred for an earlier empty exit.
   {
     const header = '(fn/private items [(flag bool/T)] (array/T _) '
@@ -818,6 +856,9 @@ async function checkNestedCallbacks() {
       }
     }
   }
+}
+
+async function checkCallbackApplications() {
   {
     const line = '  (apply (variant/fn _ Both) 42 true))'
     const source = '(enum Pair (Both i32/T bool/T))\n(fn run [] Pair\n'
@@ -2545,10 +2586,10 @@ async function checkAll() {
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
-    bindings: checkBindings}
+    bindings: checkBindings, results: checkPrivateResults}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth', 'constructors', 'bindings')
+  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth', 'constructors', 'bindings', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
