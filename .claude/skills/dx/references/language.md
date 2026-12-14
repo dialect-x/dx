@@ -208,6 +208,9 @@ It also tracks callbacks passed as method arguments.
 
 Here the compiler checks `change` because the receiver is `text/T`.
 If `change` reads a file, the error path starts with `run -> change`.
+Concrete type arguments travel through generic calls, recursive helpers and named callbacks.
+For example, a bounded caller can use `array/upper-bound` on integers because the checker can resolve the comparison for that call.
+An annotation on a generic function itself must still hold for every allowed specialization.
 A receiver whose implementation still depends on a type variable remains unresolved.
 Compiler-generated implementations such as derived equality also remain outside the supported set.
 

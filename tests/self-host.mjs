@@ -116,6 +116,34 @@ function checkScripts(command, cwd) {
   assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbc')
   for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
+  const ordered = `(import std/array)
+(import std/cli)
+(import std/order)
+(import std/datetime)
+(import std/tzif)
+(import std/zoned)
+(import std/timestamp)
+(import std/result)
+(fn resolve [(zone tzif/T) (wall datetime/T)] (result/T text/T zoned/Error) :effects []
+  (result/map (zoned/try-resolve zone wall) timestamp/format))
+(fn search [(xs (array/T i32/T))] i32/T :effects []
+  (array/upper-bound xs 3))
+(fn main [] unit/T (cli/print (search (array/literal i32/T 1 3 3 4))))`
+  write('ordered.dx', ordered)
+  assert.equal(invoke('run', ['ordered.dx'], 0).stdout, '3')
+  write('ordered-host.dx', `(import std/equal)
+${ordered}
+(struct Item [(value i32/T)] :derive [equal/Eq])
+(import/fn signal "host" "signal" [] unit/T)
+(fn compare [(a Item) (b Item)] order/T
+  (do (signal) (order/compare (get a value) (get b value))))
+(impl order/Ord Item (compare compare))
+(fn bad [(xs (array/T Item))] i32/T :effects []
+  (array/upper-bound xs (new Item 3)))`)
+  for (const mode of ['check', 'build']) {
+    assert.match(invoke(mode, ['ordered-host.dx'], 1).stderr,
+      /bad -> array\/upper-bound .* -> order\/compare -> compare -> signal -> host\.signal/)
+  }
   write('forward.dx', `(import std/cli)
 (fn invoke [(f (-> text/T text/T)) (s text/T)] text/T (f s))
 (fn forward [(g (-> text/T text/T)) (s text/T)] text/T (invoke g s))

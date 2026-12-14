@@ -919,3 +919,34 @@
         (_ false))
       (result/is-ok (check (text/format base
         "(fn keep [(x i32/T)] i32/T x) (impl Read i32/T (read keep))") "")))))
+
+(test "host effects distinguish generic dispatch through recursive callbacks"
+  (let helpers (text/format
+    "(trait Read (read [Self] i32/T)) "
+    "(impl Read i32/T (read keep)) (fn keep [(x i32/T)] i32/T x) "
+    "(impl Read bool/T (read load)) (fn load [(x bool/T)] i32/T (fetch)) "
+    "(import/fn fetch \"host\" \"read\" [] i32/T) "
+    "(fn (via (A Read)) [(x A)] i32/T (method Read read x)) "
+    "(fn (repeat B) [(f (-> B i32/T)) (x B) (n i32/T)] i32/T "
+    "  (if (= n 0) (f x) (repeat f x (- n 1)))) "
+    "(fn (forward (C Read)) [(x C)] i32/T (repeat via x 2)) "
+    "(fn safe [] i32/T :effects [] (forward 42)) ")
+    (and
+      (result/is-ok (check helpers ""))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (forward true))") "")
+        ((Err {message "cannot verify :effects []: bad -> forward -> repeat -> via -> load -> fetch -> host.read"}) true)
+        (_ false)))))
+
+(test "host effects distinguish static dispatch with identical function signatures"
+  (let helpers (text/format
+    "(trait Read (read [] i32/T :static)) "
+    "(impl Read i32/T (read keep)) (fn keep [] i32/T 1) "
+    "(impl Read bool/T (read load)) (fn load [] i32/T (fetch)) "
+    "(import/fn fetch \"host\" \"read\" [] i32/T) "
+    "(fn (via (A Read)) [] i32/T (method/static Read read A)) "
+    "(fn safe [] i32/T :effects [] ((via i32/T))) ")
+    (and
+      (result/is-ok (check helpers ""))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] ((via bool/T)))") "")
+        ((Err {message "cannot verify :effects []: bad -> via -> load -> fetch -> host.read"}) true)
+        (_ false)))))

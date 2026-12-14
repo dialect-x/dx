@@ -36,7 +36,9 @@ For [host-access bounds](../../dx/references/language.md#host-access-bounds), in
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
 All roots with the empty bound share a visited set in one pass.
 A failure ends the pass before another root can use a partially checked result.
-Reuse a visit only for the same function and known callback bindings.
+Reuse a visit only when the function, concrete type arguments and known callback bindings including their type arguments match.
+Substitute type arguments at the call site and check expanding recursion before following a new specialization.
+Run `node verify/effect.mjs --mutate` to check the visit key against both recursive models.
 Match arguments by resolved slot because source order changes with labels.
 Seed the callee’s parameter tokens before following its local aliases.
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.

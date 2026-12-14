@@ -1,4 +1,4 @@
-// Exhaustively checks two unary helpers with a single forwarded or replaced callback.
+// Checks two recursive helpers with either a callback or a static trait method.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -32,7 +32,7 @@ function callsHost(program, entry, target) {
   return false
 }
 
-function source(program, entry, target) {
+function callbacks(program, entry, target) {
   return [
     '(import/fn read "env" "read" [] i32/T)',
     '(fn local [] i32/T 0)',
@@ -45,11 +45,29 @@ function source(program, entry, target) {
   ].join('\n')
 }
 
+// Encode the same state machine with type arguments selecting the implementation.
+function methods(program, entry, target) {
+  const types = {local: 'i32/T', read: 'bool/T', callback: 'A'}
+  return [
+    '(import/fn read "env" "read" [] i32/T)',
+    '(fn local [] i32/T 0)',
+    '(trait Source (value [] i32/T :static))',
+    '(impl Source i32/T (value local))',
+    '(impl Source bool/T (value read))',
+    ...program.map(({invoke, edge}, index) => {
+      const tail = edge ? `((f${edge.next} ${types[edge.arg]}))` : '0'
+      const body = invoke ? `(do (method/static Source value A) ${tail})` : tail
+      return `(fn (f${index} (A Source)) [] i32/T ${body})`
+    }),
+    `(fn root [] i32/T :effects [] ((f${entry} ${types[target]})))`,
+  ].join('\n')
+}
+
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
-async function verify(args, witness) {
+async function verify(args, source, witness = false) {
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
@@ -87,7 +105,7 @@ async function verify(args, witness) {
     }
     assert.ok(!witness, 'mutation escaped detection')
     assert.equal(accepted + denied, 784)
-    console.log(`Host effect model agreed on ${accepted} accepted and ${denied} rejected programs`)
+    console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
@@ -96,19 +114,25 @@ async function verify(args, witness) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  await verify(selected, false)
+  await verify(selected, callbacks)
+  await verify(selected, methods)
   if (mutate) {
-    // Deliberately coalesce visits to the same declaration across all callback bindings.
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})
     const path = join(dir, 'effect.dx')
     const original = readFileSync(path, 'utf8')
-    const mutant = original.replace('(same-callbacks known args)', 'true')
-    assert.notEqual(mutant, original)
-    writeFileSync(path, mutant)
-    const output = join(work, 'mutant.wasm')
-    execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
-    await verify(['--compiler', output], true)
+    // Drop one part of the visit key at a time and require an executable counterexample.
+    for (const [source, condition] of [
+      [callbacks, '(same-callbacks (get known callbacks) args)'],
+      [methods, '(signature/same-types (get (get known origin) types) (get origin types))'],
+    ]) {
+      const mutant = original.replace(condition, 'true')
+      assert.notEqual(mutant, original)
+      writeFileSync(path, mutant)
+      const output = join(work, source.name + '.wasm')
+      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
+      await verify(['--compiler', output], source, true)
+    }
   }
 } finally {
   rmSync(work, {recursive: true, force: true})

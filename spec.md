@@ -1395,6 +1395,7 @@ It tracks known callback arguments through generic helpers, named arguments and 
 For example, a bounded caller can use `array/map` with a known text transformation.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
+It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.
 It rejects unresolved and compiler-generated dispatch.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
@@ -1467,15 +1468,14 @@ Run `tests/commands.sh median` for independent comparisons and `./dx test tests/
 
 ### Callback verification
 
-The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 programs with two helpers.
-Run `node verify/effect.mjs --mutate` to replay an unsound compiler change against a Wasm host.
+The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
+Run `node verify/effect.mjs --mutate` to replay both kinds of unsound compiler changes against a Wasm host.
 
 ## Next small milestone
 
-Extend host-access checking across specialized generic trait calls in standard-library code.
-Start with a bounded caller using `order/compare` on concrete integers, then check `array/upper-bound` in the zone resolver.
-Track concrete type arguments through callbacks and recursive calls without merging different specializations.
-Keep unresolved receivers conservative and test an imported operation hidden behind a custom comparison.
+Build typed text parser combinators that preserve distinct result types through destructuring.
+Compare a composed JSON number grammar against the existing scanner.
+Exercise recursive parsing on tagged S-expression data.
 
 ## Design goals
 
