@@ -89,6 +89,21 @@ function checkScripts(command, cwd) {
     assert.equal(result.status, expected, result.stderr)
     return result
   }
+  write('factory.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
+(fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn first [(flag bool/T)] bool/T
+  (let step (if flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
+    (match step
+      ((Seed x) (= x 42))
+      ((Next f) (f 1)))))
+(fn last [(flag bool/T)] i32/T
+  (let step (if flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
+    (match step
+      ((Seed x) (if x 1 0))
+      ((Next f) (f true)))))
+(test "factories infer inputs in either arm"
+  (and (first true) (first false) (= (last true) 1) (= (last false) 42)))`)
+  invoke('test', ['factory.dx'], 0)
   // The callback signature needs a result type while its body must still emit unreachable.
   write('choose.dx', `(import std/cli)
 (fn (invoke A) [(step (-> A A)) (x A)] A

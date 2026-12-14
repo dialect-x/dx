@@ -33,6 +33,14 @@
   (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
     "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))
 
+(test "a factory without a seed still needs a callback input"
+  (reports "(enum (Step A B) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
+    "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
+
+(test "a factory callback annotation must agree with the sibling seed"
+  (reports "(enum (Step A B) (Seed A) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
+    "argument 1 of 'Seed' expects bool/T, got i32/T"))
+
 (test "unresolved sibling callbacks stop without inventing an input type"
   (reports "(enum (Step A B) (Next (-> A B)) (Back (-> B A))) (fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [x] x)) (variant Step Back (lambda [x] x))) 0))"
     "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))

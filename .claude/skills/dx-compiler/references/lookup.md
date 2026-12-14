@@ -640,12 +640,14 @@ In `named-call`, preserve a partially inferred nominal result when specializatio
 Check that two factories can supply complementary slots and that a bare result variable still needs independent evidence.
 Only use a partial constructor as evidence for the expression that produced it.
 Check the form identity in `partial-result` so an unresolved nested argument cannot supply the outer result type.
+When that check succeeds, retry a call if the sibling fills an open slot in its result.
+Use the syntax checks in `gains-evidence` only for expressions that have no partial result yet.
 Follow `signature/open-type` and `annotated` for holes in local annotations and `as` expressions.
 Each written hole has its own token even when an alias reorders or discards arguments.
 
 An immediate `apply` of `variant/fn` uses `make-variant` with the payload starting at slot two.
 Direct `variant` starts at slot three.
-Keep both spellings in `learn-payload` so an omitted owner can learn from a sibling and supply the missing payload type in return.
+Keep both spellings in `gains-evidence` so an omitted owner can learn from a sibling and supply the missing payload type in return.
 For a delayed local case reference, follow `local-callback` into ordinary lambda specialization.
 Run `./dx test --compiler FILE.wasm tests/variant_functions.test.dx` and `node tests/signatures.mjs --exports` to compare immediate and direct construction byte for byte.
 

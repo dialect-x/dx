@@ -1301,6 +1301,11 @@ Both compilers can infer a [callback payload](tests/callback_results.test.dx) fr
 For example, a case carrying a seed of type `A` can supply the input to a callback of type `(-> A B)` in another arm.
 An inferred output can supply the next callback’s input across several match arms in either order.
 
+The standalone checker also follows the declared result of a named factory in either arm.
+For a factory returning `(Step A B)`, a sibling seed can determine `A` before the callback supplies `B`.
+This works even when the factory declares its parameters in the order `B A`.
+The MoonBit checker may need an explicit callback input here.
+
 The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
 The MoonBit checker may need a parameter annotation here.
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
@@ -1331,22 +1336,23 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer a callback input through a named generic factory when another arm supplies the input type.
-Both checkers currently require an annotation on `x` below.
-Writing `(variant Step Next (lambda [x] x))` directly already works.
+Carry partial type information between arguments of a generic function.
+The standalone checker currently accepts the following call when the seed comes first.
+It loses the input of `x` in the written order even though replacing `choose` with `if` works.
 
 ```dx
 (enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn (choose T) [(flag bool/T) (a T) (b T)] T (if flag a b))
 (fn answer [(flag bool/T)] i32/T
-  (let step (if flag (next (lambda [x] x)) (variant Step Seed 42))
+  (let step (choose flag (next (lambda [x] x)) (variant Step Seed 42))
     (match step
       ((Seed x) x)
       ((Next f) (f 42)))))
 ```
 
-Check both branch orders and preserve diagnostics for missing or conflicting inputs.
-Only propagate information from the factory’s declared result to its arguments.
+Test both orders with a named factory and a direct variant.
+Check that a nested call with no seed stops at the first missing input.
 
 ## Design goals
 

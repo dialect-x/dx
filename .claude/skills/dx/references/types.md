@@ -3978,6 +3978,10 @@ When match arms construct different variants of the same generic enum, a seed of
 Its result can in turn determine the input of `(-> B C)`, even when that arm comes first.
 If the callbacks depend on each other without a known input, annotate a parameter to break the cycle.
 
+The standalone checker can also infer the input of `(next (lambda [x] x))` from `(variant Step Seed 42)` in the other arm of an `if`.
+Here `next` takes a function of type `(-> A B)` and returns `(Step A B)`.
+The seed fixes `A` to `i32/T` and the lambda body supplies the same type for `B`.
+
 An enclosing generic signature can leave some or all inputs unknown.
 In this example, `increment` determines the open input of `twice`.
 The lambda takes the same input and both choices must return that type.

@@ -214,23 +214,26 @@
     ((Pending _ form {demand (Partial site ctor)}) :when (ref/same form site) (variant _ Some ctor))
     (_ (variant _ None))))
 
-; Do not recheck a nested lambda with the same incomplete inputs and result.
+; Retry a partially known result only when a sibling fills a missing slot.
+; Contextual forms can also need a guide before their result has a shape.
 (fn/private gains-evidence [(part Branch) (guide signature/Constructor)] bool/T
   (match (partial-result part)
-    ((None) true)
+    ((None)
+      (match part
+        ((Pending _ {value (Group 40 (:or
+          (:array {value (Symbol (:or "lambda" "if" "if/let" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
+          (:array {value (Symbol "variant")} _ :rest)
+          (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} :rest)))} _) true)
+        (_ false)))
     ((Some previous)
       (let state (inference/of-binders (get previous variables))
         (do (inference/collect-result state (get previous type) (variant _ None) (variant _ Some guide))
           (or (> (inference/bound-count state) 0) (> (inference/guide-count state) 0)))))))
 
-; A sibling can supply the enum owner or a missing type inside a named case payload.
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T Branch signature/Error)
   (match part
-    ((Pending scope (:as {value (Group 40 (:or
-      (:array {value (Symbol (:or "lambda" "if" "if/let" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
-      (:array {value (Symbol "variant")} _ :rest)
-      (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} :rest)))} form) _)
+    ((Pending scope form _)
       (match (inference/partial state pattern)
         ((Some guide) :when (gains-evidence part guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
