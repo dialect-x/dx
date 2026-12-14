@@ -86,6 +86,16 @@ try {
   }
   writeFileSync(helper, '\n\n' + divide + factory)
   assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)
+  if (process.env.DX_COMPILER) {
+    const body = '  (do "🙂" (array/get (array/literal _ 42) (byte-array/get (byte-array/literal 1) 0)) ()))'
+    writeFileSync(join(cwd, entry), '(fn main [] unit/T\n' + body)
+    for (const flags of hosts) {
+      const result = run([...flags, ...mapped], 'bounds')
+      assert.notEqual(result.status, 0)
+      assert.ok(result.stderr.endsWith('dX source locations\n  0: entry%20%23.dx:2:' +
+        (body.indexOf('(array/get') + 1) + '\n'), result.stderr)
+    }
+  }
   assert.deepEqual(readdirSync(cwd).sort(), [entry, 'math.dx'])
 } finally {
   rmSync(cwd, {recursive: true, force: true})

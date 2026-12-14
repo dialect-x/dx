@@ -90,6 +90,8 @@ Test the exact byte in the sidecar and use an unconditional trap for the runtime
 Folded WAT lists an operator before its children, while Wasm encodes ordinary arithmetic after its operands.
 Test two adjacent instances of the same opcode with different source locations.
 For instructions with immediates, force an index of at least 128.
+Use distinct field layouts to force wide heap type indices because the compiler can intern identical layouts.
+In `emit/indexed-access`, mark the operation after emitting its operands and restore the enclosing location before emitting a unit result.
 Inspect the bytes at the runtime offset because printed WAT can substitute a symbolic name.
 Check every encoded byte and the next instruction with `dx locate`.
 Run `tests/commands.sh --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.

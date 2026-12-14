@@ -953,6 +953,18 @@
                 (variant _ Ok (+ i 1)))))))
           (variant _ Ok (load out local)))))))
 
+; Map a bounds check after its operands and through both indices of a copy or segment operation.
+(fn/private indexed-access [(state State) (expr body/Expr) (prefix i32/T) (opcode i32/T)
+  (first i32/T) (second i32/T :default -1)] unit/T
+  (let out (get state out)
+    (do
+      (mark state out (get expr form))
+      (if (= prefix 0) () (vector/push out prefix))
+      (binary/unsigned out opcode)
+      (binary/unsigned out first)
+      (if (>= second 0) (binary/unsigned out second) ())
+      (restore state))))
+
 (fn/private array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -972,12 +984,12 @@
             ("array/new-default" (gc out 7 index))
             ((:or "array/repeat" "byte-array/repeat") (gc out 6 index))
             ((:or "array/length" "byte-array/length") (do (vector/push out 251) (vector/push out 15)))
-            ("array/get" (gc out 11 index))
-            ("byte-array/get-signed" (gc out 12 index))
-            ("byte-array/get" (gc out 13 index))
-            ((:or "array/set" "byte-array/set") (do (gc out 14 index) (constant out 0)))
-            ((:or "array/fill" "byte-array/fill") (do (gc out 16 index) (constant out 0)))
-            (_ (do (gc out 17 index) (binary/unsigned out source) (constant out 0)))))))))
+            ("array/get" (indexed-access state expr 251 11 index))
+            ("byte-array/get-signed" (indexed-access state expr 251 12 index))
+            ("byte-array/get" (indexed-access state expr 251 13 index))
+            ((:or "array/set" "byte-array/set") (do (indexed-access state expr 251 14 index) (constant out 0)))
+            ((:or "array/fill" "byte-array/fill") (do (indexed-access state expr 251 16 index) (constant out 0)))
+            (_ (do (indexed-access state expr 251 17 index source) (constant out 0)))))))))
 
 (struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
 
@@ -1954,30 +1966,25 @@
           (table (try/result (table-slot state target 0)))
           (slot (try/result (element-slot state segment 0)))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (vector/push out 252)
-            (vector/push out 12)
-            (binary/unsigned out slot)
-            (binary/unsigned out table)
+            (indexed-access state expr 252 12 slot table)
             (variant _ Ok (constant out 0)))))
       ((TableCopy target source args)
         (let/* [
           (to (try/result (table-slot state target 0)))
           (from (try/result (table-slot state source 0)))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (vector/push out 252)
-            (vector/push out 14)
-            (binary/unsigned out to)
-            (binary/unsigned out from)
+            (indexed-access state expr 252 14 to from)
             (variant _ Ok (constant out 0)))))
       ((TableAccess target name args)
         (let index (try/result (table-slot state target 0))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (match name
-              ("table/get" (vector/push out 37))
-              ("table/set" (vector/push out 38))
+              ("table/get" (indexed-access state expr 0 37 index))
+              ("table/set" (indexed-access state expr 0 38 index))
+              ("table/fill" (indexed-access state expr 252 17 index))
               (_ (do (vector/push out 252)
-                (vector/push out (match name ("table/grow" 15) ("table/size" 16) (_ 17))))))
-            (binary/unsigned out index)
+                (vector/push out (if (text/= name "table/grow") 15 16))
+                (binary/unsigned out index))))
             (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
       ((GlobalGet target)
         (do (vector/push out 35)
@@ -1996,8 +2003,7 @@
             ((References item) (try/result (element-slot state item 0)))))
           (code (match segment ((Bytes _) (if allocate 9 18)) ((References _) (if allocate 10 19))))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (gc out code index)
-            (binary/unsigned out slot)
+            (indexed-access state expr 251 code index slot)
             (variant _ Ok (if allocate () (constant out 0))))))
       ((Bulk op args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))

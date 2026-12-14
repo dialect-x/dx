@@ -59,6 +59,42 @@ try {
   writeFileSync(join(work, 'math.dx'), closure.join('\r\n'))
   source.push('(fn apply-rem [(y i32/T)] i32/T (let f (math/make y) (f 5)))',
     '(export "apply-rem" apply-rem)')
+  const bounds = []
+  const nestedRead = '  (do "🙂" (array/get (array/literal _ 42) (byte-array/get (byte-array/literal n) i))))'
+  if (standalone) {
+    source.push('(passive-data raw [1 2 3 4])', '(passive-elements callbacks [nested])',
+      '(fn reads [(n i32/T) (i i32/T)] i32/T', nestedRead, '(export "reads" reads)')
+    for (const [kind, literal] of [['array', '(array/literal _ 7)'], ['byte-array', '(byte-array/literal 7)']]) {
+      for (const [op, code, args] of [
+        ['get', kind === 'array' ? 11 : 13, 'xs i'],
+        ['set', 14, 'xs i 5'], ['fill', 16, 'xs i 5 1'], ['copy', 17, 'xs 0 xs i 1'],
+        ['init-data', 18, 'raw xs i 0 1'],
+        ['from-data', 9, (kind === 'array' ? 'i32/T ' : '') + 'raw i 1'],
+        ...(kind === 'byte-array' ? [['get-signed', 12, 'xs i']] : [
+          ['from-elements', 10, 'callbacks i 1'],
+          ['init-elements', 19, 'callbacks (array/new-default funcref 1) i 0 1'],
+        ]),
+      ]) {
+        const label = kind + '-' + op
+        const operation = '(' + kind + '/' + op
+        const body = '  (let xs ' + literal + ' (do "🙂" ' + operation + ' ' + args + ') ())))'
+        const width = [9, 10, 17, 18, 19].includes(code) ? 4 : 3
+        bounds.push({label, opcode: [0xfb, code], width, line: source.length + 1, column: body.indexOf(operation)})
+        source.push(`(fn ${label} [(i i32/T)] unit/T`, body, `(export "${label}" ${label})`)
+      }
+    }
+    source.push('(table slots funcref 1)')
+    for (const [op, opcode, width, args] of [
+      ['get', [0x25], 2, 'i'], ['set', [0x26], 2, 'i (ref/null-func)'],
+      ['fill', [0xfc, 17], 3, 'i (ref/null-func) 1'],
+      ['copy', [0xfc, 14], 4, 'slots i 0 1'], ['init', [0xfc, 12], 4, 'callbacks 0 i 1'],
+    ]) {
+      const label = 'table-' + op
+      const body = `  (do "🙂" (table/${op} slots ${args}) ()))`
+      bounds.push({label, opcode, width, line: source.length + 1, column: body.indexOf('(table/')})
+      source.push(`(fn ${label} [(i i32/T)] unit/T`, body, `(export "${label}" ${label})`)
+    }
+  }
   writeFileSync(file, source.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const bytes = readFileSync(wasm)
@@ -109,6 +145,21 @@ try {
   assert.equal(api.nested(42, 4, 2), 21)
   trap('apply-rem', [0], 2, closure[2].indexOf('(i32/rem'), 'math.dx')
   assert.equal(api['apply-rem'](3), 3)
+  if (standalone) {
+    const line = source.indexOf(nestedRead)
+    const inner = trap('reads', [0, 1], line, nestedRead.indexOf('(byte-array/get'))
+    assert.equal(trap('reads', [1, 0], line, nestedRead.indexOf('(array/get')), inner + 3)
+    assert.equal(api.reads(0, 0), 42)
+    for (const {label, opcode, width, line, column} of bounds) {
+      api[label](0)
+      const offset = trap(label, [-1], line, column)
+      assert.deepEqual([...bytes.subarray(offset, offset + opcode.length)], opcode, label)
+      for (let i = 1; i <= width; i++) {
+        const pos = map.findEntry(0, offset + i)
+        assert.deepEqual([pos.originalLine, pos.originalColumn], [line, i === width ? 2 : column], label)
+      }
+    }
+  }
   // Compare every byte, including gaps and bytes after the last body.
   // Terminate the line only for Node, whose reader can misinterpret a final one-field segment at EOF.
   // dX receives the original mappings.
@@ -148,7 +199,9 @@ try {
   // Keep enough exported functions and record types live to force two-byte function and signature indexes after tree shaking.
   const wide = ['(import std/pair)', '(fn unused [] i32/T 0)']
   for (let i = 0; i < 128; i++) {
-    wide.push(`(table pad${i} funcref 0)`, `(struct R${i} [(n i32/T)])`,
+    // Distinct field layouts keep the type index wide after structural interning.
+    const fields = Array.from({length: 7}, (_, bit) => `(p${bit} ${i & (1 << bit) ? 'i64' : 'i32'}/T)`)
+    wide.push(`(table pad${i} funcref 0)`, `(struct R${i} [(n i32/T) ${fields.join(' ')}])`,
       `(fn f${i} [(r R${i})] i32/T (get r n)) (export "f${i}" f${i})`)
   }
   wide.push('(fn divide [(x i32/T)] i32/T (i32// 42 x))', '(export "divide" divide)',
@@ -184,7 +237,11 @@ try {
       '(fn/private repeat [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T',
       '  (+ 1 ' + '(apply f '.repeat(12) + 'x' + ')'.repeat(14),
       '(fn chain [(x i32/T)] i32/T (repeat (ref/func down) x))',
-      '(export "chain" chain)')
+      '(export "chain" chain)',
+      '(fn move [(count i32/T)] unit/T',
+      '  (let xs (array/literal R127)',
+      '    (array/copy xs 0 xs 0 count)))',
+      '(export "move" move)')
   }
   writeFileSync(file, wide.join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
@@ -222,6 +279,19 @@ try {
   }
   const callOffsets = []
   const locations = []
+  if (standalone) {
+    const {move} = instance.exports
+    move(0)
+    const copy = trapOffset(() => move(1), 0)
+    assert.deepEqual([...wideBytes.subarray(copy, copy + 2)], [0xfb, 17])
+    assert.ok(wideBytes[copy + 2] >= 128 && wideBytes[copy + 3] < 128)
+    assert.deepEqual(wideBytes.subarray(copy + 2, copy + 4), wideBytes.subarray(copy + 4, copy + 6))
+    const line = wide.indexOf('    (array/copy xs 0 xs 0 count)))') + 1
+    for (let i = 0; i <= 6; i++) {
+      callOffsets.push(String(copy + i))
+      locations.push(i === 6 ? `main.dx:${line - 1}:3` : `main.dx:${line}:5`)
+    }
+  }
   function checkCall(call, opcode, body, expression, column) {
     assert.equal(wideBytes[call], opcode)
     // The standalone writer interns callback types and tables in order of first use.

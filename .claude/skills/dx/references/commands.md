@@ -134,6 +134,11 @@ This also works in tail position because the failure occurs before control trans
 If the selected function traps, a surviving caller frame points to the dispatch.
 The mapping covers both the type and table indexes.
 
+The self-hosted compiler maps bounds failures in ordinary arrays, packed byte arrays and tables to the operation that failed.
+This includes reads, writes, fills, copies and loads from passive segments.
+In `(array/get xs (byte-array/get indices i))`, an invalid `i` points to `byte-array/get`.
+If the byte read succeeds but its value is outside `xs`, the location points to `array/get`.
+
 An `export/values` entry can contain a second compiled copy of a function body.
 Both copies refer to the same dX source.
 Generated argument adapters carry no source location.
