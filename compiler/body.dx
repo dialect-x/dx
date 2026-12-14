@@ -220,14 +220,14 @@
         (do (inference/collect-result state (get previous type) (variant _ None) (variant _ Some guide))
           (or (> (inference/bound-count state) 0) (> (inference/guide-count state) 0)))))))
 
-; A sibling can supply the enum owner of a variant or the input of a lambda.
+; A sibling can supply the enum owner or a missing type inside a named case payload.
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T Branch signature/Error)
   (match part
     ((Pending scope (:as {value (Group 40 (:or
       (:array {value (Symbol (:or "lambda" "if" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
-      (:array {value (Symbol "variant")} {value (Symbol "_")} :rest)
-      (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} {value (Symbol "_")} _))} :rest)))} form) _)
+      (:array {value (Symbol "variant")} _ :rest)
+      (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} :rest)))} form) _)
       (match (inference/partial state pattern)
         ((Some guide) :when (gains-evidence part guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
