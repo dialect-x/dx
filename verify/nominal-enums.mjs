@@ -4,22 +4,13 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {fixture} from './fixture.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'dx-enum-identity-'))
 try {
-  const build = fixtureCompiler(work)
+  const {build, variants, directions} = fixture(work)
   const term = '(enum Term (Number i32/T) (Branch Node) (Empty))'
   const node = '(struct Node [(child Term)])'
-  const provider = path => build(`
-    (import ${path} :as t)
-    (fn leaf [] t/Term (variant t/Term Number 42))
-    (fn branch [] t/Term (variant t/Term Branch (new t/Node (leaf))))
-    (fn empty [] t/Term (variant t/Term Empty))
-    (fn node [] t/Node (new t/Node (empty)))
-    (fn echo [(v t/Term)] t/Term v)
-    (fn items [] (array/T t/Term) (array/literal t/Term (leaf)))`,
-    new Map([[path, term + node]]))
   const declarations = '(enum Term (Number i32/T) (Empty))'
   const local = build(declarations +
     ' (fn leaf [] Term (variant Term Number 42))')
@@ -30,47 +21,59 @@ try {
     execFileSync('wasm-tools', ['objdump', '-'], {input: bytes, encoding: 'utf8'}))[1])
   assert.equal(marked.length - local.length, typeSize(marked) - typeSize(local))
   console.log(`app/term + Term: type section ${typeSize(local)} → ${typeSize(marked)} bytes; binary ${local.length} → ${marked.length} bytes.`)
-  const bytes = provider('app/term')
-  const other = new WebAssembly.Instance(new WebAssembly.Module(provider('app/other'))).exports
-  const consumer = new WebAssembly.Module(build(`
-    (import app/term :as expr)
-    (enum Box (Value eq/T))
-    (import/fn echo "provider" "echo" [expr/Term] expr/Term)
-    (fn unpack [(v expr/Term)] i32/T
-      (match v
-        ((Number n) n)
-        ((Branch node) (unpack (get node child)))
-        ((Empty) -1)))
-    (fn read [(v eq/T)] i32/T
-      (match (variant Box Value v)
-        ((Value (:is expr/Term term)) (unpack (echo term)))
-        ((Value (:is expr/Node n)) (unpack (get n child)))
-        ((Value (:is (array/T expr/Term) xs)) (unpack (array/get xs 0)))
-        (_ -2)))
-    (fn narrow [(v eq/T)] expr/Term (ref/cast expr/Term v))
-    (fn optional [(v (Nullable eq/T))] bool/T (ref/test (Nullable expr/Term) v))`,
-    new Map([['app/term', node + term]])))
-  assert.throws(() => new WebAssembly.Instance(consumer, {provider: other}), WebAssembly.LinkError)
-  function optimize(binary) {
-    return execFileSync('moon-wasm-opt', [
-      '-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-',
-    ], {input: binary})
-  }
-  for (const binary of [bytes, optimize(bytes)]) {
-    const own = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
-    const {read, narrow, optional} = new WebAssembly.Instance(consumer, {provider: own}).exports
-    for (const [make, expected] of [['leaf', 42], ['branch', 42], ['empty', -1]]) {
-      const value = own[make]()
-      assert.equal(read(value), expected)
-      assert.equal(narrow(value), value)
-      assert.equal(read(other[make]()), -2)
-      assert.throws(() => narrow(other[make]()), WebAssembly.RuntimeError)
+  const matrix = directions(build => {
+    const provider = (path, cases = term) => build(`
+      (import ${path} :as t)
+      (fn leaf [] t/Term (variant t/Term Number 42))
+      (fn branch [] t/Term (variant t/Term Branch (new t/Node (leaf))))
+      (fn empty [] t/Term (variant t/Term Empty))
+      (fn node [] t/Node (new t/Node (empty)))
+      (fn echo [(v t/Term)] t/Term v)
+      (fn items [] (array/T t/Term) (array/literal t/Term (leaf)))`,
+      new Map([[path, cases + node]]))
+    const bytes = provider('app/term')
+    const other = new WebAssembly.Instance(new WebAssembly.Module(provider('app/other'))).exports
+    const extended = provider('app/term', '(enum Term (Number i32/T) (Branch Node) (Empty) (Extra i64/T))')
+    const changed = new WebAssembly.Instance(new WebAssembly.Module(extended)).exports
+    const consumer = new WebAssembly.Module(build(`
+      (import app/term :as expr)
+      (enum Box (Value eq/T))
+      (import/fn echo "provider" "echo" [expr/Term] expr/Term)
+      (fn unpack [(v expr/Term)] i32/T
+        (match v
+          ((Number n) n)
+          ((Branch node) (unpack (get node child)))
+          ((Empty) -1)))
+      (fn read [(v eq/T)] i32/T
+        (match (variant Box Value v)
+          ((Value (:is expr/Term term)) (unpack (echo term)))
+          ((Value (:is expr/Node n)) (unpack (get n child)))
+          ((Value (:is (array/T expr/Term) xs)) (unpack (array/get xs 0)))
+          (_ -2)))
+      (fn narrow [(v eq/T)] expr/Term (ref/cast expr/Term v))
+      (fn optional [(v (Nullable eq/T))] bool/T (ref/test (Nullable expr/Term) v))`,
+      new Map([['app/term', node + term]])))
+    return {versions: variants(bytes), other, changed, consumer}
+  })
+  for (const [{versions, other, changed}, {consumer}] of matrix) {
+    assert.throws(() => new WebAssembly.Instance(consumer, {provider: other}), WebAssembly.LinkError)
+    assert.throws(() => new WebAssembly.Instance(consumer, {provider: changed}), WebAssembly.LinkError)
+    for (const binary of versions) {
+      const own = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+      const {read, narrow, optional} = new WebAssembly.Instance(consumer, {provider: own}).exports
+      for (const [make, expected] of [['leaf', 42], ['branch', 42], ['empty', -1]]) {
+        const value = own[make]()
+        assert.equal(read(value), expected)
+        assert.equal(narrow(value), value)
+        assert.equal(read(other[make]()), -2)
+        assert.throws(() => narrow(other[make]()), WebAssembly.RuntimeError)
+      }
+      assert.equal(optional(null), 1)
+      assert.equal(read(own.node()), -1)
+      assert.equal(read(other.node()), -2)
+      assert.equal(read(own.items()), 42)
+      assert.equal(read(other.items()), -2)
     }
-    assert.equal(optional(null), 1)
-    assert.equal(read(own.node()), -1)
-    assert.equal(read(other.node()), -2)
-    assert.equal(read(own.items()), 42)
-    assert.equal(read(other.items()), -2)
   }
   const optionLibrary = '(import std/option :as o)'
   function optionModule(source) {
@@ -123,7 +126,7 @@ try {
     modeProvider('app/modes', 'Speed', modes.replace('Mode', 'Speed')),
     modeProvider('app/modes', 'Mode', '(enum Mode (Low) (High) (Auto))'),
   ]
-  for (const binary of [matching, optimize(matching)]) {
+  for (const binary of variants(matching)) {
     const p = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
     const {read, accepts, narrow} = new WebAssembly.Instance(modeConsumer, {p}).exports
     const value = p.make()
@@ -146,7 +149,7 @@ try {
     const binary = build(`(import app/tag)
       (fn make [] ${ty} (variant ${ty} Only))
       (fn accepts [(v eq/T)] bool/T (ref/test ${ty} v))`, registry)
-    return [binary, optimize(binary)].map(bytes =>
+    return variants(binary).map(bytes =>
       new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
   })
   for (const [i, consumers] of instances.entries()) {

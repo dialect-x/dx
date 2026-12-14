@@ -4,17 +4,11 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {moduleCompiler} from '../tests/fixture.mjs'
-import {takeCompiler} from '../tools/standalone.mjs'
-
-const args = process.argv.slice(2)
-const selected = takeCompiler(args)
-const cross = selected && args.length === 1 && args[0] === '--cross'
-if (args.length && !cross) throw new Error('Usage: node verify/generic-records.mjs [--compiler FILE.wasm [--cross]]')
+import {fixture} from './fixture.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'dx-generic-records-'))
 try {
-  const build = moduleCompiler(work, selected)
+  const {build, peer} = fixture(work)
   const compile = source => new WebAssembly.Module(build('(import std/pair :as p) ' + source))
   // The result vector and raw Wasm parameter widths match in all three signatures.
   // Only the dX marker distinguishes the boolean positions.
@@ -246,8 +240,7 @@ try {
   const clients = tagged('left', true)
   const checks = new WebAssembly.Instance(clients, {p: producers}).exports
   const names = Object.keys(producers)
-  if (cross) {
-    const peer = moduleCompiler(work, null)
+  if (peer) {
     const reference = source => new WebAssembly.Module(peer('(import std/pair :as p) ' + source))
     const otherFlags = new WebAssembly.Instance(reference(splitSource)).exports
     const otherClient = reference(clientSource)

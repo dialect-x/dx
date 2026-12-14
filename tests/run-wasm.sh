@@ -3,7 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 modules_only=false
 compiler=
-if [[ ${1-} == --runtime ]]; then
+verify_abi() {
+  local suite
+  for suite in nominal-records nominal-enums generic-records native-callbacks scalar-arrays; do
+    node "verify/$suite.mjs" "$@"
+  done
+}
+if [[ ${1-} == --abi ]]; then
+  shift
+  verify_abi "$@"
+  exit 0
+elif [[ ${1-} == --runtime ]]; then
   shift
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
@@ -585,8 +595,4 @@ wait "$cli_pid" || status=$?
 wait "$runtime_pid" || status=$?
 if (( status )); then exit "$status"; fi
 
-node verify/nominal-records.mjs
-node verify/nominal-enums.mjs
-node verify/generic-records.mjs
-node verify/native-callbacks.mjs
-node verify/scalar-arrays.mjs
+verify_abi

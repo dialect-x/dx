@@ -4,23 +4,11 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {moduleCompiler} from '../tests/fixture.mjs'
-import {takeCompiler} from '../tools/standalone.mjs'
-
-const argsForCompiler = process.argv.slice(2)
-const selected = takeCompiler(argsForCompiler)
-if (argsForCompiler.length) throw new Error('Usage: node verify/native-callbacks.mjs [--compiler FILE.wasm]')
-
-function variants(bytes) {
-  if (selected) return [bytes]
-  const optimized = execFileSync('moon-wasm-opt',
-    ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: bytes})
-  return [bytes, optimized]
-}
+import {fixture} from './fixture.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'dx-native-callbacks-'))
 try {
-  const compile = moduleCompiler(work, selected)
+  const {build: compile, variants, directions} = fixture(work)
   const instantiate = (binary, imports) => new WebAssembly.Instance(new WebAssembly.Module(binary), imports).exports
   // Initializers and expressions for the same specialization must agree on the function reference itself, including its boolean adapter.
   const copies = instantiate(compile(`
@@ -413,7 +401,7 @@ try {
     ['bool/T', 'i32/T', '17', 17], ['i32/T', 'bool/T', 'false', 0],
     ['unit/T', 'i32/T', '23', 23], ['i32/T', 'unit/T', '()', 0],
   ]
-  const cases = signatures.map(([param, result, body, expected]) => {
+  const matrix = directions(compile => signatures.map(([param, result, body, expected]) => {
     const f = `(FnRef ${param} ${result})`
     const arg = param === 'unit/T' ? '()' : param === 'bool/T' ? 'true' : '3'
     // 'direct' is never taken by reference inside its defining module.
@@ -442,37 +430,41 @@ try {
       (export "slots" (table slots))
       (fn invoke [] ${result} (table/call slots 0 [${param}] ${result} ${arg}))`))
     return {direct, expected, clients, erased, versions: variants(bytes).map(bytes => instantiate(bytes))}
-  })
-  for (const a of cases) {
-    for (const provider of a.versions) {
-      const {read, tab, use, accepts, optional, recover, invoke, 'accepts-null': acceptsNull} = instantiate(a.clients, {p: provider})
-      if (a.erased) {
-        a.erased.slots.set(0, provider.factory())
-        assert.equal(a.erased.invoke(), a.expected)
-        for (const b of cases.filter(b => b !== a)) {
-          a.erased.slots.set(0, b.direct)
-          assert.throws(() => a.erased.invoke(), WebAssembly.RuntimeError)
+  }))
+  const [[cases]] = matrix
+  for (const [cases, consumers] of matrix) {
+    for (const [index, a] of cases.entries()) {
+      const {clients, erased} = consumers[index]
+      for (const provider of a.versions) {
+        const {read, tab, use, accepts, optional, recover, invoke, 'accepts-null': acceptsNull} = instantiate(clients, {p: provider})
+        if (erased) {
+          erased.slots.set(0, provider.factory())
+          assert.equal(erased.invoke(), a.expected)
+          for (const b of cases.filter(b => b !== a)) {
+            erased.slots.set(0, b.direct)
+            assert.throws(() => erased.invoke(), WebAssembly.RuntimeError)
+          }
         }
-      }
-      assert.equal(read(), a.expected)
-      assert.equal(tab(), a.expected)
-      assert.equal(use(a.direct), a.expected)
-      assert.equal(use(provider.inferred()), a.expected)
-      assert.equal(accepts(null), 0)
-      assert.equal(acceptsNull(null), 1)
-      assert.equal(optional(null), null)
-      assert.throws(() => recover(null), WebAssembly.RuntimeError)
-      assert.equal(accepts(a.direct), 1)
-      assert.equal(recover(a.direct), a.direct)
-      assert.equal(invoke(a.direct), a.expected)
-      for (const b of cases.filter(b => b !== a)) {
-        assert.throws(() => use(b.direct), TypeError)
-        assert.equal(accepts(b.direct), 0)
-        assert.throws(() => optional(b.direct), WebAssembly.RuntimeError)
-        assert.throws(() => invoke(b.direct), WebAssembly.RuntimeError)
-        for (const other of b.versions) {
-          for (const field of ['factory', 'slots']) {
-            assert.throws(() => instantiate(a.clients, {p: {...provider, [field]: other[field]}}), WebAssembly.LinkError)
+        assert.equal(read(), a.expected)
+        assert.equal(tab(), a.expected)
+        assert.equal(use(a.direct), a.expected)
+        assert.equal(use(provider.inferred()), a.expected)
+        assert.equal(accepts(null), 0)
+        assert.equal(acceptsNull(null), 1)
+        assert.equal(optional(null), null)
+        assert.throws(() => recover(null), WebAssembly.RuntimeError)
+        assert.equal(accepts(a.direct), 1)
+        assert.equal(recover(a.direct), a.direct)
+        assert.equal(invoke(a.direct), a.expected)
+        for (const b of cases.filter(b => b !== a)) {
+          assert.throws(() => use(b.direct), TypeError)
+          assert.equal(accepts(b.direct), 0)
+          assert.throws(() => optional(b.direct), WebAssembly.RuntimeError)
+          assert.throws(() => invoke(b.direct), WebAssembly.RuntimeError)
+          for (const other of b.versions) {
+            for (const field of ['factory', 'slots']) {
+              assert.throws(() => instantiate(clients, {p: {...provider, [field]: other[field]}}), WebAssembly.LinkError)
+            }
           }
         }
       }

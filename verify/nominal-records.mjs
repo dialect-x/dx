@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {fixture} from './fixture.mjs'
 
 function binary(wat) {
   return execFileSync('wasm-tools', ['parse', '-'], {input: wat})
@@ -42,7 +42,7 @@ function nominalLayout(packagePath, typeName) {
 
 const work = mkdtempSync(join(tmpdir(), 'dx-record-identity-'))
 try {
-  const build = fixtureCompiler(work)
+  const {build, variants, directions} = fixture(work)
   const current = build(`
     (struct A [(a i32/T)])
     (struct B [(b i32/T)])
@@ -68,10 +68,8 @@ try {
     return assemble(`(module (type (array i32)) ${type} ${declarations.join(' ')}
       (func (export "read") (result i32) (struct.get $record 0 (call $make))))`)
   }
-  const optimized = execFileSync('moon-wasm-opt', [
-    '-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-',
-  ], {input: producer})
-  for (const module of [assemble(producer), new WebAssembly.Module(optimized)]) {
+  for (const bytes of variants(binary(producer))) {
+    const module = new WebAssembly.Module(bytes)
     const factory = new WebAssembly.Instance(module).exports.make
     const obj = factory()
     assert.equal(observer('(type (array i32)) ' + first)(obj), 1)
@@ -96,12 +94,34 @@ try {
   }
   const declaration = '(struct Point [(x i32/T)])'
   const library = new Map([['app/a', declaration], ['app/b', declaration]])
-  const dxProducer = (path, x = 42) => build(`(import ${path} :as p)
+  const dxProducer = (path, x = 42, compile = build, modules = library) => compile(`(import ${path} :as p)
     (fn make [] p/Point (new p/Point ${x}))
-    (fn factory [] (FnRef p/Point) (ref/func make))`, library)
-  const firstBytes = dxProducer('app/a')
-  const own = new WebAssembly.Instance(new WebAssembly.Module(firstBytes)).exports
-  const other = new WebAssembly.Instance(new WebAssembly.Module(dxProducer('app/b'))).exports
+    (fn factory [] (FnRef p/Point) (ref/func make))`, modules)
+  const matrix = directions(compile => {
+    const firstBytes = dxProducer('app/a', 42, compile)
+    const own = new WebAssembly.Instance(new WebAssembly.Module(firstBytes)).exports
+    const other = new WebAssembly.Instance(new WebAssembly.Module(dxProducer('app/b', 42, compile))).exports
+    const wider = new Map([['app/a', '(struct Point [(x i64/T)])']])
+    const changed = new WebAssembly.Instance(new WebAssembly.Module(
+      dxProducer('app/a', '(i64/literal "42")', compile, wider))).exports
+    const clients = [false, true].map(reversed => {
+      const declarations = ['(import/fn factory "producer" "factory" [] (FnRef p/Point))', '(import/fn noop "producer" "noop" [] unit/T)']
+      if (reversed) declarations.reverse()
+      const bytes = compile(`(import app/a :as p) ${declarations.join(' ')}
+        (fn read [] i32/T (get (apply (factory)) x))`, library)
+      return new WebAssembly.Module(bytes)
+    })
+    return {firstBytes, own, other, changed, clients}
+  })
+  for (const [{own, other, changed}, {clients}] of matrix) {
+    for (const module of clients) {
+      const read = producer => new WebAssembly.Instance(module, {producer: {factory: producer.factory, noop() {}}}).exports.read()
+      assert.equal(read(own), 42)
+      assert.throws(() => read(other), WebAssembly.LinkError)
+      assert.throws(() => read(changed), WebAssembly.LinkError)
+    }
+  }
+  const [[{firstBytes, own, other}]] = matrix
   assert.equal(observer(first)(own.make()), 1)
   assert.equal(observer(first)(other.make()), 0)
   const classifier = build(`
@@ -142,15 +162,6 @@ try {
     assert.equal(read(other.make(), left, 1), left ? 0 : 43)
     assert.equal(read(null, left, 1), -1)
     assert.equal(read(a(), left, 1), 0)
-  }
-  for (const reversed of [false, true]) {
-    const declarations = ['(import/fn factory "producer" "factory" [] (FnRef p/Point))', '(import/fn noop "producer" "noop" [] unit/T)']
-    if (reversed) declarations.reverse()
-    const bytes = build(`(import app/a :as p) ${declarations.join(' ')}
-      (fn read [] i32/T (get (apply (factory)) x))`, library)
-    const module = new WebAssembly.Module(bytes)
-    assert.equal(new WebAssembly.Instance(module, {producer: {factory: own.factory, noop() {}}}).exports.read(), 42)
-    assert.throws(() => new WebAssembly.Instance(module, {producer: {factory: other.factory, noop() {}}}), WebAssembly.LinkError)
   }
   const node = '(struct Node [(next (Nullable Peer))])'
   const peer = '(struct Peer [(next (Nullable Node))])'

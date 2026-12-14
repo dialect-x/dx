@@ -21,6 +21,9 @@ if (standalone) {
     process.exit(2)
   }
   process.env.DX_COMPILER = resolve(values.compiler)
+  for (const name of ['launcher', 'build-session', 'source-map', 'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries']) {
+    groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
+  }
 } else {
   for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
@@ -106,7 +109,7 @@ async function worker() {
     const [program, ...args] = groups.get(names[index])
     // Isolated checkouts exercise build races outside the shared Moon lock.
     const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env :
-      env.DX_TEST_LOCK && libraryGroups.has(names[index]) ? libraryEnvironment() : env
+      !standalone && env.DX_TEST_LOCK && libraryGroups.has(names[index]) ? libraryEnvironment() : env
     const since = performance.now()
     const result = await new Promise(resolve => {
       execFile(program, args, {cwd: repo, env: childEnv, maxBuffer: 16 * 1024 * 1024}, (error, stdout, stderr) => {

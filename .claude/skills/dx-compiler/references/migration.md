@@ -88,6 +88,10 @@ Run `wasm-interface` for all three recovery groups plus deep tail calls across m
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
 The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm --cross` for a focused check of module boundaries in both directions.
+Before adding a group to `tests/commands.sh --compiler`, run it with MoonBit absent from `PATH` and `DX_COMPILER` set.
+An unqualified launcher call in a comparison can silently select the same compiler twice.
+Run comparisons that need the bootstrap separately with `DX_COMPILER` unset.
 
 ## Reading forms
 

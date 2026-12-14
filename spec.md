@@ -949,6 +949,8 @@ When the native signature needs no conversion, re-exports and function reference
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
+Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks without MoonBit.
+Append `--cross` to also link against bootstrap modules in both directions and check rejection of incompatible providers.
 
 Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
 Omit `--compiler FILE.wasm` to run the bootstrap with additional checks for its binary encoding.
@@ -1048,8 +1050,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Extend standalone verification to nominal records, enums and scalar arrays.
-Link providers and consumers in both directions with the bootstrap compiler and check that incompatible layouts still fail.
+Make dependency diagnostics and command export checks independently runnable from a clean checkout with a standalone compiler.
+Keep the comparisons against bootstrap output as a separate cross-compiler check.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1248,6 +1250,7 @@ Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
+Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Use `--list` with the same selection to see which groups run.
 On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.

@@ -1,5 +1,16 @@
 # Compiler verification
 
+## WasmGC module boundaries
+
+Run `tests/run-wasm.sh --abi` for the bootstrap checks, including optimized providers.
+Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
+Append `--cross` to test both directions between compilers in addition to standalone pairs.
+Each verifier accepts the same options for a focused run.
+
+The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
+Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
+The clean native bootstrap runs the standalone checks without a MoonBit installation.
+
 ## List constructor laws
 
 Run `moon test --filter 'list head and tail of prepend reduce for arbitrary inputs'` from the repository root.
