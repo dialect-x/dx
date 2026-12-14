@@ -44,3 +44,19 @@
     (and (equal/same items original)
       (equal/same sorted expected)
       (do (array/sort-with items order/compare) (equal/same items expected)))))
+
+(struct Target [(value i32/T)])
+
+(test "descending searches compare a row with a distinct unordered key type" [seed]
+  (let/* [
+    (values (gen/sample (gen/array (gen/integer -8 8) 128) seed))
+    (rows (array/map values (lambda [value] (new Row value))))
+    (sorted (array/sorted-with rows (lambda [a b] (order/compare (get b rank) (get a rank)))))
+    (target (new Target (gen/sample (gen/integer -10 10) seed)))
+    (compare (lambda [(row Row) (key Target)] (order/compare (get key value) (get row rank))))
+    (before (array/filter values (lambda [n] (> n (get target value)))))
+    (through (array/filter values (lambda [n] (>= n (get target value)))))
+    ([start end] (array/equal-range-with sorted target compare))]
+    (and (= start (array/length before)) (= end (array/length through))
+      (= start (array/lower-bound-with sorted target compare))
+      (= end (array/upper-bound-with sorted target compare)))))

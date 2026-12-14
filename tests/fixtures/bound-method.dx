@@ -123,3 +123,16 @@
         (ref/same (array/get entries 0) low)
         (ref/same (array/get entries 1) high)
         (ref/same (array/get entries 2) tie)))))
+
+(trait Direction ((rank (A order/Ord)) [Self A A] order/T))
+(fn/private (rank-values (A order/Ord)) [(descending bool/T) (a A) (b A)] order/T
+  (if descending (order/compare b a) (order/compare a b)))
+(impl Direction bool/T (rank rank-values))
+
+(test "a generic comparator is shared across sort and search"
+  (let/* [
+    (compare (method/bind Direction rank true))
+    (items (array/sorted-with (array/literal _ 5 2 8 5) compare))
+    ([start end] (array/equal-range-with items 5 compare))]
+    (and (= start 1) (= end 3)
+      (= (array/lower-bound-with items 6 compare) 1))))

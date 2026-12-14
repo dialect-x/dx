@@ -510,6 +510,31 @@ The input must already be sorted by that projection.
 Only the key type requires `order/Ord`.
 Each endpoint search calls the projection once per probe, at most ⌈log₂(n + 1)⌉ times.
 
+Use `(array/equal-range-with items key compare)` to search in a custom order.
+The comparator takes an array item first and a search key second.
+Neither type needs `order/Ord`.
+For a fixed key the results must progress from `Less` through `Equal` to `Greater`, with any of those groups allowed to be empty.
+Use `array/lower-bound-with` for the start or `array/upper-bound-with` for the exclusive end.
+Each endpoint takes at most ⌈log₂(n + 1)⌉ comparisons.
+Both endpoints give the insertion point when the key is absent.
+
+For example, search records in descending rank order using just an integer key.
+
+```dx
+(import std/array)
+(import std/order)
+
+(struct Entry [(rank i32/T)])
+
+(test "descending search"
+  (let/* [
+    (items (array/literal _ (new Entry 8) (new Entry 5) (new Entry 5) (new Entry 2)))
+    (compare (lambda [row key] (order/compare key (get row rank))))
+    ([start end] (array/equal-range-with items 5 compare))]
+    (and (= start 1) (= end 3)
+      (= (array/lower-bound-with items 6 compare) 1))))
+```
+
 Booleans implement `order/Ord` with `false` before `true`.
 For example, `(array/sorted-by jobs (lambda [job] (get job done)))` puts unfinished jobs first and preserves input order within each group.
 A derived record comparison instead uses the next field to break a tie.

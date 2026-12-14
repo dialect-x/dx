@@ -876,6 +876,10 @@ The hash uses both halves of the integer, and `duration/T` keys retain nanosecon
 Both preserve ties and share the merge sort used by `array/sorted-by`, which still computes each key once.
 The [compiler](compiler/layout.dx) renders each recursive group member’s name once and sorts by UTF-16 length with code units breaking ties.
 
+[Binary search with a comparator](.claude/skills/dx/references/standard-library.md#arrays) accepts different item and key types.
+`array/lower-bound-with`, `array/upper-bound-with` and `array/equal-range-with` share the logarithmic search used for natural and projected keys.
+A [bound generic method](tests/fixtures/bound-method.dx) can supply the same ordering to sorting and search.
+
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across four isolated projects.
 
@@ -1279,10 +1283,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Search arrays sorted with custom comparators using `array/lower-bound-with`, `array/upper-bound-with` and `array/equal-range-with`.
-Compare each probed item with the search key using `(-> Item Key order/T)` so a caller can find records by a single field.
-Share the binary search with natural and projected ordering.
-Check descending order, duplicates, absent keys and logarithmic probe counts against a linear scan.
+Allow an unbound method to serve as a callback with an explicit implementation type.
+For example, pass `(method/ref order/Ord compare i32/T)` to `array/sorted-with` and `array/equal-range-with`.
+Keep the receiver as the first callback input for instance methods and omit it for static methods.
+Check inherited methods, defaults, generic specialization, arity diagnostics and editor queries against ordinary calls.
 
 ## Design goals
 

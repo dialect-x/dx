@@ -164,45 +164,60 @@
 (fn (find-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (option/T B)
   (find-map-from items 0 transform))
 
-(fn/private (bound-range Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
+(fn/private (bound-range Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
   (if (= low high) low
     (let/* [
       (mid (+ low (i32/shift-right-unsigned (- high low) 1)))
-      (advance (match (order/compare (project (array/get items mid)) key)
+      (advance (match (compare (array/get items mid) key)
         ((Less) true) ((Equal) after-equal) ((Greater) false)))]
-      (if advance (bound-range items key project (+ mid 1) high after-equal)
-        (bound-range items key project low mid after-equal)))))
+      (if advance (bound-range items key compare (+ mid 1) high after-equal)
+        (bound-range items key compare low mid after-equal)))))
+
+; Finds the insertion point before matches in comparator order.
+; @returns the first index where `compare item key` returns `Equal` or `Greater` or the array length.
+(fn (lower-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
+  (bound-range items key compare 0 (array/length items) false))
+
+; Finds the insertion point after matches in comparator order.
+; @returns the first index where `compare item key` returns `Greater` or the array length.
+(fn (upper-bound-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] i32/T
+  (bound-range items key compare 0 (array/length items) true))
+
+; Locates the contiguous run of items that compare equal to the key.
+; @returns a half-open range or two copies of the insertion point for a missing key.
+(fn (equal-range-with Item Key) [(items (array/T Item)) (key Key) (compare (-> Item Key order/T))] (pair/T i32/T i32/T)
+  (let start (lower-bound-with items key compare)
+    (pair/make start (bound-range items key compare start (array/length items) true))))
 
 ; Finds the insertion point before equal projected keys in sorted data.
 ; @returns the first index whose key is at least the target or the array length.
 (fn (lower-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
-  (bound-range items key project 0 (array/length items) false))
+  (lower-bound-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Finds the insertion point after equal projected keys in sorted data.
 ; @returns the first index whose key exceeds the target or the array length.
 (fn (upper-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
-  (bound-range items key project 0 (array/length items) true))
+  (upper-bound-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Locates all entries with a given key in sorted data.
 ; @returns their start and exclusive end indices.
 (fn (equal-range-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] (pair/T i32/T i32/T)
-  (let start (lower-bound-by items key project)
-    (pair/make start (bound-range items key project start (array/length items) true))))
+  (equal-range-with items key (lambda [item target] (order/compare (project item) target))))
 
 ; Finds the insertion point before equal elements in a sorted array.
 ; @returns the first index whose value is at least the key or the array length.
 (fn (lower-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
-  (lower-bound-by items key (lambda [item] item)))
+  (lower-bound-with items key order/compare))
 
 ; Finds the insertion point after equal elements in a sorted array.
 ; @returns the first index whose value exceeds the key or the array length.
 (fn (upper-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
-  (upper-bound-by items key (lambda [item] item)))
+  (upper-bound-with items key order/compare))
 
 ; Locates all copies of a key in a sorted array.
 ; @returns a half-open range with equal endpoints for a missing key.
 (fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
-  (equal-range-by items key (lambda [item] item)))
+  (equal-range-with items key order/compare))
 
 (fn/private (merge T) [(source (array/T T)) (dest (array/T T)) (compare (-> T T order/T))
   (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T

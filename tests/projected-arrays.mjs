@@ -48,8 +48,57 @@ function checkSuffixes(compile) {
   assert.doesNotMatch(execFileSync('wasm-tools', ['print', '-'], {input: bare, encoding: 'utf8'}), /array\.(new|copy)/)
 }
 
+function checkOrderedBounds(compile) {
+  const search = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+(import std/array)
+(import std/pair)
+(import std/order)
+(import std/equal)
+(struct Entry [(priority i32/T)])
+(global (mut comparisons) i32/T 0)
+(fn/private descending [(a Entry) (b Entry)] order/T
+  (do
+    (global/set comparisons (+ (global/get comparisons) 1))
+    (order/compare (get b priority) (get a priority))))
+(impl order/Ord Entry (compare descending))
+(fn/private same-entry [(a Entry) (b Entry)] bool/T (= (get a priority) (get b priority)))
+(impl equal/Eq Entry (equal same-entry))
+(fn/private entries [(length i32/T)] (array/T Entry)
+  (array/init length (lambda [i] (new Entry (- 100 (i32/div i 3))))))
+(fn find-entry [(length i32/T) (key i32/T)] i32/T
+  (do (global/set comparisons 0) (array/lower-bound (entries length) (new Entry key))))
+(fn after-entry [(length i32/T) (key i32/T)] i32/T
+  (do (global/set comparisons 0) (array/upper-bound (entries length) (new Entry key))))
+(fn/private range-entry [(length i32/T) (key i32/T)] (pair/T i32/T i32/T)
+  (do (global/set comparisons 0) (array/equal-range (entries length) (new Entry key))))
+(export/values "range-entry" range-entry)
+(fn probes [] i32/T (global/get comparisons))
+(fn find-number [(key i32/T)] i32/T
+  (array/lower-bound (array/literal i32/T -2147483648 -5 -5 -5 3 2147483647) key))`))).exports
+  for (const [key, index] of [[-2147483648, 0], [-5, 1], [-4, 4], [3, 4], [4, 5], [2147483647, 5]]) {
+    assert.equal(search['find-number'](key), index)
+  }
+  for (const length of [0, 1, 2, 9, 1024]) {
+    const priorities = Array.from({length}, (_, i) => 100 - Math.floor(i / 3))
+    for (const key of [101, 100, 99, 98, 0, -241, -242]) {
+      const expected = priorities.findIndex(priority => priority <= key)
+      assert.equal(search['find-entry'](length, key), expected < 0 ? length : expected)
+      assert.ok(search.probes() <= Math.ceil(Math.log2(length + 1)))
+      const limit = Math.ceil(Math.log2(length + 1))
+      const first = expected < 0 ? length : expected
+      const after = priorities.findIndex(priority => priority < key)
+      const end = after < 0 ? length : after
+      assert.equal(search['after-entry'](length, key), end)
+      assert.ok(search.probes() <= limit)
+      assert.deepEqual(search['range-entry'](length, key), [first, end])
+      assert.ok(search.probes() <= limit + Math.ceil(Math.log2(length - first + 1)))
+    }
+  }
+}
+
 /** Checks storage identity and specialization for projected array values. */
 export function checkProjectedArrays(compile, standalone) {
+  checkOrderedBounds(compile)
   if (standalone) checkSuffixes(compile)
   // Only the last forwarder has multiple written calls.
   // Each call must allocate its own array even when the specialization is shared.
@@ -174,6 +223,13 @@ export function checkProjectedArrays(compile, standalone) {
 (fn/private bounds [(rows (array/T Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
   (a/equal-range-by rows k (lambda [row] (project row dir))))
 (export/values "bounds" bounds)
+(fn lower-with [(rows (array/T Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/lower-bound-with rows k (lambda [row key] (order/compare (project row dir) key))))
+(fn upper-with [(rows (array/T Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/upper-bound-with rows k (lambda [row key] (order/compare (project row dir) key))))
+(fn/private bounds-with [(rows (array/T Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
+  (a/equal-range-with rows k (lambda [row key] (order/compare (project row dir) key))))
+(export/values "bounds-with" bounds-with)
 (struct Desc [(value i32/T)])
 (fn/private same [(x Desc) (y Desc)] bool/T (= (get x value) (get y value)))
 (fn/private descending [(x Desc) (y Desc)] order/T (order/compare (get y value) (get x value)))
@@ -217,15 +273,20 @@ export function checkProjectedArrays(compile, standalone) {
         const first = expected.filter(i => direction * (i % 5) < key).length
         const end = expected.filter(i => direction * (i % 5) <= key).length
         const limit = Math.ceil(Math.log2(length + 1))
-        for (const [search, index] of [[api.lower, first], [api.upper, end]]) {
+        for (const [items, lower, upper, bounds] of [
+          [sorted, api.lower, api.upper, api.bounds],
+          [compared, api['lower-with'], api['upper-with'], api['bounds-with']],
+        ]) {
+          for (const [search, index] of [[lower, first], [upper, end]]) {
+            visits.length = 0
+            assert.equal(search(items, key, direction), index)
+            assert.ok(visits.length <= limit)
+            assert.equal(new Set(visits).size, visits.length)
+          }
           visits.length = 0
-          assert.equal(search(sorted, key, direction), index)
-          assert.ok(visits.length <= limit)
-          assert.equal(new Set(visits).size, visits.length)
+          assert.deepEqual(bounds(items, key, direction), [first, end])
+          assert.ok(visits.length <= limit + Math.ceil(Math.log2(length - first + 1)))
         }
-        visits.length = 0
-        assert.deepEqual(api.bounds(sorted, key, direction), [first, end])
-        assert.ok(visits.length <= limit + Math.ceil(Math.log2(length - first + 1)))
       }
       for (const i of indices) {
         assert.equal(api.at(sorted, i), original[expected[i]])
