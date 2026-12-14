@@ -662,6 +662,69 @@ function checkStartup() {
   assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
 }
 
+function checkFreshResults() {
+  writeFileSync(entry, `(import std/pair)
+(import/fn mark "host" "mark" [i32/T] i32/T)
+(type/alias Reply (pair/T i32/T (pair/T i64/T i32/T)))
+(fn supply [(n i32/T)] Reply
+  (let first (mark 1)
+    (if/likely (> n 0)
+      (pair/make (mark 2)
+        (let middle (mark 3)
+          (new pair/T (i64/from-i32 middle) (mark 4))))
+      (new pair/T first
+        (pair/make (i64/from-i32 (i32// (mark 5) n)) (mark 6))))))
+(fn early [(stop bool/T)] (pair/T i32/T i32/T)
+  (pair/make (mark 7)
+    (if stop (return (new pair/T 8 9)) (mark 10))))
+(fn factory [] (FnRef i32/T [i32/T i64/T i32/T]) (ref/values supply))
+(table slots funcref 1 :init (ref/values supply))
+(fn dispatch [(n i32/T)] Reply
+  (table/call-values slots 0 [i32/T] Reply n))
+(fn forward [(n i32/T)] Reply (apply (factory) n))
+(fn main [] unit/T ())
+(export/values "dispatch" dispatch)
+(export/values "forward" forward)
+(export/values "supply" supply)
+(export/values "early" early)
+(export "factory" factory)`)
+  const bytes = build(selected, 'fresh.wasm')
+  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  assert.doesNotMatch(wat, /struct\.(new|get)/)
+  const events = []
+  const host = {mark(n) { events.push(n); return n }}
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+  assert.equal(api.factory(), api.supply)
+  assert.match(wat, /return_call_indirect/)
+  assert.match(wat, /return_call_ref/)
+  for (const run of [api.supply, api.dispatch, api.forward]) {
+    assert.deepEqual(run(1), [2, 3n, 4])
+    assert.deepEqual(events.splice(0), [1, 2, 3, 4])
+  }
+  assert.deepEqual(api.supply(-1), [1, -5n, 6])
+  assert.deepEqual(events.splice(0), [1, 5, 6])
+  assert.throws(() => api.supply(0), WebAssembly.RuntimeError)
+  assert.deepEqual(events.splice(0), [1, 5])
+  assert.deepEqual(api.early(1), [8, 9])
+  assert.deepEqual(events.splice(0), [7])
+  assert.deepEqual(api.early(0), [7, 10])
+  assert.deepEqual(events.splice(0), [7, 10])
+
+  writeFileSync(entry, `(import std/pair)
+(type/alias Reply (pair/T i32/T i32/T))
+(fn make [] Reply (pair/make 19 23))
+(fn keep [(reply Reply)] Reply reply)
+(fn main [] unit/T ())
+(export "make" make)
+(export "keep" keep)
+(export/values "parts" keep)`)
+  const saved = build(selected, 'saved.wasm')
+  const ordinary = new WebAssembly.Instance(new WebAssembly.Module(saved)).exports
+  const pair = ordinary.make()
+  assert.equal(ordinary.keep(pair), pair)
+  assert.deepEqual(ordinary.parts(pair), [19, 23])
+}
+
 function checkNativeBindings() {
   const callback = `(type $f (func (param i32) (result i32 i64 i32)))`
   const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
@@ -824,6 +887,7 @@ const checks = new Map([
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', () => checkSegments(checkIndirect)],
+  ['fresh-results', checkFreshResults],
   ['native-bindings', checkNativeBindings],
   ['table-bindings', () => checkHostBindings(true)],
   ['import-bindings', () => checkHostBindings(false)],

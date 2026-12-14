@@ -351,6 +351,7 @@ When `apply` invokes a native reference or a variant constructor, value argument
 When it invokes a named dX function directly, they identify the function.
 
 The standalone compiler binds native results from named `import/values` calls and `table/call-values` directly when a pattern names or ignores every slot.
+The same pattern can call a nongeneric dX function through its native entry, including a private helper with no exported label.
 A right-nested pattern such as `[first [_ last]]` avoids allocating intermediate pairs.
 Keeping a pair as a value still uses the ordinary pair representation.
 The host function runs once even if every result is ignored.
@@ -697,7 +698,9 @@ The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termina
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
 
-[Native exports](.claude/skills/dx/references/wasm-interop.md) in the reference compiler emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results.
+[Native exports](.claude/skills/dx/references/wasm-interop.md) can return fresh right-nested pairs as separate Wasm results.
+The standalone compiler emits the fields of positional `new pair/T` and `pair/make` in order through sequential bindings, explicit returns and final conditionals.
+An existing pair is evaluated once before the compiler reads its fields.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
@@ -1324,22 +1327,25 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Emit fresh pairs as separate results in standalone native function bodies.
-The example below currently constructs a pair through a helper and immediately reads its fields.
-Recovering `supply` fails with `unsupported call target or signature at index 1`.
+Preserve multiple results when an immediate pair pattern consumes a conditional and the body returns another pair.
+The reader recovers the following module into a `let/*` that binds both slots of an `if` and constructs the return value with `pair/make`.
+The standalone compiler currently boxes both the conditional and the enclosing match.
+A second recovery reports `unsupported control flow at instruction 3`.
 
-```dx
-(module/exports explicit)
-(import std/pair)
-(fn/private supply [(n i32/T)] (pair/T i32/T i64/T)
-  (pair/make n (i64/literal "23")))
-(export/values "supply" supply)
+```wat
+(module
+  (func (export "choose") (param i32) (result i32 i64)
+    local.get 0
+    if (result i32 i64)
+      i32.const 1 i64.const 2
+    else
+      i32.const 3 i64.const 4
+    end))
 ```
 
-Start with `new pair/T` and `pair/make`, including right-nested results.
-Check evaluation order, trapping initializers, early returns and existing pairs.
-Preserve ordinary calls and identity between native exports and `ref/values`.
-Then extend direct binding to fully destructured local calls so a recovered private multi-result helper can survive a second pass.
+Check two recovery passes and execute both branches after each rebuild.
+Preserve branch hints, condition effects, early exits and the identity of existing reference fields.
+Keep the ordinary match path for guards and patterns that retain a pair.
 
 ## Design goals
 

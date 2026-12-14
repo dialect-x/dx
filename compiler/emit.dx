@@ -48,7 +48,7 @@
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
-  (native-output (option/T signature/Type))])
+  (native-output (option/T (array/T binary/Value)))])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
@@ -453,60 +453,69 @@
   (Discard (array/T body/Expr) i32/T)
   (Drop))
 
+(fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results (array/T binary/Value))]
+  (result/T bool/T signature/Error)
+  (let scope (match (get state live)
+    ((Some _) state)
+    (_ (with state {live (variant _ Some (demand/analyze expr total))})))
+    (local-steps scope results (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
+
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
-(fn/private local-steps [(state State) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
+(fn/private local-steps [(state State) (results (array/T binary/Value)) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
   (match pending
     ((Empty) (variant _ Ok false))
     ((Link (Evaluate {op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
       (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))} _) (Link (Drop) rest))
-      (local-steps state rest))
+      (local-steps state results rest))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
-      (local-steps state (list/prepend (variant _ Discard args 0) rest)))
+      (local-steps state results (list/prepend (variant _ Discard args 0) rest)))
     ((Link (Evaluate (:as {op (Call {op (Function target (:array))} args)} expr) _) (Link (Drop) rest))
       :when (get (get state plan) command)
       (match (get (try/result (checked (get state plan) target 0)) body)
         ((Some body) :when (harmless body 16)
-          (local-steps state (list/prepend (variant _ Discard (array/map args (lambda [arg] (get arg value))) 0) rest)))
+          (local-steps state results (list/prepend (variant _ Discard (array/map args (lambda [arg] (get arg value))) 0) rest)))
         (_ (if (try/result (strict state expr false)) (variant _ Ok true)
-          (local-steps state (list/prepend (variant _ Drop) rest))))))
+          (local-steps state results (list/prepend (variant _ Drop) rest))))))
     ((Link (Discard args i) rest)
-      (if (= i (array/length args)) (local-steps state rest)
-        (local-steps state (list/prepend (variant _ Evaluate (array/get args i) false)
+      (if (= i (array/length args)) (local-steps state results rest)
+        (local-steps state results (list/prepend (variant _ Evaluate (array/get args i) false)
           (list/prepend (variant _ Drop) (list/prepend (variant _ Discard args (+ i 1)) rest))))))
     ((Link (Evaluate expr tail) rest)
       (match (get expr op)
         ((Let bindings body)
-          (local-steps state (list/prepend (variant _ Bind bindings 0 body tail) rest)))
+          (local-steps state results (list/prepend (variant _ Bind bindings 0 body tail) rest)))
         ((:or (Do steps) (Interrupted _ steps))
-          (local-steps state (list/prepend (variant _ Sequence steps 0 tail) rest)))
-        (_ (if (try/result (strict state expr tail)) (variant _ Ok true) (local-steps state rest)))))
+          (local-steps state results (list/prepend (variant _ Sequence steps 0 tail) rest)))
+        (_ :when (and (match rest ((Empty) true) (_ false)) (> (array/length results) 1))
+          (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
+        (_ (if (try/result (strict state expr tail)) (variant _ Ok true) (local-steps state results rest)))))
     ((Link (Bind bindings i body tail) rest)
       (if (= i (array/length bindings))
-        (local-steps state (list/prepend (variant _ Evaluate body tail) rest))
+        (local-steps state results (list/prepend (variant _ Evaluate body tail) rest))
         (let/* [
           (binding (array/get bindings i))
           (after (match (get state live)
             ((Some live) :when (! (demand/reads live (get binding token))) (variant LocalStep Drop))
             (_ (variant LocalStep Save binding))))]
-          (local-steps state (list/prepend (variant _ Evaluate (get binding value) false)
+          (local-steps state results (list/prepend (variant _ Evaluate (get binding value) false)
             (list/prepend after
               (list/prepend (variant _ Bind bindings (+ i 1) body tail) rest)))))))
     ((Link (Save binding) rest)
       (let index (try/result (store state (get (get binding value) type)))
         (do (vector/push (get state slots) (new Binding (get binding token) index))
-          (local-steps state rest))))
+          (local-steps state results rest))))
     ((Link (Sequence steps i tail) rest)
       (if (= i (array/length steps))
-        (do (constant (get state out) 0) (local-steps state rest))
+        (do (constant (get state out) 0) (local-steps state results rest))
         (let step (array/get steps i)
           (if (or (= (+ i 1) (array/length steps)) (signature/exits (get step type)))
-            (local-steps state (list/prepend (variant _ Evaluate step tail) rest))
-            (local-steps state (list/prepend (variant _ Evaluate step false)
+            (local-steps state results (list/prepend (variant _ Evaluate step tail) rest))
+            (local-steps state results (list/prepend (variant _ Evaluate step false)
               (list/prepend (variant _ Drop)
                 (list/prepend (variant _ Sequence steps (+ i 1) tail) rest))))))))
     ((Link (Drop) rest)
-      (do (vector/push (get state out) 26) (local-steps state rest)))))
+      (do (vector/push (get state out) 26) (local-steps state results rest)))))
 
 (fn/private word [(out (vector/T i32/T)) (bits i32/T)] unit/T
   (do (vector/push out (i32/& bits 255))
@@ -799,8 +808,9 @@
     ((Suspend tag _) (array/length (get tag replies)))
     ((Resume call _) (result-arity state call))
     ((Indirect _ callback _) (native-result-count (get (concrete state callback) args)))
-    ((Call {op (Function target _)} _) :when (function/imports-values target)
-      (match (signature/pair-results (get expr type) "expected import results")
+    ; A single-result host import can return an actual pair object.
+    ((Call {op (Function {form {value (Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/values"))} :rest))}} (:array))} _)
+      (match (signature/pair-results (get expr type) "expected native results")
         ((Ok slots) (array/length slots))
         (_ 1)))
     ((Call callee _)
@@ -810,9 +820,18 @@
       (native-result-count (get (reference/heap (concrete state (get (array/get args 0) type))) args)))
     (_ 1)))
 
+(fn/private native-call [(state State) (target symbol/Definition) (tail bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (slot (try/result (export-slot (get state plan) target true)))]
+    (do (vector/push out (if tail 18 16))
+      (variant _ Ok (match slot
+        ((Host i) (binary/host-index out i))
+        ((Local i) (binary/function-index out i)))))))
+
 ; Use native results across the join only when the consumer takes the entire vector.
 ; Other paths may supply an ordinary pair, including a preexisting local.
-(fn/private emit-results [(state State) (expr body/Expr) (results (array/T binary/Value))]
+(fn/private emit-results [(state State) (expr body/Expr) (results (array/T binary/Value)) (tail bool/T :default false)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -824,23 +843,31 @@
             (binary/block-results (get (get state plan) heap) out results)
             (try/result (emit-results (labeled state label results) value results))
             (variant _ Ok (vector/push out 11))))
-        ((New (:array {field {index 0} value first} {field {index 1} value rest}))
-          (do (try/result (expression state first false))
+        ((:or (New (:array {field {index 0} value first} {field {index 1} value rest}))
+          (Call {op (Function {owner "std/pair" token {value (Symbol "make")}} _)}
+            (:array {slot 0 value first} {slot 1 value rest}))) :when (> count 1)
+          (if (try/result (strict state first false)) (variant _ Ok ())
             (if (= count 2) (expression state rest false)
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
-        ((Indirect target callback args) :when (and (> count 1) (= count (result-arity state expr)))
-          (indirect state (get expr form) target callback args (get expr type) false :raw true))
-        ((Call {op (Function target _) type sig} args)
-          :when (and (> count 1) (function/imports-values target) (= count (result-arity state expr)))
+        ((:or (Let _ _) (Do _)) :when (> count 1)
+          (do (try/result (locals state expr tail results)) (variant _ Ok ())))
+        ((If _ _ _) :when (> count 1)
+          (do (try/result (branch-steps out tail results (list/prepend (variant _ Arm state expr) (list/empty))))
+            (variant _ Ok ())))
+        ((Call {op (Function target (:array)) type sig} args)
+          :when (and (> count 1) (= count (result-arity state expr)))
           (let plan (get state plan)
             (do
               (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok ())) ())
-              (let binding (try/result (host-binding plan (get (try/result (checked plan target 0)) signature)))
-                (do (mark state out (get expr form))
-                  (emit-host-call state binding)
-                  (variant _ Ok (restore state)))))))
+              (mark state out (get expr form))
+              (if (and (! tail) (function/imports-values target))
+                (emit-host-call state (try/result (host-binding plan (get (try/result (checked plan target 0)) signature))))
+                (try/result (native-call state target tail)))
+              (variant _ Ok (restore state)))))
+        ((Indirect target callback args) :when (and (> count 1) (= count (result-arity state expr)))
+          (indirect state (get expr form) target callback args (get expr type) tail :raw true))
         ((Call callee args) :when (and (> count 1) (= count (result-arity state expr)))
-          (invoke state (get expr form) callee args false :raw true))
+          (invoke state (get expr form) callee args tail :raw true))
         ((Resume call arms) :when (= count (result-arity state call))
           (do (vector/push out 2)
             (binary/block-results (get (get state plan) heap) out results)
@@ -853,7 +880,7 @@
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (vector/push out 226)
             (variant _ Ok (binary/unsigned out (try/result (tag-slot state tag 0))))))
-        (_ (do (try/result (expression state expr false))
+        (_ (do (try/result (expression state expr tail))
           (unpack-results state (concrete state (get expr type)))))))))
 
 ; Follow positional pair bindings down the right spine.
@@ -1409,6 +1436,7 @@
       (binary/unsigned out base)
       (binary/unsigned out index)
       (restore state)
+      (if (and tail raw) (return (variant _ Ok ())) ())
       (if multiple
         (let/* [
           (slots (get (array/get parts (- (array/length parts) 1)) args))
@@ -1822,37 +1850,42 @@
 
 ; Keep both arms on the work list so either side can contain a deep conditional.
 ; A local exit skips the rest of its arm while the other arm still needs code.
-(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (steps (list/T BranchStep))]
+(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results (array/T binary/Value)) (steps (list/T BranchStep))]
   (result/T bool/T signature/Error)
   (match steps
     ((Empty) (variant _ Ok false))
     ((Link (Else state expr) rest)
       (do (vector/push out 5)
-        (branch-steps out tail (list/prepend (variant _ Arm state expr) rest))))
+        (branch-steps out tail results (list/prepend (variant _ Arm state expr) rest))))
     ((Link (End exits) rest)
       (do (vector/push out 11)
         (match rest ((Empty) ()) (_ (if exits (vector/push out 0) ())))
-        (branch-steps out tail rest)))
+        (branch-steps out tail results rest)))
     ((Link (Arm state expr) rest)
       (match (get expr op)
         ((If {op (Bool flag)} yes no)
-          (branch-steps out tail (list/prepend (variant _ Arm state (if flag yes no)) rest)))
+          (branch-steps out tail results (list/prepend (variant _ Arm state (if flag yes no)) rest)))
         ((If test yes no)
           (if (try/result (strict state test false))
-            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail rest)))
+            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results rest)))
             (let inner (nested state)
               (do (match (get (get expr form) value)
                 ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
                 ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
                 (_ ()))
                 (vector/push out 4)
-                (binary/value out (try/result (layout state (get expr type))))
-                (branch-steps out tail (list/prepend (variant _ Arm inner yes)
+                (if (> (array/length results) 1)
+                  (binary/block-results (get (get state plan) heap) out results)
+                  (binary/value out (try/result (layout state (get expr type)))))
+                (branch-steps out tail results (list/prepend (variant _ Arm inner yes)
                   (list/prepend (variant _ Else inner no)
                     (list/prepend (variant _ End (signature/exits (get expr type))) rest))))))))
+        (_ :when (> (array/length results) 1)
+          (do (try/result (emit-results state expr results :tail tail))
+            (branch-steps out tail results rest)))
         (_ (match rest
           ((Empty) (strict state expr tail))
-          (_ (do (try/result (expression state expr tail)) (branch-steps out tail rest)))))))))
+          (_ (do (try/result (expression state expr tail)) (branch-steps out tail results rest)))))))))
 
 ; A fresh success cannot invoke the fallback.
 ; The input runs first and its payload stays on the stack through callback construction.
@@ -1865,7 +1898,7 @@
         (_ ()))
       (if wrap (constant out tag) ())
       (if (try/result (strict state payload false)) (return (variant _ Ok true)) ())
-      (if (try/result (local-steps state (list/prepend (variant _ Evaluate fallback false)
+      (if (try/result (local-steps state (array/literal _) (list/prepend (variant _ Evaluate fallback false)
         (list/prepend (variant _ Drop) (list/empty))))) (return (variant _ Ok true)) ())
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
@@ -1878,10 +1911,7 @@
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
       ((:or (Let _ _) (Do _) (Interrupted _ _))
-        (let scope (match (get state live)
-          ((Some _) state)
-          (_ (with state {live (variant _ Some (demand/analyze expr total))})))
-          (return (local-steps scope (list/prepend (variant LocalStep Evaluate expr tail) (list/empty))))))
+        (return (locals state expr tail (array/literal _))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arms) (catch-arms state (get expr type) body arms tail))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
@@ -1916,8 +1946,8 @@
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)
-        (do (try/result (expression state arg (and (< (get state depth) 0) (! (get state protected)))))
-          (if (< (get state depth) 0) (try/result (finish-native state)) ())
+        (do (try/result (if (< (get state depth) 0) (return-value state arg (! (get state protected)))
+          (expression state arg false)))
           (variant _ Ok (exit state))))
       ((Continue target)
         (do (vector/push out 12)
@@ -2144,11 +2174,7 @@
           (variant _ Ok (restore state))))
       ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
-          (let slot (try/result (export-slot (get state plan) target true))
-            (do (vector/push out 18)
-              (variant _ Ok (match slot
-                ((Host i) (binary/host-index out i))
-                ((Local i) (binary/function-index out i))))))))
+          (native-call state target true)))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
       ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
@@ -2206,7 +2232,7 @@
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
-      ((If _ _ _) (return (branch-steps out tail (list/prepend (variant _ Arm state expr) (list/empty)))))
+      ((If _ _ _) (return (branch-steps out tail (array/literal _) (list/prepend (variant _ Arm state expr) (list/empty)))))
       ((Trap) (variant _ Ok ())))
       (do (try/result emitted) (variant _ Ok false)))))
 
@@ -2378,13 +2404,13 @@
   (match (get state native-output) ((Some _) true) (_ false)))
 
 ; Convert only at a real function exit, including explicit returns inside nested control flow.
-(fn/private finish-native [(state State)] (result/T unit/T signature/Error)
+(fn/private return-value [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (match (get state native-output)
-    ((None) (variant _ Ok ()))
-    ((Some result)
-      (match (signature/underlying result)
-        ({head (Builtin) name "unit/T"} (variant _ Ok (vector/push (get state out) 26)))
-        (_ (unpack-results state result))))))
+    ((None) (expression state expr tail))
+    ((Some (:array))
+      (do (try/result (expression state expr tail))
+        (variant _ Ok (vector/push (get state out) 26))))
+    ((Some results) (emit-results state expr results :tail tail))))
 
 (fn/private lower [(plan Plan)
   (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
@@ -2406,7 +2432,11 @@
       (_ plan)))
     (state (initial-state local-plan instance source bindings slots (array/length params)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
-    (output (try/result (layout state (get sig result))))]
+    ; The declared callback signature replaces the single result field for native entries.
+    ; Compute the pair layout only if the body actually needs a pair object.
+    (output (match unpack
+      ((Some _) (variant binary/Value I32))
+      ((None) (try/result (layout state (get sig result))))))]
     (do
       (match (get item body)
         ((Some body) :when (match unpack ((None) true) (_ false)) (mark state (get state out) (get body form)))
@@ -2431,13 +2461,17 @@
             (parts (try/result (signature/native-parts (array/literal signature/Type result))))
             (_ (if (signature/same expected (array/get parts 0)) ()
               (raise (signature/problem source token "specialization changed the native result slots"))))]
-            (let native (with state {native-output (variant _ Some result)})
-              (do (match (get item body)
-                ((Some body)
+            (match (get item body)
+              ((Some body)
+                (let/* [
+                  (slots (try/result (array/try-map (get expected args) (lambda [part] (layout state part)))))
+                  (native (with state {native-output (variant _ Some slots)}))]
                   (do (mark native (get native out) (get body form))
-                    (try/result (expression native body true))))
-                ((None) (try/result (host-call native sig))))
-                (try/result (finish-native native))))))
+                    (try/result (return-value native body true)))))
+              ((None)
+                (do (try/result (host-call state sig))
+                  (if (= (array/length (get expected args)) 0) (vector/push (get state out) 26)
+                    (try/result (unpack-results state result))))))))
         ((None)
           (match (get item body)
             ((Some body)

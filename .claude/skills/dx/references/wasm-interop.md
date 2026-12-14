@@ -311,15 +311,18 @@ JavaScript receives an array in declaration order.
 An i64 element is a BigInt, and a funcref element is a Wasm function or null.
 Inside dX the target still returns its pair object.
 
-The reference compiler can emit the fields of fresh right-nested pairs directly in a native entry.
-A final `if` can use the same lowering when every reachable branch constructs fresh pairs or forwards the complete result list through a tail call.
+A native entry can return the fields of fresh right-nested pairs directly.
+Use positional `new pair/T` or `pair/make` for each level.
+The standalone compiler can carry the separate results through `let`, `let/*`, `do`, explicit returns and final conditionals.
 Nested conditions keep their branch hints and only the selected arm executes.
-This covers `new pair/T`, `pair/make` and wrappers that simply pass two arguments to the constructor in order.
 Initializers run once in source order.
-Returning an existing pair or returning early from a field initializer keeps the pair-based exit.
+An early return or trap skips the remaining initializers.
+An existing pair is evaluated once and its fields are read in order.
 A direct or indirect tail call can forward the full result list without unpacking it.
-These choices affect the native entry only.
-Ordinary calls keep the pair object.
+
+When a positional pattern immediately binds or ignores every slot, the standalone compiler can call the native entry of a nongeneric dX function directly.
+A private helper can use this convention without adding a public export.
+Keeping the whole pair or a nested pair as a value preserves the ordinary pair representation.
 
 A two-result `export/values` function can return an enum reference in either component of `pair/T`.
 For example, a function returning `(pair/T i32/T (queue/T i32/T))` hands the host an integer and the remaining queue.

@@ -92,6 +92,26 @@ for (const [result, produce, consume] of [
   })
 }
 if (compiler) {
+  // Recover a private helper alone and again with its native entry exported.
+  for (const expose of [false, true]) {
+    let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
+      (func $supply ${expose ? '(export "supply")' : ''} (param i32) (result i32 i64)
+        local.get 0 i64.const 23)
+      (func (export "run") (result i32)
+        i32.const 19 call $supply i32.wrap_i64 i32.add))`})
+    for (let pass = 0; pass < 2; pass++) {
+      writeFileSync(binaryPath, bytes)
+      const recovered = reverse()
+      assert.equal(recovered.status, 0, recovered.stderr)
+      bytes = compileFile('--file', file('fresh-results.dx', recovered.stdout))
+      const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+      assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(api.run(), 42)
+      if (expose) assert.deepEqual(api.supply(17), [17, 23n])
+      else assert.equal(api.supply, undefined)
+    }
+  }
   // Destructuring a native result vector must not introduce a nominal pair into the next recovery pass.
   const types = `(type $a (array (mut i32)))
     (type $f (func (result i32 (ref null $a) i64)))`
