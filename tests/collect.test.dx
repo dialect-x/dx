@@ -1,0 +1,104 @@
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/queue)
+(import std/result)
+(import std/set)
+(import std/vector)
+
+(struct/private Token [(id i32/T)])
+
+(fn/private ok [(item Token)] (result/T Token Token) (variant _ Ok item))
+(fn/private err [(item Token)] (result/T Token Token) (variant _ Err item))
+
+(test "fold-results skips the callback on failure and can resume at the next item"
+  (let/* [
+    (failure (new Token 99))
+    (items (iter/of-array (array/literal _ (ok (new Token 3)) (err failure) (ok (new Token 4)))))
+    (seen (array/literal _ 0))
+    (digits (lambda [(acc i32/T) (item Token)] i32/T
+      (do
+        (array/set seen 0 (+ (array/get seen 0) 1))
+        (+ (* acc 10) (get item id)))))]
+    (and
+      (match (iter/fold-results items 1 digits) ((Err e) (ref/same failure e)) (_ false))
+      (= (array/get seen 0) 1)
+      (match (iter/fold-results items 2 digits) ((Ok total) (= total 24)) (_ false))
+      (match (iter/fold-results items 7 digits) ((Ok total) (= total 7)) (_ false))
+      (= (array/get seen 0) 2))))
+
+(fn/private (ordered C) [(collect (-> (iter/T (result/T Token Token)) (result/T C Token)))
+  (read (-> C (iter/T Token)))] bool/T
+  (let/* [
+    (a (new Token 1))
+    (b (new Token 2))
+    (items (iter/of-array (array/literal _ (ok b) (ok a) (ok b) (ok a))))
+    (empty (iter/of-array (array/literal (result/T Token Token))))]
+    (and
+      (match (collect empty)
+        ((Ok xs) (match (iter/next (read xs)) ((None) true) (_ false)))
+        (_ false))
+      (match (iter/next items) ((Some (Ok x)) (ref/same x b)) (_ false))
+      (match (collect items)
+        ((Ok xs)
+          (let out (array/of-iter (read xs))
+            (and (= (array/length out) 3)
+              (ref/same (array/get out 0) a)
+              (ref/same (array/get out 1) b)
+              (ref/same (array/get out 2) a))))
+        (_ false))
+      (match (iter/next items) ((None) true) (_ false)))))
+
+(test "ordered collectors preserve references and begin at the current position"
+  (and ((ordered (array/T Token)) array/try-of-iter iter/of-array)
+    ((ordered (vector/T Token)) vector/try-of-iter iter/of-vector)
+    ((ordered (list/T Token)) list/try-of-iter iter/of-list)
+    ((ordered (queue/T Token)) queue/try-of-iter iter/of-queue)))
+
+(fn/private (stops Item C) [(value Item) (collect (-> (iter/T (result/T Item Token)) (result/T C Token)))] bool/T
+  (let/* [
+    (first (new Token 1))
+    (second (new Token 2))
+    (good (variant (result/T Item Token) Ok value))
+    (items (iter/of-array (array/literal _ good (variant _ Err first) (variant _ Err second) good)))]
+    (and (match (collect items) ((Err e) (ref/same e first)) (_ false))
+      (match (iter/next items) ((Some (Err e)) (ref/same e second)) (_ false))
+      (match (iter/next items) ((Some (Ok _)) true) (_ false)))))
+
+(test "every collector returns the first error by identity and leaves later items unread"
+  (and (stops 1 array/try-of-iter)
+    (stops 1 list/try-of-iter)
+    (stops 1 vector/try-of-iter)
+    (stops 1 queue/try-of-iter)
+    (stops 1 set/try-of-iter)
+    (stops (pair/make 1 true) map/try-of-iter)))
+
+(fn/private numbers [(end i32/T)] (iter/T (result/T i32/T Token))
+  (iter/map (iter/range 0 end) (lambda [n] (variant (result/T i32/T Token) Ok n))))
+
+(test "large streams collect without growing the call stack"
+  (and
+    (match (array/try-of-iter (numbers 100000))
+      ((Ok xs) (and (= (array/length xs) 100000) (= (array/get xs 99999) 99999)))
+      (_ false))
+    (match (list/try-of-iter (numbers 100000))
+      ((Ok xs) (and (= (list/length xs) 100000) (= (list/fold xs -1 (lambda [_ x] x)) 99999)))
+      (_ false))))
+
+(test "sets deduplicate and maps keep the last value for each key"
+  (let/* [
+    (members (iter/map (numbers 6) (lambda [item] (result/map item (lambda [n] (i32/& n 1))))))
+    (entries (iter/map (numbers 6) (lambda [item] (result/map item (lambda [n] (pair/make (i32/& n 1) n))))))]
+    (and
+      (match (set/try-of-iter members)
+        ((Ok xs) (and (= (set/size xs) 2) (set/contains xs 0) (set/contains xs 1)))
+        (_ false))
+      (match (map/try-of-iter entries)
+        ((Ok xs)
+          (and (= (map/size xs) 2)
+            (match (map/get xs 0) ((Some n) (= n 4)) (_ false))
+            (match (map/get xs 1) ((Some n) (= n 5)) (_ false))))
+        (_ false)))))

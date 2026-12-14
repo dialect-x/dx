@@ -4,6 +4,7 @@
 (import std/hash)
 (import std/iter)
 (import std/order)
+(import std/result)
 
 ; Maintains a collection of distinct values.
 ; Tracks membership using hashes and equality.
@@ -17,6 +18,11 @@
 ; Consumes the iterator into a fresh set.
 (fn (of-iter (Item hash/Hash)) [(items (iter/T Item))] (T Item)
   (iter/fold items ((create Item))
+    (lambda [out item] (do (insert out item) out))))
+
+; Collects distinct successful items into a fresh set or stops at the first error.
+(fn (try-of-iter (Item hash/Hash) E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+  (iter/fold-results items ((create Item))
     (lambda [out item] (do (insert out item) out))))
 
 ; Counts distinct elements.

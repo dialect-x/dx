@@ -125,6 +125,36 @@ A set collects each distinct item once.
 Both hash collections require `hash/Hash` on the key or item.
 `vector/copy-into` copies the occupied vector elements into an existing array at the supplied offset.
 
+### Collecting a stream of results
+
+Use `array/try-of-iter`, `list/try-of-iter`, `vector/try-of-iter`, `queue/try-of-iter`, `map/try-of-iter` or `set/try-of-iter` for a stream whose items are results.
+Each collector unwraps successful values and follows the same ordering and duplicate rules as its `of-iter` counterpart.
+An empty stream produces an empty collection inside `Ok`.
+The first `Err` ends collection without exposing a partial result.
+The error payload retains its identity and the next item remains available if the source allows more pulls.
+
+For example, collect CSV rows when the whole document fits in memory.
+
+```dx
+(import std/array)
+(import std/csv)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(test "collect rows split across chunks"
+  (let chunks (iter/of-array (array/literal _ "a,b\nc," "d"))
+    (match (array/try-of-iter (csv/rows chunks))
+      ((Ok rows)
+        (and (= (array/length rows) 2)
+          (text/= (array/get (array/get rows 1) 1) "d")))
+      ((Err _) false))))
+```
+
+To compute a summary without storing the stream, use `(iter/fold-results items initial step)`.
+The step receives the accumulator and an unwrapped value and returns the next accumulator.
+Use `fold/try-values` when the step can also fail.
+
 ## Type-directed defaults
 
 Import `std/default` and call `(default/value)` where the expected type is known.

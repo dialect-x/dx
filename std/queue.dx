@@ -30,6 +30,10 @@
   (iter/fold items ((empty Item))
     (lambda [queue item] (push queue item))))
 
+; Enqueues successful items in arrival order or stops at the first error.
+(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+  (iter/fold-results items ((empty Item)) push))
+
 ; Inspects the oldest item without advancing.
 ; @returns the front item or `None` for an empty queue.
 (fn (peek Item) [(queue (T Item))] (option/T Item)

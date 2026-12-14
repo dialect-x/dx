@@ -301,6 +301,14 @@
       (let acc (try/result (step initial item))
         (try-fold items acc step)))))
 
+; Folds the successful items of a result stream in pull order.
+; Returns the first error and leaves later items unread.
+(fn (fold-results Item Acc E) [(items (T (result/T Item E))) (initial Acc) (step (-> Acc Item Acc))] (result/T Acc E)
+  (try-fold items initial
+    (lambda [acc item]
+      (let value (try/result item)
+        (variant _ Ok (step acc value))))))
+
 ; Runs an action for every remaining item.
 ; Consumes the stream in order.
 (fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T

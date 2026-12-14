@@ -119,3 +119,20 @@
             (match (method Fallible try-step next) ((Ok (None)) true) (_ false))
             (= (array/get calls 0) 2))))
       (_ false))))
+
+(test "collecting packed steps stops at the original failure and preserves a completed stream"
+  (let/* [
+    (calls (array/literal _ 0))
+    (item (new Token 42))
+    (error (new Token -1))
+    (good (reader (new Forward (array/literal _ item) 0 calls)))
+    (bad (reader (new Forward (array/literal _ item error item) 0 calls)))]
+    (and
+      (match (array/try-of-iter (iter/try-unfold good (method/ref Fallible try-step _)))
+        ((Ok xs) (and (= (array/length xs) 1) (ref/same (array/get xs 0) item)))
+        (_ false))
+      (= (array/get calls 0) 2)
+      (match (array/try-of-iter (iter/try-unfold bad (method/ref Fallible try-step _)))
+        ((Err e) (ref/same e error))
+        (_ false))
+      (= (array/get calls 0) 4))))

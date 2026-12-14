@@ -292,6 +292,10 @@
 (fn (of-iter Item) [(items (iter/T Item))] (array/T Item)
   (of-vector (vector/of-iter items)))
 
+; Collects successful items in order into a fresh array or stops at the first error.
+(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (array/T Item) E)
+  (result/map (vector/try-of-iter items) of-vector))
+
 ; Accesses list elements by index.
 ; Copies the list into a fresh array starting with its head.
 (fn (of-list Item) [(items (list/T Item))] (array/T Item)

@@ -19,6 +19,11 @@
   (iter/fold items ((create Item))
     (lambda [xs item] (do (push xs item) xs))))
 
+; Collects successful items in order into a fresh vector or stops at the first error.
+(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+  (iter/fold-results items ((create Item))
+    (lambda [xs item] (do (push xs item) xs))))
+
 ; Determines how many items are available.
 ; @returns the number of appended elements.
 (fn (length Item) [(xs (T Item))] i32/T (get xs size))

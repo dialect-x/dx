@@ -286,11 +286,10 @@
   (text-chunks 0))
 
 (fn/private collect-text [(chunks (iter/T Chunk))] (result/T text/T TextReadError)
-  (let out (text/builder)
-    (do
-      (try/result (iter/try-for-each chunks
-        (lambda [chunk] (result/map chunk (lambda [part] (text/append out part))))))
-      (variant result/T Ok (text/of-builder out)))))
+  (result/map
+    (iter/fold-results chunks (text/builder)
+      (lambda [out part] (do (text/append out part) out)))
+    text/of-builder))
 
 ; Collects all standard input as text.
 ; Decodes UTF-8 and reports any input or decoding error.

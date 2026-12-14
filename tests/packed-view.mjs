@@ -12,7 +12,7 @@ const fixtures = ['packed-view', 'bound-method', 'method-reference', 'persistent
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /32 passed, 0 failed/)
+assert.match(suite.stdout, /33 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {

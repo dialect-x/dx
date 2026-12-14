@@ -272,6 +272,13 @@
     (iter/fold items (empty)
       (lambda [acc item] (prepend item acc)))))
 
+; Collects successful items in order into a list or stops at the first error.
+(fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (T Item) E)
+  (result/map
+    (iter/fold-results items ((empty Item))
+      (lambda [acc item] (prepend item acc)))
+    reverse))
+
 (fn/private (prepend-array-prefix Item) [(items (array/T Item)) (end i32/T) (rest (T Item))] (T Item)
   (if (= end 0) rest
     (let i (- end 1)

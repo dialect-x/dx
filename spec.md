@@ -570,6 +570,9 @@ Queues preserve arrival order and remain available for another traversal.
 [Fallible iteration](tests/unfold.test.dx) starts with `iter/try-unfold` and a state transition returning `(result/T (option/T (pair/T Item State)) E)`.
 The iterator yields an `Ok` per item and at most one final `Err`.
 Normal exhaustion produces no further item and neither terminal case calls the transition again.
+`iter/fold-results` combines successful items with a plain step and returns the first error without pulling again.
+The [fallible collectors](tests/collect.test.dx) expose `try-of-iter` in the array, vector, list, queue, map and set namespaces.
+They preserve the ordering and duplicate rules of `of-iter` and return either the complete collection or the original error payload.
 
 [List sizing](tests/list.test.dx) uses `list/length` for full counts and `list/compare-length` for a bounded comparison with an `i32/T` count.
 The latter returns `order/T` without requiring the elements to implement `order/Ord`.
@@ -1305,10 +1308,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Collect streams of results with `vector/try-of-iter`, `array/try-of-iter` and `list/try-of-iter`.
-Preserve order and item identity and return the first error without consuming later items.
-Use the existing fallible fold machinery and verify empty streams, large inputs, error identity and cursor position on both compilers.
-Exercise a fallible packed cursor as a producer in the self-hosted compiler.
+Expose [Wasm recovery](tools/wasm-to-dx.mjs) as `dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...]`.
+Use the same compiler selection as the other source tools and include recovery in standalone distributions and launcher help.
+Verify full and selective recovery, exact diagnostics and no partial output on failure.
+Rebuild recovered source and execute the result from a fresh distribution without MoonBit.
 
 ## Design goals
 

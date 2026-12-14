@@ -4,6 +4,7 @@
 (import std/iter)
 (import std/option)
 (import std/order)
+(import std/result)
 (import std/pair)
 
 (enum/private (Chain K V) (End) (Link (Entry K V)))
@@ -21,6 +22,12 @@
 ; Keeps the last value supplied for each key.
 (fn (of-iter (K hash/Hash) V) [(entries (iter/T (pair/T K V)))] (T K V)
   (iter/fold entries ((create K V))
+    (lambda [table [key value]] (do (put table key value) table))))
+
+; Indexes successful pairs by key or stops at the first error.
+; Keeps the last value supplied for each key.
+(fn (try-of-iter (K hash/Hash) V E) [(entries (iter/T (result/T (pair/T K V) E)))] (result/T (T K V) E)
+  (iter/fold-results entries ((create K V))
     (lambda [table [key value]] (do (put table key value) table))))
 
 ; Counts distinct keys.
