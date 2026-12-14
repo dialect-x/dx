@@ -57,6 +57,18 @@ try {
   }
   assert.equal(run(), 'first\n')
   assert.equal(run(), 'first\n')
+  if (workspace.length) {
+    // An earlier build with a wider workspace cannot authorize this invocation.
+    const denied = spawnSync(dx, ['run', entry], {cwd: app, encoding: 'utf8'})
+    assert.equal(denied.status, 1)
+    assert.equal(denied.stdout, '')
+    assert.match(denied.stderr, /first\/dx\.lib: outside the granted directory/)
+    const lock = join(app, 'dx.lock')
+    writeFileSync(lock, 'invalid', {flag: 'wx'})
+    assert.match(command(1, 'run', entry), /dx\.lock/)
+    unlinkSync(lock)
+    assert.equal(run(), 'first\n')
+  }
   assert.equal(command(0, 'type', entry, '3', '34'), '(-> text/T)\n')
   assert.deepEqual(await query('type 3 34'), {ok: true, type: '(-> text/T)'})
   unlinkSync(manifest)

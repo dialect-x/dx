@@ -33,6 +33,13 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
+Hash the snapshots read during compilation, including files verified by library resolution.
+Reading the files again after compilation can associate new source with stale code.
+Keep the report outside the binary and compare its decoded bytes with the raw `build` query.
+Run `tests/commands.sh --compiler FILE.wasm launcher libraries git-libraries` to check reuse, mid-build edits, workspace grants and lockfile changes.
+Measure repeated launches with `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11`.
+
 The `mapped-build` query returns JSON with Base64 `wasm` and an ordered `positions` array.
 Each body begins with its default position as `[ordinal, 0, path, line, column]`.
 Instruction overrides use the same fields with a byte offset relative to the first instruction.

@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {realpathSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {cachedCommand} from './command-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -185,7 +186,10 @@ if (import.meta.main) {
   try {
     layout = sourceLayout(entry, workspace)
     const mapped = mapFlag === '--source-map'
-    const result = compileStandalone(compiler, entry, mapped ? 'mapped-build' : output ? 'build' : 'check', {layout})
+    const result = output && !mapped
+      ? cachedCommand(compiler, entry, layout,
+        name => definitionPath(name, layout), seed => compileStandalone(seed, entry, 'build-inputs', {layout}))
+      : compileStandalone(compiler, entry, mapped ? 'mapped-build' : 'check', {layout})
     const record = mapped && JSON.parse(result)
     const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result
     if (output) {

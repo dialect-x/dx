@@ -2,7 +2,7 @@ import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
@@ -30,6 +30,97 @@ function invoke(args, {status = 0, input, selected = compiler} = {}) {
   if (status) assert.equal(result.stdout, '')
   else assert.equal(result.stderr, '')
   return status ? result.stderr : result.stdout
+}
+
+function checkCommandCache() {
+  const cache = join(checkout, '_build', 'dx-standalone-v1')
+  const main = join(app, 'main.dx')
+  const dependency = join(app, 'answer.dx')
+  const standard = join(checkout, 'std/cli.dx')
+  const bytes = readFileSync(join(app, 'main.wasm'))
+  assert.deepEqual(bytes, compileStandalone(compiler, main, 'build'))
+  assert.deepEqual(WebAssembly.Module.customSections(new WebAssembly.Module(bytes), 'dx.inputs'), [])
+  const records = readdirSync(cache)
+  assert.equal(records.length, 1)
+  const record = join(cache, records[0])
+  const engine = join(bin, 'wasmtime')
+  env.REAL_ENGINE = realpathSync(engine)
+  rmSync(engine)
+  // Keep the runtime available so a cache hit must still execute the program.
+  const shim = `#!/bin/bash
+for arg in "$@"; do
+  if [[ $arg == --entry ]]; then
+    if [[ -n $EDIT_AFTER_BUILD ]]; then
+      "$REAL_ENGINE" "$@" || exit 1
+      echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
+      exit
+    fi
+    echo "compiler invoked" >&2
+    exit 1
+  fi
+done
+exec "$REAL_ENGINE" "$@"
+`
+  writeFileSync(engine, shim, {mode: 0o755, flag: 'wx'})
+  const miss = (...flags) => assert.match(invoke(['build', ...flags, 'main.dx'], {status: 1}), /compiler invoked/)
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  invoke(['build', 'main.dx', '-o', 'warm.wasm'])
+  assert.deepEqual(readFileSync(join(app, 'warm.wasm')), bytes)
+  miss('--source-map')
+  for (const path of [main, dependency, standard, compiler]) {
+    const original = readFileSync(path)
+    const changed = Buffer.from(original)
+    changed[changed.length - 1] ^= 1
+    writeFileSync(path, changed)
+    miss()
+    writeFileSync(path, original)
+  }
+  const original = readFileSync(dependency)
+  rmSync(dependency)
+  miss()
+  const outside = join(work, 'external.dx')
+  writeFileSync(outside, original, {flag: 'wx'})
+  symlinkSync(outside, dependency)
+  miss()
+  rmSync(dependency)
+  writeFileSync(dependency, original, {flag: 'wx'})
+  const manifest = join(app, 'dx.lib')
+  writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
+  miss()
+  rmSync(manifest)
+  const damaged = JSON.parse(readFileSync(record))
+  damaged.command.wasm = ''
+  writeFileSync(record, JSON.stringify(damaged))
+  miss()
+  // Change a dependency after compilation but before the launcher can publish its record.
+  env.EDIT_AFTER_BUILD = dependency
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  delete env.EDIT_AFTER_BUILD
+  miss()
+  rmSync(engine)
+  symlinkSync(env.REAL_ENGINE, engine)
+  assert.equal(invoke(['run', 'main.dx']), '43\n')
+  writeFileSync(dependency, original)
+  writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  rmSync(engine)
+  writeFileSync(engine, shim, {mode: 0o755, flag: 'wx'})
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  const lock = join(app, 'dx.lock')
+  writeFileSync(lock, 'invalid', {flag: 'wx'})
+  miss()
+  rmSync(lock)
+  rmSync(manifest)
+  miss()
+  rmSync(engine)
+  symlinkSync(env.REAL_ENGINE, engine)
+  delete env.REAL_ENGINE
+  // A broken cache directory must not prevent the next build.
+  rmSync(record)
+  rmSync(cache, {recursive: true})
+  writeFileSync(cache, 'unavailable', {flag: 'wx'})
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  rmSync(cache)
 }
 
 async function checkSession() {
@@ -119,7 +210,7 @@ try {
   invoke(['check', 'main.dx'])
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
-  assert.ok(!existsSync(join(checkout, '_build')))
+  checkCommandCache()
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
@@ -259,7 +350,7 @@ try {
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
-  assert.deepEqual(readdirSync(join(checkout, '_build')), ['dx-tests-v1'])
+  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-standalone-v1', 'dx-tests-v1'])
   console.log('Ordinary dX commands passed with DX_COMPILER and no MoonBit toolchain')
 } finally {
   rmSync(work, {force: true, recursive: true})

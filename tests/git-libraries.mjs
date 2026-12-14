@@ -85,9 +85,11 @@ function exercise(format) {
   // Lock verification covers the whole snapshot, including sources outside the import graph.
   const unused = join(cached, 'src/unused.dx')
   writeFileSync(unused, 'changed')
+  if (compiler) assert.match(cmd(1, 'run', entry), /differs from dx.lock/)
   assert.match(cmd(1, 'test', 'app.test.dx'), /differs from dx.lock/)
   writeFileSync(unused, '')
   unlinkSync(lock)
+  if (compiler) assert.match(cmd(1, 'run', entry), /dx\.lock/)
   assert.match(cmd(1, 'test', 'app.test.dx'), /dx\.lock/)
   writeFileSync(lock, bytes, {flag: 'wx'})
   assert.match(cmd(0, 'deps'), new RegExp(first))

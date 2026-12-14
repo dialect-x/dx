@@ -7,7 +7,10 @@ The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
-This path skips the cache and supports Wasm, WAT and native builds.
+This path supports Wasm, WAT and native builds.
+Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v1/`.
+The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
+It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
 Text layout and generated names may differ from the default compiler’s WAT.
 The standalone compiler supports `--source-map` for portable builds and script runs.
@@ -30,7 +33,7 @@ Generated WAT identifiers can change when a dead declaration shifts the original
 For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one.
 Include ignored handler payloads and a side effect or trap in an unread binding.
 
-The launcher caches compiler output in `_build/dx-commands-v1/`.
+The default launcher caches compiler output in `_build/dx-commands-v1/`.
 Ordinary Wasm builds use `.build.json` with either direct base64 Wasm or fallback WAT.
 Runs, native packages, source maps and WAT builds share a separate `.json` record with WAT and mapping data.
 Both readers validate the requested output kind and hash the stored payload before use.

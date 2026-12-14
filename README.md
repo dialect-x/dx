@@ -195,8 +195,12 @@ Type `build` and press Enter after each save.
 Set `DX_COMPILER` to use the [standalone compiler](#bootstrap-the-standalone-compiler) for repeated Wasm builds.
 The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
-With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node.
+With jq and GNU sha256sum available, the default `./dx run` and `./dx build` can verify an unchanged command without starting Node.
 Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools.
+
+The standalone launcher reuses compiled Wasm across runs and builds without source maps.
+It checks the compiler, workspace and source contents before each reuse.
+Arguments, input and runtime permissions still apply separately to each run.
 See [warm command measurements](bench/README.md#warm-command-launches).
 
 Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap.

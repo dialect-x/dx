@@ -487,7 +487,11 @@ Use `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11` to measure rep
 An explicit path overrides `DX_COMPILER`.
 This mode blocks MoonBit during setup and measurement and keeps the Node launcher in the timed path.
 Omit `--runs-only` for Node startup, Wasm execution and repeated Wasm and WAT builds.
-The standalone launcher currently recompiles scripts on each invocation, so a warm run includes compilation.
+The standalone launcher checks the input hashes before reusing a command on each warm run.
+
+On the same host, 11 paired samples with a 978,034-byte standalone compiler compared the cached launcher with the previous launcher using that same compiler.
+Median hello time fell from 598.2 ms to 87.0 ms and completion fell from 613.4 ms to 72.1 ms.
+These measurements include starting Node and executing the script in Wasmtime.
 
 Before standalone command caching, 11 timed samples on the i9-9980HK with Node v26.15.0 and Wasmtime 48.0.11 gave the following medians.
 The 977,424-byte standalone compiler took 488.0 ms for hello and 615.2 ms for completion.

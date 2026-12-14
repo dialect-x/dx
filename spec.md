@@ -106,6 +106,11 @@ Calling `_start` runs `main` without repeating module initialization.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
+Standalone runs and builds without source maps share compiled commands in `_build/dx-standalone-v1/`.
+The `build-inputs` query returns the executable and the hashes of the source snapshots checked in that compilation.
+The launcher verifies the compiler bytes, workspace, command record and every input before reuse.
+Library inputs include manifests, the presence and contents of the lockfile and every verified file in pinned dependencies.
+The ordinary `build` query used for bootstrapping still emits raw Wasm.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
@@ -1135,11 +1140,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Make repeated launches of standalone scripts reuse a verified command.
-Start by reporting the source hashes from the compilation that produced the bytes, including imported files and library metadata.
-Keep that report out of the executable and leave the ordinary bootstrap build independent of caching.
-Measure hello and shell completion with `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11`.
-Check edits, deleted inputs, changed workspace grants and compiler replacement before accepting a cache hit.
+Reuse verified standalone modules for repeated `./dx search` and `./dx select` invocations.
+Start with the search matcher and its repository traversal dependency.
+Include the requested export names and their order in the cache key and keep command and module records distinct.
+Check that editing the matcher, its imports or the compiler rebuilds the module while edits to searched files appear immediately.
+Use the same mechanism for the source range reader once the search checks pass.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
