@@ -31,6 +31,11 @@ export function definitionPath(answer, layout) {
   return resolve(answer.startsWith('std/') ? dirname(standard) : layout.root, answer)
 }
 
+/** Resolves the file in a source diagnostic without rewriting any quoted message text. */
+export function sourceDiagnostic(message, layout) {
+  return message.replace(/^([^\r\n]+?\.dx)(?=:\d+:\d+: )/, file => definitionPath(file, layout))
+}
+
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], block = false) {
   const {root, file, library} = layout
@@ -164,7 +169,7 @@ function commandImports(bytes, path) {
 /** Prints a validated binary to a private build directory. */
 export function printWat(binary, output) {
   try {
-    execFileSync('wasm-tools', ['print', binary, '-o', output], {stdio: 'pipe'})
+    execFileSync('wasm-tools', ['print', '--name-unnamed', binary, '-o', output], {stdio: 'pipe'})
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Standalone --format wat requires wasm-tools on PATH.')
     throw error
@@ -173,8 +178,9 @@ export function printWat(binary, output) {
 
 if (import.meta.main) {
   const [, , compiler, workspace, entry, output, format, mapFlag] = process.argv
+  let layout
   try {
-    const layout = sourceLayout(entry, workspace)
+    layout = sourceLayout(entry, workspace)
     const mapped = mapFlag === '--source-map'
     const result = compileStandalone(compiler, entry, mapped ? 'mapped-build' : output ? 'build' : 'check', {layout})
     const record = mapped && JSON.parse(result)
@@ -194,7 +200,8 @@ if (import.meta.main) {
       console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'))
     }
   } catch (error) {
-    console.error(error.stderr?.toString().trimEnd() || error.message)
+    const message = error.stderr?.toString().trimEnd() || error.message
+    console.error(layout ? sourceDiagnostic(message, layout) : message)
     process.exitCode = 1
   }
 }

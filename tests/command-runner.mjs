@@ -31,6 +31,17 @@ esac
   assert.equal(run('unknown').status, 2)
   assert.equal(run('--list').stdout.includes('process-host'), false)
   assert.equal(run('--native', '--list').stdout.includes('process-host'), true)
+  writeFileSync(join(cwd, 'compiler file.wasm'), '', {flag: 'wx'})
+  writeFileSync(join(dir, 'environment.sh'), 'printf "%s\\n" "$DX_COMPILER"\n', {flag: 'wx'})
+  const selected = ['--compiler', 'compiler file.wasm']
+  assert.equal(run('--compiler', 'missing.wasm', 'paths').status, 2)
+  assert.equal(run(...selected, 'self-host').status, 2)
+  const available = run(...selected, '--list').stdout.trim().split('\n')
+  assert.ok(available.includes('environment'))
+  assert.ok(!available.includes('command-cache'))
+  const direct = run(...selected, '--jobs', '2', 'environment', 'display')
+  assert.equal(direct.status, 0, direct.stderr)
+  assert.equal(direct.stdout, join(cwd, 'compiler file.wasm') + '\nlast\ndX command checks passed\n')
   const parallel = spawnSync('bash', ['-c', 'command -v flock']).status === 0
   for (const jobs of parallel ? ['1', '2'] : ['1']) {
     const result = run('--jobs', jobs, 'paths', 'lines', 'display', 'paths', 'formats')

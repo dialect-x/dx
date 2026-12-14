@@ -391,6 +391,19 @@
 (fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
   (do (try/result (register state symbols item 0)) (variant _ Ok ())))
 
+; Retains the memory exported by a live WASI Preview 1 provider.
+; Even proc_exit requires the caller's memory export in Wasmtime.
+(fn retain-wasi [(state T) (symbols symbol/T) (host symbol/Definition)] (result/T unit/T signature/Error)
+  (array/try-for-each (symbol/declarations symbols host)
+    (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol "export")} {value (Text "memory")}
+          {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol name)}))}))
+          (let item (try/result (symbol/lookup symbols (get host owner) (variant _ Memory) name)
+            :map-error (lambda [_] (signature/problem (get host source) form (text/format "unknown memory " name))))
+            (do (try/result (register state symbols item 0)) (variant _ Ok ()))))
+        (_ (variant _ Ok ()))))))
+
 ; Retains an explicit export even when no live function reads the memory.
 (fn retain-exports [(state T) (symbols symbol/T) (entry source/Unit)] (result/T unit/T signature/Error)
   (array/try-for-each (get (get entry body) declarations)

@@ -922,6 +922,8 @@ Use explicit exports to expose functions from dependencies under stable host nam
 [Linking tests](tests/link.mjs) check imported functions against separately compiled providers.
 Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
+When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands retain that export.
+Wasmtime needs it even when the only call is `cli/exit`.
 Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
@@ -966,7 +968,9 @@ A duplicate binding points to the repeated name even when the initializer also c
 An alias cycle reports the chain from the first repeated declaration back to itself.
 
 Standalone builds support `--format wat` in both single builds and persistent sessions.
-The launcher prints validated Wasm with `wasm-tools print` and keeps the previous output if conversion fails.
+The launcher prints validated Wasm with `wasm-tools print --name-unnamed` and keeps the previous output if conversion fails.
+The generated names make unnamed definitions readable without adding debug names to the binary.
+The launcher maps compiler diagnostic locations back to host paths in both modes.
 
 The standalone compiler supports `dx build FILE --source-map` and `dx run --source-map FILE`.
 [Instruction markers](compiler/line-map.dx) survive closure capture insertion and resolve after function index encoding.
@@ -1029,9 +1033,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Exercise the portable command groups with a standalone compiler.
-Keep the memory export required by WASI Preview 1 when `cli/exit` is the only live host call.
-Compare packaging diagnostics, Wasm round trips and parser reachability with the default launcher.
+Verify native packaging with a rebuilt compiler and no MoonBit on the search path.
+Compare process status, source locations and filesystem grants with the default launcher.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1229,6 +1232,8 @@ A fresh checkout needs one compatible standalone WasmGC seed for its [first buil
 Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
+Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable shell groups with the rebuilt command.
+Use `--list` with the same selection to see which groups run.
 
 Track the compiler build and the default toolchain separately.
 Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.

@@ -16,7 +16,7 @@ DX
   "$dx" build "$kind.dx" --format wat -o "$kind.wat"
   if grep -Fq 'monotonic-clock' "$kind.wat"; then exit 1; fi
   # Match the overflow threshold exactly, excluding the default lower bound.
-  if grep -Fq '(i32.const -214748364)' "$kind.wat"; then
+  if grep -Eq '(^|[ (])i32[.]const -214748364([ )]|$)' "$kind.wat"; then
     case "$kind" in
       flag|*duration*|*decimal*) echo "$kind retained the integer parser" >&2; exit 1 ;;
     esac
@@ -34,10 +34,11 @@ DX
     echo "$kind retained the decimal parser" >&2
     exit 1
   fi
+  # The signed parser accumulates negative digits in the bootstrap and magnitudes in dX.
   if [[ $kind == *duration* ]]; then
-    grep -Fq -- '(i64.const -922337203685477580)' "$kind.wat"
+    grep -Eq '(^|[ (])i64[.]const -?922337203685477580([ )]|$)' "$kind.wat"
     if grep -Fq 'i64.div_s' "$kind.wat"; then exit 1; fi
-  elif grep -Fq -- '(i64.const -922337203685477580)' "$kind.wat"; then
+  elif grep -Eq '(^|[ (])i64[.]const -?922337203685477580([ )]|$)' "$kind.wat"; then
     echo "$kind retained the duration parser" >&2
     exit 1
   fi

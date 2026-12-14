@@ -2011,6 +2011,8 @@
     (match (get (get target form) value)
       ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
         (let/* [
+          (_ (if (and (get plan command) (text/= owner "wasi_snapshot_preview1"))
+            (try/result (memory/retain-wasi (get plan memories) (get plan symbols) target)) ()))
           (lower (lambda [(type signature/Type)] (result/T binary/Value signature/Error)
             (storage/value (get plan types) (signature/underlying type))))
           (params (try/result (array/try-map (get sig parameters) (lambda [param] (lower (get param type))))))
@@ -2497,7 +2499,7 @@
         (if (and (= (array/length (get sig parameters)) 0)
           (= (array/length (get sig variables)) 0)
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
-          () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
+          () (raise (signature/problem (get target source) (get target token) "a command requires (fn main [] unit/T ...) as its entry point"))))
       ()))
     (plain (match mode ((Plain) true) (_ false)))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan plain item)))))

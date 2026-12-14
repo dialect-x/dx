@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process'
 import {statSync} from 'node:fs'
 import {createInterface} from 'node:readline'
-import {compilerArgs, definitionPath, sourceLayout, standard} from './standalone.mjs'
+import {compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
 
 function start(args, key) {
   const child = spawn('wasmtime', args)
@@ -59,6 +59,7 @@ export function standaloneSession(compiler, entry, workspace) {
       if (line === 'build' && reply.ok) {
         reply.sources = reply.sources.map(file => definitionPath(file, layout))
       }
+      if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
       if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
       return reply
     } catch (error) {

@@ -33,7 +33,7 @@ function rebuildCommand(cwd) {
     const bad = spawnSync('wasmtime', [...features, rebuilt, 'build'], {input, encoding: 'utf8'})
     assert.equal(bad.status, 1)
     assert.equal(bad.stdout, '')
-    assert.match(bad.stderr, /expected \(fn main/)
+    assert.match(bad.stderr, /a command requires \(fn main/)
   }
   console.log(`dX rebuilt its standalone WASI command byte for byte (${second.length} bytes)`)
   return rebuilt

@@ -1,7 +1,7 @@
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
@@ -11,21 +11,30 @@ delete process.env.DX_COMPILER
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
-  list: {type: 'boolean'},
+  list: {type: 'boolean'}, compiler: {type: 'string'},
 }})
 const groups = new Map()
-for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'signatures', 'self-host', 'command-runner']) {
-  groups.set(name, [process.execPath, `tests/${name}.mjs`])
+const standalone = values.compiler !== undefined
+if (standalone) {
+  if (!statSync(values.compiler, {throwIfNoEntry: false})?.isFile()) {
+    console.error('--compiler requires a standalone compiler file')
+    process.exit(2)
+  }
+  process.env.DX_COMPILER = resolve(values.compiler)
+} else {
+  for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'signatures', 'self-host', 'command-runner']) {
+    groups.set(name, [process.execPath, `tests/${name}.mjs`])
+  }
+  groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
+  groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
+  for (const name of ['format-errors', 'select', 'test-report']) {
+    groups.set(name, [process.execPath, `tests/${name}.mjs`])
+  }
+  groups.set('completion', ['bash', 'tests/completion.bash'])
+  for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
+  if (values.native) groups.set('process-host', ['bash', 'tests/process-host.sh'])
+  if (values.native) groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
 }
-groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
-groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
-for (const name of ['format-errors', 'select', 'test-report']) {
-  groups.set(name, [process.execPath, `tests/${name}.mjs`])
-}
-groups.set('completion', ['bash', 'tests/completion.bash'])
-for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
-if (values.native) groups.set('process-host', ['bash', 'tests/process-host.sh'])
-if (values.native) groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
 for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'option-reachability', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
   groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
 }
@@ -41,7 +50,7 @@ for (const name of names) {
     process.exit(2)
   }
 }
-const canLock = spawnSync('bash', ['-c', 'command -v flock'], {stdio: 'ignore'}).status === 0
+const canLock = standalone || spawnSync('bash', ['-c', 'command -v flock'], {stdio: 'ignore'}).status === 0
 const jobs = Number(values.jobs ?? (canLock ? Math.min(4, availableParallelism()) : 1))
 if (!Number.isSafeInteger(jobs) || jobs < 1) {
   console.error('--jobs requires a positive integer')
@@ -107,7 +116,7 @@ async function worker() {
 }
 
 try {
-  if (jobs > 1 && names.length > 1) {
+  if (!standalone && jobs > 1 && names.length > 1) {
     // Concurrent Moon invocations print lock notices into stderr that CLI tests compare byte for byte.
     // Serialize builds, leaving the actual compiler (moonrun), Wasm engines and packaged commands concurrent.
     const moon = spawnSync('bash', ['-c', 'command -v moon'], {encoding: 'utf8'})

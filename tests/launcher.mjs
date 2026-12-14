@@ -56,6 +56,7 @@ async function checkSession() {
     assert.deepEqual(await request('type 99 1'), {ok: true, type: null})
     assert.equal((await request('type 0 1')).ok, false)
     writeFileSync(dep, '(fn get [] i32/T true)')
+    assert.ok(invoke(['check', 'main.dx'], {status: 1}).startsWith(dep + ':1:'))
     await compare(false)
     rmSync(dep)
     await compare(false)
@@ -104,6 +105,14 @@ try {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   assert.equal(invoke(['run', 'main.dx']), '42\n')
+  // Wasmtime needs the WASI memory even if no dX instruction accesses it.
+  write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
+  assert.equal(invoke(['run', 'exit-only.dx'], {status: 42}), '')
+  write('no-host.dx', '(import std/cli) (fn main [] unit/T (if false (cli/exit 1) ()))')
+  invoke(['build', 'no-host.dx'])
+  const noHost = new WebAssembly.Module(readFileSync(join(app, 'no-host.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(noHost), [])
+  assert.deepEqual(WebAssembly.Module.exports(noHost), [{name: '_start', kind: 'function'}])
   write('continuation.dx', `(fn/private add [(x i32/T) (y i32/T)] i32/T (+ x y))
 (fn main [] unit/T
   (let job (cont/bind (cont/new (ref/func add)) 40)

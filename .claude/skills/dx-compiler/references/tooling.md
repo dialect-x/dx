@@ -102,6 +102,13 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 
+The test runner clears ambient `DX_COMPILER` so reference checks use the default compiler.
+Use `tests/commands.sh --compiler FILE.wasm --list` to list the shell groups available for a standalone compiler.
+Replace `--list` with `--timings` to run them.
+Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
+Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
+When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
+
 | Change | Focused command |
 | --- | --- |
 | Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
@@ -114,7 +121,8 @@ Group names select the same checks used by the full suite.
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
 
-The default uses up to four available workers and falls back to one when `flock` is unavailable.
+The default uses up to four available workers.
+Reference runs fall back to one when `flock` is unavailable.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
 Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.
