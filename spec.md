@@ -1041,6 +1041,10 @@ The inferred signature survives a local alias and a call through a generic funct
 The standalone compiler also accepts a callback whose only action is `trap` when the other callback can infer a result after learning its input.
 The bootstrap checker can require an explicit result annotation in this last case.
 
+An open type argument does not hide a conflict in a known enum payload.
+For example, when `result/and-then` fixes the error type to `text/T`, the checker points at the boolean in `(variant result/T Err false)` even if the success type remains open.
+After the error value is corrected, the checker can ask for the missing success type.
+
 The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
 Each operand is checked even when short-circuit evaluation skips it.
 
@@ -1088,9 +1092,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Check known callback payload types before diagnosing an unrelated missing type argument.
-For example, when `result/and-then` already fixes the error type to `text/T`, point at the boolean in `(variant result/T Err false)` even if the success type remains open.
-Test both argument orders in a generic helper, repair the payload and verify the inferred type after an edit supplies the success type.
+Reject recursive record and enum declarations that generate an unbounded sequence of WasmGC layouts.
+Check direct cycles, mutual recursion and aliases even when no function instantiates the declaration.
+Accept finite parameter permutations and cycles that replace a parameter with a constant.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

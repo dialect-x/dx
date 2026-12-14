@@ -2731,9 +2731,8 @@
   (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head))
     (variant/lookup cases (get scope source) token name (text/format "for " label))))
 
-; An open result slot must not obscure a conflicting payload in a fixed slot.
-; Restrict this diagnostic to types written in the current result annotation.
-(fn/private payload-conflict [(scope Scope) (state inference/T) (types (array/T signature/Type)) (args (array/T Expr))]
+; A conflict with a written result annotation points at that annotation first.
+(fn/private annotation-conflict [(scope Scope) (state inference/T) (types (array/T signature/Type)) (args (array/T Expr))]
   (option/T signature/Error)
   (let/* [
     (written (match (get scope probe)
@@ -2750,6 +2749,18 @@
             ((Err problem) (variant _ Some problem))
             (_ (variant _ None)))
           (variant _ None)))))))
+
+; An open result slot must not obscure a conflicting payload in a fixed slot.
+(fn/private payload-conflict [(scope Scope) (state inference/T) (name text/T)
+  (types (array/T signature/Type)) (args (array/T Expr))] (option/T signature/Error)
+  (option/or-else (annotation-conflict scope state types args) (lambda []
+    (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
+      (match (inference/hint state (array/get types i))
+        ((Some type)
+          (match (check-argument scope name i type (array/get args i))
+            ((Err problem) (variant _ Some problem))
+            (_ (variant _ None))))
+        (_ (variant _ None))))))))
 
 (fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
@@ -2769,15 +2780,16 @@
       (try/result (arity scope token name count (- (array/length items) start)))))
     (args (try/result (infer-inputs scope state pattern (variant _ None) count
       (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
+    (operation (if (= start 2) "apply" name))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (match (payload-conflict scope state types args)
+      (match (payload-conflict scope state operation types args)
         ((Some problem) problem)
         (_ (let problem (missing-type scope pattern head label variable)
           (match (inference/partial state pattern)
             ((Some partial) (with problem {demand (variant _ Partial form partial)}))
             (_ problem))))))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
-    (_ (try/result (validate scope (if (= start 2) "apply" name) payload args 0)))
+    (_ (try/result (validate scope operation payload args 0)))
     (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))

@@ -1138,7 +1138,39 @@ async function checkIndirectCalls() {
   }
 }
 
+async function checkPartialPayloads() {
+  for (const callbackFirst of [false, true]) {
+    const ordered = (value, callback) => callbackFirst ? callback + ' ' + value : value + ' ' + callback
+    const params = ordered('(v (r/T I E))', '(f (-> I (r/T O E)))')
+    const prefix = ['(import std/result :as r)',
+      `(fn (bind I O E) [${params}] (r/T O E) (r/and-then v f))`,
+      '(fn run [(x (r/T i32/T text/T))] unit/T'].join('\n')
+    const conflict = "argument 1 of 'Err' expects text/T, got bool/T"
+    for (const [body, message] of [
+      ['(variant r/T Err |false)', conflict],
+      ['(variant |r/T Err "oops")', "cannot infer type argument 'Item' for 'r/T'"],
+      ['(variant r/T Ok (> n 0))', null],
+      ['(return (variant r/T Err |false))', conflict],
+      ['(apply (variant/fn r/T Err) |false)', "argument 1 of 'apply' expects text/T, got bool/T"],
+      ['(variant _ Err |false)', conflict],
+      ['(variant _ Ok true)', null],
+    ]) {
+      const line = `  (let changed (bind ${ordered('x', `(lambda [n] ${body})`)}) ()))`
+      writeFileSync(file, prefix + '\n' + line.replace('|', ''))
+      await compare(!message)
+      if (message) {
+        const diagnostic = `${file}:4:${line.indexOf('|') + 1}: ${message}`
+        assert.equal((await request()).diagnostic, diagnostic)
+        if (secondary) assert.equal((await secondary.request()).diagnostic, diagnostic)
+      } else {
+        assert.deepEqual(await request('type 4 8'), {ok: true, type: '(r/T bool/T text/T)'})
+      }
+    }
+  }
+}
+
 async function checkCallbackApplications() {
+  await checkPartialPayloads()
   await checkIndirectCalls()
   {
     const binding = '    ((run (-> _ unit/T)) show)]'
