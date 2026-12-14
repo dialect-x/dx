@@ -33,6 +33,7 @@ Leave the bootstrap as the default compiler when adding a comparison and reuse t
 Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, associated types, derived traits, constructors, bindings and private results.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
 Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
+Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm --diagnostic-diff` to check locations across edits to raised payloads.
 Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.
 The generated callback pairs require identical replies, including diagnostics, and run in the two resident checkers to avoid per-case startup.
 Keep representative failures and repairs in the `--exits --cross` checks to exercise fresh compiler processes too.
@@ -153,6 +154,11 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
+| Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries tree-tools test-report completion format-errors` |
+| Standalone callback and global references | `tests/commands.sh --compiler dx.wasm command-references` |
+
+When adding a command group, check the clean bootstrap copy for every script the group invokes.
+Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.
 
 The default uses up to four available workers.
 Reference runs fall back to one when `flock` is unavailable.

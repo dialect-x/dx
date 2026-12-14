@@ -236,6 +236,48 @@ async function checkBranchPairs() {
 
 async function checkExits() {
   if (secondary) await checkBranchPairs()
+  {
+    const raised = ['(import std/result :as r)', '(import std/option :as o)',
+      '(fn run [] unit/T',
+      '  (let f (lambda [(n i32/T)]',
+      '      (if (= n 0) (raise (variant o/T None))',
+      '        (if (< n 0) (raise (variant o/T Some 9)) (variant r/T Ok n))))',
+      '    ()))'].join('\n')
+    for (const [payload, item] of [['Some 9', 'i32/T'], ['None', null], ['Some true', 'bool/T']]) {
+      writeFileSync(file, raised.replace('Some 9', payload))
+      await compare(item !== null)
+      if (item === null) {
+        assert.equal((await request()).diagnostic, `${file}:5:35: cannot infer type argument 'Item' for 'o/T'`)
+      } else {
+        assert.deepEqual(await request('type 4 8'),
+          {ok: true, type: `(-> i32/T (r/T i32/T (o/T ${item})))`})
+      }
+    }
+    // An omitted owner needs context before it can explain a missing result argument.
+    const item = "cannot infer type argument 'Item' for 'o/T'"
+    const error = "cannot infer type argument 'E' for 'r/T'"
+    for (const [first, second, tail, message] of [
+      ['_ None', '|o/T None', '(variant r/T Ok n)', item],
+      ['_ None', '_ None', '(variant |r/T Ok n)', error],
+      ['(o/T |_) None', 'o/T None', '(return (variant r/T Ok n))', item],
+      ['|o/T None', 'o/T None', '(variant r/T Ok (variant o/T None))', item],
+      // Retrying the body must keep n in scope while the success type is still open.
+      ['o/T None', 'o/T Some 2', '(variant r/T Ok (variant |o/T None))', item],
+      ['o/T None', 'o/T Some 2', '(variant r/T Ok (variant o/T Some n))', null],
+      ['o/T None', 'o/T None', '(variant (r/T i32/T (o/T bool/T)) Ok n)', null],
+    ]) {
+      const source = raised.replace('o/T None', first).replace('o/T Some 9', second).replace('(variant r/T Ok n)', tail)
+      writeFileSync(file, source.replace('|', ''))
+      await compare(!message)
+      if (message) {
+        const lines = source.slice(0, source.indexOf('|')).split('\n')
+        assert.equal((await request()).diagnostic, `${file}:${lines.length}:${lines.at(-1).length + 1}: ${message}`)
+      } else {
+        const result = tail.includes('Some n') ? '(r/T (o/T i32/T) (o/T i32/T))' : '(r/T i32/T (o/T bool/T))'
+        assert.deepEqual(await request('type 4 8'), {ok: true, type: `(-> i32/T ${result})`})
+      }
+    }
+  }
   const prefixChoice = '(fn run [(flag bool/T)] unit/T\n  (let step '
   const known = '(lambda [(n i32/T)] n)'
   for (const [choice, message] of [
@@ -1533,24 +1575,6 @@ ${binding}
       '(variant r/T Ok 42) (raise "stop")'))
     await compare(true)
     assert.deepEqual(await request('type 3 8'), inferredType)
-  }
-  {
-    const raised = ['(import std/result :as r)', '(import std/option :as o)',
-      '(fn run [] unit/T',
-      '  (let f (lambda [(n i32/T)]',
-      '      (if (= n 0) (raise (variant o/T None))',
-      '        (if (< n 0) (raise (variant o/T Some 9)) (variant r/T Ok n))))',
-      '    ()))'].join('\n')
-    for (const [payload, item] of [['Some 9', 'i32/T'], ['None', null], ['Some true', 'bool/T']]) {
-      writeFileSync(file, raised.replace('Some 9', payload))
-      await compare(item !== null)
-      if (item === null) {
-        assert.match((await request()).diagnostic, /cannot infer type argument 'Item' for 'o\/T'/)
-      } else {
-        assert.deepEqual(await request('type 4 8'),
-          {ok: true, type: `(-> i32/T (r/T i32/T (o/T ${item})))`})
-      }
-    }
   }
   {
     const propagate = ['(import std/result :as r)',

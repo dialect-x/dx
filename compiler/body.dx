@@ -1262,6 +1262,15 @@
                   (< (get (get other token) start) (get (get prior token) start))) other)
                 (_ prior))))))))))))
 
+; Preserve the outer result shape when an argument still needs evidence.
+(fn/private pending-input [(state inference/T) (result signature/Type) (form reader/Form)
+  (problem signature/Error)] signature/Error
+  (match (get problem demand)
+    ((Invalid) problem)
+    (_ (match (inference/partial state result)
+      ((Some ctor) (with problem {demand (variant _ Partial form ctor)}))
+      (_ problem)))))
+
 (fn/private infer-inputs [(scope Scope) (state inference/T) (result signature/Type)
   (expected (option/T signature/Type)) (count i32/T)
   (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
@@ -1396,12 +1405,7 @@
         (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
           (variant _ Some (lambda [context speculative] (trait/learn (get scope index) (get scope caller) token signature context application speculative)))
           (variant _ None)) guide true)
-        :map-error (lambda [problem]
-          (match (get problem demand)
-            ((Invalid) problem)
-            (_ (match (inference/partial state result)
-              ((Some ctor) (with problem {demand (variant _ Partial form ctor)}))
-              (_ problem))))))))
+        :map-error (lambda [problem] (pending-input state result form problem)))))
     (_ (match application
       ((Some app) :when (> (array/length (get app holes)) 0)
         (do (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Expr)] (result/T i32/T signature/Error)
@@ -2835,7 +2839,8 @@
     (_ (if (= start 2) (try/result (check-count scope items start "apply" count))
       (try/result (arity scope token name count (- (array/length items) start)))))
     (args (try/result (infer-inputs scope state pattern (variant _ None) count
-      (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
+      (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))
+      :map-error (lambda [problem] (pending-input state pattern form problem))))
     (operation (if (= start 2) "apply" name))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
       (match (payload-conflict scope state operation types args)
@@ -4134,15 +4139,18 @@
     (type (try/result (probe-result scope (get sig parameters) body guide (new Output plan written))))]
     (lambda-type/resolve ctx plan type "private result")))
 
+; Retries need the same lexical inputs without generating parameter projections twice.
+(fn/private probe-scope [(scope Scope) (params (array/T function/Parameter))] Scope
+  (array/fold params scope (lambda [env param]
+    (match (get param projection)
+      ((Some binding) (enter env (get binding parameters)))
+      (_ (bind env (get param token) (get param type)))))))
+
 (fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (output Output)] (result/T signature/Type signature/Error)
   (let/* [
     (probe (new Probe (variant _ Some output) guide (variant _ None) (vector/create) (vector/create) false (variant _ None)))
-    ; Bind the inputs for retries without generating parameter projections twice.
-    (local (array/fold params (with scope {probe (variant _ Some probe)}) (lambda [env param]
-      (match (get param projection)
-        ((Some binding) (enter env (get binding parameters)))
-        (_ (bind env (get param token) (get param type)))))))
+    (local (probe-scope (with scope {probe (variant _ Some probe)}) params))
     (tail (match guide
       ((Some ctor) (generic-argument local body (inference/of-binders (get ctor variables)) (get ctor type)))
       (_ (infer local body))))]
@@ -4166,7 +4174,7 @@
             (_ (raise (missing-output scope body (variant _ Sibling))))))
         (_ tail))
       (let/* [
-        (type (match (finish-probe local probe body tail)
+        (type (match (finish-probe (probe-scope local params) probe body tail)
           ((Ok type) type)
           ((Err (:as {demand (Invalid)} problem)) (raise problem))
           ((Err problem) (match hint ((Some type) type) (_ (raise problem))))))
@@ -4174,6 +4182,20 @@
         (value (try/result (parameter-body (with scope {:output}) params 0 body output guide)))]
         (do (try/result (require-type scope type value "lambda result"))
           (variant _ Ok (if (signature/exits (get value type)) (ascribed value type) (with value {:type}))))))))
+
+; An unresolved raised payload can explain why the result lacks its error type.
+; Keep the result shape so an enclosing call can still supply the missing evidence.
+(fn/private raised-problem [(errors (array/T Branch)) (problem signature/Error)] signature/Error
+  (match (get problem demand)
+    ((Partial _ ctor)
+      (match (propagation/parts (get ctor type))
+        ((Some {failure failure}) :when (!= 0 (array/length
+          (inference/open-slots (inference/of-binders (get ctor variables)) failure)))
+          (match (array/find errors (lambda [part] (match (partial-result part) ((Some _) true) (_ false))))
+            ((Some (Pending _ _ payload)) (with payload {demand (get problem demand)}))
+            (_ problem)))
+        (_ problem)))
+    (_ problem)))
 
 (fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))]
   (result/T signature/Type signature/Error)
@@ -4185,12 +4207,14 @@
       ((Err problem) (variant Branch Pending scope body problem))))
     (_ (vector/push returns tail))
     (parts (array/of-vector returns))
-    (_ (match (try/result (sibling-hint (array/of-vector (get probe errors))))
+    (errors (array/of-vector (get probe errors)))
+    (_ (match (try/result (sibling-hint errors))
       ((Some failure) (try/result (record-failure scope probe body failure)))
       (_ ())))
     ; A return operand contributes to the lambda result even when its body exits.
     (site (match (get probe output) ((None) (variant (option/T reader/Form) Some body)) (_ (variant _ None))))
-    (hint (try/result (sibling-hint parts (get probe failure) :site site)))]
+    (hint (try/result (sibling-hint parts (get probe failure) :site site)
+      :map-error (lambda [problem] (raised-problem errors problem))))]
     (match hint
       ((Some type) (variant _ Ok type))
       (_ (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))

@@ -147,6 +147,9 @@ Keep the complete written result form alongside its inference plan in `body/Prob
 The type token alone may cover only the head of a compound annotation and miss a conflicting payload.
 Run `node tests/check-session.mjs --compiler FILE.wasm --cross --exits --results` after changing this path.
 Compare nested callbacks, private helpers and a pending expression inside a local initializer.
+When a raised payload and the successful result both need context, repair them independently.
+Keep the outer result shape when reporting the inner hole so a later hint can still complete the call.
+Use a parameter in the condition to catch retries that accidentally run outside the lambda’s scope.
 Use the [diagnostic comparison](tooling.md) for the wider callback corpus.
 If neither arm supplies a complete type, check whether a later arm solved the parameter mentioned in an earlier diagnostic.
 Two callbacks returning only `Ok` should still leave the error type open.

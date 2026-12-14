@@ -1123,11 +1123,17 @@ If neither side determines it, the checker points to the hole in that annotation
 When an alias reorders arguments, a conflict points to the argument as written by the caller.
 If the alias itself fixes the conflicting type, the diagnostic points to the alias name at the use site.
 
+An inferred lambda can learn its error type from another `raise` or from a complete result.
+If that type remains open, the checker points to the first unresolved raised constructor with a known owner.
+When no raised constructor supplies an owner, the missing error type stays on the result.
+Retries keep the lambda’s parameter bindings even when a nested variant still needs a type.
+
 ## Next small milestone
 
-Check which unresolved constructor the compiler reports first in a lambda with several exits.
-Start with two branches that raise an empty option and one that returns a successful result.
-Repair each side independently and check that the diagnostic moves to the remaining hole.
+Close the gap between direct calls and calls through local aliases of known functions.
+Start with a named function, a second alias and an annotated generic identity in the same `let/*`.
+Compare the emitted commands with debug names removed and check that both return 42.
+Preserve effects, lexical shadowing and escaping callbacks with the `command-references` tests.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
