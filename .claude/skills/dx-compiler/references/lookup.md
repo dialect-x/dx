@@ -86,6 +86,9 @@ The standalone selector compiles [span.dx](../../../../compiler/span.dx) once an
 The adapter returns written forms in closing order for syntax inspection and patch validation.
 For source queries it retains opaque WasmGC references to a compiled query and an indexed document.
 Only matches cross the host callback in source order, with optional head and name ranges.
+The patch adapter reports matches after validation and copies edited text to shared memory only for writes.
+Size the buffer for the output before copying and reacquire its view after memory growth.
+The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
 Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to compare complete records with the range-only matcher and check cache invalidation.
 When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.

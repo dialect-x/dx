@@ -29,11 +29,8 @@
           ""))
       ((Err error) (reader/format-error (input size label) source error)))))
 
-; Counts UTF-16 code units in a diagnostic.
+; Counts UTF-16 code units for the host buffer.
 (fn length [(message text/T)] i32/T (text/code-unit-length message))
-
-; Copies one diagnostic code unit to the host.
-(fn unit-at [(message text/T) (index i32/T)] i32/T (text/code-unit-at message index))
 
 ; Compiles a source selector for reuse across files.
 (fn query [(size i32/T)] (result/T selector/T text/T)
@@ -81,3 +78,32 @@
         ((Ok doc) (array/for-each (selector/select-forms plan doc) describe))
         (_ (trap))))
     (_ (trap))))
+
+; Reports original matches only after the entire edit passes validation.
+(fn apply-patch [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T)) (size i32/T)]
+  (result/T text/T text/T)
+  (let/* [
+    (plan (try/result q))
+    (doc (try/result d))
+    (patch (try/result (selector/try-replace plan doc (input 0 size))))]
+    (do
+      (array/for-each (get patch matches) describe)
+      (variant _ Ok (get patch source)))))
+
+; Returns the patch diagnostic or an empty string on success.
+(fn patch-error [(value (result/T text/T text/T))] text/T
+  (match value ((Err error) error) (_ "")))
+
+; Returns the validated source for a successful patch.
+(fn patch-source [(value (result/T text/T text/T))] text/T
+  (match value ((Ok source) source) (_ (trap))))
+
+(fn/private copy-rest [(source text/T) (i i32/T)] unit/T
+  (if (= i (text/code-unit-length source)) ()
+    (do
+      (memory/store-i16 scratch (* i 2) (text/code-unit-at source i))
+      (copy-rest source (+ i 1)))))
+
+; Copies text into the host-sized scratch buffer in UTF-16 code units.
+(fn copy-text [(source text/T)] unit/T
+  (copy-rest source 0))

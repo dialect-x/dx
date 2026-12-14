@@ -1,4 +1,5 @@
 (import std/array)
+(import std/gen)
 (import std/selector)
 (import std/text)
 
@@ -66,3 +67,61 @@
     (text/= "test" (selector/required-token (parse "(form test \"escaped name\")")))
     (text/= "long-name" (selector/required-token (parse "(child (form fn long-name) (atom x))")))
     (text/= "fn/private" (selector/required-token (parse "(enclosing (form fn/private) (atom x))")))))
+
+(fn/private rejects [(doc selector/Document) (expr text/T) (replacement text/T) (reason text/T)] bool/T
+  (match (selector/try-replace (parse expr) doc replacement)
+    ((Err message) (text/contains message reason))
+    (_ false)))
+
+(test "replacement keeps original offsets, comments and CRLF across different length edits"
+  (let/* [
+    (doc (read "🙂 x ; x\r\n[x \"x\"]"))
+    (query (parse "(atom x)"))]
+    (match (selector/try-replace query doc " ; skip\n(g \"🙂\" [x]) ; skip")
+      ((Ok {source updated matches (:array {start 3 end 4} {start 11 end 12})})
+        (and
+          (text/= updated "🙂 (g \"🙂\" [x]) ; x\r\n[(g \"🙂\" [x]) \"x\"]")
+          (= 2 (array/length (selector/select query doc)))))
+      (_ false))))
+
+(test "replacement validates exactly one form even when no matches exist"
+  (let doc (read "(a b)")
+    (and
+      (rejects doc "(atom missing)" "" "one replacement")
+      (rejects doc "(atom missing)" "; comment" "one replacement")
+      (rejects doc "(atom missing)" "a b" "one replacement")
+      (rejects doc "(atom missing)" "[" "<replacement>")
+      (match (selector/try-replace (parse "(atom missing)") doc "x")
+        ((Ok {source "(a b)" matches (:array)}) true)
+        (_ false)))))
+
+(test "replacement rejects overlapping ranges and merges at either boundary"
+  (and
+    (rejects (read "(g (g x))") "(form g)" "(h)" "Overlapping matches in sample.dx")
+    (rejects (read "left(g)") "(form g)" "x" "merge")
+    (rejects (read "(g)right") "(form g)" "x" "merge")
+    (rejects (read "(g)(g)") "(form g)" "x" "merge")
+    (rejects (read "(g) (g)tail") "(form g)" "x" "merge")))
+
+(test "adjacent group replacements stay distinct and enclosing hits are deduplicated"
+  (match (selector/try-replace (parse "(enclosing (form g) (atom x))")
+    (read "(g x x)(g x)") "[1]")
+    ((Ok {source "[1][1]" matches (:array _ _)}) true)
+    (_ false)))
+
+(test "renaming a fresh token back restores every code unit" [seed]
+  (let/* [
+    (item (gen/choose (array/literal _ "x" "(f x)" "[x x]" "{:key x}" "xx"
+      "\"x\"" "; x\r\n" "(x ; x\n  🙂)" "\t" "\n")))
+    (input (text/join (gen/sample (gen/array item 40) seed) " "))
+    (doc (read input))]
+    (match (selector/try-replace (parse "(atom x)") doc "longer-name")
+      ((Err _) false)
+      ((Ok patch)
+        (let changed (read (get patch source))
+          (and
+            (= 0 (count changed "(atom x)"))
+            (= (count doc "(atom x)") (count changed "(atom longer-name)"))
+            (match (selector/try-replace (parse "(atom longer-name)") changed "x")
+              ((Ok restored) (text/= input (get restored source)))
+              (_ false))))))))

@@ -323,6 +323,24 @@ export function run(args, session, print = console.log) {
   })
 }
 
+// Table views and the bootstrap matcher supply ranges without a dX document.
+function patchRanges(session, path, source, hits, replacement) {
+  let end = 0, updated = ''
+  const expected = new Set()
+  for (const hit of hits) {
+    if (hit.start < end) throw new Error('Overlapping matches in ' + path)
+    updated += source.slice(end, hit.start)
+    expected.add(updated.length)
+    updated += replacement
+    end = hit.end
+  }
+  updated += source.slice(end)
+  const ranges = rangesOf(session, path, updated)
+  for (const [a, b] of ranges) if (b - a === replacement.length) expected.delete(a)
+  if (expected.size) throw new Error('Replacement would merge with adjacent syntax')
+  return updated
+}
+
 function execute(session, query, paths, {forms, write, cached}, emit) {
   const {parts, table, replacement, file, metadata, enclosing, required, plan} = parse(session, query)
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
@@ -343,8 +361,8 @@ function execute(session, query, paths, {forms, write, cached}, emit) {
     const roots = cached ? cached(label, source, !!plan) : readSource(session, label, source, !!plan)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const nodes = plan ? session.matches(plan, roots, source)
-      : table ? selectRows(roots, source, table) : select(roots, parts, enclosing)
+    const {nodes, updated} = plan ? session.matches(plan, roots, source, replacement, write)
+      : {nodes: table ? selectRows(roots, source, table) : select(roots, parts, enclosing)}
     if (forms) {
       for (const {start, end} of nodes) emit(source.slice(start, end))
       count += nodes.length
@@ -353,21 +371,9 @@ function execute(session, query, paths, {forms, write, cached}, emit) {
     const hits = records(label, source, nodes)
     count += hits.length
     if (replacement !== undefined && hits.length) {
-      let end = 0, updated = ''
-      const expected = new Set()
-      for (const hit of hits) {
-        if (hit.start < end) throw new Error('Overlapping matches in ' + path)
-        updated += source.slice(end, hit.start)
-        expected.add(updated.length)
-        updated += replacement
-        end = hit.end
-        hit.replacement = replacement
-      }
-      updated += source.slice(end)
-      const ranges = rangesOf(session, path, updated)
-      for (const [a, b] of ranges) if (b - a === replacement.length) expected.delete(a)
-      if (expected.size) throw new Error('Replacement would merge with adjacent syntax')
-      if (write && source !== updated) replaceFile(path, source, updated)
+      const edited = plan ? updated : patchRanges(session, path, source, hits, replacement)
+      for (const hit of hits) hit.replacement = replacement
+      if (write && source !== edited) replaceFile(path, source, edited)
     }
     for (const hit of hits) emit(hit, path)
   }

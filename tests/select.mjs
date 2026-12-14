@@ -46,6 +46,31 @@ function compareSpans(...expressions) {
   }
 }
 
+function comparePatch(input, expr, expected) {
+  // Compare the standalone edit with the independent range-only implementation.
+  let previous
+  for (const reader of session.compileSelector ? [session, {form_ranges: session.form_ranges}] : [session]) {
+    writeFileSync(path, input)
+    const apply = flags => {
+      const rows = []
+      run(['--json', ...flags, expr, path], reader, line => rows.push(JSON.parse(line)))
+      return rows
+    }
+    if (expected instanceof RegExp) {
+      assert.throws(() => apply([]), expected)
+      assert.throws(() => apply(['--write']), expected)
+      assert.equal(read(), input)
+      continue
+    }
+    const preview = apply([])
+    if (previous) assert.deepEqual(preview, previous)
+    previous = preview
+    assert.equal(read(), input)
+    assert.deepEqual(apply(['--write']), preview)
+    assert.equal(read(), expected)
+  }
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.']]) {
     assert.equal(command('select', '--stdio', ...args).status, 2)
@@ -75,6 +100,8 @@ async function checkSession() {
     assert.equal((await compare(query)).matches[0].name, 'a')
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
+    assert.equal((await compare('(replace (form) next)')).ok, false)
+    assert.equal((await compare(query)).matches[0].name, 'a')
     assert.equal(read(), '(fn a [] i32/T (read 1))')
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
@@ -110,6 +137,17 @@ try {
     {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
   assert.equal(build.status, 0, build.stderr)
   await checkSession()
+  if (flags.length) {
+    writeFileSync(path, `(import std/selector)
+(import std/result)
+(fn change [(source text/T)] (result/T selector/Patch text/T) :effects []
+  (let/* [
+    (doc (try/result (selector/try-read "sample.dx" source)))
+    (q (try/result (selector/try-parse "(atom x)")))]
+    (selector/try-replace q doc "longer-name")))`, {flag: 'wx'})
+    const bounded = command('check', 'code.dx')
+    assert.equal(bounded.status, 0, bounded.stderr)
+  }
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
   compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
@@ -155,6 +193,14 @@ try {
   assert.equal(command('fmt', 'code.dx').status, 0)
   assert.equal(read(), expanded.join('\r\n'))
   assert.equal(command('fmt', '--check', 'code.dx').status, 0)
+  comparePatch('🙂 (g x x)(g x) ; hi\r\n', '(replace (enclosing (form g) (atom x)) [🙂])',
+    '🙂 [🙂][🙂] ; hi\r\n')
+  comparePatch('(g)(g)', '(replace (form g) atom)', /merge/)
+  comparePatch('(g (g))', '(replace (form g) [1])', /Overlapping/)
+  comparePatch('(g) (g)tail', '(replace (form g) atom)', /merge/)
+  comparePatch('abc', '(replace (atom missing) x)', 'abc')
+  const wide = '🙂'.repeat(17000)
+  comparePatch('x x', '(replace (atom x) "' + wide + '")', '"' + wide + '" "' + wide + '"')
   const src = [
     '; (fn f (g x))',
     '(fn (f T) [(x T)] T',

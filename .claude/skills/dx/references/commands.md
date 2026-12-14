@@ -1839,6 +1839,33 @@ It reparses the result before replacing the file.
 Outside matched ranges, comments, indentation and line endings stay intact.
 Review the preview and follow up with `./dx fmt --check FILE` and `./dx check FILE` for formatting and type checks.
 
+Use `selector/try-replace` for the same structural edits in a dX program.
+It takes a compiled query, a document and text containing one form.
+It discards comments and whitespace surrounding that form and keeps its exact internal spelling.
+The result contains the new `source` and the original `matches` in source order.
+The original document remains reusable.
+Read the edited text into a new document before applying a second edit.
+
+```dx
+(import std/selector)
+(import std/result)
+(import std/text)
+
+(fn/private rename [(source text/T)] (result/T selector/Patch text/T)
+  (let/* [
+    (doc (try/result (selector/try-read "sample.dx" source)))
+    (query (try/result (selector/try-parse "(inside (form fn f) (atom x))")))]
+    (selector/try-replace query doc "value")))
+
+(test "rename written tokens in one function"
+  (match (rename "(fn f [(x i32/T)] i32/T x) ; x")
+    ((Ok {source updated matches (:array _ _)})
+      (text/= updated "(fn f [(value i32/T)] i32/T value) ; x"))
+    (_ false)))
+```
+
+This edit matches token spelling and does not resolve shadowed bindings.
+
 ### Repairing missing closers
 
 `./dx fix FILE` prints the proposed source.

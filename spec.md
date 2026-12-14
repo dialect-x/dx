@@ -1602,12 +1602,13 @@ The [selector library](std/selector.dx) indexes a document once and returns writ
 
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.
-The host handles file filters, table queries, patch validation and filesystem writes.
+[Structural replacement](.claude/skills/dx/references/commands.md#applying-a-patch) uses `selector/try-replace` to reject overlaps and verify each replacement is still a written form after reparsing.
+The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
+The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-Next, expose pure structural replacement in dX.
-Require one written replacement form, reject overlapping matches and reparse the output to detect tokens merging with adjacent syntax.
-Check the resulting text against command previews and writes before sharing the implementation.
-Keep file permissions, concurrent edit checks and atomic replacement in the host.
+Next, extend [host-access checking](.claude/skills/dx/references/language.md#host-access-bounds) to derived equality on concrete records.
+Follow the equality implementations selected for individual fields and reject a field comparison that can call the host.
+Check both direct and generic calls, preserve conservative diagnostics for unresolved cases and verify the bound adds no runtime code.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

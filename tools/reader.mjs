@@ -8,7 +8,8 @@ import {toolModule} from './standalone.mjs'
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path, [
-    'ranges', 'length', 'unit-at', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
+    'ranges', 'length', 'copy-text', 'query', 'query-error', 'required-token', 'document', 'document-error', 'find-matches',
+    'apply-patch', 'patch-error', 'patch-source',
   ])
   let ranges, hits, text
   const api = new WebAssembly.Instance(module, {
@@ -22,14 +23,18 @@ export function standaloneReader(compiler) {
       },
     },
   }).exports
-  function load(source, label = '') {
-    const input = Buffer.from(source + label, 'utf16le')
-    const extra = input.length - api.memory.buffer.byteLength
+  function reserve(bytes) {
+    const extra = bytes - api.memory.buffer.byteLength
     if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
-    new Uint8Array(api.memory.buffer, 0, input.length).set(input)
+    return Buffer.from(api.memory.buffer, 0, bytes)
+  }
+  function load(source, label = '') {
+    reserve((source.length + label.length) * 2).write(source + label, 'utf16le')
   }
   function decode(value) {
-    return Array.from({length: api.length(value)}, (_, i) => String.fromCharCode(api['unit-at'](value, i))).join('')
+    const buffer = reserve(api.length(value) * 2)
+    api['copy-text'](value)
+    return buffer.toString('utf16le')
   }
   function check(message) {
     if (api.length(message)) throw new Error(decode(message))
@@ -54,12 +59,20 @@ export function standaloneReader(compiler) {
       check(api['document-error'](doc))
       return doc
     },
-    matches(plan, doc, source) {
+    matches(plan, doc, source, replacement, write) {
       hits = []
       text = source
       try {
-        api['find-matches'](plan, doc)
-        return hits
+        if (replacement === undefined) {
+          api['find-matches'](plan, doc)
+          return {nodes: hits}
+        }
+        load(replacement)
+        const patch = api['apply-patch'](plan, doc, replacement.length)
+        check(api['patch-error'](patch))
+        // A preview needs only the original hits and the requested replacement.
+        const updated = write && hits.length ? decode(api['patch-source'](patch)) : undefined
+        return {nodes: hits, updated}
       } finally {
         hits = text = undefined
       }

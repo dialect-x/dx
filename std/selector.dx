@@ -131,7 +131,7 @@
 
 ; The reader closes children before parents.
 ; Walking backwards visits a parent before every child and siblings from right to left.
-(struct/opaque Document [(source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))])
+(struct/opaque Document [(label text/T) (source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))])
 
 (fn/private parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
   (if (or (= i (array/length forms)) (< (get (array/get forms i) start) start)) i
@@ -152,7 +152,7 @@
     (parents (array/repeat 0 (array/length forms)))]
     (do
       (index-forms forms parents (- (array/length forms) 1))
-      (variant _ Ok (new Document source forms parents)))))
+      (variant _ Ok (new Document label source forms parents)))))
 
 ; Each pass records whether a node or any strict ancestor matched the previous step.
 (fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
@@ -217,3 +217,68 @@
 ; Returns unique matching spans in source order.
 (fn select [(query T) (doc Document)] (array/T Span)
   (array/map (select-forms query doc) (lambda [form] (new Span (get form start) (get form end)))))
+
+; Pairs the complete edited source with the original occurrences in source order.
+; Match offsets refer to the input document.
+(struct Patch [(source text/T) (matches (array/T reader/Form))])
+
+(fn/private replacement-form [(replacement text/T)] (result/T text/T text/T)
+  (let parsed (try/result (parse "<replacement>" replacement))
+    (match (get parsed roots)
+      ((:array form)
+        (variant _ Ok (text/slice replacement (get form start) (get form end))))
+      (_ (raise "Expected one replacement form")))))
+
+(struct/private Cursor [(before i32/T) (after i32/T)])
+
+; Keep the unchanged intervals and join them with the replacement as separator.
+(fn/private splice [(doc Document) (forms (array/T reader/Form)) (replacement text/T)
+  (starts (vector/T i32/T))] (result/T text/T text/T)
+  (let/* [
+    (source (get doc source))
+    (pieces ((vector/create text/T)))
+    (width (text/code-unit-length replacement))
+    (cursor (try/result (array/try-fold forms (new Cursor 0 0) (lambda [pos form]
+      (let gap (- (get form start) (get pos before))
+        (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label)))
+          (if (> gap (- (- 2147483647 width) (get pos after))) (raise "Replacement result too large")
+            (let start (+ (get pos after) gap)
+              (do
+                (vector/push pieces (text/slice source (get pos before) (get form start)))
+                (vector/push starts start)
+                (variant _ Ok (new Cursor (get form end) (+ start width))))))))))))
+    (end (text/code-unit-length source))]
+    (if (> (- end (get cursor before)) (- 2147483647 (get cursor after)))
+      (raise "Replacement result too large")
+      (do
+        (vector/push pieces (text/slice source (get cursor before) end))
+        (variant _ Ok (text/join (array/of-vector pieces) replacement))))))
+
+; Both lists have increasing end offsets even when a replacement contains nested forms.
+(fn/private intact [(written (array/T reader/Form)) (starts (array/T i32/T)) (width i32/T)
+  (i i32/T) (j i32/T)] bool/T
+  (if (= j (array/length starts)) true
+    (if (= i (array/length written)) false
+      (let/* [
+        (form (array/get written i))
+        (start (array/get starts j))
+        (end (+ start width))]
+        (if (< (get form end) end) (intact written starts width (+ i 1) j)
+          (and (= (get form end) end) (= (get form start) start)
+            (intact written starts width (+ i 1) (+ j 1))))))))
+
+; Replaces every match with one written form and checks the resulting syntax.
+; Ignores trivia around the replacement and preserves all input outside matched ranges.
+; @returns The edited source and original matches or a diagnostic for invalid or overlapping edits.
+(fn try-replace [(query T) (doc Document) (replacement text/T)] (result/T Patch text/T)
+  (let/* [
+    (value (try/result (replacement-form replacement)))
+    (forms (select-forms query doc))]
+    (if (= (array/length forms) 0) (variant _ Ok (new Patch (get doc source) forms))
+      (let/* [
+        (starts ((vector/create i32/T)))
+        (updated (try/result (splice doc forms value starts)))
+        (parsed (try/result (parse (get doc label) updated)))]
+        (if (intact (get parsed written) (array/of-vector starts) (text/code-unit-length value) 0 0)
+          (variant _ Ok (new Patch updated forms))
+          (raise "Replacement would merge with adjacent syntax"))))))
