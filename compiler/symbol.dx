@@ -36,9 +36,9 @@
   (projections (array/T reader/Form)) (cursor (option/T Cursor))
   (results (map/T (pair/T text/T text/T) signature/Type))])
 
-; Attaches a query to a copy of the index for one checking pass.
-(fn watch [(index T) (cursor Cursor)] T
-  (with index {cursor (variant _ Some cursor) results (map/create)}))
+; Shares declarations while isolating inferred results and the cursor for one checking pass.
+(fn for-pass [(index T) (cursor (option/T Cursor))] T
+  (with index {cursor cursor results (map/create)}))
 
 ; Identifies a private helper independently of import aliases and call sites.
 (fn result-key [(item Definition)] (pair/T text/T text/T)

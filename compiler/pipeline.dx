@@ -176,7 +176,7 @@
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
   (let/* [
     (input (get prepared graph))
-    (index (get prepared index))
+    (index (symbol/for-pass (get prepared index) (variant _ None)))
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (explicit-exports input index false)))
     (_ (try/result (test-case/check input index) :map-error signature/format-error))]

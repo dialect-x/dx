@@ -167,6 +167,11 @@ After two rounds, the benchmark reports medians for 15 revisits and 15 immediate
 It also queries 14 previously unseen columns in two identifiers to measure uncached positions in the warm checker.
 It checks every returned type.
 
+Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
+The first request includes reading the adapter and packing the tool and standard library sources.
+Unseen positions reuse the source graph and symbol index but run a new checking pass.
+Repeated requests measure the snapshot reply cache.
+
 The warm checker reuses imported generic body checks when the existing dependency and source checks succeed.
 Entry-file generic bodies still run symbolically so their local types remain visible.
 In a local comparison of two release compiler instances, alternating which ran first, the median of 44 direct `type_at` calls per instance fell from 35.0 ms to 26.2 ms.

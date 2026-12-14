@@ -9,16 +9,18 @@
   (let input (try/result (source/load entry loader standard) :map-error source/format-error)
     (pipeline/prepare input "function" name)))
 
+; Loads an entry and resolves declarations once for a sequence of editor requests.
+(fn open [(entry text/T) (loader source/Loader) (standard bool/T)] (result/T pipeline/Prepared text/T)
+  (prepare entry loader standard ""))
+
 ; Checks the entry and its dependencies without generating Wasm.
-(fn check [(entry text/T) (loader source/Loader) (standard bool/T)] (result/T text/T text/T)
-  (let prepared (try/result (prepare entry loader standard ""))
-    (result/map (pipeline/check prepared) (lambda [_] ""))))
+(fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
+  (result/map (pipeline/check (try/result input)) (lambda [_] "")))
 
 ; Queries an entry token and returns empty text when there is no answer.
-(fn query [(entry text/T) (loader source/Loader) (standard bool/T)
+(fn query [(input (result/T pipeline/Prepared text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
-  (let prepared (try/result (prepare entry loader standard ""))
-    (pipeline/query prepared line column definition)))
+  (pipeline/query (try/result input) line column definition))
 
 ; Reads the diagnostic from a failed check or position query.
 (fn diagnostic [(reply (result/T text/T text/T))] text/T

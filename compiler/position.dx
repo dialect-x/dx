@@ -275,7 +275,7 @@
     (file (get (array/get (get input units) 0) source))
     (at (offset (get file text) 0 line column))
     (cursor (new symbol/Cursor file at definition ""))
-    (index (symbol/watch index cursor))
+    (index (symbol/for-pass index (variant _ Some cursor)))
     (items (get (try/result (program/check input index)) functions))
     (tests (try/result (test-case/check input index)))
     (q (new Query index (get input entry) file at cursor definition ""))]

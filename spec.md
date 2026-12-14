@@ -1161,10 +1161,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Reuse the prepared source graph and symbol index when an editor moves between positions in the same snapshot.
-Measure a sequence of distinct cursor positions separately from repeated requests for one answer.
-Check that a failed query cannot change the next answer or suppress whole-program diagnostics.
-Keep the retained state bounded and compare replies against the standalone checker after edits.
+Allow direct grouping of match alternatives such as `(:or (:or 1 2) 3)` in the self-hosted compiler.
+Flatten adjacent groups in source order while retaining the location of each choice.
+Check name and type agreement across the whole group and report redundant choices at the offending pattern.
+Exercise first-match bindings, a false guard and a scrutinee with a visible effect.
 
 ## Design goals
 
@@ -1421,6 +1421,9 @@ Checks validate all declarations, explicit exports and test bodies through the s
 Position queries use one-based Unicode scalar coordinates and report definitions relative to the source workspace.
 The [editor comparisons](tests/editor.mjs) replay edits against the resident checker and independent in-memory snapshots.
 Each snapshot caches up to 64 immutable replies by operation, entry, standard library setting and position.
+On a miss it reuses one prepared graph and symbol index for the active entry and standard library setting.
+A new checking pass starts with its own inferred results and optional cursor.
+Builds prepare their own graphs.
 An edit requires a fresh snapshot.
 The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
 The clean bootstrap compares command bytes and executes the result with an argument supplied by the runtime.

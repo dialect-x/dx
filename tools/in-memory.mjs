@@ -63,6 +63,8 @@ export function createCompiler(module, standardLibrary) {
     const loader = standard => host.loader(files, standard ? library : empty)
     // The tables never change within this snapshot, but cursor positions are unbounded.
     let answers
+    // Keep only the active graph since each entry may bring its own import tree.
+    let active
     function query(field, path, standard, line, column) {
       if (typeof path !== 'string') throw new TypeError('Expected a string')
       const key = JSON.stringify([field, path, Boolean(standard), line, column])
@@ -71,9 +73,12 @@ export function createCompiler(module, standardLibrary) {
         answers.delete(key)
       } else {
         const enabled = standard ? 1 : 0
+        if (active?.path !== path || active.enabled !== enabled) {
+          active = {path, enabled, input: host.open(pack(path), loader(standard), enabled)}
+        }
         const result = field === 'check'
-          ? host.check(pack(path), loader(standard), enabled)
-          : host.query(pack(path), loader(standard), enabled, line, column, Number(field === 'definition'))
+          ? host.check(active.input)
+          : host.query(active.input, line, column, Number(field === 'definition'))
         answer = Object.freeze(reply(result, field))
         answers ??= new Map()
         if (answers.size === 64) answers.delete(answers.keys().next().value)

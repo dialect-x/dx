@@ -505,6 +505,9 @@ A position with no answer returns `null` in the requested field.
 Failures return `{ok: false, diagnostic}`.
 Use `check` to validate the whole program since a symbol can resolve even with an invalid export.
 Each snapshot keeps its 64 most recently used replies, including diagnostics.
+When you move the cursor within an entry, the compiler reuses the loaded sources and resolved declarations.
+It checks function bodies again for each new position.
+Changing the entry or standard library setting on a cache miss replaces the prepared graph.
 For a single request, pass the sources first as in `compiler.check(files, 'math.dx')`.
 
 ### Bootstrap the standalone compiler

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
+import {isDeepStrictEqual} from 'node:util'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {checkCallbackEdits} from './session-edits.mjs'
 
@@ -22,14 +23,19 @@ const child = spawn(dx, ['check', '--compiler', resolve(command), '--stdio', ent
 const closed = once(child, 'close')
 const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
 let compared = 0
+let previous, project
 async function request(line = 'check') {
   const files = {[entry]: readFileSync(file, 'utf8')}
   if (existsSync(dep)) files['dep.dx'] = readFileSync(dep, 'utf8')
   const [mode, row, col] = line.split(' ')
-  const project = compiler.snapshot(files)
-  const result = mode === 'check' ? project.check(entry)
-    : mode === 'type' ? project.typeAt(entry, Number(row), Number(col))
-      : project.definitionAt(entry, Number(row), Number(col))
+  if (!isDeepStrictEqual(previous, files)) {
+    project = compiler.snapshot(files)
+    previous = files
+  }
+  const query = snapshot => mode === 'check' ? snapshot.check(entry)
+    : mode === 'type' ? snapshot.typeAt(entry, Number(row), Number(col))
+      : snapshot.definitionAt(entry, Number(row), Number(col))
+  const result = query(project)
   child.stdin.write(line + '\n')
   const {value, done} = await lines.next()
   assert.equal(done, false, 'CLI checker stopped before replying')
@@ -38,6 +44,7 @@ async function request(line = 'check') {
     if (expected[key]?.startsWith(root + '/')) expected[key] = expected[key].slice(root.length + 1)
   }
   assert.deepEqual(result, expected, line + ' for ' + files[entry])
+  assert.deepEqual(result, query(compiler.snapshot(files)), line + ' on a new snapshot')
   compared++
   return result
 }
@@ -70,6 +77,16 @@ try {
   writeFileSync(dep, '\n(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
+  writeFileSync(file, '(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn run [] i32/T (value))')
+  await compare(true)
+  for (const column of [22, 29]) {
+    assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'i32/T'})
+  }
+  assert.deepEqual(await request('definition 3 19'), {ok: true, definition: 'app.dx:2:13'})
+  writeFileSync(file, '(fn answer [] i32/T 42) (export "answer" answer)')
+  await compare(false)
+  assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
+  await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
   console.log('Matched ' + compared + ' in-memory and CLI checker replies')
 } finally {

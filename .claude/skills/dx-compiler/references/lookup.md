@@ -114,6 +114,9 @@ Use `project.check(entry)` for whole-program validation even when `project.typeA
 An invalid export can leave the requested symbol resolvable.
 Keep those operations separate in the snapshot cache and replay edits with a fresh snapshot.
 Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
+Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
+When sharing a prepared graph, use `symbol/for-pass` for a fresh inference table and cursor state.
+Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
 
 Use `./dx test compiler/position.test.dx` for the focused checks.
 Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers without MoonBit.
