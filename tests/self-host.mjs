@@ -85,6 +85,15 @@ function checkScripts(command, cwd) {
   const leaf = String(deep.lastIndexOf('x') + 1)
   assert.match(invoke('definition', ['deep.dx', '1', leaf], 0).stdout, /deep\.dx:1:12\n$/)
   assert.equal(invoke('type', ['deep.dx', '1', leaf], 0).stdout, 'i32/T\n')
+  const prefix = '(fn shadow [(x bool/T)] i32/T ' + '(let/* [(y x) ((x _) (do () () '.repeat(1024)
+  const local = '(let x 42 x)'
+  const body = prefix + local + '))] (let z x z))'.repeat(1024) + ')'
+  write('bindings.dx', body + '\n(fn main [] unit/T (if (= (shadow true) 42) () (trap)))')
+  invoke('run', ['bindings.dx'], 0)
+  const use = String(prefix.length + local.lastIndexOf('x') + 1)
+  const binder = prefix.length + local.indexOf('x') + 1
+  assert.equal(invoke('type', ['bindings.dx', '1', use], 0).stdout, 'i32/T\n')
+  assert.equal(invoke('definition', ['bindings.dx', '1', use], 0).stdout, join(script, 'bindings.dx') + ':1:' + binder + '\n')
   const writes = '(fn writes [(cell Cell)] unit/T ' + '(set cell value '.repeat(4000) + '()' + ')'.repeat(4000) + ')'
   const generic = '(fn wrap [(n i32/T)] i32/T ' + '(keep '.repeat(4000) + 'n' + ')'.repeat(4000) + ')'
   const exit = generic.replace('wrap', 'stop').replace('n)', '(as i32/T (return n)))')

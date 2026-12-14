@@ -299,7 +299,10 @@ When removing recursive descent, test mixed operators, both nesting directions a
 A deep expression can compile and still exhaust the stack during an editor query.
 Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deepest operand.
 
-Run the `depth` group for field writes, partial annotations and generic applications.
+Run the `depth` group for nested bindings, field writes, partial annotations and generic applications.
+For nested bindings, vary the position in `let/*` and test both the initializer and the body.
+Check the innermost local with `type` and `definition` even after the program runs successfully.
+A successful `check` alone can miss an overflow during emission or cursor traversal.
 Test a successful chain with observable effects and a chain interrupted by a return.
 Resolve substitutions with `signature/underlying` before comparing a generic parameter with its binder.
 Check definition queries separately for interrupted calls because the typed tree can omit the callee.

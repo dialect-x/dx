@@ -997,6 +997,11 @@ The standalone compiler checks each annotation from the outside in and resolves 
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
 
+Both compilers handle [1,024 nested initializers](tests/depth.mjs) with `let`, `let/*` and `do` on the default Wasm stack.
+The initializer sees the surrounding bindings and a new local becomes visible only after its value is computed.
+The standalone compiler also handles deeply nested binding bodies and later initializers in a binding list.
+The [editor checks](tests/self-host.mjs) query the innermost shadowed local by type and definition.
+
 Both compilers infer a [common native function reference type](tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
 A nullable reference and a non-null reference with the same signature keep the signature and allow null.
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
@@ -1004,10 +1009,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Check and emit deep chains of nested binding initializers on the default Wasm stack.
-Start with a single unannotated binding and cover typed bindings, `let/*` and `do` prefixes.
-Share the 1,024-level [command fixture](tests/command-reachability.mjs) across both compilers.
-Check effect order on descent and return, an early exit and a closure that captures a shadowed variable.
+Omit unreachable host functions from standalone commands when an `if` has a literal condition or a propagation operand is a fresh `Some` or `Ok`.
+Continue checking every branch and preserve effects and traps in the successful payload.
+Compare imports and runtime results with the bootstrap on the same command sources.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

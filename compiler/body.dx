@@ -435,17 +435,20 @@
 
 (struct/private Annotation [(plan signature/Constructor) (label text/T)])
 
+(fn/private binding-annotation [(scope Scope) (annotation reader/Form)] (result/T signature/Constructor signature/Error)
+  (let plan (try/result (signature/open-type (get scope context) annotation))
+    (match (get scope caller)
+      ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}} :when (> (array/length (get plan variables)) 0)
+        (raise (error scope (array/get (get plan variables) 0) "expected a complete type in a global initializer")))
+      (_ (variant _ Ok plan)))))
+
 ; Only the innermost ascription supplies a hint to the initializer.
 (fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (label text/T)
   (stack (list/T Annotation))] (result/T Expr signature/Error)
   (let/* [
-    (plan (try/result (signature/open-type (get scope context) annotation)))
+    (plan (try/result (binding-annotation scope annotation)))
     (pattern (get plan type))
     (slots (get plan variables))
-    (_ (match (get scope caller)
-      ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}} :when (> (array/length slots) 0)
-        (raise (error scope (array/get slots 0) "expected a complete type in a global initializer")))
-      (_ ())))
     (pending (list/prepend (new Annotation plan label) stack))]
     (match (get init value)
       ((Group 40 (:array {value (Symbol "as")} next value))
@@ -733,38 +736,6 @@
         ((Group 40 args) :when (array/any args (lambda [arg] (share-input scope items i binder init arg body)))
           (initializer scope binder init))
         (_ (raise problem))))))
-
-(fn/private bindings [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (i i32/T) (out (vector/T Binding)) (body reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
-  (if (= i (array/length items))
-    (let value (try/result (tail-value scope form body expected guide))
-      (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
-    (let item (array/get items i)
-      (match (get item value)
-        ((Group 40 (:array binder init))
-          (match (local-init scope items i binder init body)
-            ((Err (:as {demand (:or (Sibling) (Partial _ _))} problem))
-              (let result (try/result (delay scope item binder init problem
-                (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
-                (variant _ Ok (new Expr form (get result type) (variant Op Let (array/of-vector out) result)))))
-            ((Err problem) (raise problem))
-            ((Ok entry) (match (get (get entry token) value)
-              ((Symbol _)
-                (let/* [
-                  (value (get entry value))
-                  (inner (bind scope (get entry token) (declared-type value)))]
-                  (if (signature/exits (get value type))
-                    (do (try/result (bindings inner form items (+ i 1) (vector/create) body expected guide))
-                      (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
-                    (do (vector/push out entry)
-                      (bindings inner form items (+ i 1) out body expected guide)))))
-              ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
-                (let result (try/result (destructure scope item entry
-                  (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
-                  (variant _ Ok (new Expr form (get result type) (variant Op Let (array/of-vector out) result)))))
-              (_ (raise (error scope binder "unsupported let/* binding")))))))
-        (_ (raise (error scope item "unsupported let/* binding")))))))
 
 (fn/private local [(scope Scope) (name text/T)] (option/T Local)
   (list/find (get scope locals) (lambda [item] (text/= (get item name) name))))
@@ -3457,26 +3428,157 @@
         (finish-writes scope (strict-operation form (builtin scope form "unit/T")
           (variant Op Set receiver label field value) (array/literal Expr receiver value)) rest)))))
 
+; A single let has no binding list.
+; For let/* the first item is the list marker and the cursor starts at one.
+(struct/private BindingSite [(form reader/Form) (items (array/T reader/Form)) (out (vector/T Binding))
+  (body reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))])
+
+; Initializers inherit the outer scope while bodies see all completed bindings.
+(enum/private PendingValue
+  (Local Scope BindingSite i32/T reader/Form (option/T signature/Constructor))
+  (Body BindingSite)
+  (Sequence Scope reader/Form reader/Form (vector/T Expr)))
+
+(fn/private nested-value [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest)) true)
+    (_ false)))
+
+(fn/private wrap-bindings [(site BindingSite) (value Expr)] Expr
+  (new Expr (get site form) (get value type) (variant Op Let (array/of-vector (get site out)) value)))
+
+; Forward partial type evidence only across result positions.
+(fn/private finish-values [(stack (list/T PendingValue)) (result (result/T Expr signature/Error))]
+  (result/T Expr signature/Error)
+  (match stack
+    ((Empty) result)
+    ((Link (Sequence scope form item steps) rest)
+      (match result
+        ((Err problem) (finish-values rest (variant _ Err (tail-error form item problem))))
+        ((Ok value)
+          (do (vector/push steps value)
+            (let type (if (signature/exits (get value type)) (exit-type scope form) (get value type))
+              (finish-values rest (variant _ Ok (new Expr form type (variant Op Do (array/of-vector steps))))))))))
+    ((Link (Body site) rest)
+      (match result
+        ((Err problem) (finish-values rest (variant _ Err (tail-error (get site form) (get site body) problem))))
+        ((Ok value) (finish-values rest (variant _ Ok (wrap-bindings site value))))))
+    ((Link (Local scope site i token annotation) rest)
+      (let/* [
+        (value (try/result result))
+        (checked (match annotation
+          ((None) value)
+          ((Some plan) (try/result (finish-annotations scope value
+            (list/prepend (new Annotation plan "binding") (list/empty)))))))]
+        (bound-value scope site i (new Binding token checked) rest)))))
+
+(fn/private bindings [(scope Scope) (site BindingSite) (i i32/T) (stack (list/T PendingValue))]
+  (result/T Expr signature/Error)
+  (if (= i (array/length (get site items)))
+    (descend-tail scope (get site body) (get site expected) (get site guide)
+      (list/prepend (variant _ Body site) stack))
+    (let item (array/get (get site items) i)
+      (match (get item value)
+        ((Group 40 (:array binder init)) (binding-value scope site i item binder init stack))
+        (_ (raise (error scope item "unsupported let/* binding")))))))
+
+; Delayed callbacks and patterns introduce their own scope around the remaining bindings.
+(fn/private binding-rest [(scope Scope) (site BindingSite) (i i32/T)] (result/T Expr signature/Error)
+  (if (= i 0)
+    (tail-value scope (get site form) (get site body) (get site expected) (get site guide))
+    (bindings scope (with site {out (vector/create)}) (+ i 1) (list/empty))))
+
+(fn/private bound-value [(scope Scope) (site BindingSite) (i i32/T) (entry Binding) (stack (list/T PendingValue))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (value (get entry value))
+    (inner (bind scope (get entry token) (declared-type value)))]
+    (if (signature/exits (get value type))
+      (do (try/result (binding-rest inner site i))
+        (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value)))))
+      (do (vector/push (get site out) entry)
+        (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))))
+
+(fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
+  (binder reader/Form) (init reader/Form) (stack (list/T PendingValue))] (result/T Expr signature/Error)
+  (do
+    (if (nested-value init)
+      (match (get binder value)
+        ((Symbol _)
+          (return (descend-value scope init (variant _ None) (variant _ None)
+            (list/prepend (variant PendingValue Local scope site i binder (variant _ None)) stack))))
+        ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest)) ())
+        ((Group 40 (:array (:as {value (Symbol _)} token) annotation))
+          (let/* [
+            (plan (try/result (binding-annotation scope annotation)))
+            (type (get plan type))
+            (pending (list/prepend (variant PendingValue Local scope site i token (variant _ Some plan)) stack))]
+            (if (= (array/length (get plan variables)) 0)
+              (return (descend-value scope init (variant _ Some type) (variant _ None) pending))
+              (let context (inference/of-binders (get plan variables))
+                (return (descend-value scope init (inference/hint context type) (inference/partial context type) pending))))))
+        (_ ())) ())
+    (let/* [
+      (entry (if (= i 0) (initializer scope binder init)
+        (local-init scope (get site items) i binder init (get site body))))
+      (_ (match entry
+        ((Ok (:as {token {value (Symbol _)}} binding))
+          (return (bound-value scope site i binding stack)))
+        (_ ())))
+      (rest (lambda [(inner Scope)] (binding-rest inner site i)))
+      (result (match entry
+        ((Err (:as {demand (:or (Sibling) (Partial _ _))} problem))
+          (delay scope item binder init problem rest))
+        ((Err problem) (raise problem))
+        ((Ok (:as {token {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))}} binding))
+          (destructure scope item binding rest))
+        (_ (raise (error scope binder (if (= i 0) "unsupported let binding" "unsupported let/* binding"))))))]
+      (finish-values stack (match result
+        ((Ok value) :when (!= i 0) (variant _ Ok (wrap-bindings site value)))
+        (_ result))))))
+
+(fn/private descend-value [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "let")} binder init body))
+      (let site (new BindingSite form (array/literal reader/Form) (vector/create) body expected guide)
+        (binding-value scope site 0 form binder init stack)))
+    ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
+      (bindings scope (new BindingSite form items (vector/create) body expected guide) 1 stack))
+    ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))
+      (sequence scope form items 1 (vector/create) false expected guide stack))
+    ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
+      (finish-values stack (invoke scope form items name expected guide)))
+    (_ (trap))))
+
+(fn/private descend-tail [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
+  (if (nested-value form) (descend-value scope form expected guide stack)
+    (match (branch scope form expected guide)
+      ((:or (Err problem) (Ok (Pending _ _ problem))) (finish-values stack (variant _ Err problem)))
+      ((Ok (Ready value)) (finish-values stack (variant _ Ok value))))))
+
 ; An unreachable suffix can borrow a hint for holes without constraining a reachable sibling.
 (fn/private sequence [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (i i32/T)
   (steps (vector/T Expr)) (exited bool/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
   (if (= i (array/length items))
-    (let values (array/of-vector steps)
-      (let type (if exited (exit-type scope form)
-        (if (= i 1) (builtin scope form "unit/T") (get (array/get values (- i 2)) type)))
-        (variant _ Ok (new Expr form type (variant Op Do values)))))
+    ; A reachable final step resumes through a Sequence frame.
+    (let type (if exited (exit-type scope form) (builtin scope form "unit/T"))
+      (finish-values stack (variant _ Ok (new Expr form type (variant Op Do (array/of-vector steps))))))
     (let/* [
       (last (= (+ i 1) (array/length items)))
       (item (array/get items i))
-      (step (if (and last exited)
+      (_ (if (and last (! exited))
+        (return (descend-tail scope item expected guide (list/prepend (variant PendingValue Sequence scope form item steps) stack))) ()))
+      (step (if last
         (match (infer scope item)
           ((Ok value) value)
           ((Err (:as {demand (Invalid)} problem)) (raise problem))
           (_ (try/result (infer scope item expected :guide guide))))
-        (if last (try/result (tail-value scope form item expected guide)) (try/result (infer scope item)))))]
+        (try/result (infer scope item))))]
       (do (vector/push steps step)
-        (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide)))))
+        (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide stack)))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))
@@ -3529,25 +3631,8 @@
       (conditional scope form condition yes no expected guide))
     ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "if" "if/likely" "if/unlikely") tag))} token) :rest) items))
       (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
-    ((Group 40 (:array {value (Symbol "let")} binder init body))
-      (match (initializer scope binder init)
-        ((Err (:as {demand (:or (Sibling) (Partial _ _))} problem))
-          (delay scope form binder init problem (lambda [local] (tail-value local form body expected guide))))
-        ((Err problem) (raise problem))
-        ((Ok entry) (match (get (get entry token) value)
-          ((Symbol _)
-            (let/* [
-              (value (get entry value))
-              (result (try/result (tail-value (bind scope (get entry token) (declared-type value)) form body expected guide)))]
-              (variant _ Ok (if (signature/exits (get value type)) value
-                (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result))))))
-          ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
-            (destructure scope form entry (lambda [local] (tail-value local form body expected guide))))
-          (_ (raise (error scope binder "unsupported let binding")))))))
-    ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
-      (bindings scope form items 1 (vector/create) body expected guide))
-    ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))
-      (sequence scope form items 1 (vector/create) false expected guide))
+    ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest))
+      (descend-value scope form expected guide (list/empty)))
     ((Group 40 (:array {value (Symbol "select")} yes no condition))
       (conditional scope form condition yes no expected guide true))
     ((Group 40 (:as (:array (:as {value (Symbol "select")} token) :rest) items))

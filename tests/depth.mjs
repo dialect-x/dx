@@ -2,8 +2,45 @@ import assert from 'node:assert/strict'
 
 /** Checks nested inference, record writes and control transfers on the default stack. */
 export function checkDepth(compile) {
+  checkBindingDepth(compile)
   checkAnnotations(compile)
   checkRecords(compile)
+}
+
+/** Counts initializer effects on descent and appends digits as bindings complete. */
+export function checkBindingDepth(build) {
+  // The callback captures 22 even though the argument shadows x with 20.
+  const depth = 1024
+  let value = '(do (if stop (return 17) ()) (let x 20 x))'
+  for (let i = 0; i < depth; i++) {
+    value = `(do (visit cell) ${value})`
+    const body = i === 0 ? '(do (mark cell 2) x)' :
+      i === depth - 1 ? '(do (mark cell 3) x)' : 'x'
+    value = i % 3 === 0 ? `(let/* [(x ${value})] ${body})` :
+      `(let ${i % 3 === 1 ? '(x i32/T)' : 'x'} ${value} ${body})`
+  }
+  const program = `(module/exports explicit)
+(struct Cell [(mut trace i32/T)])
+(fn visit [(cell Cell)] unit/T
+  (set cell trace (+ (get cell trace) 1)))
+(fn mark [(cell Cell) (digit i32/T)] unit/T
+  (set cell trace (+ (* (get cell trace) 10) digit)))
+(fn (through A B) [(value A) (step (-> A B))] B (step value))
+(fn inner [(cell Cell) (stop bool/T) (x i32/T)] i32/T
+  (let step (lambda [n] (do (mark cell 4) (+ n x)))
+    (through ${value} step)))
+(fn run [(stop bool/T)] i32/T
+  (let/* [
+    (cell (new Cell 0))
+    (result (inner cell stop 22))]
+    (+ (* (get cell trace) 100) result)))
+(export "run" run)
+(fn main [] unit/T ())`
+  const inferred = build(program)
+  assert.deepEqual(inferred, build(program.replace('[n]', '[(n i32/T)]')))
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(inferred))
+  assert.equal(instance.exports.run(0), depth * 100000 + 23442)
+  assert.equal(instance.exports.run(1), depth * 100 + 17)
 }
 
 function checkAnnotations(compile) {

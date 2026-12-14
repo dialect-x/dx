@@ -587,6 +587,14 @@
         (and (text/= (signature/render-type a) "(array/T i32/T)") (text/= (signature/render-type b) "(array/T bool/T)")))
       (_ false))))
 
+(test "a later initializer can shadow a preceding value without changing its scope"
+  (let index (index-of "(fn f [] i32/T (let/* [(x true) ((x _) (do () (let x (if x 42 0) x)))] (let y x y)))")
+    (result/is-ok (body/check index (signature index "f")))))
+
+(test "nested annotations check the innermost binding before its body"
+  (reports "(fn f [] i32/T (let (x i32/T) (do () (let (y bool/T) (do () 42) missing)) x))"
+    "binding expects bool/T, got i32/T"))
+
 (test "a typed discard still checks its initializer"
   (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
     (match (body/check index (signature index "f"))

@@ -645,6 +645,10 @@ Nested lambdas keep access to outer bindings.
 Use `compiler/callback.dx` for lambda syntax and annotation holes.
 In `compiler/body.dx`, follow `applied-input` and `applied-lambda` for immediate calls.
 Check argument expressions in the calling scope before introducing parameter bindings.
+For deep bindings, trace `descend-value` and `finish-values` in `compiler/body.dx`.
+Keep the initializer’s scope on its pending frame and propagate partial type evidence only from result positions.
+Follow `local-steps` in `compiler/emit.dx` for evaluation order and `visit` in `compiler/position.dx` for cursor lookup.
+
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.

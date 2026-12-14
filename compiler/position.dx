@@ -162,9 +162,12 @@
         (do (visit q target) (array/for-each args (lambda [arg] (visit q (get arg value))))))
       ((Lambda params value) (do (parameters q params) (visit q value)))
       ((Let bindings value)
+        ; Follow the selected initializer in tail position even when the name shadows an outer binding.
         (do (array/for-each bindings (lambda [binding]
-          (do (local q (get binding token) (get (get binding value) type)) (visit q (get binding value)))))
-          (visit q value)))
+          (local q (get binding token) (get (get binding value) type))))
+          (match (array/find bindings (lambda [binding] (contains q (get (get binding value) form))))
+            ((Some binding) (visit q (get binding value)))
+            ((None) (visit q value)))))
       ((Match value arms)
         (do (visit q value)
           (array/for-each arms (lambda [arm]
@@ -207,10 +210,14 @@
         (match clause ((Handle arm) (visit q (get arm body))) ((Switch _) ()))))))
       ((Indirect _ _ args) (array/for-each args child))
       ; Follow the operand under the cursor in tail position, including interrupted arithmetic.
-      ((:or (Do (:array left right)) (Primitive _ (:array left right)))
+      ((Do steps)
+        (match (array/find steps (lambda [step] (contains q (get step form))))
+          ((Some step) (visit q step))
+          ((None) ())))
+      ((Primitive _ (:array left right))
         (if (contains q (get left form)) (visit q left) (visit q right)))
       ((Interrupted _ (:array arg)) (visit q arg))
-      ((:or (Do args) (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
+      ((:or (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
         (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args))
         (array/for-each args child))
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)
