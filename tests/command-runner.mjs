@@ -38,6 +38,11 @@ esac
   assert.equal(run(...selected, 'self-host').status, 2)
   const available = run(...selected, '--list').stdout.trim().split('\n')
   assert.ok(available.includes('environment'))
+  assert.ok(available.includes('run-map'))
+  for (const group of ['process-host', 'capabilities']) {
+    assert.ok(!available.includes(group))
+    assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
+  }
   assert.ok(!available.includes('command-cache'))
   const direct = run(...selected, '--jobs', '2', 'environment', 'display')
   assert.equal(direct.status, 0, direct.stderr)

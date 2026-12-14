@@ -4,10 +4,14 @@ import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statS
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {parseArgs} from 'node:util'
 
-const [seed, mode] = process.argv.slice(2)
-if (!seed || (mode !== undefined && mode !== '--candidate') || process.argv.length > 4) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate]')
+const {values: {candidate, native}, positionals} = parseArgs({
+  allowPositionals: true, options: {candidate: {type: 'boolean'}, native: {type: 'boolean'}},
+})
+const [seed] = positionals
+if (!seed || positionals.length !== 1) {
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native]')
 }
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -23,14 +27,17 @@ try {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
-        file.endsWith('.md') || (path === 'tools' && file.endsWith('.mjs')),
+        file.endsWith('.md') || (path === 'tools' && file.endsWith('.mjs')) ||
+        (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
+        (native && path === 'tests' && /\.(mjs|sh)$/.test(file)),
     })
   }
   symlinkSync(process.execPath, join(bin, 'node'))
-  for (const tool of ['bash', 'cp', 'mktemp', 'rm', 'wasmtime']) {
+  function linkTool(tool) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
+  for (const tool of ['bash', 'cp', 'mktemp', 'rm', 'wasmtime']) linkTool(tool)
   const env = {HOME: work, PATH: bin}
   function run(command, ...args) {
     execFileSync(command, args, {cwd, env, stdio: 'inherit'})
@@ -42,8 +49,8 @@ try {
   }
   const first = rebuild(resolve(seed), 'first')
   // An older seed may produce different bytes until the checkout's own emitter runs.
-  const previous = mode === '--candidate' ? resolve(seed) : rebuild(first, 'second')
-  const compiler = mode === '--candidate' ? first : rebuild(previous, 'third')
+  const previous = candidate ? resolve(seed) : rebuild(first, 'second')
+  const compiler = candidate ? first : rebuild(previous, 'third')
   assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
   console.log('Compiler reproduced byte for byte without MoonBit')
   env.DX_COMPILER = compiler
@@ -64,6 +71,15 @@ try {
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
+  if (native) {
+    // Expose the system C toolchain only after the portable clean build passes.
+    linkTool('wasm-tools')
+    env.PATH += ':/usr/bin:/bin'
+    env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
+      join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
+    run('bash', '-c', '! command -v moon && ! command -v moonrun')
+    run('tests/commands.sh', '--compiler', compiler, '--native', '--timings')
+  }
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

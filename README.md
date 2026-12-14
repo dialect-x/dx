@@ -417,6 +417,8 @@ To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run 
 The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
 A column counts Unicode scalar values.
 
+### Native build tools
+
 On Linux x86-64, `./dx build examples/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
 Run `./hello "hello 🙂"` on a compatible Linux system.
 Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
@@ -461,6 +463,8 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.d
 
 To verify a local seed against the checkout without installing MoonBit, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
 It compares successive compiler builds, runs the dX tests and documentation examples and executes a mapped script in a temporary workspace.
+On Linux x86-64, add `--native` to verify packaging, runtime grants and mapped traps with the rebuilt compiler.
+This also requires the [native build tools](#native-build-tools), wasm-tools, Python 3 and the SQLite 3 shared library.
 
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
@@ -523,6 +527,7 @@ Use `gc-recovery` for GC references, records, arrays and function tables, `atomi
 Run `tests/commands.sh --list` to find command checks.
 Pass one or more groups to focus on a change, for example `tests/commands.sh check-session command-cache`.
 Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings.
+Use `tests/commands.sh --compiler FILE.wasm --native --list` to see which groups can run directly against a standalone compiler.
 Use `--jobs 1` to run serially.
 [Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
 

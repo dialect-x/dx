@@ -51,7 +51,7 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 
 For [source maps](../../dx/references/commands.md#source-maps), verify positions against runtime trap offsets.
 For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
-Run `DX_COMPILER="$PWD/dx.wasm" node tests/run-map.mjs --native` to check both hosts with the rebuilt compiler.
+Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
 Compare the opcode at the reported offset with `wasm-tools print --print-offsets` before adjusting a mapping.
 A runtime can blame the enclosing branch for an immediate trap.
 Test the exact byte in the sidecar and use an unconditional trap for the runtime comparison.
@@ -103,8 +103,11 @@ Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 
 The test runner clears ambient `DX_COMPILER` so reference checks use the default compiler.
-Use `tests/commands.sh --compiler FILE.wasm --list` to list the shell groups available for a standalone compiler.
+Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
 Replace `--list` with `--timings` to run them.
+Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
+Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
+Check grants on every invocation even when only one compiler supports the cache shortcut under test.
 Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
 Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
 When inspecting WAT, match complete immediates in both flat and parenthesized instructions.

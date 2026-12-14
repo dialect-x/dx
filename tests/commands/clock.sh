@@ -78,24 +78,24 @@ if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then e
 grep -Fq 'explicit deny' err
 cp "$repo/examples/time.dx" time.dx
 "$dx" build --allow-clock --allow-run /bin/sh time.dx --format native -o timed
-# Reuse both host imports from one verified cache hit.
 # Grants belong to the current invocation, including when the previous build allowed both.
-if jq -n 'empty | stderr' 2>/dev/null && sha256sum time.dx | sha256sum --check --strict --status 2>/dev/null; then
-  (
+(
+  # Only the default compiler can bypass Node on a verified command cache hit.
+  if [[ -z ${DX_COMPILER-} ]] && jq -n 'empty | stderr' 2>/dev/null && sha256sum time.dx | sha256sum --check --strict --status 2>/dev/null; then
     mkdir warm
     printf '%s\n' '#!/bin/sh' 'exit 71' > warm/node
     chmod +x warm/node
     export PATH="$work/warm:$PATH"
-    if "$dx" run time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
-    [[ ! -s out ]]
-    grep -Fq 'requires --allow-clock' err
-    if "$dx" run --allow-clock time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
-    [[ ! -s out ]]
-    grep -Fxq 'requires --allow-run /bin/sh' err
-    "$dx" run --allow-clock --allow-run /bin/sh time.dx -- /bin/sh -c 'echo granted' >out 2>err
-    grep -Fxq granted out
-  )
-fi
+  fi
+  if "$dx" run time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fq 'requires --allow-clock' err
+  if "$dx" run --allow-clock time.dx -- /bin/sh -c 'echo started' >out 2>err; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fxq 'requires --allow-run /bin/sh' err
+  "$dx" run --allow-clock --allow-run /bin/sh time.dx -- /bin/sh -c 'echo granted' >out 2>err
+  grep -Fxq granted out
+)
 if ./timed /bin/echo 2>err; then exit 1; fi
 grep -Fxq 'requires --allow-run /bin/echo' err
 status=0

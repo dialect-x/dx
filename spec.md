@@ -1033,8 +1033,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Verify native packaging with a rebuilt compiler and no MoonBit on the search path.
-Compare process status, source locations and filesystem grants with the default launcher.
+Reuse compiled standalone test suites across invocations while executing every selected test again.
+Verify the compiler and all input bytes before reuse, including imported sources and Markdown examples.
+Recompile when dependency information is incomplete.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1232,8 +1233,10 @@ A fresh checkout needs one compatible standalone WasmGC seed for its [first buil
 Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
-Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable shell groups with the rebuilt command.
+Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Use `--list` with the same selection to see which groups run.
+On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
+Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.
 
 Track the compiler build and the default toolchain separately.
 Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.

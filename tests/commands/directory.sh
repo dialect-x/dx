@@ -36,6 +36,19 @@ if [[ ${1-} == --native ]]; then
   (
     # Two fresh hosts should reuse one module while granting different roots.
     export XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+    # Keep the CLI's compiler cache separate from the embedded engine's guest cache.
+    if [[ -n ${DX_COMPILER-} ]]; then
+      real_wasmtime=$(command -v wasmtime)
+      export real_wasmtime
+      mkdir compiler-bin
+      cat >compiler-bin/wasmtime <<'SH'
+#!/bin/sh
+export XDG_CACHE_HOME="$XDG_CACHE_HOME/compiler"
+exec "$real_wasmtime" "$@"
+SH
+      chmod +x compiler-bin/wasmtime
+      export PATH="$work/compiler-bin:$PATH"
+    fi
     real_tools=$(command -v wasm-tools)
     export real_tools
     "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
