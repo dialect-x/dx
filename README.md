@@ -1,15 +1,47 @@
 # dX
 
-dX is a statically typed language with S-expressions and a single compilation target, WebAssembly GC (WasmGC).
-The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or a compiler.
-We aim for fast feedback after edits, small binaries and explicit control over host access.
+dX is a statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
+It’s designed for people and AI coding agents to write a short script, test it and grow it into a library, a CLI or a compiler.
 
-The [compiler](compiler) and [standard library](std) are written in dX.
-The compiler can rebuild both its standalone WASI command and its in-memory compiler.
-With a [trusted compiler seed](#bootstrap-the-standalone-compiler) you can check, build, run and test local scripts without MoonBit.
-The language is under active development.
-Syntax and APIs can change.
-See the [language reference and roadmap](spec.md) for current behavior and planned work.
+**Code, data and tools share one syntax.**
+Parentheses make the structure explicit, so a reader can find the boundaries of a call without resolving operator precedence.
+That makes it easy to build small domain-specific languages like the selector below.
+The same selector can query [typed tables](#typed-tables-and-reports) without running the program.
+
+Here’s [hello.dx](examples/hello.dx), a complete command that destructures its argument array.
+
+```dx
+(import std/cli)
+
+(fn main [] unit/T
+  (cli/println
+    (match (cli/args)
+      ((:array) "Hello from dX!")
+      ((:array first :rest) first))))
+```
+
+To send the greeting to stderr, preview a change scoped to `main`.
+
+```sh
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
+```
+
+The selector skips comments and strings.
+An agent can review the proposed edit, apply it with `--write` and run `./dx check examples/hello.dx` to catch type errors.
+
+## What works today
+
+- **Static typing** with type inference, generics and traits in the style of Rust and MoonBit.
+  Traits can declare associated types.
+- **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
+- **[Structural tools](#finding-and-editing-code)** for looking up types and definitions, previewing patches and repairing missing delimiters.
+- **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.
+- **[Scripting](#running-scripts)** with argument parsing, generated help and explicit grants for host access.
+- **[Self-hosting](#bootstrap-the-standalone-compiler)** with a [compiler](compiler) and [standard library](std) written in dX.
+
+We aim for fast parsing, short [edit and check cycles](bench/README.md#editor-check-latency) and small binaries.
+Syntax and APIs are still evolving.
+See the [language reference and roadmap](spec.md) for details.
 
 ## Quick start
 
