@@ -1574,11 +1574,17 @@ Each library owns its names and command paths are relative to the requested root
 The [motion example](wit/README.md#motion) wraps a core dX module in the `dx:motion/simulation@0.1.0` world with wasm-tools.
 The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
 
-Extend [named targets](#1-named-targets-and-typed-data) with a local component entry and one versioned world.
-Resolve the WIT directory relative to the declaring manifest within the granted workspace.
-Include the world and path in both dependency reports without reading application source.
-Exercise a named build against the motion example and preserve the last good component on failure.
-Keep ordinary builds independent of WIT tools and defer host imports until the pure export works through the launcher.
+[Named components](.claude/skills/dx/references/commands.md#named-components) support one local WIT package without dependencies.
+The self-hosted compiler resolves a typed target and reports the entry, world and directory through `dx deps`.
+The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
+Checks discard the bytes and builds publish only after validation.
+Direct commands and plain modules remain independent of component tooling.
+
+Next, exercise a single [host import](#2-versioned-interfaces-and-components) with an explicit grant.
+Use a deterministic scalar service and a small embedding host.
+Prove that a missing grant rejects the import before guest execution and an authorized call returns the expected value.
+Keep the pure motion component usable without any grants.
+Measure the added build and launch cost before introducing a general provider registry.
 
 ## Design goals
 
@@ -1834,14 +1840,14 @@ Revisit priorities when a real workload changes the tradeoffs.
 ### Applications, interfaces and runtime selection
 
 The [next small milestone](#next-small-milestone) continues this roadmap.
-The command target syntax is implemented and the component target is a proposal.
+Local commands and components are implemented for the self-hosted compiler.
 Keep the compiler focused on WasmGC and share artifacts across compatible hosts.
 An application should describe what it needs without naming a particular execution engine.
 
 #### 1. Named targets and typed data
 
 Extend the existing [manifest](compiler/manifest.dx) and [lockfile](compiler/lock.dx) in small steps.
-Start with local command and module targets in `dx.lib`.
+Use local command and component targets in `dx.lib`.
 Keep direct file invocation for scripts.
 Group runnable examples under `app/` and keep reusable code in libraries.
 Keep reusable domain libraries in `pkg/` and generic data support in `std/`.
@@ -1857,7 +1863,7 @@ Build typed decoding and canonical writing on [std/sexp](std/sexp.dx).
 Preserve source locations for diagnostics and reject duplicate fields, unknown targets and paths outside the granted workspace.
 Keep target semantics in the compiler.
 Share a single resolved plan across `check`, `build`, `run` and dependency inspection.
-Prove a named command produces the same bytes as its file invocation before adding component targets.
+Keep command builds byte-identical to direct file builds and component builds byte-identical to manual assembly.
 
 #### 2. Versioned interfaces and components
 
@@ -1867,10 +1873,8 @@ Check the package identity, exact version and selected world against the files.
 Resolve local dependencies first and reject conflicts before compilation.
 Include the complete interface graph and adapter versions in build cache keys and session invalidation.
 
-Start with a scalar export from a dX module.
-Embed the world, construct and validate the component and invoke the export through a component host.
-Compare the answer with the core module and reject a mismatched signature.
-Then exercise an imported host function with an explicit grant.
+The [scalar export test](tests/component.mjs) compares the core and component results and checks signature rejection.
+Exercise an imported host function with an explicit grant next.
 Keep GC objects internal and implement canonical ABI handling for strings, lists, results and resource lifetimes incrementally.
 Leave ordinary core modules and command builds independent of component tooling.
 

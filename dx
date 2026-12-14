@@ -242,6 +242,7 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   fi
   shift 2
 done
+component=()
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 && ${#module_flags[@]} == 0 ]] || { usage; exit 2; }
   if [[ -z $standalone ]]; then
@@ -250,8 +251,21 @@ if [[ ${1-} == --target ]]; then
   fi
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
-  entry=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+  plan=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
     --dir .::. "$standalone" target "$2" </dev/null)
+  # The compiler rejects line breaks in all three fields.
+  mapfile -t fields <<< "$plan"
+  entry=${fields[0]}
+  if (( ${#fields[@]} == 3 )); then
+    component=("${fields[1]}" "${fields[2]}")
+    if [[ $mode == run ]]; then
+      echo 'Build a component with dx build --target and invoke it through a component host.' >&2
+      exit 2
+    fi
+  elif (( ${#fields[@]} != 1 )); then
+    echo 'Invalid compiler target response.' >&2
+    exit 1
+  fi
   if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
     echo "dx.lib: expected a regular command entry beside the manifest: $entry" >&2
     exit 1
@@ -267,6 +281,9 @@ if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
 fi
 if [[ $mode == check ]]; then
+  if (( ${#component[@]} )); then
+    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}"
+  fi
   if [[ -n $standalone && $stdio == 1 ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
@@ -291,6 +308,13 @@ case $mode in
       esac
       shift 2
     done
+    if (( ${#component[@]} )); then
+      if [[ $format != wasm || ${#map_flags[@]} != 0 ]]; then
+        echo 'Component targets produce Wasm without a source map.' >&2
+        exit 2
+      fi
+      output=${output:-${entry%.dx}.component.wasm}
+    fi
     case $format in
       wasm|wat) output=${output:-${entry%.dx}.$format} ;;
       native) output=${output:-${entry%.dx}.bin} ;;
@@ -318,6 +342,9 @@ case $mode in
     fi ;;
   *) usage; exit 2 ;;
 esac
+if (( ${#component[@]} )); then
+  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}" "$output"
+fi
 # Start Moon after argument validation, in parallel with temporary directory setup and cache validation.
 # Source maps need the compiler's mapping record.
 if [[ -n $standalone ]]; then

@@ -365,6 +365,33 @@ Every invocation reads the manifest again.
 Use direct file paths for `--stdio` sessions and `--module` builds.
 Test named and direct invocations together with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" deps`.
 
+## Named components
+
+A [component target](../../../../app/motion/dx.lib) combines a sibling source file with a versioned WIT world.
+Run the [motion example](../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
+Select the workspace containing the application and its interface.
+The WIT path is relative to the manifest and may refer to a sibling directory within that workspace.
+
+```lisp
+(library "motion"
+  (target motion (component "motion.dx")
+    (world "dx:motion/simulation@0.1.0" (path "../../wit/motion/0.1.0"))))
+```
+
+Use lowercase identifiers with hyphen-separated words and an exact semantic version.
+Each word starts with a letter and may contain digits.
+Keep the package in regular `.wit` files in one directory.
+Symlinks and a `deps` directory are rejected.
+Commands and components share the same target names within a library.
+
+`dx check --target NAME` validates the component in memory and leaves no output.
+`dx build --target NAME` publishes `ENTRY.component.wasm` beside the source or writes to `-o FILE`.
+Both operations rebuild from current dX and WIT inputs and validate the export signatures before publication.
+A failed build preserves an existing output.
+Use a component host to invoke the result.
+Component targets support one-shot Wasm output without source maps.
+Use `dx build --module ENTRY.dx` to inspect the core module separately.
+
 ## Inspecting library dependencies
 
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](language.md#local-libraries) declared by `DIR/dx.lib`.
@@ -418,14 +445,17 @@ A shared provider appears once.
 Paths are relative to the requested directory.
 Libraries, exposed namespaces, command targets and nicknames are sorted lexically.
 With the self-hosted compiler, each library lists its own declared commands as `(target "outline" (command "main.dx"))`.
-A command path is relative to the requested directory even when the provider declares a separate source root.
+Component entries include the selected world and WIT path.
+Entry and WIT paths are relative to the requested directory even when the provider declares a separate source root.
 Discovery works before the command file exists.
 Use `dx check --target NAME` from the declaring directory to verify the command.
 Strings use dX escaping, so the result can be read as data.
 
 `./dx deps --json calculator` produces an object with `root` and a `libraries` array.
 Each entry has `name`, `manifest`, `source`, an `expose` array and a `dependencies` object keyed by nickname.
-A library declaring commands also has a `targets` array with one `name` and `command` pair per target.
+A library declaring targets also has a `targets` array.
+Command entries contain `name` and `command`.
+Component entries contain `name`, `component`, `world` and `path`.
 For example, list every dependency edge with jq.
 
 ```sh

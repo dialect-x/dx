@@ -2,9 +2,11 @@
 (import reader)
 (import std/array)
 (import std/json)
+(import std/option)
 (import std/pair)
 (import std/path)
 (import std/result)
+(import std/semver)
 (import std/set)
 (import std/text)
 (import std/vector)
@@ -15,8 +17,11 @@
 ; Binds a dependency nickname to an exact Git revision.
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
-; Names a command entry beside its declaring manifest.
-(struct Target [(name text/T) (entry text/T)])
+; Selects a versioned WIT world from a local package directory.
+(struct World [(id text/T) (directory text/T)])
+
+; Names a sibling source file and its optional component interface.
+(struct Target [(name text/T) (entry text/T) (world (option/T World))])
 
 ; Describes a library before following its dependencies.
 (struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))
@@ -86,26 +91,62 @@
         (expose fields items (+ i 1)))
       (_ (raise "expected unique namespace paths in expose")))))
 
-(fn/private command [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
+(fn/private single-line [(s text/T)] bool/T
+  (and (! (text/contains s "\n")) (! (text/contains s "\r"))))
+
+(fn/private word [(s text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length s)) (> i 0)
+    (match (text/code-unit-at s i)
+      ((:range 97 122) (word s (+ i 1)))
+      ((:range 48 57) (and (> i 0) (word s (+ i 1))))
+      (_ false))))
+
+(fn/private identifier [(name text/T)] bool/T
+  (array/all (text/split name "-") (lambda [s] (word s 0))))
+
+(fn/private world-id [(id text/T)] bool/T
+  (match (text/split id "@")
+    ((:array path version)
+      (and (match (semver/try-parse version) ((Ok _) true) (_ false))
+        (match (text/split path "/")
+          ((:array package name)
+            (and (identifier name)
+              (match (text/split package ":")
+                ((:array ns lib) (and (identifier ns) (identifier lib)))
+                (_ false))))
+          (_ false))))
+    (_ false)))
+
+(fn/private target-field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
     (reader/diagnostic "dx.lib" (get fields input) at message))
     (match (get item value)
-      ((Group 40 (:array _ {value (Symbol name) start pos}
-        {value (Group 40 (:array {value (Symbol "command")} {value (Text file) start at}))}))
-        (if (or (! (name-valid name)) (text/starts-with name "-"))
-          (raise (error pos "invalid target name"))
-          (if (! (set/insert (get fields target-names) name))
-            (raise (error pos (text/format "duplicate target '" name "'")))
-            (if (and (module/valid-path file) (! (text/contains file "/")) (text/ends-with file ".dx")
-              (> (text/code-unit-length file) 3) (! (text/contains file "\n")) (! (text/contains file "\r")))
-              (variant _ Ok (vector/push (get fields targets) (new Target name file)))
-              (raise (error at "expected a .dx file beside dx.lib"))))))
-      (_ (raise (error (get item start) "expected (target NAME (command \"FILE.dx\"))"))))))
+      ((Group 40 (:as (:array _ {value (Symbol name) start pos}
+        {value (Group 40 (:array {value (Symbol kind)} {value (Text file) start at}))} :rest) items))
+        (let/* [
+          (_ (if (and (name-valid name) (! (text/starts-with name "-"))) () (raise (error pos "invalid target name"))))
+          (_ (if (set/insert (get fields target-names) name) ()
+            (raise (error pos (text/format "duplicate target '" name "'")))))
+          (_ (if (and (module/valid-path file) (! (text/contains file "/")) (text/ends-with file ".dx")
+            (> (text/code-unit-length file) 3) (single-line file)) ()
+            (raise (error at "expected a .dx file beside dx.lib"))))
+          (world (match items
+            ((:array _ _ _) :when (text/= kind "command") (variant (option/T World) None))
+            ((:array _ _ _ {value (Group 40 (:array {value (Symbol "world")} {value (Text id) start id-at}
+              {value (Group 40 (:array {value (Symbol "path")} {value (Text dir) start dir-at}))}))})
+              :when (text/= kind "component")
+              (if (! (world-id id)) (raise (error id-at "expected namespace:package/world@version"))
+                (if (and (relative dir) (single-line dir))
+                  (variant _ Some (new World id (path/normalize dir)))
+                  (raise (error dir-at "expected a relative WIT directory")))))
+            (_ (raise (error pos "expected a command or a component with one local world")))))]
+          (variant _ Ok (vector/push (get fields targets) (new Target name file world)))))
+      (_ (raise (error (get item start) "expected a named command or component target"))))))
 
 (fn/private field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let invalid "invalid or repeated library field (expected source, expose, depend or allow-git)"
     (match (get item value)
-      ((Group 40 (:array {value (Symbol "target")} :rest)) (command fields item))
+      ((Group 40 (:array {value (Symbol "target")} :rest)) (target-field fields item))
       ((Group 40 (:array {value (Symbol "source")} {value (Text dir)})) :when (text/= (get fields source) "")
         (let clean (text/slice dir 0 (source-end dir (text/code-unit-length dir)))
           (if (or (text/= clean ".") (module/valid-path clean))
@@ -154,11 +195,11 @@
               (array/of-vector (get fields git)) (set/values (get fields allowed)) (array/of-vector (get fields targets))))))))
       (_ (raise "expected (library \"name\" ...)")))))
 
-; Resolves a command target without reading its source.
-(fn target [(input text/T) (name text/T)] (result/T text/T text/T)
+; Resolves a target without reading its source or interface.
+(fn target [(input text/T) (name text/T)] (result/T Target text/T)
   (let data (try/result (read input))
     (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
-      ((Some item) (variant _ Ok (get item entry)))
+      ((Some item) (variant _ Ok item))
       (_ (raise (reader/diagnostic "dx.lib" input 0 (text/format "unknown target '" name "'")))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.

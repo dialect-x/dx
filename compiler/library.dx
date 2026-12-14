@@ -191,9 +191,18 @@
       (let/* [
         (name (json/quote (get item name)))
         (file (join (get lib directory) (get item entry)))
-        (command (json/quote (relative base (parts file) 0)))]
-        (if json (text/format "{\"name\":" name ",\"command\":" command "}")
-          (text/format "\n    (target " name " (command " command "))"))))))]
+        (source (json/quote (relative base (parts file) 0)))]
+        (match (get item world)
+          ((None)
+            (if json (text/format "{\"name\":" name ",\"command\":" source "}")
+              (text/format "\n    (target " name " (command " source "))")))
+          ((Some world)
+            (let/* [
+              (id (json/quote (get world id)))
+              (path (join (get lib directory) (get world directory)))
+              (dir (json/quote (relative base (parts path) 0)))]
+              (if json (text/format "{\"name\":" name ",\"component\":" source ",\"world\":" id ",\"path\":" dir "}")
+                (text/format "\n    (target " name " (component " source ") (world " id " (path " dir ")))")))))))))]
     (if (= (array/length rows) 0) ""
       (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
 

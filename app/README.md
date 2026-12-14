@@ -6,6 +6,7 @@ Build the [text extension](extension.dx) with `./dx build --module app/extension
 ## Motion
 
 The [motion module](motion/motion.dx) models a point bouncing between two walls.
+Its [manifest](motion/dx.lib) declares the component target and WIT directory.
 Follow the [component walkthrough](../wit/README.md#motion) to call it through a versioned WebAssembly interface.
 
 ## Outline

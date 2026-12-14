@@ -15,7 +15,8 @@ Library builds retain all declared imports.
 ## Versioned component interfaces
 
 Follow the [motion example](../../../../wit/README.md#motion) for a pure scalar export.
-Build a core module with the self-hosted compiler and select the exact package version and world when embedding WIT.
+Use a [named component](commands.md#named-components) for the complete build.
+For manual assembly build a core module with the self-hosted compiler and select the exact package version and world when embedding WIT.
 Use `wasm-tools component new` to check the export signature and construct the component.
 Validate it and execute the resulting component through Wasmtime.
 Keep component tooling separate from ordinary module and command builds.

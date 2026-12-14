@@ -250,7 +250,8 @@ See the [command size measurements](bench/README.md#command-size).
 For a library called by a Wasm host, use `./dx build --module FILE.dx`.
 A module needs no `main` and adds no command wrapper.
 See the [embedded text extension](#embed-a-text-extension) and the [module round trip](#building-a-wasm-module).
-To expose a typed interface to a component host, [wrap a dX module with a versioned WIT world](wit/README.md#motion) using wasm-tools.
+To expose a typed interface to a component host, declare a [component target](wit/README.md#motion) with a versioned WIT world.
+From `app/motion`, run `../../dx build --workspace ../.. --target motion` with wasm-tools on the search path.
 
 ```sh
 ./dx fmt --check app/hello.dx

@@ -182,8 +182,12 @@
           (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
             (raise "target expects one name")))
           (data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why))))
-          (entry (try/result (manifest/target data (array/get names 0))))]
-          (return (variant _ Ok (variant _ Lines (array/literal text/T entry))))))
+          (target (try/result (manifest/target data (array/get names 0))))
+          (entry (get target entry))
+          (lines (match (get target world)
+            ((None) (array/literal text/T entry))
+            ((Some world) (array/literal text/T entry (get world id) (get world directory)))))]
+          (return (variant _ Ok (variant _ Lines lines)))))
       ((:or (FetchPlan) (CheckLock))
         (let/* [
           (dir (option/value-or (get request entry) "."))

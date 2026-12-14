@@ -12,6 +12,27 @@ Its intermediate arithmetic uses 64 bits and stays inside the core module.
 The component needs no imports, memory or host grants.
 
 Run this example from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
+The [application manifest](../app/motion/dx.lib) selects the exact world and points to its WIT directory.
+The compiler needs the shared workspace to read both the application and the interface.
+
+```sh
+(
+  set -eu
+  cd app/motion
+  ../../dx deps --workspace ../..
+  ../../dx check --workspace ../.. --target motion
+  ../../dx build --workspace ../.. --target motion
+  wasmtime run --invoke 'position(3, -5, 3, 10)' motion.component.wasm
+)
+```
+
+The point starts at 3 and moves five units to the left each tick.
+It bounces at 0 and 10, visiting positions 2, 7 and 8 at the end of successive ticks.
+The invocation prints `8`.
+
+## Manual assembly
+
+To inspect the intermediate files, build the same component in a temporary directory.
 
 ```sh
 (
@@ -26,10 +47,6 @@ Run this example from the checkout root with the self-hosted compiler, wasm-tool
   wasmtime run --invoke 'position(3, -5, 3, 10)' "$work/simulation.wasm"
 )
 ```
-
-The point starts at 3 and moves five units to the left each tick.
-It bounces at 0 and 10, visiting positions 2, 7 and 8 at the end of successive ticks.
-The invocation prints `8`.
 
 Embedding records the interface in a core module.
 Component construction checks that the module implements the selected world.

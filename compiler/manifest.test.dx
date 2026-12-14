@@ -52,10 +52,31 @@
 
 (test "command targets select sibling files independently of the source root"
   (match (manifest/target "(library \"app\" (source \"src\") (target tool (command \"tool file.dx\")))" "tool")
-    ((Ok "tool file.dx") true)
+    ((Ok {entry "tool file.dx" world (None)}) true)
     (_ false)))
 
 (test "target paths cannot escape the library or introduce additional output lines"
   (array/all (array/literal text/T "../tool.dx" "src/tool.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
     (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
       "expected a .dx file beside dx.lib"))))
+
+(fn/private component [(id text/T) (dir text/T)] text/T
+  (text/format "(library \"demo\" (target step (component \"step.dx\") (world \"" id "\" (path \"" dir "\"))))"))
+
+(test "component world identifiers require words starting with a letter"
+  (match (manifest/target (component "dx:motion/step-2d@1.2.3" "../wit") "step")
+    ((Err why) (text/contains why "namespace:package/world@version"))
+    (_ false)))
+
+(test "component targets normalize package paths and preserve exact versions"
+  (match (manifest/target (component "dx:motion/step@1.2.3-rc.1" "../wit/./motion") "step")
+    ((Ok {entry "step.dx" world (Some {id "dx:motion/step@1.2.3-rc.1" directory "../wit/motion"})}) true)
+    (_ false)))
+
+(test "component declarations reject ambiguous interfaces and invalid paths"
+  (and (array/all (array/literal text/T "step" "dx:motion/step" "dx:motion/step@latest"
+    "dx:motion/step@01.2.3" "dx:/step@1.2.3" "dx:motion//step@1.2.3" "dx:motion/step\\n@1.2.3")
+    (lambda [id] (rejects (component id "wit") "namespace:package/world@version")))
+    (rejects (component "dx:motion/step@1.0.0" "/wit") "relative WIT directory")
+    (rejects "(library \"app\" (target step (component \"step.dx\")))" "one local world")
+    (rejects "(library \"app\" (target step (command \"step.dx\") (world \"dx:a/b@1.0.0\" (path \".\"))))" "one local world")))

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'dx component '))
 const wit = 'wit/motion/0.1.0'
@@ -32,6 +32,69 @@ function walk(start, velocity, ticks, limit) {
   return position
 }
 
+function targets() {
+  const root = join(dir, 'workspace')
+  const app = join(root, 'app')
+  const api = join(root, 'local wit')
+  const manifest = join(app, 'dx.lib')
+  const source = join(app, 'motion.dx')
+  const contract = join(api, 'simulation.wit')
+  const output = join(app, 'motion.component.wasm')
+  const dx = resolve('dx')
+  const flags = ['--workspace', '..', '--target', 'motion']
+  const run = (status, ...args) => {
+    const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8'})
+    assert.equal(result.status, status, result.stdout + result.stderr)
+    assert.equal(status ? result.stdout : result.stderr, '')
+    return status ? result.stderr : result.stdout
+  }
+  mkdirSync(app, {recursive: true})
+  mkdirSync(api)
+  const config = readFileSync('app/motion/dx.lib', 'utf8').replace('../../' + wit, '../local wit')
+  writeFileSync(manifest, config, {flag: 'wx'})
+  const libraries = JSON.parse(run(0, 'deps', '--workspace', '..', '--json')).libraries
+  assert.deepEqual(libraries[0].targets, [{name: 'motion', component: 'motion.dx', world, path: '../local wit'}])
+  assert.ok(run(0, 'deps', '--workspace', '..').includes(
+    '(target "motion" (component "motion.dx") (world "' + world + '" (path "../local wit")))'))
+  const program = readFileSync('app/motion/motion.dx', 'utf8')
+  const definition = readFileSync(join(wit, 'simulation.wit'), 'utf8')
+  writeFileSync(source, program, {flag: 'wx'})
+  writeFileSync(contract, definition, {flag: 'wx'})
+  assert.match(run(1, 'check', '--target', 'motion'), /outside the granted workspace/)
+  run(0, 'check', ...flags)
+  assert.equal(existsSync(output), false)
+  run(0, 'build', ...flags)
+  const good = readFileSync(component)
+  assert.deepEqual(readFileSync(output), good)
+  assert.match(run(2, 'run', ...flags), /component host/)
+  for (const extra of [['--format', 'native'], ['--format', 'wat'], ['--source-map']]) {
+    assert.match(run(2, 'build', ...flags, ...extra), /Component targets/)
+  }
+  for (const path of [manifest, contract]) {
+    const alias = join(app, 'alias.wasm')
+    linkSync(path, alias)
+    assert.match(run(1, 'build', ...flags, '-o', alias), /Invalid output path/)
+    rmSync(alias)
+  }
+  writeFileSync(contract, definition.replace('ticks: s32', 'ticks: s64'))
+  for (const mode of ['check', 'build']) assert.match(run(1, mode, ...flags), /type mismatch.*position/)
+  writeFileSync(contract, definition)
+  writeFileSync(source, '(fn position [] i32/T 0)')
+  assert.match(run(1, 'build', ...flags), /type mismatch.*position/)
+  writeFileSync(source, program)
+  writeFileSync(manifest, config.replace('@0.1.0', '@0.2.0'))
+  assert.match(run(1, 'build', ...flags), /dx:motion@0\.2\.0/)
+  writeFileSync(manifest, config)
+  rmSync(contract)
+  symlinkSync(join(dir, 'outside.wit'), contract)
+  assert.match(run(1, 'build', ...flags), /regular WIT file/)
+  assert.deepEqual(readFileSync(output), good)
+  rmSync(contract)
+  writeFileSync(contract, definition)
+  run(0, 'build', ...flags, '-o', 'repaired.wasm')
+  assert.deepEqual(readFileSync(join(app, 'repaired.wasm')), good)
+}
+
 try {
   execFileSync('./dx', ['build', '--module', 'app/motion/motion.dx', '-o', core])
   const module = new WebAssembly.Module(readFileSync(core))
@@ -50,6 +113,7 @@ try {
   const input = execFileSync('wasm-tools', embed(core))
   execFileSync('wasm-tools', [...encode, '-o', component], {input})
   execFileSync('wasm-tools', ['validate', component])
+  targets()
   const min = -2147483648
   const max = 2147483647
   for (const [expected, ...args] of [
