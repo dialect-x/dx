@@ -591,6 +591,11 @@ This preserves branch metadata for `if/likely` and `if/unlikely`.
 Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses the direct path when supported.
 It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
 
+Use [`./dx build --module FILE.dx`](README.md#building-a-wasm-module) for a plain Wasm module with no generated command wrapper.
+The entry namespace supplies public monomorphic functions or explicit exports.
+The standalone compiler builds these through `module-inputs` and caches them independently of commands.
+Both compilers support Wasm and WAT output for one-shot module builds.
+
 [Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
 A successful reply follows replacement of the Wasm or WAT output.
@@ -1154,10 +1159,9 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Expose the dX compiler’s plain module output through `./dx build --module FILE.dx`.
-Exercise a public function with no `main` through a host call and recover its source with `tools/wasm-to-dx.mjs`.
-Rebuild the recovered module and compare results without MoonBit.
-Keep command builds unchanged and verify that cached modules and commands cannot be confused.
+Make the in-memory compiler a plain module that hosts can build with `./dx build --module compiler/adapter.dx`.
+Declare its Wasm exports in dX and verify the host interface against the existing self-host test.
+Exercise a source edit and a rejected program through that module without MoonBit or a compiler subprocess.
 
 ## Design goals
 

@@ -116,7 +116,21 @@ try {
   }
   for (const args of [['--format', 'native'], ['--source-map'], ['-o', entry]]) {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
+    assert.equal(spawnSync(dx, ['build', '--module', entry, ...args], {cwd}).status, 2)
   }
+  writeFileSync(entry, '(import leaf) (fn answer [] i32/T (leaf/value))')
+  writeFileSync(leaf, '(fn value [] i32/T 42)')
+  const build = ['build', '--module', entry]
+  execFileSync(dx, [...build, '--format', 'wat'], {cwd})
+  execFileSync('wasm-tools', ['parse', wat, '-o', output])
+  const answer = () => new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.answer()
+  assert.equal(answer(), 42)
+  writeFileSync(leaf, '(fn value [] i32/T 43)')
+  execFileSync(dx, [...build, '-o', output], {cwd})
+  assert.equal(answer(), 43)
+  writeFileSync(leaf, '(fn value [] i32/T false)')
+  assert.equal(spawnSync(dx, [...build, '-o', output], {cwd}).status, 1)
+  assert.equal(answer(), 43)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

@@ -197,13 +197,13 @@ export function printWat(binary, output) {
 }
 
 if (import.meta.main) {
-  const [, , compiler, workspace, entry, output, format, mapFlag] = process.argv
+  const [, , compiler, workspace, entry, output, format, option] = process.argv
   let layout
   try {
     layout = sourceLayout(entry, workspace)
-    const mapped = mapFlag === '--source-map'
+    const mapped = option === '--source-map'
     const result = output && !mapped
-      ? commandBytes(compiler, entry, layout)
+      ? cached(compiler, entry, layout, option === '--module' ? 'module' : 'build')
       : compileStandalone(compiler, entry, mapped ? 'mapped-build' : 'check', {layout})
     const record = mapped && JSON.parse(result)
     const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result

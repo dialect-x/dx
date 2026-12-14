@@ -40,6 +40,13 @@ function checkCommandCache() {
   const bytes = readFileSync(join(app, 'main.wasm'))
   assert.deepEqual(bytes, compileStandalone(compiler, main, 'build'))
   assert.deepEqual(WebAssembly.Module.customSections(new WebAssembly.Module(bytes), 'dx.inputs'), [])
+  // Both modes use the same source, compiler and workspace but different exports.
+  const plain = ['build', '--module', 'main.dx', '-o', 'plain.wasm']
+  invoke(plain)
+  const module = readFileSync(join(app, 'plain.wasm'))
+  assert.deepEqual(module, compileStandalone(compiler, main, 'module'))
+  const exports = WebAssembly.Module.exports(new WebAssembly.Module(module))
+  assert.deepEqual(exports.filter(e => e.kind === 'function').map(e => e.name), ['main'])
   const records = readdirSync(cache)
   assert.equal(records.length, 1)
   const record = join(cache, records[0])
@@ -66,6 +73,9 @@ exec "$REAL_ENGINE" "$@"
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   invoke(['build', 'main.dx', '-o', 'warm.wasm'])
   assert.deepEqual(readFileSync(join(app, 'warm.wasm')), bytes)
+  rmSync(join(app, 'plain.wasm'))
+  invoke(plain)
+  assert.deepEqual(readFileSync(join(app, 'plain.wasm')), module)
   miss('--source-map')
   for (const path of [main, dependency, standard, compiler]) {
     const original = readFileSync(path)
@@ -73,6 +83,7 @@ exec "$REAL_ENGINE" "$@"
     changed[changed.length - 1] ^= 1
     writeFileSync(path, changed)
     miss()
+    assert.match(invoke(plain, {status: 1}), /compiler invoked/)
     writeFileSync(path, original)
   }
   const original = readFileSync(dependency)
@@ -196,7 +207,9 @@ try {
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
   write('original.dx', '(fn answer [] i32/T 42)\n')
-  write('answer.wasm', compileStandalone(compiler, join(app, 'original.dx'), 'module'))
+  invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
+  const originalModule = new WebAssembly.Module(readFileSync(join(app, 'answer.wasm')))
+  assert.equal(new WebAssembly.Instance(originalModule).exports.answer(), 42)
   const recovery = join(checkout, 'tools/wasm-to-dx.mjs')
   const recovered = execFileSync(process.execPath, [recovery, '--compiler', compiler, 'answer.wasm', 'answer'],
     {cwd: app, env: {...env, DX_COMPILER: join(app, 'dx.wasm')}, encoding: 'utf8'})
@@ -204,7 +217,8 @@ try {
   assert.equal(execFileSync(process.execPath, [recovery, 'answer.wasm', 'answer'],
     {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'}), recovered)
   write('recovered.dx', recovered)
-  const rebuilt = compileStandalone(compiler, join(app, 'recovered.dx'), 'module')
+  invoke(['build', '--compiler', compiler, '--module', 'recovered.dx'])
+  const rebuilt = readFileSync(join(app, 'recovered.wasm'))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.answer(), 42)
   const invalid = spawnSync(process.execPath, [recovery, 'answer.wasm'],
     {cwd: app, env: {...env, DX_COMPILER: 'dx.wasm'}, encoding: 'utf8'})

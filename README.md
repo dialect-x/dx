@@ -174,6 +174,10 @@ Public dX helpers stay available to other dX modules.
 Use `export` or `export/values` to expose additional Wasm entry points.
 See the [command size measurements](bench/README.md#command-size).
 
+For a library called by a Wasm host, use `./dx build --module FILE.dx`.
+A module needs no `main` and adds no command wrapper.
+See the [module round trip](#building-a-wasm-module).
+
 ```sh
 ./dx fmt --check examples/hello.dx
 ./dx check examples/hello.dx
@@ -196,7 +200,7 @@ Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
 The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
-With jq and GNU sha256sum available, the default `./dx run` and `./dx build` can verify an unchanged command without starting Node.
+With jq and GNU sha256sum available, the MoonBit paths for `./dx run` and `./dx build` can verify an unchanged command without starting Node.
 Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools.
 
 The standalone launcher reuses compiled Wasm across runs and builds without source maps.
@@ -599,7 +603,11 @@ The runtime suite uses wasm-tools to assemble native table initializers and moon
 The CLI reads files with `moonbitlang/x/fs`.
 The project was tested with MoonBit CLI 0.1.20261207.
 
-Compile a module, run its exported function with Node and recover the export as compilable dX source.
+## Building a Wasm module
+
+Build a function for a Wasm host, call it from Node and recover its source.
+The original and rebuilt functions each return `42`.
+With the standalone compiler this example needs neither MoonBit nor wasm-tools.
 The subshell removes its temporary files on exit.
 Recovery and checking use the same compiler selection as the launcher.
 
@@ -608,11 +616,13 @@ Recovery and checking use the same compiler selection as the launcher.
   set -e
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
-  moon run src/cmd/dx -- '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.wat"
-  wasm-tools parse "$scratch/answer.wat" -o "$scratch/answer.wasm"
-  node -e "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1])).then(({instance}) => console.log(instance.exports.answer()))" "$scratch/answer.wasm"
+  echo '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.dx"
+  ./dx build --module "$scratch/answer.dx"
   node tools/wasm-to-dx.mjs "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
-  ./dx check "$scratch/recovered.dx"
+  ./dx build --module "$scratch/recovered.dx"
+  for file in "$scratch/answer.wasm" "$scratch/recovered.wasm"; do
+    node -e "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1])).then(({instance}) => console.log(instance.exports.answer()))" "$file"
+  done
 )
 ```
 

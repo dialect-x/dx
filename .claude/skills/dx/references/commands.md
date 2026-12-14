@@ -24,7 +24,16 @@ It maps instructions directly from the binary and requires no WAT assembler for 
 
 For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
 The expression must produce `i32/T`.
-For `./dx run` or `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
+For `./dx run` or ordinary `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
+
+Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../README.md#building-a-wasm-module).
+Place `--module` after any compiler and workspace selection and before the source path.
+Public monomorphic functions become exports unless you supply explicit exports.
+An entry expression exports a function named `main`.
+The compiler adds no `_start` wrapper.
+Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
+Native builds, source maps and `--stdio` sessions require command mode.
+The standalone launcher keeps plain modules in `_build/dx-modules-v1/` separately from commands.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
