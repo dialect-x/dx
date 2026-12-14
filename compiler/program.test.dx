@@ -822,3 +822,58 @@
       "(fn run [] i32/T :effects [] (id (read)))") "")
     ((Err {message "cannot verify :effects []: run -> read -> host.fetch"}) true)
     (_ false)))
+
+(test "host effects follow callback parameters through generic helpers and aliases"
+  (let helpers (text/format
+    "(fn (invoke A) [(f (-> A A)) (x A)] A (let alias f (apply alias x))) "
+    "(fn (forward A) [(g (-> A A)) (x A)] A (invoke g x)) "
+    "(fn inc [(x i32/T)] i32/T (+ x 1)) "
+    "(import/fn read \"env\" \"read\" [i32/T] i32/T) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn edit [] i32/T :effects [] (forward inc 1))") ""))
+      (match (check (text/format helpers
+        "(fn edit [] i32/T :effects [] (do (forward inc 1) (forward read 1)))") "")
+        ((Err {message "cannot verify :effects []: edit -> forward -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn edit [(f (-> i32/T i32/T))] i32/T :effects [] (forward f 1))") "")
+        ((Err {message "cannot verify :effects []: edit -> forward -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects cache each callback slot independently across bounded roots"
+  (let helpers (text/format
+    "(fn first [(a (-> i32/T)) (b (-> i32/T))] i32/T (a)) "
+    "(fn local [] i32/T 42) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn safe [] i32/T :effects [] (first :b read :a local)) ")
+    (and
+      (result/is-ok (check helpers ""))
+      (match (check (text/format helpers "(fn unsafe [] i32/T :effects [] (first read local))") "")
+        ((Err {message "cannot verify :effects []: unsafe -> first -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers "(fn unknown [(f (-> i32/T))] i32/T :effects [] (first f local))") "")
+        ((Err {message "cannot verify :effects []: unknown -> first -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects revisit a recursive helper after callback substitution"
+  (let helpers (text/format
+    "(fn rotate [(a (-> i32/T)) (b (-> i32/T)) (n i32/T)] i32/T "
+    "(if (= n 0) (a) (rotate b a (- n 1)))) "
+    "(fn local [] i32/T 42) (import/fn read \"env\" \"read\" [] i32/T) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn safe [] i32/T :effects [] (rotate local (lambda [] i32/T 0) 1))") ""))
+      (match (check (text/format helpers "(fn unsafe [] i32/T :effects [] (rotate local read 1))") "")
+        ((Err {message "cannot verify :effects []: unsafe -> rotate -> rotate -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects check captured parameters where a lambda is defined"
+  (let helpers (text/format
+    "(fn invoke [(f (-> i32/T))] i32/T (f)) "
+    "(fn wrap [(g (-> i32/T))] i32/T (invoke (lambda [] i32/T (g)))) "
+    "(fn local [] i32/T 42) (import/fn read \"env\" \"read\" [] i32/T) ")
+    (and
+      (result/is-ok (check (text/format helpers "(fn safe [] i32/T :effects [] (wrap local))") ""))
+      (match (check (text/format helpers "(fn unsafe [] i32/T :effects [] (do (wrap local) (wrap read)))") "")
+        ((Err {message "cannot verify :effects []: unsafe -> wrap -> read -> env.read"}) true)
+        (_ false)))))

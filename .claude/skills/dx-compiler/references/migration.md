@@ -36,7 +36,12 @@ For [host-access bounds](../../dx/references/language.md#host-access-bounds), in
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
 All roots with the empty bound share a visited set in one pass.
 A failure ends the pass before another root can use a partially checked result.
-If bounds or callback environments differ, include them in the key before sharing results.
+Reuse a visit only for the same function and known callback bindings.
+Match arguments by resolved slot because source order changes with labels.
+Seed the callee’s parameter tokens before following its local aliases.
+Check lambda bodies in their defining environment so captured callback parameters keep their targets.
+A function checked with a known callback must still be revisited with an unknown one.
+Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.
 Run `node bench/effect.mjs` to compare a cycle with one or all functions annotated and verify invalidation after edits.
 When adding an operation that can call a function implicitly, inspect the target in `effect/observe` as well as visiting its operands.
 Test an unresolved target and an imported target reached through a helper.

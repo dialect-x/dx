@@ -171,9 +171,28 @@ Moving a file read into a helper called by `edit` fails both `dx check` and `dx 
 The diagnostic points to `:effects` and shows a path such as `edit -> helper -> cli/read-file-text -> cli/read-file-text-at -> cli/open-file -> cli/path-open -> wasi_snapshot_preview1.path_open`.
 
 The checker follows resolved calls across namespaces, immutable aliases and recursive groups.
-It checks branches and nested lambda bodies before dead code elimination, even when they might never execute.
+When a helper calls a callback parameter, passing a known function lets the checker follow that function through the helper.
+For example, this transformation can call `array/map` because the checker can inspect `clean`.
+
+```dx
+(import std/array)
+(import std/text)
+
+(fn clean [(s text/T)] text/T
+  (text/replace s "a" "b"))
+
+(fn edit [(items (array/T text/T))] (array/T text/T) :effects []
+  (array/map items clean))
+```
+
+Passing a file-reading callback to the same helper fails the check.
+Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
+A helper can accept a function without invoking it.
+An annotation on the helper itself must hold for any caller, so invoking an unrestricted callback parameter there still fails.
+
+The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
 It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, trait dispatch and continuation transfers.
-A callback parameter currently has no way to promise host independence.
+A callback selected at runtime or retrieved from a data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.
 It neither restricts startup or other exports nor grants a capability at runtime.

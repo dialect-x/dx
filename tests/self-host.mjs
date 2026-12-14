@@ -104,6 +104,29 @@ function checkScripts(command, cwd) {
     const failed = invoke(mode, ['host.dx'], 1)
     assert.match(failed.stderr, /host\.dx:4:20: cannot verify :effects \[\]: edit -> helper -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
   }
+  const mapped = `(import std/array)
+(import std/text)
+(import std/cli)
+(fn clean [(s text/T)] text/T (text/replace s "a" "b"))
+(fn edit [(items (array/T text/T))] (array/T text/T) :effects []
+  (array/map items clean))
+(fn main [] unit/T (cli/print (array/get (edit (array/literal _ "abc")) 0)))`
+  write('mapped.dx', mapped)
+  write('plain-map.dx', mapped.replace(' :effects []', ''))
+  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbc')
+  for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
+  assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
+  write('forward.dx', `(import std/cli)
+(fn invoke [(f (-> text/T text/T)) (s text/T)] text/T (f s))
+(fn forward [(g (-> text/T text/T)) (s text/T)] text/T (invoke g s))
+(fn read [(path text/T)] text/T
+  (match (cli/read-file-text path) ((Ok s) s) (_ "")))
+(fn edit [] text/T :effects [] (forward read "input"))
+(fn main [] unit/T ())`)
+  for (const mode of ['check', 'build']) {
+    const failed = invoke(mode, ['forward.dx'], 1)
+    assert.match(failed.stderr, /forward\.dx:6:20: cannot verify :effects \[\]: edit -> forward -> invoke -> read -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
+  }
   for (const choice of ['if', 'choose']) {
     write(`factory-${choice}.dx`, `(enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))

@@ -11,20 +11,53 @@
 (import std/option)
 (import std/pair)
 (import std/result)
-(import std/set)
 (import std/text)
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
 (type/alias/private Path (list/T symbol/Definition))
-(struct/private Work [(item symbol/Definition) (path Path)])
-(struct/private Search [(queue (vector/T Work)) (seen (set/T Key))
+(type/alias/private Callbacks (list/T body/Argument))
+(type/alias/private Visits (map/T Key (list/T Callbacks)))
+(struct/private Work [(item symbol/Definition) (path Path) (callbacks Callbacks)])
+(struct/private Search [(queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
 
-(fn/private enqueue [(search Search) (item symbol/Definition) (path Path)] unit/T
-  (if (set/insert (get search seen) (symbol/result-key item))
-    (vector/push (get search queue) (new Work item (list/prepend item path))) ()))
+; Retain only statically known targets, leaving unknown parameters unbound.
+(fn/private callbacks [(live demand/T) (args (array/T body/Argument))] Callbacks
+  (array/fold args ((list/empty body/Argument)) (lambda [out arg]
+    (let target (demand/callee live (get arg value))
+      (match (get target op)
+        ((:or (Function _ _) (Native _ _) (Lambda _ _))
+          (list/prepend (with arg {value target}) out))
+        (_ out))))))
+
+; Lambda bodies are inspected in their defining environment, including captured callbacks.
+(fn/private same-target [(a body/Expr) (b body/Expr)] bool/T
+  (match (get a op)
+    ((:or (Function item _) (Native item _))
+      (match (get b op)
+        ((:or (Function other _) (Native other _)) (ref/same item other))
+        (_ false)))
+    ((Lambda _ _) (match (get b op) ((Lambda _ _) true) (_ false)))
+    (_ false)))
+
+; Named arguments can arrive in different orders at different calls.
+(fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
+  (and (= (list/length a) (list/length b))
+    (list/all a (lambda [x]
+      (list/any b (lambda [y]
+        (and (= (get x slot) (get y slot)) (same-target (get x value) (get y value)))))))))
+
+(fn/private enqueue [(search Search) (item symbol/Definition) (path Path) (args Callbacks)] unit/T
+  (let/* [
+    (key (symbol/result-key item))
+    (seen (get search seen))
+    (prior (option/value-or (map/get seen key) (list/empty)))]
+    (if (list/any prior (lambda [known] (same-callbacks known args))) ()
+      (do
+        (map/put seen key (list/prepend args prior))
+        (vector/push (get search queue) (new Work item (list/prepend item path) args))))))
 
 ; Prefer a concrete host import over an uncertain callback on another branch.
 (fn/private unknown [(search Search) (work Work) (why text/T)] unit/T
@@ -32,21 +65,22 @@
     ((Some _) ())
     ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))
 
-(fn/private call [(search Search) (work Work) (live demand/T) (target body/Expr)] unit/T
+(fn/private call [(search Search) (work Work) (live demand/T) (target body/Expr) (args (array/T body/Argument))] unit/T
   (match (get (demand/callee live target) op)
-    ((:or (Function item _) (Native item _)) (enqueue search item (get work path)))
+    ((:or (Function item _) (Native item _)) (enqueue search item (get work path) (callbacks live args)))
     ((Lambda _ _) ())
     (_ (unknown search work "indirect call"))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol (:or "import/memory" "import/global" "import/table" "import/tag"))} :rest))
-      (vector/push (get search queue) (new Work item (list/prepend item (get work path)))))
+      (vector/push (get search queue) (new Work item (list/prepend item (get work path)) (list/empty))))
     (_ ())))
 
 (fn/private observe [(search Search) (work Work) (live demand/T) (expr body/Expr)] unit/T
   (match (get expr op)
-    ((:or (Call target _) (TryResult _ _ (Some target))) (call search work live target))
+    ((Call target args) (call search work live target args))
+    ((TryResult _ _ (Some target)) (call search work live target (array/literal body/Argument)))
     ((Method _ name _ _ _ _) (unknown search work (text/format "trait method " name)))
     ((Try _ handlers)
       (array/for-each handlers (lambda [handler]
@@ -73,7 +107,7 @@
 ; Standard library bodies are normally checked on demand.
 ; A failed search stops the pass, so earlier searches have proved every node they visited.
 ; Share the visited set across roots with the same empty bound.
-(fn/private verify [(index symbol/T) (cache Bodies) (seen (set/T Key)) (root symbol/Definition) (site reader/Form)
+(fn/private verify [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition) (site reader/Form)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -82,7 +116,7 @@
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
       (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))
-    (_ (enqueue search root (list/empty)))]
+    (_ (enqueue search root (list/empty) (list/empty)))]
     (do
       (try/result (iter/try-for-each pending (lambda [work] (result/T unit/T signature/Error)
         (let item (get work item)
@@ -95,11 +129,14 @@
                 (key (symbol/result-key item))
                 (checked (match (map/get cache key)
                   ((Some known) known)
-                  ((None) (try/result (apply resolve index item)))))]
+                  ((None)
+                    (let fresh (try/result (apply resolve index item))
+                      (do (map/put cache key fresh) fresh)))))]
                 (match (get checked body)
                   ((None) (raise (problem index root site work "host import")))
                   ((Some expr)
-                    (variant _ Ok (demand/inspect expr (lambda [live node] (observe search work live node)))))))))))))
+                    (variant _ Ok (demand/inspect expr (get checked signature) (get work callbacks)
+                      (lambda [live node] (observe search work live node)))))))))))))
       (match (get search unknown)
         ((Some work) (raise (problem index root site work (get search reason))))
         ((None) (variant _ Ok ()))))))
@@ -113,13 +150,13 @@
     (if (! bounded) (variant _ Ok ())
       (let/* [
         (cache ((map/create Key body/Function)))
-        (seen ((set/create Key)))]
+        (seen ((map/create Key (list/T Callbacks))))]
         (do
           (array/for-each items (lambda [item]
             (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
           (array/try-for-each items (lambda [item]
             (let root (get (get item signature) definition)
               (match (function/effect-site root)
-                ((Some site) :when (! (set/contains seen (symbol/result-key root)))
+                ((Some site)
                   (verify index cache seen root site resolve))
                 (_ (variant _ Ok ())))))))))))

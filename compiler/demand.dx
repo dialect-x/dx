@@ -1,4 +1,5 @@
 (import body)
+(import function)
 (import reader)
 (import std/array)
 (import std/list)
@@ -145,8 +146,15 @@
         (inspect-steps live (children live expr true (lambda [_] false) rest true) visit)))))
 
 ; Visits checked expressions before optimization while tracking immutable callee aliases.
-(fn inspect [(expr body/Expr) (visit (-> T body/Expr unit/T))] unit/T
-  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit))
+; Seeds parameter bindings by resolved slot before following local aliases.
+(fn inspect [(expr body/Expr) (sig function/T) (callbacks (list/T body/Argument))
+  (visit (-> T body/Expr unit/T))] unit/T
+  (let live (new T (map/create))
+    (do
+      (list/for-each callbacks (lambda [arg]
+        (let param (array/get (get sig parameters) (get arg slot))
+          (insert live (get param token) (variant _ Some (get arg value)) false))))
+      (inspect-steps live (need expr (list/empty)) visit))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
