@@ -83,17 +83,13 @@ export function checkArgs(compile, work) {
           "|" (option/value-or (argument/value opts "file") "?") "|" (text/join (argument/values opts "other") ",")))
       ((Ok (Selected tag opts))
         (text/format tag "|" (text/join (argument/values opts "other") ","))))))
-(fn completions [(mode i32/T) (words (array/T text/T))] text/T
-  (let/* [(format (argument/one-of (argument/option "format" "f" "FORMAT")
-    (array/literal _ "csv" "compact" "raw data")))
-    (area (argument/one-of (argument/rest "area") (array/literal _ "a" "ab" "β" "-literal")))
-    (specs (array/literal argument/Spec (argument/flag "verbose" "v") format area))
-    (commands (array/literal (argument/Command i32/T)
-      (argument/command 1 "list" "" (array/literal _ (argument/flag "all" "a") area))
-      (argument/command 2 "show" "" (array/literal _ (argument/required "name")))))]
-    (text/join
-      (if (= mode 24) (argument/complete specs words)
-        (argument/complete-commands (array/literal _ format) commands words)) "|")))
+(fn complete [(multiple bool/T) (words (array/T text/T))] (array/T text/T)
+  (if multiple
+    (argument/complete-commands (array/literal _)
+      (array/literal _ (argument/command 1 "run" "" (specs 0))) words)
+    (argument/complete (specs 0) words)))
+(fn size [(words (array/T text/T))] i32/T (array/length words))
+(fn word [(words (array/T text/T)) (i i32/T)] text/T (array/get words i))
 (fn units [(s text/T)] i32/T (text/code-unit-length s))
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))`))
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -107,11 +103,16 @@ export function checkArgs(compile, work) {
   assert.equal(api.large(), 9007199254740993n)
   assert.equal(api.decimal(), 0.25)
   assert.equal(api.characters(), 1)
-  function parse(args, mode = 0) {
-    const argv = api.make(args.length)
-    args.forEach((v, i) => api.put(argv, i, pack(v)))
-    const s = mode >= 24 ? api.completions(mode, argv) : mode >= 12 ? api.route(mode, argv) : api.parse(mode, argv)
+  function argv(args) {
+    const words = api.make(args.length)
+    args.forEach((v, i) => api.put(words, i, pack(v)))
+    return words
+  }
+  function unpack(s) {
     return Array.from({length: api.units(s)}, (_, i) => String.fromCharCode(api.unit(s, i))).join('')
+  }
+  function parse(args, mode = 0) {
+    return unpack((mode >= 12 ? api.route : api.parse)(mode, argv(args)))
   }
   assert.equal(parse(['-vvtλ', 'a', '--verbose', '--tag=b=c', '-t', '-1', '--', '-h', '--', '🙂']), '3|λ,b=c,-1|-1|a|-h,--,🙂')
   assert.equal(parse(['-', '-t=', '--color=auto']), '0|||-|')
@@ -185,30 +186,13 @@ export function checkArgs(compile, work) {
   assert.equal(parse(['run', 'file'], 23), '-1')
   assert.equal(parse(['build'], 23), '3')
   assert.equal(parse(['build', '-j8'], 23), '8')
-  const single = (...words) => parse(words, 24)
-  const complete = (...words) => parse(words, 25)
-  assert.equal(single('--f'), '--format')
-  assert.equal(single('--format', 'c'), 'csv|compact')
-  assert.equal(single('--format=r'), '--format=raw data')
-  assert.equal(single('-vfc'), '-vfcsv|-vfcompact')
-  assert.equal(single('-vf=r'), '-vf=raw data')
-  assert.equal(single('-vf', 'r'), 'raw data')
-  assert.equal(single('-vfcompact', 'β'), 'β')
-  assert.equal(single('--', '-'), '-literal')
-  assert.equal(single('--help', ''), '')
-  assert.equal(complete(), 'list|show')
-  assert.equal(complete('l'), 'list')
-  assert.equal(complete('-f', ''), 'csv|compact|raw data')
-  assert.equal(complete('--format=csv', 'sh'), 'show')
-  assert.equal(complete('--format', 'bad', 'sh'), '')
-  assert.equal(complete('--a'), '')
-  assert.equal(complete('list', '--a'), '--all')
-  assert.equal(complete('list', '--f'), '--format')
-  assert.equal(complete('list', '-af=c'), '-af=csv|-af=compact')
-  assert.equal(complete('list', '-af', 'c'), 'csv|compact')
-  assert.equal(complete('list', '--', '-l'), '-literal')
-  assert.equal(complete('--', 'list', '--a'), '')
-  assert.equal(complete('list', 'ab', 'a'), 'a|ab')
-  assert.equal(complete('show', '--a'), '')
-  assert.equal(complete('unknown', '--h'), '')
+  // Check the returned WasmGC array against host prefix filtering.
+  for (const prefix of ['', 'a', 'au', 'auto', 'n', 'never', 'x']) {
+    const expected = ['auto', 'never'].filter(value => value.startsWith(prefix))
+    for (const multiple of [0, 1]) {
+      const input = multiple ? ['run', '--color', prefix] : ['--color', prefix]
+      const words = api.complete(multiple, argv(input))
+      assert.deepEqual(Array.from({length: api.size(words)}, (_, i) => unpack(api.word(words, i))), expected)
+    }
+  }
 }

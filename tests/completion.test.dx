@@ -1,0 +1,68 @@
+(import std/argument)
+(import std/equal)
+
+(fn/private format-option [] argument/Spec
+  (argument/one-of (argument/option "format" "f" "FORMAT")
+    (array/literal _ "csv" "compact" "raw data")))
+
+(fn/private area [] argument/Spec
+  (argument/one-of (argument/rest "area") (array/literal _ "a" "ab" "β" "-literal")))
+
+(fn/private single [(words (array/T text/T))] (array/T text/T)
+  (argument/complete (array/literal _ (argument/flag "verbose" "v") (format-option) (area)) words))
+
+(fn/private routed [(words (array/T text/T))] (array/T text/T)
+  (let commands (array/literal (argument/Command i32/T)
+    (argument/command 1 "list" "" (array/literal _ (argument/flag "all" "a") (area)))
+    (argument/command 2 "show" "" (array/literal _ (argument/required "name"))))
+    (argument/complete-commands (array/literal _ (format-option)) commands words)))
+
+(test "completion preserves long option prefixes and values with spaces"
+  (and
+    (equal/same (single (array/literal _ "--f")) (array/literal _ "--format"))
+    (equal/same (single (array/literal _ "--format" "c")) (array/literal _ "csv" "compact"))
+    (equal/same (single (array/literal _ "--format=r")) (array/literal _ "--format=raw data"))))
+
+(test "completion distinguishes attached values from separate words in a flag cluster"
+  (and
+    (equal/same (single (array/literal _ "-vfc")) (array/literal _ "-vfcsv" "-vfcompact"))
+    (equal/same (single (array/literal _ "-vf=r")) (array/literal _ "-vf=raw data"))
+    (equal/same (single (array/literal _ "-vf" "r")) (array/literal _ "raw data"))))
+
+(test "completion resumes at positional values after an option or literal boundary and stops at help"
+  (and
+    (equal/same (single (array/literal _ "-vfcompact" "β")) (array/literal _ "β"))
+    (equal/same (single (array/literal _ "--" "-")) (array/literal _ "-literal"))
+    (equal/same (single (array/literal _ "--help" "")) (array/literal _))))
+
+(test "completion filters command names after processing shared option values"
+  (and
+    (equal/same (routed (array/literal _)) (array/literal _ "list" "show"))
+    (equal/same (routed (array/literal _ "l")) (array/literal _ "list"))
+    (equal/same (routed (array/literal _ "-f" "")) (array/literal _ "csv" "compact" "raw data"))
+    (equal/same (routed (array/literal _ "--format=csv" "sh")) (array/literal _ "show"))
+    (equal/same (routed (array/literal _ "--format" "bad" "sh")) (array/literal _))))
+
+(test "completion offers local options only in their command and keeps shared options visible"
+  (and
+    (equal/same (routed (array/literal _ "--a")) (array/literal _))
+    (equal/same (routed (array/literal _ "list" "--a")) (array/literal _ "--all"))
+    (equal/same (routed (array/literal _ "list" "--f")) (array/literal _ "--format"))
+    (equal/same (routed (array/literal _ "show" "--a")) (array/literal _))
+    (equal/same (routed (array/literal _ "unknown" "--h")) (array/literal _))))
+
+(test "completion follows a cluster of local and shared options"
+  (and
+    (equal/same (routed (array/literal _ "list" "-af=c")) (array/literal _ "-af=csv" "-af=compact"))
+    (equal/same (routed (array/literal _ "list" "-af" "c")) (array/literal _ "csv" "compact"))))
+
+(test "completion respects literal boundaries on either side of the command"
+  (and
+    (equal/same (routed (array/literal _ "list" "--" "-l")) (array/literal _ "-literal"))
+    (equal/same (routed (array/literal _ "--" "list" "--a")) (array/literal _))
+    (equal/same (routed (array/literal _ "list" "ab" "a")) (array/literal _ "a" "ab"))))
+
+(test "completion keeps a separator inside a candidate distinct from two separate candidates"
+  (let spec (argument/one-of (argument/required "name") (array/literal _ "a|b" "a" "b"))
+    (equal/same (argument/complete (array/literal _ spec) (array/literal _ "a"))
+      (array/literal _ "a|b" "a"))))
