@@ -21,7 +21,10 @@ Use `--callbacks` during edits to lambda exits and callback inference.
 For binding diagnostics, run `node tests/check-session.mjs --patterns --verify-cli` to check moved, repeated and repaired patterns quickly.
 Use `--propagation --verify-cli` for option, result and raise diagnostics.
 Use `--items --verify-cli` for associated type constraints and edits to imported implementations.
-The full run includes all four groups.
+Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, propagation and lambda exits.
+Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
+Use `--exits` to isolate lambda result inference after an edit.
+The full bootstrap run includes the focused groups.
 The command suite already runs the session and reachability groups.
 Add `--verify-cli` to a focused group to check each revision against a separate CLI invocation.
 Run the full CLI comparison for driver, launcher or cross-cutting diagnostic changes.

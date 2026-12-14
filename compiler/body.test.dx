@@ -29,6 +29,10 @@
       ((Err problem) (text/= (if located (signature/format-error problem) (get problem message)) expected))
       (_ false))))
 
+(test "an unannotated lambda cannot infer its result from a trap alone"
+  (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
+    "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))
+
 (test "partial callbacks keep the earliest known parameter type"
   (and
     (reports "(fn f [] i32/T (let make (if true (lambda [(n i32/T)] (return (array/literal _)))\r\n  (lambda [(n bool/T)] (array/literal _ n))) 0))"

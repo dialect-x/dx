@@ -7,17 +7,26 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
+import {parseArgs} from 'node:util'
 
 import {readFile, SourceError} from '../tools/check-source.mjs'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 
-const verifyCLI = process.argv.includes('--verify-cli')
-const reference = createCompilerSession(readFile)
+const {values: options} = parseArgs({options: {
+  compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
+  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits']
+    .map(name => [name, {type: 'boolean'}])),
+}})
+const standalone = options.compiler !== undefined
+if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
+delete process.env.DX_COMPILER
+const selected = standalone ? ['--compiler', options.compiler] : []
+const reference = !standalone || options.cross ? createCompilerSession(readFile) : null
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx check '))
 const file = join(dir, 'main.dx')
 const dep = join(dir, 'dep.dx')
-const proc = spawn(dx, ['check', '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
+const proc = spawn(dx, ['check', ...selected, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
 const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
 const source = '(import dep :as d) (fn run [] i32/T (d/value))'
@@ -31,22 +40,26 @@ async function request(command = 'check') {
 // The reference bypasses CompileSession and reads the whole dependency graph again, even for unchanged revisions.
 async function compare(ok, launcher = false) {
   let diagnostic
-  try {
-    diagnostic = reference.check_fresh(file)
-  } catch (error) {
-    if (!(error instanceof SourceError)) throw error
-    diagnostic = error.message
-    // Cross-check Node's filesystem diagnostics with the independent CLI reader.
-    launcher = true
+  if (reference) {
+    try {
+      diagnostic = reference.check_fresh(file)
+    } catch (error) {
+      if (!(error instanceof SourceError)) throw error
+      diagnostic = error.message
+      launcher = true
+    }
+    assert.equal(!diagnostic, ok, diagnostic)
   }
-  assert.equal(!diagnostic, ok, diagnostic)
-  if (launcher || verifyCLI) {
-    const result = spawnSync(dx, ['check', file], {encoding: 'utf8'})
+  if (standalone || launcher || options['verify-cli']) {
+    const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
     if (result.error) throw result.error
     assert.equal(result.status, ok ? 0 : 1, result.stderr)
     assert.equal(result.stdout, '')
-    const stderr = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '')
-    assert.equal(stderr.trimEnd(), diagnostic)
+    const stderr = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '').trimEnd()
+    if (reference) assert.equal(stderr, diagnostic)
+    if (!ok) assert.ok(stderr)
+    else assert.equal(stderr, '')
+    diagnostic = stderr
   }
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
@@ -93,6 +106,17 @@ async function checkNameSuggestions() {
       ? {ok: false, diagnostic: expected}
       : {ok: true, type: '(-> i32/T (d/T i32/T))'})
   }
+}
+async function checkExits() {
+  const trap = '(fn run [] unit/T (let f (lambda []\n  (trap)) ()))'
+  writeFileSync(file, trap)
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body`)
+  writeFileSync(file, trap.replace('[]\n', '[] i32/T\n'))
+  await compare(true)
+  writeFileSync(file, '(fn run [] (-> i32/T) (lambda [] (trap)))')
+  await compare(true)
 }
 async function checkCallbacks() {
   await checkCallbackEdits(file, dep, compare, request)
@@ -873,13 +897,7 @@ ${binding}
       if (!ok) assert.equal((await request()).diagnostic,
         `${file}:2:${line.indexOf('_))') + 1}: cannot infer '_' in lambda parameter type. Replace it with an explicit type`)
     }
-    const trap = '(fn run [] unit/T (let f (lambda []\n  (trap)) ()))'
-    writeFileSync(file, trap)
-    await compare(false)
-    assert.equal((await request()).diagnostic,
-      `${file}:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body`)
-    writeFileSync(file, trap.replace('[]\n', '[] i32/T\n'))
-    await compare(true)
+    await checkExits()
   }
   {
     const compose = '(fn (compose A B C) [(g (-> B C)) (f (-> A B))] (-> A C) (lambda [x] (g (f x))))'
@@ -2444,17 +2462,12 @@ async function checkAll() {
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 try {
-  const callbacks = process.argv.includes('--callbacks')
-  const patterns = process.argv.includes('--patterns')
-  const propagation = process.argv.includes('--propagation')
-  const items = process.argv.includes('--items')
-  const suggestions = process.argv.includes('--suggestions')
-  if (callbacks || patterns || propagation || items || suggestions) {
-    if (suggestions) await checkNameSuggestions()
-    if (items) await checkItems()
-    if (propagation) await checkPropagation()
-    if (callbacks) await checkCallbacks()
-    if (patterns) await checkPatterns()
+  const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
+    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits}
+  const names = Object.keys(groups).filter(name => options[name])
+  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits')
+  if (names.length) {
+    for (const name of names) await groups[name]()
     proc.stdin.end()
   } else {
     await checkAll()

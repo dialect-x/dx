@@ -562,6 +562,7 @@ The 50 ms startup target remains open.
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
 Callback inference shares the unconditional exit scan across nested initializers.
+A lambda whose body only traps needs a result annotation or a contextual result type.
 The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
 [Parameter](.claude/skills/dx/references/language.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types.md#field-defaults) accept `(variant _ Case)` for cases without payloads.
@@ -1052,8 +1053,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Extend shared resident checker tests to name suggestions and error propagation.
-Check each compiler against fresh checks after edits and compare source locations for independently reported errors.
+Reject unbounded generic specialization during checking, including calls that grow through a trait default.
+Check repaired imports and finite recursion as well as direct and mutual growth.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1254,7 +1255,8 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-The self-host suite adds `--cross` to each of these three scripts to compare against bootstrap output.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation and lambda exits against fresh checks.
+The self-host suite adds `--cross` to these checks to compare against bootstrap output.
 Use `--list` with the same selection to see which groups run.
 On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.

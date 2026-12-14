@@ -3838,7 +3838,12 @@
     (tail (parameter-body local params 0 body (variant _ None) guide))]
     (if (and (= (vector/length (get probe returns)) 0) (= (vector/length (get probe errors)) 0)
       (! (get probe option)) (match (get probe failure) ((None) true) (_ false)))
-      tail
+      ; An unconditional exit supplies no result type, but a sibling may still provide one.
+      (match tail
+        ((Ok value) :when (signature/exits (get value type))
+          (raise (unresolved scope (variant _ Sibling) body
+            "cannot infer the lambda result type. Write the result type between the parameter list and the body")))
+        (_ tail))
       (let/* [
         (type (try/result (finish-probe local probe body tail)))
         (output (variant option/T Some type))

@@ -369,7 +369,7 @@ try {
   execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
     'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
   // Exercise the bootstrap as an independent reference alongside the standalone assertions.
-  for (const tool of ['command-exports', 'deps', 'type-query']) {
+  for (const tool of ['command-exports', 'deps', 'type-query', 'check-session']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command, '--cross'], {stdio: 'inherit'})
   }
   checkSuites(command, cwd)
