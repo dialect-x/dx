@@ -1384,11 +1384,16 @@ The [text extension](examples/extension.dx) applies a host-independent edit to a
 The [example host](examples/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
 Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
 
+### Callback verification
+
+The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 programs with two helpers.
+Run `node verify/effect.mjs --mutate` to replay an unsound compiler change against a Wasm host.
+
 ## Next small milestone
 
-Check [host-access bounds](#typed-effects) against a bounded model of recursive calls and callback forwarding.
-Enumerate small programs, compute reachable host calls independently and compare with the standalone checker.
-Include a mutation that forgets the callback bindings and replay a counterexample.
+Resolve the [open inference case](#open-inference-case) for a partially annotated local returned from a branch.
+Fill holes from the sibling branch before checking an untyped lambda.
+Preserve explicit arguments and test both branch orders, aliases and conflicting hints.
 
 ## Design goals
 
@@ -1474,7 +1479,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-For effects, start with a small model of calls and show that an accepted host-independent entry point cannot reach a host import under the stated assumptions.
+Extend the [two-helper effect model](verify/README.md#host-access-through-callbacks) to multiple callback slots and named arguments.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

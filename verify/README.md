@@ -11,6 +11,35 @@ The mixed pairs cover record factories, recursive enum values, generic type argu
 Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
 The clean native bootstrap runs the standalone checks without a MoonBit installation.
 
+## Host access through callbacks
+
+Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
+The [checker comparison](effect.mjs) generates every program in a small language and sends each one through `dx check --stdio`.
+It requires a host-access diagnostic for every reachable call to `env.read`.
+A syntax error or unrelated type error fails the comparison.
+
+Each program has two helpers that take one callback.
+A helper may invoke its callback once before its final operation.
+That operation either returns zero or calls either helper with the incoming callback, a local constant function or an imported function.
+The root chooses one helper and one of the two concrete callbacks.
+This gives 14 bodies per helper and four roots, or 784 programs.
+
+The reference evaluator takes at most four steps.
+At a helper entry the only state is the helper identity and the callback identity.
+If a fifth entry occurs, it repeats an earlier state and has the same deterministic future.
+The callback either returns zero without effects or reaches the import immediately.
+Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
+The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
+
+Run `node verify/effect.mjs --mutate` to repeat the check with a deliberate bug in a temporary copy of the compiler.
+The mutation skips a previously seen helper regardless of its callback argument.
+A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
+The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.
+The replay must observe that exception.
+
+This checks the real standalone checker over the finite language above.
+It does not establish soundness for arbitrary dX programs, larger call graphs or dynamic dispatch.
+
 ## List constructor laws
 
 Run `moon test --filter 'list head and tail of prepend reduce for arbitrary inputs'` from the repository root.

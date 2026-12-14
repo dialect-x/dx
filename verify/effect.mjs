@@ -1,0 +1,115 @@
+// Exhaustively checks two unary helpers with a single forwarded or replaced callback.
+import assert from 'node:assert/strict'
+import {execFileSync, spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {createInterface} from 'node:readline'
+import {parseArgs} from 'node:util'
+
+const {values: {compiler, mutate}} = parseArgs({options: {
+  compiler: {type: 'string'}, mutate: {type: 'boolean'},
+}})
+const selected = compiler ? ['--compiler', compiler] : []
+const targets = ['local', 'read']
+const edges = [null]
+for (const next of [0, 1]) {
+  for (const arg of ['callback', ...targets]) edges.push({next, arg})
+}
+const helpers = [false, true].flatMap(invoke => edges.map(edge => ({invoke, edge})))
+
+// There are four possible (helper, callback) states.
+// After four visits execution has stopped or it must revisit a deterministic state.
+function callsHost(program, entry, target) {
+  for (let depth = 0; depth < 4; depth++) {
+    const {invoke, edge} = program[entry]
+    if (invoke && target === 'read') return true
+    if (!edge) return false
+    entry = edge.next
+    if (edge.arg !== 'callback') target = edge.arg
+  }
+  return false
+}
+
+function source(program, entry, target) {
+  return [
+    '(import/fn read "env" "read" [] i32/T)',
+    '(fn local [] i32/T 0)',
+    ...program.map(({invoke, edge}, index) => {
+      const tail = edge ? `(f${edge.next} ${edge.arg})` : '0'
+      const body = invoke ? `(do (callback) ${tail})` : tail
+      return `(fn f${index} [(callback (-> i32/T))] i32/T ${body})`
+    }),
+    `(fn root [] i32/T :effects [] (f${entry} ${target}))`,
+  ].join('\n')
+}
+
+const work = mkdtempSync(join(tmpdir(), 'dx effects '))
+const file = join(work, 'program.dx')
+delete process.env.DX_MOONBIT
+
+async function verify(args, witness) {
+  const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  let accepted = 0, denied = 0
+  try {
+    for (const a of helpers) for (const b of helpers) {
+      for (const entry of [0, 1]) for (const target of targets) {
+        const program = [a, b]
+        const expected = callsHost(program, entry, target)
+        const text = source(program, entry, target)
+        writeFileSync(file, text)
+        proc.stdin.write('check\n')
+        const reply = await lines.next()
+        assert.ok(!reply.done, 'checker stopped before answering')
+        const {ok, diagnostic} = JSON.parse(reply.value)
+        if (ok) {
+          if (witness && expected) {
+            // Stop at the first host call, even if the program would recurse forever.
+            const wasm = join(work, 'witness.wasm')
+            execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
+            const reached = new Error('Reached env.read')
+            const module = new WebAssembly.Module(readFileSync(wasm))
+            const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
+            assert.throws(() => instance.exports.root(), error => error === reached)
+            console.log('Mutation accepted and executed a reachable import:\n' + text)
+            return
+          }
+          accepted++
+        } else {
+          assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
+          denied++
+        }
+        assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
+      }
+    }
+    assert.ok(!witness, 'mutation escaped detection')
+    assert.equal(accepted + denied, 784)
+    console.log(`Host effect model agreed on ${accepted} accepted and ${denied} rejected programs`)
+  } finally {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+}
+
+try {
+  writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
+  await verify(selected, false)
+  if (mutate) {
+    // Deliberately coalesce visits to the same declaration across all callback bindings.
+    const dir = join(work, 'compiler')
+    cpSync('compiler', dir, {recursive: true})
+    const path = join(dir, 'effect.dx')
+    const original = readFileSync(path, 'utf8')
+    const mutant = original.replace('(same-callbacks known args)', 'true')
+    assert.notEqual(mutant, original)
+    writeFileSync(path, mutant)
+    const output = join(work, 'mutant.wasm')
+    execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
+    await verify(['--compiler', output], true)
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}
