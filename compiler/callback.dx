@@ -161,6 +161,14 @@
       (raise (signature/error ctx (get pattern token)
         (text/format label " expects " (signature/render-type type) ", got " (signature/render-type actual)))))))
 
+; Locates a missing lambda type while leaving the expression eligible for another inference pass.
+(fn missing-type [(ctx signature/Context) (slot reader/Form) (output bool/T)] signature/Error
+  (with (signature/error ctx slot
+    (if output
+      "cannot infer the lambda result type. Write the result type between the parameter list and the body"
+      "cannot infer '_' in lambda parameter type. Replace it with an explicit type"))
+    {demand (variant _ Sibling)}))
+
 ; Combines a written lambda annotation with a surrounding function type.
 ; Infers written holes using a one-based parameter position or zero for the result.
 (fn annotation [(ctx signature/Context) (token reader/Form) (hint (option/T signature/Type)) (position i32/T)]
@@ -181,5 +189,4 @@
           (resolve ctx plan type label)))
       ((None) (match (get plan variables)
         ((:array) (variant _ Ok (get plan type)))
-        ((:array slot :rest) (raise (with (signature/error ctx slot (text/format "cannot infer " label " annotation"))
-          {demand (variant _ Sibling)}))))))))
+        ((:array slot :rest) (raise (missing-type ctx slot (= position 0)))))))))

@@ -14,12 +14,13 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
-  'compare-acceptance': {type: 'string'},
+  'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
   ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
 const peer = options['compare-acceptance']
+if (options['diagnostic-diff'] && !peer) throw new Error('--diagnostic-diff requires --compare-acceptance FILE.wasm')
 if (peer !== undefined && (!peer || standalone)) throw new Error('Use --compare-acceptance FILE.wasm with the bootstrap checker')
 if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
 delete process.env.DX_COMPILER
@@ -45,6 +46,8 @@ const {proc, closed, lines, request: primary} = session(selected)
 const secondary = peer && session(['--compiler', peer])
 let compared = 0
 let queries = 0
+let rejected = 0
+let differences = 0
 async function request(command) {
   const reply = await primary(command)
   if (secondary && /^(type|definition) /.test(command)) {
@@ -87,7 +90,17 @@ async function compare(ok, launcher = false, expected) {
   if (secondary) {
     const reply = await secondary.request()
     assert.equal(reply.ok, ok, reply.diagnostic || diagnostic)
-    if (!ok) assert.ok(reply.diagnostic)
+    if (!ok) {
+      assert.ok(reply.diagnostic)
+      rejected++
+      if (diagnostic !== reply.diagnostic) {
+        differences++
+        if (options['diagnostic-diff']) {
+          const relative = text => text.replaceAll(dir + '/', '<root>/')
+          console.error(JSON.stringify({revision: compared + 1, bootstrap: relative(diagnostic), standalone: relative(reply.diagnostic)}))
+        }
+      }
+    }
     compared++
   }
 }
@@ -145,6 +158,55 @@ async function checkExits() {
   await compare(true)
   writeFileSync(file, '(fn run [] (-> i32/T) (lambda [] (trap)))')
   await compare(true)
+  // The inner parameter, result and body can each lack evidence independently.
+  // Repairing one must expose the next without moving the diagnostic to the outer hole.
+  const output = 'cannot infer the lambda result type. Write the result type between the parameter list and the body'
+  const input = "cannot infer '_' in lambda parameter type. Replace it with an explicit type"
+  const prefix = '(import std/result)\n(fn run [] unit/T (let outer (lambda [] _\n'
+  for (const [inner, message] of [
+    ['(lambda [(x |_)] _ (trap))', input],
+    ['(lambda [(x i32/T)] |_ (trap))', output],
+    ['(lambda [(x i32/T)] |_ x)', null],
+    ['(lambda [] (array/T |_) (array/literal _))', output],
+    ['(lambda [] _ (let xs (array/literal |_) 42))', "cannot infer array element type, replace '_' with an element type"],
+    ['(lambda [] (result/T _ |_) (variant _ Ok 42))', output],
+    ['(lambda [] (result/T |bool/T _) (variant _ Ok 42))', 'expected bool/T in type argument, got i32/T'],
+    ['(lambda [] (result/T |_ _) (variant _ Err false))', output],
+    ['(lambda [] (result/T |_ bool/T) (variant _ Ok 42))', null],
+  ]) {
+    const column = inner.indexOf('|') + 3
+    writeFileSync(file, prefix + '  ' + inner.replace('|', '') + ') ()))')
+    await compare(!message)
+    if (message) assert.equal((await request()).diagnostic, `${file}:3:${column}: ${message}`)
+    else assert.deepEqual(await request('type 3 ' + column), {ok: true, type: 'i32/T'})
+  }
+  for (const [expression, message] of [
+    ['(apply (as (-> |_ unit/T) (lambda [x] ())) (trap))', "cannot infer '_' in type ascription"],
+    ['(let (show (-> |_ unit/T)) (lambda [x] ()) (apply show (trap)))', "cannot infer '_' in the type of local 'show'"],
+    ['(apply (lambda [(_ (option/T |_))] ()) (variant _ None))', input],
+    ['(lambda [|[a b]] ())', "cannot infer the type of lambda pair parameter. Add an annotation such as '([a b] (pair/T i32/T i32/T))'"],
+    ['(lambda [|{:x :y}] ())', "cannot infer the type of lambda record parameter. Add an annotation such as '({:x :y} Point)'"],
+  ]) {
+    const line = '  (do ' + expression + ' ()))'
+    writeFileSync(file, '(import std/option)\n(fn run [] unit/T\n' + line.replace('|', ''))
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:3:${line.indexOf('|') + 1}: ${message}`)
+  }
+  // A delayed binding precedes the empty collection even though it is the second argument.
+  // Moving the callback inline reverses the source order of the two unanswered questions.
+  const map = '(import std/array)\n(fn run [] (array/T bool/T)\n'
+  for (const [body, message] of [
+    ['(let step (lambda [|x] true) (array/map (array/literal _) step))',
+      "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"],
+    ['(array/map (array/literal |_) (lambda [x] true))',
+      "cannot infer array element type, replace '_' with an element type"],
+  ]) {
+    writeFileSync(file, map + '  ' + body.replace('|', '') + ')')
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:3:${body.indexOf('|') + 3}: ${message}`)
+    writeFileSync(file, map + '  ' + body.replace('|', '').replace('literal _', 'literal bool/T') + ')')
+    await compare(true)
+  }
 }
 async function checkCallbacks() {
   await checkCallbackEdits(file, dep, compare, request)
@@ -2629,6 +2691,7 @@ try {
     secondary.proc.stdin.end()
     assert.deepEqual(await secondary.closed, [0, null])
     console.log(`Matched acceptance on ${compared} resident checks and compared ${queries} editor queries`)
+    if (options['diagnostic-diff']) console.log(`Diagnostics differed on ${differences} of ${rejected} rejected revisions`)
   }
 } finally {
   secondary?.proc.kill()

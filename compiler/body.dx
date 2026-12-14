@@ -107,7 +107,8 @@
   (problem signature/Error) (mut value (option/T Expr))])
 (enum/private LocalType (Generic function/T) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
-(struct/private Probe [(guide (option/T signature/Constructor)) (returns (vector/T Branch))
+(struct/private Output [(plan signature/Constructor) (written reader/Form)])
+(struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (returns (vector/T Branch))
   (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
 (struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
@@ -1027,10 +1028,13 @@
           ((Some type) (variant _ Ok (new function/Parameter token type (variant _ Required) (variant _ None))))
           ((None) (raise (unresolved scope (variant _ Sibling) token (text/format "cannot infer the type of lambda parameter '"
             name "'. Add an annotation such as '(" name " i32/T)'")))))))
-    ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
+    ((Group _ (:array {value (Symbol (:as (:or "list" "map") kind))} :rest))
       (match hint
         ((Some type) (function/destructure (get scope context) seen token type))
-        ((None) (raise (unresolved scope (variant _ Sibling) token "cannot infer the type of a destructured parameter")))))
+        ((None) (raise (unresolved scope (variant _ Sibling) token
+          (if (text/= kind "list")
+            "cannot infer the type of lambda pair parameter. Add an annotation such as '([a b] (pair/T i32/T i32/T))'"
+            "cannot infer the type of lambda record parameter. Add an annotation such as '({:x :y} Point)'"))))))
     ((Group 40 (:array (:as {value (:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest)))} binder) written))
       (let type (try/result (lambda-type/annotation (get scope context) written hint (+ i 1)))
         (lambda-param scope binder seen (variant _ Some type) i)))
@@ -1051,7 +1055,7 @@
           (_ (match (inference/hint state (get plan type))
             ((:as (Some _) known) known)
             (_ (variant _ Some (try/result (probe-result scope params body
-              (inference/partial state (get plan type))))))))))]
+              (inference/partial state (get plan type)) (new Output plan token)))))))))]
         (variant _ Ok (variant _ Some (try/result (lambda-type/annotation (get scope context) token combined 0))))))))
 
 (fn/private enter [(scope Scope) (params (array/T pattern/Binding))] Scope
@@ -1185,8 +1189,15 @@
       (array/try-map operands (lambda [(item Operand)] (result/T Expr signature/Error)
         (match item
           ((Checked value) (variant _ Ok value))
-          ((Waiting _ problem) (raise problem))
-          ((Deferred) (trap))))))))
+          ((Deferred) (trap))
+          ; A delayed callback can precede the first argument in the source.
+          ; Compare pending sites only after retries fail.
+          ((Waiting _ problem)
+            (raise (array/fold operands problem (lambda [prior operand]
+              (match operand
+                ((Waiting _ other) :when (and (ref/same (get prior source) (get other source))
+                  (< (get (get other token) start) (get (get prior token) start))) other)
+                (_ prior))))))))))))
 
 (fn/private infer-inputs [(scope Scope) (state inference/T) (result signature/Type)
   (expected (option/T signature/Type)) (count i32/T)
@@ -1381,17 +1392,45 @@
         (_ (match hint
           ((Some type) (inference/collect-result state pattern (inference/hint context type) (inference/partial context type)))
           (_ ())))]
-        (generic-argument scope arg state pattern)))
+        (match (generic-argument scope arg state pattern)
+          ((Err (:as {token token demand (Partial site _)} problem))
+            :when (and (ref/same arg site) (array/any (get plan variables) (lambda [hole] (ref/same hole token))))
+            (raise (with (lambda-type/missing-type (get scope context) token false) {demand (get problem demand)})))
+          ((Ok value) (variant _ Ok value))
+          ((Err problem) (raise problem)))))
     (_ (match hint
       ((Some type) (generic-argument scope arg context type))
       (_ (infer scope arg))))))
 
 (struct/private Applied [(target Expr) (args (array/T Expr))])
 
+; An exiting argument cannot fill a hole in the local function type.
+; Only redirect a missing input at the corresponding parameter, never an error in the body.
+(fn/private applied-problem [(scope Scope) (problem signature/Error) (binder (option/T reader/Form))
+  (tokens (array/T reader/Form)) (args (array/T Expr)) (state inference/T)
+  (types (option/T (array/T signature/Type)))] signature/Error
+  (let/* [
+    (parts (match types ((Some parts) parts) (_ (return problem))))
+    (_ (match (get problem demand) ((Invalid) (return problem)) (_ ())))
+    (site (get problem token))
+    (missing (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
+      (let param (array/get tokens (+ i 1))
+        (if (and (signature/exits (get (array/get args i) type))
+          (<= (get param start) (get site start)) (<= (get site end) (get param end)))
+          (array/maybe-get (inference/open-slots state (array/get parts i)) 0)
+          (variant _ None))))))]
+    (match missing
+      ((Some hole)
+        (unresolved scope (get problem demand) hole (match binder
+          ((Some {value (Symbol id)}) (text/format "cannot infer '_' in the type of local '" id "'"))
+          (_ "cannot infer '_' in type ascription"))))
+      (_ problem))))
+
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
   (input lambda-type/T) (ascription (option/T reader/Form)) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (forward (option/T composition/T) :default (variant _ None))]
+  (guide (option/T signature/Constructor)) (forward (option/T composition/T) :default (variant _ None))
+  (binder (option/T reader/Form) :default (variant _ None))]
   (result/T Applied signature/Error)
   (let/* [
     (tokens (get input tokens))
@@ -1443,7 +1482,9 @@
                 (_ (variant option/T None)))
               (variant _ Some type)))))))))
     (result-guide (match (apply slot count) ((Some output) (inference/partial state output)) (_ guide)))
-    (target (try/result (callback definition input hints result-guide)))
+    (target (try/result (callback definition input hints result-guide)
+      :map-error (lambda [problem]
+        (applied-problem scope problem binder tokens args state types))))
     (_ (match plan
       ((Some p) (do (try/result (lambda-type/resolve (get scope context) p (get target type) "ascription")) ()))
       (_ ())))]
@@ -1484,7 +1525,7 @@
   (let/* [
     (attempt (applied-lambda scope (get pending scope) items name start
       (get pending input) (get pending annotation) expected guide
-      (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None)))))
+      (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None))) (variant _ Some token)))
     (result (try/result attempt))
     (_ (note-use pending (array/get items (- start 1))))
     (value (get result target))
@@ -2454,9 +2495,9 @@
           (literal-items scope form items element (array/literal Branch))))
       ((None)
         (let/* [
-          ; Keep an empty literal’s shape until private result inference can locate the missing element.
-          (_ (match (get scope request)
-            ((Some _) :when (= (array/length items) 2)
+          ; Keep an empty literal’s shape until result inference can locate the missing element.
+          (_ (match (get scope probe)
+            ((Some {output (Some _)}) :when (= (array/length items) 2)
               (let ctor (with plan {type (array-type/of-element (get scope source) form pattern)})
                 (raise (unresolved scope (variant _ Partial form ctor) annotation
                   "cannot infer array element type, replace '_' with an element type"))))
@@ -2651,13 +2692,12 @@
     (variant/lookup cases (get scope source) token name (text/format "for " label))))
 
 ; An open result slot must not obscure a conflicting payload in a fixed slot.
-; Restrict this diagnostic to types written in the current private result annotation.
+; Restrict this diagnostic to types written in the current result annotation.
 (fn/private payload-conflict [(scope Scope) (state inference/T) (types (array/T signature/Type)) (args (array/T Expr))]
   (option/T signature/Error)
   (let/* [
-    (_ (match (get scope request) ((None) (return (variant _ None))) (_ ())))
-    (written (match (get (get (get (get scope caller) definition) form) value)
-      ((Group 40 (:array _ _ _ result _)) result)
+    (written (match (get scope probe)
+      ((Some {output (Some output)}) (get output written))
       (_ (return (variant _ None)))))]
     (iter/find-map (iter/range 0 (array/length args)) (lambda [i]
       (let/* [
@@ -3937,9 +3977,14 @@
     (signature/error (get sig body-context) hole
       (text/format "cannot infer the result type of '" name "'. Replace '_' with an explicit result type"))))
 
+(fn/private missing-output [(scope Scope) (hole reader/Form) (demand signature/Demand)] signature/Error
+  (if (get scope in-lambda)
+    (with (lambda-type/missing-type (get scope context) hole true) {:demand})
+    (missing-result (get scope caller) hole)))
+
 ; Reconcile partial results with the written annotation so alias expansion cannot reorder the holes.
 ; Only a pending result can contribute a shape, never an unfinished expression inside its arguments.
-(fn/private result-problem [(sig function/T) (plan signature/Constructor) (parts (array/T Branch))
+(fn/private result-problem [(scope Scope) (plan signature/Constructor) (parts (array/T Branch))
   (problem signature/Error)] signature/Error
   (let/* [
     (pattern (get plan type))
@@ -3959,7 +4004,7 @@
     (if found
       (match (iter/find (iter/range 0 (array/length slots)) (lambda [i]
         (match (inference/argument state i) ((None) true) (_ false))))
-        ((Some i) (missing-result sig (array/get slots i)))
+        ((Some i) (missing-output scope (array/get slots i) (get problem demand)))
         (_ problem))
       problem)))
 
@@ -3975,13 +4020,16 @@
     (scope (new Scope sig index (get item owner) (get item source) ctx (list/empty)
       (variant _ None) false (variant _ Some request) (variant _ None) (list/empty)))
     (body (match (get sig body) ((Some form) form) (_ (trap))))
-    (type (try/result (probe-result scope (get sig parameters) body guide (variant _ Some plan))))]
+    (written (match (get (get item form) value)
+      ((Group 40 (:array _ _ _ result _)) result)
+      (_ (trap))))
+    (type (try/result (probe-result scope (get sig parameters) body guide (new Output plan written))))]
     (lambda-type/resolve ctx plan type "private result")))
 
 (fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
-  (guide (option/T signature/Constructor)) (private-plan (option/T signature/Constructor) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (guide (option/T signature/Constructor)) (output Output)] (result/T signature/Type signature/Error)
   (let/* [
-    (probe (new Probe guide (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ Some output) guide (vector/create) (vector/create) false (variant _ None)))
     ; Bind the inputs for retries without generating parameter projections twice.
     (local (array/fold params (with scope {probe (variant _ Some probe)}) (lambda [env param]
       (match (get param projection)
@@ -3990,13 +4038,13 @@
     (tail (match guide
       ((Some ctor) (generic-argument local body (inference/of-binders (get ctor variables)) (get ctor type)))
       (_ (infer local body))))]
-    (finish-probe local probe body tail private-plan)))
+    (finish-probe local probe body tail)))
 
 ; Reuse the checked body for ordinary lambdas without any provisional exits.
 (fn/private inferred-lambda [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (probe (new Probe guide (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ None) guide (vector/create) (vector/create) false (variant _ None)))
     (local (with scope {probe (variant _ Some probe)}))
     (tail (parameter-body local params 0 body (variant _ None) guide))]
     (if (and (= (vector/length (get probe returns)) 0) (= (vector/length (get probe errors)) 0)
@@ -4004,8 +4052,7 @@
       ; An unconditional exit supplies no result type, but a sibling may still provide one.
       (match tail
         ((Ok value) :when (signature/exits (get value type))
-          (raise (unresolved scope (variant _ Sibling) body
-            "cannot infer the lambda result type. Write the result type between the parameter list and the body")))
+          (raise (missing-output scope body (variant _ Sibling))))
         (_ tail))
       (let/* [
         (type (try/result (finish-probe local probe body tail)))
@@ -4014,8 +4061,7 @@
         (do (try/result (require-type scope type value "lambda result"))
           (variant _ Ok (with value {:type})))))))
 
-(fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))
-  (private-plan (option/T signature/Constructor) :default (variant _ None))]
+(fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))]
   (result/T signature/Type signature/Error)
   (let/* [
     (returns (get probe returns))
@@ -4033,15 +4079,17 @@
       ((Some type) (variant _ Ok type))
       (_ (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
         ((Some (Pending _ _ problem))
-          (raise (match private-plan
-            ((Some plan) (result-problem (get scope caller) plan parts problem))
+          (raise (match (get probe output)
+            ((Some output) (result-problem scope (get output plan) parts problem))
             (_ problem))))
-        (_ (match private-plan
-          ((Some plan) (raise (missing-result (get scope caller) (array/get (get plan variables) 0))))
-          (_ (let demand (match (get probe failure)
+        (_ (let/* [
+          (site (match (get probe output)
+            ((Some output) (array/get (get (get output plan) variables) 0))
+            (_ body)))
+          (demand (match (get probe failure)
             ((Some ctor) (variant signature/Demand Partial body ctor))
-            (_ (variant _ Sibling)))
-            (raise (unresolved scope demand body "cannot infer result from an unconditional exit")))))))))))
+            (_ (variant _ Sibling))))]
+          (raise (missing-output scope site demand)))))))))
 
 ; Suspend the current probe when lexical lookup encounters another open signature.
 ; Retry only after its dependency has a complete result and keep the Wasm call stack bounded.

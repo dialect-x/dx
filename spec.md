@@ -376,6 +376,9 @@ Its operands and condition still run in source order.
 [Lambda results](.claude/skills/dx/references/types.md#choosing-a-callback) infer array elements across explicit returns and the final expression.
 Sibling callbacks in a conditional or array can supply the element type.
 Captures and return destinations remain local to each lambda.
+For nested callbacks the standalone checker reports an unsolved input at the parameter or its written type hole.
+If a written result lacks evidence, it reports the unresolved result hole while preserving errors inside unrelated initializers.
+An argument that exits cannot fill a hole in an applied callback’s local type or ascription.
 
 [Generic callback results](.claude/skills/dx/references/types.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields.
 This works when the signature names the entire array with a type parameter or spells out the array constructor.
@@ -1069,8 +1072,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Improve standalone diagnostics for lambda annotations and unresolved callback arguments.
-Distinguish missing parameter types from missing result evidence after edits to nested callbacks.
+Align standalone diagnostics for incompatible callback branches in `if` and `match`.
+Distinguish errors in the lambda body from conflicts between two otherwise valid functions.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

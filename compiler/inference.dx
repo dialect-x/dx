@@ -163,6 +163,12 @@
       ((Variable token _) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
 
+; Lists unsolved binders in written order even when the entire pattern is a single hole.
+(fn open-slots [(state T) (pattern signature/Type)] (array/T reader/Form)
+  (array/filter (get state binders) (lambda [binder]
+    (and (uses pattern binder)
+      (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false))))))
+
 ; Replace a guided slot and transfer its remaining binders to the surrounding shape.
 ; This view is only used for inference and cannot complete a call on its own.
 (fn/private compose [(state T) (pattern signature/Type) (open (array/T reader/Form))] signature/Constructor
@@ -192,9 +198,7 @@
             ((None) (array/get (get state guides) i))
             (_ (variant _ None))))))
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "cont/T" "array/T")})
-      (let open (array/filter (get state binders) (lambda [binder]
-        (and (uses pattern binder)
-          (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))
+      (let open (open-slots state pattern)
         (if (= (array/length open) 0) (variant _ None)
           (variant _ Some (if (array/any (get state guides) (lambda [guide] (match guide ((Some _) true) (_ false))))
             (compose state pattern open)

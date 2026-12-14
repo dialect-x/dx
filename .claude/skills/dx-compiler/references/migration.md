@@ -143,6 +143,16 @@ Only the former can take its type from a sibling branch.
 Check a shadowed binder after resolving a pending match arm.
 Keep an unresolved nested call chain in the comparison suite to catch repeated work when no new type variable has been bound.
 
+Keep the complete written result form alongside its inference plan in `body/Probe`.
+The type token alone may cover only the head of a compound annotation and miss a conflicting payload.
+Run `node tests/check-session.mjs --compiler FILE.wasm --cross --exits --results` after changing this path.
+Compare nested callbacks, private helpers and a pending expression inside a local initializer.
+Use the [diagnostic comparison](tooling.md) for the wider callback corpus.
+Known differences include incompatible callback branches, argument labels for `apply` and missing type arguments in generic references.
+When testing sibling callback hints, swap the arms and vary an identity body, an explicit return, a trap and an array literal.
+Inferring only from the sibling’s inputs can expose a whole-function conflict but also hide a more precise diagnostic on the literal.
+Check that an empty literal or a trap still receives a result hint when it needs one.
+
 For labeled calls, reverse two arguments with conflicting types to verify which parameter determines inference.
 Inspect the typed arguments separately to confirm they keep source evaluation order.
 Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once.
