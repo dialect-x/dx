@@ -646,7 +646,7 @@ Test both single-export and whole-module recovery.
 See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity across modules, null receivers and deep dependencies.
 
 Local functions can take records and arrays of records as parameters and return one such value.
-Function imports, all native result positions and concrete cast or test targets require package identity for records.
+Function imports, direct multi-result exports and concrete cast or test targets require package identity for records.
 Standalone recovery cannot supply that identity.
 Reject unsupported signatures and cast targets, including arrays nested around records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
@@ -878,7 +878,7 @@ Reference fields retain nullability.
 For example, a nullable unary callback followed by an i64 becomes `(pair/T (Nullable (FnRef i32/T i32/T)) i64/T)`.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Any result can also hold a [supported mutable array](#struct-and-array-instructions).
-Concrete structs in signatures remain unsupported because the layout alone does not identify a dX package type.
+A record returned directly as one of several native results of an exported function requires a dX package identity that the layout alone cannot supply.
 Selected functions export all native results in declaration order.
 A tail call checks every result type.
 
@@ -1359,7 +1359,14 @@ Its type must be a final root in a singleton recursion group.
 For example, a nullable callback with Wasm signature `(param i64 i32) (result i64)` becomes `(Nullable (FnRef i64/T i32/T i64/T))`.
 A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
-Concrete struct and array types remain unsupported inside callbacks.
+
+For local function signatures and `call_ref` or `return_call_ref`, callback parameters and results can reference an earlier concrete record or mutable array.
+The aggregate must be a supported final root in its own recursion group.
+For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.
+The reader also follows these references through nested callbacks.
+Types used only by callback locals remain private.
+Function imports can carry ordinary arrays in callback signatures but still require package identity for records, even when only the callback mentions the record.
+See the [concrete callback tests](../../../../tests/gc-recovery.mjs) for cross-module calls and nullable results.
 
 The reader follows chains of up to 16 signatures, counting callbacks and continuations together.
 For example, a function taking a nullable step and returning the same nullable step has this type.

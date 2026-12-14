@@ -3251,21 +3251,28 @@
     (remaining (reserve-slots (get sig results) after-params))]
     (if (< remaining 0) false (do (set budget left remaining) true))))
 
+; Nested callbacks use the same canonical declarations and visibility as their enclosing signature.
+(enum/private AggregateUse (Unavailable) (Body DeclarationBindings) (Exposed DeclarationBindings bool/T))
+
+(fn/private body-aggregates [(ctx Reconstructor)] AggregateUse
+  (match (get ctx bindings)
+    ((Some bindings) (variant _ Body bindings))
+    (_ (variant _ Unavailable))))
+
 ; Siblings share the expansion budget but descend independently from the same depth.
 (enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T SignatureBudget)
-  (Leaves) (Module TypeSection SignatureBudget) (Inside TypeSection i32/T i32/T SignatureBudget))
+  (Leaves) (Module TypeSection SignatureBudget AggregateUse)
+  (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
 (fn/private module-scope [(types TypeSection)] SignatureScope
-  (variant SignatureScope Module types (signature-budget)))
+  (variant SignatureScope Module types (signature-budget) (variant _ Unavailable)))
 
 (fn/private direct-scope [(bindings DeclarationBindings) (identity bool/T)] SignatureScope
   (variant SignatureScope Direct bindings identity (signature-budget)))
 
-(fn/private callback-scope [(types TypeSection) (index i32/T) (budget SignatureBudget)] SignatureScope
-  (variant SignatureScope Inside types index 1 budget))
-
-(fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
-  (signature-layout sig (callback-scope types index (signature-budget))))
+(fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType) (use AggregateUse)]
+  (result/T CallSignature ExpressionError)
+  (signature-layout sig (variant SignatureScope Inside types index 1 (signature-budget) use)))
 
 (fn/private callback-signature [(types TypeSection) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
   (resolve-signature (module-scope types) ref failure))
@@ -3274,15 +3281,15 @@
   (let/* [
     (i (match (get ref heap) ((TypeIndex i) i) (_ (return (variant result/T Err failure)))))
     (types (match scope
-      ((Module types _) types)
-      ((Inside types parent depth _) :when (i32/less-unsigned i parent)
+      ((Module types _ _) types)
+      ((Inside types parent depth _ _) :when (i32/less-unsigned i parent)
         (if (< depth (callback-depth-limit)) types
           (return (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit))))))
       (_ (return (variant result/T Err failure)))))
     (sig (try/result (plain-function-type types i failure)))
     (inner (match scope
-      ((Module _ budget) (callback-scope types i budget))
-      ((Inside _ _ depth budget) (variant SignatureScope Inside types i (+ depth 1) budget))
+      ((Module _ budget use) (variant SignatureScope Inside types i 1 budget use))
+      ((Inside _ _ depth budget use) (variant SignatureScope Inside types i (+ depth 1) budget use))
       (_ (variant SignatureScope Leaves))))
     (shape (try/result (signature-layout sig inner) :map-error (lambda [error]
       (match error
@@ -3956,6 +3963,22 @@
 
 (struct/private CallSignature [(parameters ParameterLayout) (result ResultLayout)])
 
+(fn/private signature-aggregate [(use AggregateUse) (index i32/T) (kind HeapType) (nullable bool/T)]
+  (result/T SlotType ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedSignature))
+    (bindings (match use
+      ((:or (Body b) (Exposed b _)) b)
+      ((Unavailable) (return (raise fail)))))
+    (layout (try/result (declare-aggregate bindings index (match kind ((Array) true) (_ false)) fail)))]
+    (do
+      (match use
+        ((Exposed _ identity)
+          (if (and identity (! (get layout abi-stable))) (return (raise fail))
+            (set (get layout visibility) exposed true)))
+        (_ ()))
+      (variant _ Ok (aggregate-slot layout nullable)))))
+
 (fn/private signature-slot [(ty ValueType) (scope SignatureScope)] (result/T SlotType ExpressionError)
   (match ty
     ((Numeric ty) (variant result/T Ok (numeric-slot ty)))
@@ -3969,23 +3992,25 @@
           ((Recursive heap label)
             (return (variant _ Ok (variant SlotType Gc (new RefType (get ref nullable) heap) label))))
           ((Direct bindings require-identity budget)
-            (let types (get (get bindings interface) types)
-              (match (get ref heap)
-                ((TypeIndex i) :when (continuation-ref types ref)
-                  (return (continuation-slot types i ref budget fail)))
-                ((TypeIndex i) :when (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false))
-                  (let/* [
-                    (is-array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
-                    (layout (try/result (declare-aggregate bindings i is-array fail)))]
-                    (do (if (and require-identity (! (get layout abi-stable))) (return (variant _ Err fail)) ())
-                      (set (get layout visibility) exposed true)
-                      (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))))
-                (_ (variant SignatureScope Module types budget)))))
-          ((Inside types parent _ _)
+            (let/* [
+              (types (get (get bindings interface) types))
+              (use (variant AggregateUse Exposed bindings require-identity))
+              (i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail)))))]
+              (match (indexed-heap-kind types i)
+                ((Some (Cont)) (return (continuation-slot types i ref budget fail)))
+                ((Some (:as (:or (Struct) (Array)) kind))
+                  (return (signature-aggregate use i kind (get ref nullable))))
+                (_ (variant SignatureScope Module types budget use)))))
+          ((Inside types parent _ _ use)
             (match (get ref heap)
-              ((TypeIndex i) :when (and (i32/less-unsigned i parent) (continuation-ref types ref))
-                (let cb (try/result (resolve-continuation scope types i fail))
-                  (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
+              ((TypeIndex i) :when (i32/less-unsigned i parent)
+                (match (indexed-heap-kind types i)
+                  ((Some (Cont))
+                    (let cb (try/result (resolve-continuation scope types i fail))
+                      (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
+                  ((Some (:as (:or (Struct) (Array)) kind)) :when (final-root-type types i)
+                    (return (signature-aggregate use i kind (get ref nullable))))
+                  (_ scope)))
               (_ scope)))
           (_ scope)))
         (shape (try/result (resolve-signature inner ref fail)))]
@@ -3995,7 +4020,7 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((Inside _ _ _ budget)
+      ((Inside _ _ _ budget _)
         (if (reserve-signature budget sig) ()
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))
@@ -4424,17 +4449,17 @@
 
 ; Parameter and result types, including nullability, must match throughout.
 ; Independent roots also need equal finality and singleton recursion groups.
-(fn/private function-subtype [(types TypeSection) (source i32/T) (target i32/T) (shape CallSignature)] bool/T
+(fn/private function-subtype [(use AggregateUse) (types TypeSection) (source i32/T) (target i32/T) (shape CallSignature)] bool/T
   (let/* [
     (entries (get types types))
     (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
     (sig (match (get ty composite) ((Function sig) sig) (_ (return false))))]
     (if (= source target) true
-      (and (match (callback-layout types source sig) ((Ok actual) (same-signature shape actual)) (_ false))
+      (and (match (callback-layout types source sig use) ((Ok actual) (same-signature shape actual)) (_ false))
         (match (get ty supertype)
           ((Some parent)
             (and (i32/less-unsigned parent source) (! (get (array/get entries parent) final))
-              (function-subtype types parent target shape)))
+              (function-subtype use types parent target shape)))
           ((None)
             (let expected (array/get entries target)
               (and (bool/= (get ty final) (get expected final))
@@ -4462,7 +4487,7 @@
       (_ (return (variant result/T Err failure)))))]
     (if (and (or (get dest nullable) (! (get source nullable))) (match (get source heap)
       ((NoFunc) true)
-      ((:or (TypeIndex i) (Exact i)) (function-subtype types i target shape))
+      ((:or (TypeIndex i) (Exact i)) (function-subtype (body-aggregates ctx) types i target shape))
       (_ false)))
       (match value
         ((Reference (Null _)) (variant result/T Ok (variant Expression NullCallback shape)))
@@ -4527,7 +4552,7 @@
         ((Erased _) (accepts-entry slot (try/result (function-slot types ref failure))))
         ((Callback cb) (match (get ref heap)
           ((TypeIndex from) (match (get ty heap)
-            ((TypeIndex to) (function-subtype types from to (get cb shape))) (_ false)))
+            ((TypeIndex to) (function-subtype (variant _ Unavailable) types from to (get cb shape))) (_ false)))
           (_ false)))
         (_ false)))
       (variant result/T Ok (pair/make entry ref))
@@ -4581,7 +4606,10 @@
           ((NoFunc) true)
           ((Exact j) :when (= i j) true)
           ((:or (TypeIndex j) (Exact j)) :when (match target ((TypeIndex _) true) (_ false))
-            (or (= i j) (match (callback-layout types i sig) ((Ok shape) (function-subtype types j i shape)) (_ false))))
+            (or (= i j)
+              (match (callback-layout types i sig (variant _ Unavailable))
+                ((Ok shape) (function-subtype (variant _ Unavailable) types j i shape))
+                (_ false))))
           (_ false))))
     (_ false)))
 
@@ -4607,7 +4635,7 @@
 ; Only its parameter and result layout come from the underlying function.
 (fn/private continuation-slot [(types TypeSection) (index i32/T) (ref RefType) (budget SignatureBudget) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (let cb (try/result (resolve-continuation (variant SignatureScope Module types budget) types index fail))
+  (let cb (try/result (resolve-continuation (variant SignatureScope Module types budget (variant _ Unavailable)) types index fail))
     (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape))))))
 
 (fn/private continuation-value [(index i32/T) (value Expression)] Expression
@@ -4824,10 +4852,11 @@
     (failure (variant ExpressionError UnsupportedCall target))
     (types (try/result (recovery-types ctx failure)))
     (sig (try/result (function-type-at types target) :map-error (lambda [e] failure)))
+    (use (body-aggregates ctx))
     ([field-target shape] (match (type-group types target)
       ((Some group) :when (record-callback-group types group)
         (try/result (resolved-record-callback ctx types group failure)))
-      (_ (pair/make target (try/result (callback-layout types target sig))))))
+      (_ (pair/make target (try/result (callback-layout types target sig use))))))
     (params (get shape parameters))
     (arity (get params count))
     (results (get shape result))]
@@ -4835,11 +4864,11 @@
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
         ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
-          ((TypeIndex ty) (function-subtype types ty field-target shape)) (_ false))
+          ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
           (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
             (reconstruct-call (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
         ((Link (Reference (Function index ref)) args) :when (match (get ref heap)
-          ((:or (TypeIndex ty) (Exact ty)) (function-subtype types ty target shape)) (_ false))
+          ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
           (match (get ctx bindings)
             ((None) (variant result/T Err failure))
             ((Some bindings)
@@ -4848,7 +4877,7 @@
                   (reconstruct-call (variant CallTarget Direct (source-function bindings index)) rest ctx position args arity results tail (variant option/T Some params))
                   (variant result/T Err (variant ExpressionError UnsupportedSignature)))))))
         ((Link (Reference (Null heap)) args) :when (match heap
-          ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype types ty target shape)) (_ false))
+          ((NoFunc) true) ((:or (TypeIndex ty) (Exact ty)) (function-subtype use types ty target shape)) (_ false))
           (do (try/result (take-arguments ctx position args arity (variant option/T Some params) (list/empty)))
             (finish-expression ctx (variant Expression Fragment "(do (ref/require-non-null (ref/null-func)) (trap))") args)))
         (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))))))
@@ -4988,12 +5017,12 @@
                         ([target shape] (try/result (resolved-record-callback ctx types group fail)))
                         (canonical (new RefType (get ref nullable) (variant HeapType TypeIndex target)))]
                         (return (variant _ Ok (variant SlotType Callback (new CallbackType canonical shape))))))
-                    (_ (variant SignatureScope Module types budget))))
+                    (_ (variant SignatureScope Module types budget (body-aggregates ctx)))))
                 ((Some (Cont)) (return (continuation-slot types index ref budget fail)))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try/result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
                     (return (variant _ Ok (aggregate-slot layout (get ref nullable))))))
-                (_ (variant SignatureScope Module types budget))))))
+                (_ (variant SignatureScope Module types budget (body-aggregates ctx)))))))
         (_ (variant SignatureScope Leaves))))
     (_ (variant SignatureScope Leaves)))
     (result/map-error (signature-slot ty scope) (lambda [_] fail))))

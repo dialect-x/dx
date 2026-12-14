@@ -303,6 +303,9 @@ The reader allows 4,096 expanded callback nodes and slots per enclosing signatur
 The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized exported signature and the recovery command prints the corresponding limit.
 Handwritten dX types are independent of these recovery limits.
 The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
+The reader resolves [concrete callback arguments and results](tests/gc-recovery.mjs) against the same declarations as direct function arguments.
+A supported final record or array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
+Import boundaries still require package identity for records.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
 [Reference global exports](tests/gc-recovery.mjs) preserve the declared heap type, nullability and mutability across module boundaries, including when re-exporting an imported cell.
 When handlers exit, resume directly or construct fresh pairs, the compiler keeps multiple results on the stack through the handler boundary.
@@ -1313,23 +1316,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend Wasm recovery to typed callbacks that take concrete struct or array references.
-Start with a final record or array in its own recursion group and a callback invoked through `call_ref`.
-Check that the recovered callback and its argument refer to the same type and preserve nullability.
-Compare original and rebuilt behavior and retain a diagnostic for unsupported layouts.
-
-This valid input currently fails with `unsupported function signature or mismatched tail call results`.
-Use `(array (mut i32))` in place of the struct to exercise the array case.
-
-```wat
-(module
-  (type $t (struct (field i32)))
-  (type $cb (func (param (ref $t)) (result i32)))
-  (func (export "invoke") (param (ref $cb)) (param (ref $t)) (result i32)
-    local.get 1
-    local.get 0
-    call_ref $cb))
-```
+Keep native callback results on the Wasm stack when an immediate positional binding consumes the whole result vector.
+Verify two recovery passes for a callback returning an integer and a nullable array.
+Check mixed widths, wildcards, calls that throw and retained pair values.
+Preserve the ordinary boxed representation when a program needs the pair itself.
 
 ## Design goals
 

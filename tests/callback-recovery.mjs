@@ -126,8 +126,19 @@ export function checkCallbackRecovery(compile, {assemble, recover}) {
 
   checkExpansion(compile, assemble, recover)
 
+  const concrete = `(type $data (struct))
+    (type $mid (func (param (ref $data))))
+    (type $outer (func (param (ref $mid))))`
+  const accept = assemble(`(module ${types} ${concrete}
+    (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
+  const supply = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${concrete}
+    (func (export "supply") (type $outer)))`))).exports.supply
+  for (const bytes of [accept, compile(recover(accept, 'run'))]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(supply), 0)
+  }
+
   for (const extra of [
-    '(type $data (struct)) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
+    '(type $data (sub (struct))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
     '(type $outer (func (result (ref $outer))))',
     '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
   ]) {

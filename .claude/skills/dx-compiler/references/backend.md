@@ -107,6 +107,8 @@ For recovered function references, read and rebuild the generated binary a secon
 The compiler may introduce typed locals or block results absent from the original.
 Exercise calls after both passes.
 To isolate a nested signature mismatch, keep the outer import signature fixed and vary just one callback slot in its record.
+When adding support for a nested type, check the rejection cases in [callback recovery](../../../../tests/callback-recovery.mjs) alongside [GC recovery](../../../../tests/gc-recovery.mjs).
+Test a callback as the only path to the concrete type so a direct parameter cannot hide a missing declaration or cause an unrelated import rejection.
 
 For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`.
 When changing callback signatures, include `wasm-interface` and test both a named target and an imported global.
