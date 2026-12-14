@@ -111,6 +111,7 @@ For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get
 [Documentation comments](.claude/skills/dx/references/language.md#documentation-comments) use a single `;` and Markdown.
 Put the summary immediately before the form or after its closing delimiter on the same line.
 Optional `@param` and `@returns` tags describe behavior beyond the types.
+The documentation checker verifies each `@param` name against the named inputs of a top-level public `fn`.
 
 A slash groups related language forms.
 Use `try/result` and `try/option` to propagate a failed result or a missing value.

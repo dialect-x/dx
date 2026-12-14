@@ -32,12 +32,17 @@ A tail comment can stand alone for a short declaration.
   (array/maybe-get items index))
 
 (struct Point [(x i32/T) (y i32/T)]) ; A point in pixel coordinates.
+
+(test "lookup treats a negative index as out of bounds"
+  (= (option/value-or (lookup (array/literal _ 42) -1) 0) 0))
 ```
 
 Start with what the declaration does.
 Use Markdown for identifiers, links and examples.
 Borrow the `@param` and `@returns` tags from JSDoc when callers need more detail.
 Write each tag on its own line after the summary.
+Use the exact name from the function signature after `@param`.
+Describe destructured inputs in prose because their individual bindings are local to the function.
 Document each parameter at most once and use one `@returns` description for all outcomes.
 Keep types in the signature and describe units, bounds, ownership or failure behavior in the comment.
 Inside a fenced Markdown example, lines beginning with `@param` or `@returns` belong to the example.

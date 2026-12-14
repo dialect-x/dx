@@ -5,27 +5,40 @@ import {proseLines} from './markdown.mjs'
 export function declarations(source) {
   const forms = []
   let leading = []
-  let depth = 0
+  const counts = []
   let current
-  for (const [row, line] of source.split(/\r?\n/).entries()) {
+  for (const [row, line] of source.split(/\r\n|[\r\n]/).entries()) {
     const comment = /^\s*;(.*)$/.exec(line)
-    if (!depth && comment) {
+    if (!counts.length && comment) {
       leading.push(comment[1].replace(/^ /, ''))
       continue
     }
     // A quoted delimiter or a comment inside a body cannot end the declaration.
-    for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|;.*|[()]/g)) {
-      if (token[0] === '(') {
-        depth++
-        if (depth !== 1) continue
-        const head = /^\(\s*([^\s()]+)/.exec(line.slice(token.index))?.[1]
-        current = {row, head, markdown: leading.join('\n').trim(), tail: ''}
-        leading = []
-      } else if (token[0] === ')') {
-        depth--
-        if (depth !== 0) continue
+    for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|;.*|[()[\]{}]|[^\s,;()[\]{}"]+/g)) {
+      const value = token[0]
+      if (value.startsWith(';')) break
+      if (')]}'.includes(value)) {
+        counts.pop()
+        if (counts.length || !current) continue
         current.tail = /^\s*;(.*)$/.exec(line.slice(token.index + 1))?.[1].trim() ?? ''
         forms.push(current)
+        current = undefined
+        continue
+      }
+      const depth = counts.length
+      const index = depth ? counts[depth - 1]++ : 0
+      if ('([{'.includes(value)) {
+        if (!depth) {
+          current = {row, markdown: leading.join('\n').trim(), tail: ''}
+          leading = []
+        }
+        counts.push(0)
+      } else if (depth === 1 && index === 0) {
+        current.head = value
+        if (value === 'fn') current.parameters = new Set()
+      } else if (depth === 3 && counts[0] === 3 && index === 0 && value !== '_') {
+        // Only the first atom of each parameter in (fn NAME [(NAME TYPE ...)] ...) binds a name.
+        current.parameters?.add(value)
       }
     }
     leading = []
@@ -34,7 +47,7 @@ export function declarations(source) {
 }
 
 /** Check a public declaration's summary and optional documentation tags. */
-export function problem({markdown, tail}) {
+export function problem({markdown, tail, parameters: declared}) {
   const text = markdown || tail
   if (!text || text.startsWith('@')) return 'expected a documentation summary'
   const parameters = new Set()
@@ -49,6 +62,7 @@ export function problem({markdown, tail}) {
       const name = /^@param\s+(\S+)\s+\S/.exec(line)?.[1]
       if (!name) return 'expected @param NAME DESCRIPTION'
       if (parameters.has(name)) return 'duplicate @param ' + name
+      if (declared && !declared.has(name)) return 'unknown @param ' + name
       parameters.add(name)
     }
   }

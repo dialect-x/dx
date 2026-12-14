@@ -35,6 +35,20 @@ assert.match(problem({markdown: 'Reads a value.\n@returns'}), /@returns/)
 assert.match(problem({markdown: 'Reads a value.\n@param x'}), /@param/)
 
 assert.match(problem({markdown: 'Reads a value.\n@param x First.\n@param x Again.'}), /duplicate @param x/)
+const [generic] = declarations([
+  '; Applies a callback.',
+  '; @param step Receives the current value.',
+  '(fn (apply A) [(step (-> A A)) ; Ignore (fake A).',
+  '  (value A) (label text/T :default ";)") ([x y] (pair/T A A)) (_ A)] A',
+  '  (let local value (step local)))',
+].join('\r\n'))
+assert.equal(problem(generic), undefined)
+assert.deepEqual([...generic.parameters], ['step', 'value', 'label'])
+for (const name of ['old-name', 'A', 'fake', 'x', '_', 'local']) {
+  assert.equal(problem({...generic, markdown: generic.markdown.replace('step', name)}), 'unknown @param ' + name)
+}
+assert.equal(problem({...generic, markdown: 'Example.\n~~~dx\n@param stale Example only.\n~~~'}), undefined)
+
 const example = [
   'Reads a value.',
   '  ~~~dx', '; A comment.', '@param x', '  ~~~~',
