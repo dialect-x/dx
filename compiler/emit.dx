@@ -365,20 +365,26 @@
 ; A trapping argument has no value type.
 ; Allocate the spill from its destination parameter so even unreachable reloads validate.
 (fn/private arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))] (result/T unit/T signature/Error)
+  (do (try/result (strict-arguments state types args))
+    (variant _ Ok ())))
+
+; A failed argument skips later operands and the reload of any reordered arguments.
+(fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
+  (result/T bool/T signature/Error)
   (let/* [
     (size (array/length args))
-    (ordered (array/fold args 0 (lambda [i arg] (if (= i (get arg slot)) (+ i 1) -1))))]
-    (if (= ordered size)
-      (array/try-for-each args (lambda [arg] (expression state (get arg value) false)))
-      (let/* [
-        (temps (array/repeat 0 size))
-        (out (get state out))]
-        (do (try/result (array/try-for-each args (lambda [(arg body/Argument)] (result/T unit/T signature/Error)
-          (let value (get arg value)
-            (do (try/result (expression state value false))
-              (variant _ Ok (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot)))))))))))
-          (variant _ Ok (array/for-each temps (lambda [index]
-            (do (vector/push out 32) (binary/unsigned out index))))))))))
+    (ordered (array/fold args 0 (lambda [i arg] (if (= i (get arg slot)) (+ i 1) -1))))
+    (temps (array/repeat 0 (if (= ordered size) 0 size)))
+    (out (get state out))
+    (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
+      (if done (variant _ Ok true)
+        (let stop (try/result (strict state (get arg value) false))
+          (do (if (or stop (= ordered size)) ()
+            (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot))))))
+            (variant _ Ok stop))))))))]
+    (do (if stopped () (array/for-each temps (lambda [index]
+      (do (vector/push out 32) (binary/unsigned out index)))))
+      (variant _ Ok stopped))))
 
 ; The skipped path produces its own boolean.
 ; Only the final operand can pass a tail call through the surrounding conditionals.
@@ -408,16 +414,16 @@
 
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
-(fn/private local-steps [(state State) (pending (list/T LocalStep))] (result/T unit/T signature/Error)
+(fn/private local-steps [(state State) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
   (match pending
-    ((Empty) (variant _ Ok ()))
+    ((Empty) (variant _ Ok false))
     ((Link (Evaluate expr tail) rest)
       (match (get expr op)
         ((Let bindings body)
           (local-steps state (list/prepend (variant _ Bind bindings 0 body tail) rest)))
         ((:or (Do steps) (Interrupted _ steps))
           (local-steps state (list/prepend (variant _ Sequence steps 0 tail) rest)))
-        (_ (do (try/result (expression state expr tail)) (local-steps state rest)))))
+        (_ (if (try/result (strict state expr tail)) (variant _ Ok true) (local-steps state rest)))))
     ((Link (Bind bindings i body tail) rest)
       (if (= i (array/length bindings))
         (local-steps state (list/prepend (variant _ Evaluate body tail) rest))
@@ -947,13 +953,32 @@
           (index (try/result (store state input)))]
           (invoke state (get mapper form) mapper (array/literal body/Argument) false (variant _ Some index)))))))
 
+; A fresh failure needs only the output variant and the enclosing return target.
+(fn/private propagate-failure [(state State) (target signature/Type) (failure i32/T) (args (array/T body/Expr))
+  (handler (option/T body/Expr))] (result/T bool/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (output (try/result (enum-group state target)))
+    (tag (match handler ((Some _) 1) (_ failure)))]
+    (do (constant out tag)
+      (if (= failure 1) (try/result (expression state (array/get args 0) false)) ())
+      (match handler
+        ((Some callback) :when (= failure 0) (try/result (expression state callback false)))
+        ((Some callback) (try/result (map-error state callback)))
+        (_ ()))
+      (gc out 0 (binary/case-type output tag))
+      (exit state)
+      (variant _ Ok true))))
+
 (fn/private propagate [(state State) (target signature/Type) (value body/Expr)
-  (failure i32/T) (handler (option/T body/Expr))] (result/T unit/T signature/Error)
+  (failure i32/T) (handler (option/T body/Expr))] (result/T bool/T signature/Error)
   (let/* [
     ; A fresh success evaluates its payload once and never constructs the failure handler.
     (_ (match (get value op)
       ((Variant _ item (:array arg)) :when (!= (get item index) failure)
-        (return (expression state arg false)))
+        (return (strict state arg false)))
+      ((Variant _ item args) :when (= (get item index) failure)
+        (return (propagate-failure state target failure args handler)))
       (_ ())))
     (out (get state out))
     (input (try/result (enum-group state (get value type))))
@@ -982,7 +1007,8 @@
             (gc out 0 (binary/case-type output 1)))))
       (exit branch)
       (vector/push out 11)
-      (variant _ Ok (payload state input (- 1 failure) slot)))))
+      (payload state input (- 1 failure) slot)
+      (variant _ Ok false))))
 
 (fn/private callback-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (match (try/result (layout state type))
@@ -1446,9 +1472,9 @@
 (enum/private ScalarStep (Read body/Expr) (Write reader/Form i32/T))
 
 ; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
-(fn/private scalar-steps [(state State) (steps (list/T ScalarStep))] (result/T unit/T signature/Error)
+(fn/private scalar-steps [(state State) (steps (list/T ScalarStep))] (result/T bool/T signature/Error)
   (match steps
-    ((Empty) (variant _ Ok ()))
+    ((Empty) (variant _ Ok false))
     ((Link (Write form code) rest)
       (do (scalar-code state form code) (scalar-steps state rest)))
     ((Link (Read expr) rest)
@@ -1460,24 +1486,24 @@
                 (list/prepend (variant _ Read right) (list/prepend (variant _ Write (get expr form) code) rest))))))
             (_ ())))
         (_ ()))
-        (try/result (expression state expr false))
-        (scalar-steps state rest)))))
+        (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state rest))))))
 
 ; Resolve unary calls from the outside in and emit them in operand order.
 (struct/private DirectSite [(form reader/Form) (work Work) (tail bool/T)])
 
 (fn/private unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T DirectSite))]
-  (result/T unit/T signature/Error)
+  (result/T bool/T signature/Error)
   (match (get expr op)
     ((Call {op (Function target types)} (:array arg))
       (let site (new DirectSite (get expr form) (try/result (instance state (get expr form) target types)) tail)
         (unary-calls state (get arg value) false (list/prepend site stack))))
     (_
-      (do (try/result (expression state expr false))
-        (variant _ Ok (list/fold stack () (lambda [_ site]
+      (if (try/result (strict state expr false)) (variant _ Ok true)
+        (do (list/fold stack () (lambda [_ site]
           (do (mark state (get state out) (get site form))
             (call state (get site work) (get site tail))
-            (restore state)))))))))
+            (restore state))))
+          (variant _ Ok false))))))
 
 (struct/private WriteSite [(entry storage/Record) (field record/Field)])
 
@@ -1500,20 +1526,31 @@
         (finish-writes out rest)))))
 
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
-  ; Wasm resumes validation after the end of a nested block.
-  ; Reassert that an expression with no normal continuation leaves no typed value.
-  (do (try/result (emit state expr tail))
-    (variant _ Ok (if (signature/exits (get expr type))
-      (match (get expr op)
-        ((Trap)
-          (do (mark state (get state out) (get expr form))
-            (vector/push (get state out) 0)
-            (restore state)))
-        (_ (vector/push (get state out) 0))) ()))))
+  (do (try/result (strict state expr tail)) (variant _ Ok ())))
 
-(fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
+; True means this operand already emitted an unconditional exit.
+; Only strict parents may discard their remaining work on that evidence.
+(fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+  (let stopped (try/result (emit state expr tail))
+    (do
+      ; Wasm resumes validation after the end of a nested block.
+      ; Reassert that an expression with no normal continuation leaves no typed value.
+      (if (signature/exits (get expr type))
+        (match (get expr op)
+          ((Trap)
+            (do (mark state (get state out) (get expr form))
+              (vector/push (get state out) 0)
+              (restore state)))
+          (_ (vector/push (get state out) 0))) ())
+      (variant _ Ok stopped))))
+
+(fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let out (get state out)
-    (match (get expr op)
+    (let (emitted (result/T unit/T signature/Error)) (match (get expr op)
+      ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
+      ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
+      ((:or (Let _ _) (Do _) (Interrupted _ _))
+        (return (local-steps state (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arms) (catch-arms state (get expr type) body arms tail))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
@@ -1575,7 +1612,6 @@
             (try/result (expression state arg false))
             (gc out 0 (binary/case-type group 1))
             (variant _ Ok (exit state)))))
-      ((TryOption target value fallback) (propagate state target value 0 fallback))
       ((Absent)
         (do (constant out 0)
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
@@ -1583,7 +1619,6 @@
         (do (constant out 1)
           (try/result (expression state arg false))
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 1)))))
-      ((TryResult target value mapper) (propagate state target value 1 mapper))
       ((Variant _ item args)
         (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
           (do (constant out (get item index))
@@ -1610,8 +1645,6 @@
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
-      ((:or (Let _ _) (Do _) (Interrupted _ _))
-        (local-steps state (list/prepend (variant LocalStep Evaluate expr tail) (list/empty))))
       ((Indirect target callback args) (indirect state (get expr form) target callback args (get expr type) tail))
       ((DropElements segment)
         (let slot (try/result (element-slot state segment 0))
@@ -1762,10 +1795,10 @@
             (call state work tail)
             (variant _ Ok (restore state)))))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (Function _ _)} (:array _))}}))
-        (unary-calls state expr tail (list/empty)))
+        (return (unary-calls state expr tail (list/empty))))
       ((Call {op (Function target types) type signature} args)
         (let work (try/result (instance state (get expr form) target types))
-          (do (try/result (arguments state (get signature args) args))
+          (do (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
             (call state work tail)
             (variant _ Ok (restore state)))))
@@ -1778,7 +1811,7 @@
           (plan (get state plan))
           (parts (get (concrete state (get expr type)) args))
           (_ (match (try/result (direct-host plan target (vector-result parts)))
-            ((Some index) (return (variant _ Ok (binary/reference (get plan heap) out (variant _ Host index)))))
+            ((Some index) (do (binary/reference (get plan heap) out (variant _ Host index)) (return (variant _ Ok false))))
             (_ ())))
           (base (try/result (callback-index state (get expr type))))
           (boundary (iter/any (iter/range 0 (- (array/length parts) 1)) (lambda [i]
@@ -1814,9 +1847,9 @@
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
       ; Both arms have been checked but only the selected arm can require host imports.
-      ((If {op (Bool flag)} yes no) (expression state (if flag yes no) tail))
+      ((If {op (Bool flag)} yes no) (return (strict state (if flag yes no) tail)))
       ((If test yes no)
-        (do (try/result (expression state test false))
+        (do (if (try/result (strict state test false)) (return (variant _ Ok true)) ())
           (match (get (get expr form) value)
             ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
             ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
@@ -1827,7 +1860,8 @@
           (vector/push out 5)
           (try/result (expression (nested state) no tail))
           (variant _ Ok (vector/push out 11))))
-      ((Trap) (variant _ Ok ())))))
+      ((Trap) (variant _ Ok ())))
+      (do (try/result emitted) (variant _ Ok false)))))
 
 (fn/private concrete [(state State) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute (get state bindings) type)))

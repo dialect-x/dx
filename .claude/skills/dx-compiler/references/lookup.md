@@ -806,7 +806,10 @@ Join the branches in `probe.errors` separately from successful returns before ch
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
 For a fresh success, `emit/propagate` lowers the payload directly after the checker validates the entire expression.
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches` and `tests/commands.sh command-reachability` to check the same payloads and conditional arms.
+For a fresh failure, `propagate-failure` constructs the destination variant and emits an exit at the current depth.
+Use `strict` when the parent can discard its remaining work on an unconditional exit.
+Use `expression` at a conditional arm or callback boundary so a local exit cannot suppress the caller’s continuation.
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches errors` and `tests/commands.sh command-reachability` to check the same payloads and conditional arms.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
 See `checkPropagation` in the comparison suite for executable examples.
 

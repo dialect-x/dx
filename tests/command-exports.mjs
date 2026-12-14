@@ -562,6 +562,10 @@ function checkDeclarations() {
 
 function checkErrors() {
   for (const [extra, problem] of [
+    [`(import std/option :as o)
+(fn bad [] (o/T i32/T)
+  (let n (try/option (variant (o/T i32/T) None))
+    (variant o/T Some (if n 1 2))))`, /bool\/T.*i32\/T/],
     ['(fn bad [] i32/T (if true 1 false))', /i32\/T.*bool\/T/],
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
     ['(fn bad [] Reply (apply (ref/func read) true 0))', /non-null-funcref/],

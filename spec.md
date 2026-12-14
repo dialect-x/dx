@@ -446,8 +446,10 @@ The payload of a fresh `Some` or `Ok` still runs once, including any side effect
 Both compilers also omit the unused arm of a literal `if` after checking both paths.
 A command can omit imports used only on these unreachable paths.
 The operands of `select` remain eager even with a constant condition.
-The bootstrap can also remove subsequent calls and their imports after an immediate `None` or `Err`.
-[Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
+Both compilers can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
+Earlier operands still run in source order, including calls with reordered arguments.
+[Executable tests](tests/known-branch.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
+The compiler still checks the types of expressions following a known failure.
 
 [Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`.
 Generic functions and methods can forward the same equality.
@@ -1012,10 +1014,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Omit calls that follow a known propagation failure in standalone commands.
-Start with the `None` and `Err` cases in [command reachability](tests/command-reachability.mjs).
-Preserve earlier effects, evaluate a required fallback or error mapper once and ensure an immediate lambda returns to its own caller.
-Instantiate the command without the skipped host function and compare the full event trace.
+Omit unused recovery callbacks for fresh successes in standalone commands.
+Start with `value-or-else` and `or-else` in [command reachability](tests/command-reachability.mjs).
+Keep callback construction effects and traps in order after the input payload.
+Verify that changing the error type of a successful result builds the expected output variant.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
