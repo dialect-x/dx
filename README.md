@@ -400,6 +400,16 @@ Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
 The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
 
+To select the highest [semantic version](.claude/skills/dx/references/standard-library.md#semantic-versions) from a stream, pass one version per line to [latest](examples/latest.dx).
+
+```sh
+printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run examples/latest.dx
+```
+
+This prints `1.2.0+linux`.
+Build metadata does not affect precedence, so the first version wins a tie.
+Empty input or a malformed line exits with status 1 without printing a winner.
+
 The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
 Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`.
 Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`.

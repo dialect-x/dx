@@ -1166,6 +1166,7 @@ async function checkOptimizations() {
     assert.deepEqual(build('(import std/default)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/glob :as pattern)\n(fn main [] unit/T ())'), empty)
+    assert.deepEqual(build('(import std/semver :as version)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/lookup)\n(fn main [] unit/T ())'), empty)
     const direct = `(import std/lookup)
 (import std/option)

@@ -332,6 +332,37 @@ Both visit elements in FIFO order, regardless of how the queues were built.
 They call the element method once per compared pair and stop at the first difference.
 For ordering, a proper prefix sorts first.
 
+## Semantic versions
+
+`(semver/try-parse source)` validates a complete [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html) string and returns `(result/T semver/T semver/Error)`.
+Supply three decimal components with optional prerelease and build suffixes.
+Strip any tag prefix or surrounding whitespace explicitly before parsing.
+The parser rejects leading zeros in core numbers and all-digit prerelease identifiers.
+It accepts leading zeros in build identifiers.
+
+Use `semver/major`, `semver/minor` and `semver/patch` for the decimal digits as text, including values wider than machine integers.
+`semver/prerelease` and `semver/build` each return optional dot-separated text without the initial delimiter.
+`text/of` preserves the complete spelling.
+`semver/compare` returns an `order/T` for precedence only.
+Use the displayed text for exact identity when builds matter.
+
+```dx
+(import std/semver)
+
+(test "build labels do not change precedence"
+  (match (semver/try-parse "2.1.0+build.007")
+    ((Ok a)
+      (match (semver/try-parse "2.1.0")
+        ((Ok b) (match (semver/compare a b) ((Equal) true) (_ false)))
+        (_ false)))
+    (_ false)))
+```
+
+Each error carries a zero-based UTF-16 offset.
+`ExpectedNumber`, `ExpectedDot` and `ExpectedIdentifier` point where a required part was missing.
+`LeadingZero` points at the start of the number and `UnexpectedCharacter` at the unconsumed character.
+Use `text/of` on the error for a diagnostic as in [latest](../../../../examples/latest.dx).
+
 ## Durations and monotonic time
 
 `std/duration` is pure.

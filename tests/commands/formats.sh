@@ -230,3 +230,28 @@ base64_script="$repo/examples/base64.dx"
 check_base64 "$repo/dx" run "$base64_script"
 "$repo/dx" build "$base64_script" -o base64.wasm
 check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm
+
+check_latest() {
+  local status=0
+  "$@" --help > out
+  grep -Fxq 'Usage: latest [OPTIONS]' out
+  printf '1.0.0\r\n1.2.0+first\n1.2.0+second\n1.2.0-rc.2' | "$@" > out
+  printf '1.2.0+first\n' | cmp - out
+  printf '1.0.0+%05000d\n1.0.1-dev' 0 | "$@" > out
+  printf '1.0.1-dev\n' | cmp - out
+  printf '1.0.0\n1.0.1-rc.01\n3.0.0\n' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'line 2: leading zero at offset 9\n' | cmp - err
+  status=0
+  "$@" </dev/null > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'latest: expected at least one version\n' | cmp - err
+  status=0
+  printf '1.0.0\n\377' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'invalid UTF-8 at byte 6\n' | cmp - err
+}
+latest_script="$repo/examples/latest.dx"
+check_latest "$repo/dx" run "$latest_script"
+"$repo/dx" build "$latest_script" -o latest.wasm
+check_latest wasmtime run -W gc=y,function-references=y,tail-call=y latest.wasm

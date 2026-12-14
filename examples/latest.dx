@@ -1,0 +1,36 @@
+(import std/cli)
+(import std/option)
+(import std/result)
+(import std/semver)
+(import std/text)
+
+(struct/private State [(line i64/T) (best (option/T semver/T))])
+
+(fn/private step [(state State) (line text/T)] (result/T State text/T)
+  (let number (i64/+ (get state line) (i64/literal "1"))
+    (match (semver/try-parse line)
+      ((Err cause) (raise (text/format "line " number ": " cause)))
+      ((Ok candidate)
+        (let best (match (get state best)
+          ((None) candidate)
+          ((Some previous)
+            (match (semver/compare candidate previous)
+              ((Greater) candidate)
+              (_ previous))))
+          (variant _ Ok (new State number (variant _ Some best))))))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Prints the highest semantic version from stdin and keeps the first spelling on ties.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "latest" "Select the highest semantic version from one version per line." (cli/empty))
+    (match (cli/fold-stdin-lines (new State (i64/literal "0") (variant _ None)) step)
+      ((Ok state)
+        (match (get state best)
+          ((Some v) (cli/println v))
+          ((None) (fail "latest: expected at least one version"))))
+      ((Err (Consumer message)) (fail message))
+      ((Err (InvalidUtf8 at)) (fail (text/format "invalid UTF-8 at byte " at)))
+      ((Err (Io _)) (fail "could not read stdin")))))

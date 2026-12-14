@@ -1358,13 +1358,17 @@ The pure traversal accepts a supplied reader so the same code can be tested with
 The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
 The [file finder](tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
 
+[Semantic versions](.claude/skills/dx/references/standard-library.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
+`semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
+The [latest command](examples/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
+
 ## Next small milestone
 
-Continue the [standard library milestone](#delivery-order) with semantic version parsing and precedence in `std/semver`.
-Preserve build metadata for display and ignore it for precedence.
-Compare long numeric identifiers without machine integer overflow and report invalid input with an offset.
-Exercise the API in a small command that selects the highest version from a stream of release candidates.
-Keep dependency resolution and range syntax separate.
+Finish the [everyday tools milestone](#delivery-order) with a command that safely updates a text file.
+Start with a pure transformation and a preview that needs only read access.
+For explicit writes, stage the complete output in an exclusively created sibling and replace the destination only after a successful close.
+Keep directory grants narrow and test collisions, denied access, write failures and cleanup without damaging existing data.
+Document what the host guarantees for symlinks, permissions, concurrent edits and crash recovery.
 
 ## Design goals
 

@@ -1,0 +1,87 @@
+(import std/semver :as version)
+(import std/gen)
+(import std/order)
+(import std/text)
+
+(fn/private parse [(s text/T)] version/T
+  (match (version/try-parse s)
+    ((Ok v) v)
+    (_ (trap))))
+
+(fn/private before [(a text/T) (b text/T)] bool/T
+  (let/* [
+    (x (parse a))
+    (y (parse b))]
+    (and
+      (match (version/compare x y) ((Less) true) (_ false))
+      (match (version/compare y x) ((Greater) true) (_ false)))))
+
+(test "version parts preserve spelling including numeric build identifiers"
+  (let/* [
+    (s "0.10.42-00a.-.x-y+001.abc-DEF")
+    (v (parse s))
+    (plain (parse "1.2.3"))]
+    (and
+      (text/= (text/of v) s)
+      (text/= (version/major v) "0")
+      (text/= (version/minor v) "10")
+      (text/= (version/patch v) "42")
+      (match (version/prerelease v) ((Some "00a.-.x-y") true) (_ false))
+      (match (version/build v) ((Some "001.abc-DEF") true) (_ false))
+      (match (version/prerelease plain) ((None) true) (_ false))
+      (match (version/build plain) ((None) true) (_ false)))))
+
+(test "invalid core components and stray characters identify the bad offset"
+  (and
+    (match (version/try-parse "") ((Err (ExpectedNumber 0)) true) (_ false))
+    (match (version/try-parse "v1.0.0") ((Err (ExpectedNumber 0)) true) (_ false))
+    (match (version/try-parse "1.2") ((Err (ExpectedDot 3)) true) (_ false))
+    (match (version/try-parse "1..3") ((Err (ExpectedNumber 2)) true) (_ false))
+    (match (version/try-parse "1.00.3") ((Err (LeadingZero 2)) true) (_ false))
+    (match (version/try-parse "1.2.03") ((Err (LeadingZero 4)) true) (_ false))
+    (match (version/try-parse "1.2.3.4") ((Err (UnexpectedCharacter 5)) true) (_ false))
+    (match (version/try-parse "1.2.3 ") ((Err (UnexpectedCharacter 5)) true) (_ false))))
+
+(test "suffixes require nonempty ASCII identifiers and canonical prerelease numbers"
+  (and
+    (match (version/try-parse "1.2.3-") ((Err (ExpectedIdentifier 6)) true) (_ false))
+    (match (version/try-parse "1.2.3-rc.01") ((Err (LeadingZero 9)) true) (_ false))
+    (match (version/try-parse "1.2.3-rc..1") ((Err (ExpectedIdentifier 9)) true) (_ false))
+    (match (version/try-parse "1.2.3-rc+") ((Err (ExpectedIdentifier 9)) true) (_ false))
+    (match (version/try-parse "1.2.3+λ") ((Err (ExpectedIdentifier 6)) true) (_ false))
+    (match (version/try-parse "1.2.3+x.") ((Err (ExpectedIdentifier 8)) true) (_ false))
+    (match (version/try-parse "1.2.3+x+y") ((Err (UnexpectedCharacter 7)) true) (_ false))
+    (match (version/try-parse "1.2.3-a_b") ((Err (UnexpectedCharacter 7)) true) (_ false))))
+
+(test "prerelease identifiers compare numerically then by ASCII spelling"
+  (and
+    (before "1.0.0-alpha" "1.0.0-alpha.1")
+    (before "1.0.0-alpha.1" "1.0.0-alpha.beta")
+    (before "1.0.0-alpha.beta" "1.0.0-beta")
+    (before "1.0.0-beta" "1.0.0-beta.2")
+    (before "1.0.0-beta.2" "1.0.0-beta.11")
+    (before "1.0.0-beta.11" "1.0.0-rc.1")
+    (before "1.0.0-rc.1" "1.0.0")
+    (before "1.0.0-Z" "1.0.0-a")
+    (before "1.0.0-42" "1.0.0--")
+    (before "1.0.0" "1.0.1-0")
+    (before "1.9.99" "1.10.0")))
+
+(test "numeric comparisons are independent of machine integer widths"
+  (and
+    (before "99999999999999999999.0.0" "100000000000000000000.0.0")
+    (before "1.0.0-18446744073709551615" "1.0.0-18446744073709551616")))
+
+(test "numeric precedence agrees with integer order and ignores metadata" [seed]
+  (let/* [
+    (n (gen/below 1000000000))
+    ([a b] (gen/sample (gen/both n n) seed))
+    (x (parse (text/format "2.1.0-r." a "+build." b)))
+    (y (parse (text/format "2.1.0-r." b)))
+    (z (parse (text/format "2.1.0-r." a)))]
+    (and
+      (match (version/compare x z) ((Equal) true) (_ false))
+      (match (version/compare x y)
+        ((Less) (< a b))
+        ((Greater) (> a b))
+        ((Equal) (= a b))))))

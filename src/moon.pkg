@@ -343,6 +343,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-semver",
+  command: "moon tool embed --text --name semver_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-semver",
+  input: "../std/semver.dx",
+  output: "semver_source.mbt",
+)
+
+rule(
   name: "embed-text",
   command: "moon tool embed --text --name text_source -i $input -o $output",
 )

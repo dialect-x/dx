@@ -15089,6 +15089,22 @@ test "directory decoding is independent of the WASI directory reader" {
 }
 
 ///|
+test "semantic versions compare without host imports" {
+  let source =
+    #|(import std/semver :as v)
+    #|(fn newer [(a text/T) (b text/T)] bool/T
+    #|  (match (v/try-parse a)
+    #|    ((Ok x)
+    #|      (match (v/try-parse b)
+    #|        ((Ok y) (match (v/compare x y) ((Greater) true) (_ false)))
+    #|        (_ false)))
+    #|    (_ false)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(export \"newer\")"))
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "glob patterns compile without filesystem imports" {
   let source =
     #|(import std/glob :as g)

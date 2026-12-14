@@ -1,0 +1,121 @@
+(import std/ascii)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Stores a validated semantic version without imposing integer width limits.
+(struct/opaque T [(source text/T) (core (array/T text/T)) (pre (array/T text/T)) (metadata (option/T text/T))])
+
+; Reports the zero-based UTF-16 offset of the first malformed part.
+(enum Error (ExpectedNumber i32/T) (ExpectedDot i32/T) (LeadingZero i32/T)
+  (ExpectedIdentifier i32/T) (UnexpectedCharacter i32/T))
+
+(fn/private display-error [(e Error)] text/T
+  (match e
+    ((ExpectedNumber at) (text/format "expected a number at offset " at))
+    ((ExpectedDot at) (text/format "expected a dot at offset " at))
+    ((LeadingZero at) (text/format "leading zero at offset " at))
+    ((ExpectedIdentifier at) (text/format "expected an identifier at offset " at))
+    ((UnexpectedCharacter at) (text/format "unexpected character at offset " at))))
+
+(impl text/Display Error (display display-error))
+
+(fn/private unit-at [(s text/T) (i i32/T)] i32/T
+  (if (< i (text/code-unit-length s)) (text/code-unit-at s i) -1))
+
+(fn/private digits-end [(s text/T) (i i32/T)] i32/T
+  (if (ascii/is-digit (unit-at s i)) (digits-end s (+ i 1)) i))
+
+(fn/private leading-zero [(s text/T) (start i32/T) (end i32/T)] bool/T
+  (and (> (- end start) 1) (= (unit-at s start) 48)))
+
+(fn/private core-end [(s text/T) (start i32/T) (dots i32/T)] (result/T i32/T Error)
+  (let end (digits-end s start)
+    (if (= end start) (raise (variant _ ExpectedNumber start))
+      (if (leading-zero s start end) (raise (variant _ LeadingZero start))
+        (if (= dots 0) (variant _ Ok end)
+          (if (= (unit-at s end) 46) (core-end s (+ end 1) (- dots 1))
+            (raise (variant _ ExpectedDot end))))))))
+
+(fn/private identifier-end [(s text/T) (i i32/T)] i32/T
+  (match (unit-at s i)
+    ((:or 45 (:range 48 57) (:range 65 90) (:range 97 122)) (identifier-end s (+ i 1)))
+    (_ i)))
+
+(fn/private suffix-end [(s text/T) (start i32/T) (pre bool/T)] (result/T i32/T Error)
+  (let end (identifier-end s start)
+    (if (= end start) (raise (variant _ ExpectedIdentifier start))
+      (if (and pre (leading-zero s start end) (= (digits-end s start) end))
+        (raise (variant _ LeadingZero start))
+        (if (= (unit-at s end) 46) (suffix-end s (+ end 1) pre)
+          (variant _ Ok end))))))
+
+; Parses a complete SemVer 2.0.0 version including optional prerelease and build identifiers.
+(fn try-parse [(s text/T)] (result/T T Error)
+  (let/* [
+    (core (try/result (core-end s 0 2)))
+    (pre (if (= (unit-at s core) 45) (try/result (suffix-end s (+ core 1) true)) core))
+    (end (if (= (unit-at s pre) 43) (try/result (suffix-end s (+ pre 1) false)) pre))]
+    (if (!= end (text/code-unit-length s)) (raise (variant _ UnexpectedCharacter end))
+      (variant _ Ok (new T s
+        (text/split (text/slice s 0 core) ".")
+        (if (= pre core) (array/literal text/T) (text/split (text/slice s (+ core 1) pre) "."))
+        (if (= end pre) (variant _ None) (variant _ Some (text/slice s (+ pre 1) end))))))))
+
+; Returns the major number as decimal digits.
+(fn major [(v T)] text/T (array/get (get v core) 0))
+
+; Returns the minor number as decimal digits.
+(fn minor [(v T)] text/T (array/get (get v core) 1))
+
+; Returns the patch number as decimal digits.
+(fn patch [(v T)] text/T (array/get (get v core) 2))
+
+; Returns the dot-separated prerelease identifiers without the leading hyphen.
+(fn prerelease [(v T)] (option/T text/T)
+  (if (= (array/length (get v pre)) 0) (variant _ None)
+    (variant _ Some (text/join (get v pre) "."))))
+
+; Returns the build metadata without the leading plus sign.
+(fn build [(v T)] (option/T text/T) (get v metadata))
+
+(fn/private display [(v T)] text/T (get v source))
+
+(impl text/Display T (display display))
+
+; Only canonical digit strings reach this comparison.
+(fn/private numeric [(a text/T) (b text/T)] order/T
+  (let outcome (order/compare (text/code-unit-length a) (text/code-unit-length b))
+    (match outcome
+      ((Equal) (order/compare a b))
+      (_ outcome))))
+
+(fn/private identifier [(a text/T) (b text/T)] order/T
+  (let/* [
+    (an (= (digits-end a 0) (text/code-unit-length a)))
+    (bn (= (digits-end b 0) (text/code-unit-length b)))]
+    (if an (if bn (numeric a b) (variant _ Less))
+      (if bn (variant _ Greater) (order/compare a b)))))
+
+(fn/private sequence [(a (array/T text/T)) (b (array/T text/T)) (i i32/T)
+  (cmp (-> text/T text/T order/T))] order/T
+  (if (or (= i (array/length a)) (= i (array/length b)))
+    (order/compare (array/length a) (array/length b))
+    (let outcome (apply cmp (array/get a i) (array/get b i))
+      (match outcome
+        ((Equal) (sequence a b (+ i 1) cmp))
+        (_ outcome)))))
+
+; Compares version precedence and ignores build metadata.
+(fn compare [(left T) (right T)] order/T
+  (let outcome (sequence (get left core) (get right core) 0 numeric)
+    (match outcome
+      ((Equal)
+        (let/* [
+          (a (get left pre))
+          (b (get right pre))]
+          (if (or (= (array/length a) 0) (= (array/length b) 0))
+            (order/compare (array/length b) (array/length a))
+            (sequence a b 0 identifier))))
+      (_ outcome))))
