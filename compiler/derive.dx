@@ -13,8 +13,8 @@
 ; Infer requirements on declaration parameters, without expanding recursive applications.
 ; Each pass can discover another declaration or mark a slot.
 (struct/private Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T)])
-(struct/private Rule [(trait symbol/Definition) (needed (array/T bool/T))])
-(struct/private Schema [(item symbol/Definition) (variables (array/T reader/Form))
+(struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (array/T bool/T))])
+(struct/private Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))])
 (struct/private State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))])
@@ -92,13 +92,13 @@
                     (if (set/insert seen (symbol/spelling index owner trait))
                       (do (if (text/= (get trait owner) "std/enum")
                         (try/result (check-values ctx (get ctor type) token name)) ())
-                        (variant _ Ok (new Rule trait (array/repeat false (array/length vars)))))
+                        (variant _ Ok (new Rule token trait (array/repeat false (array/length vars)))))
                       (raise (signature/error ctx token (text/format "duplicate derived trait " name)))))
                   (_ (raise (signature/error ctx token (text/format "cannot derive trait " name))))))
               (_ (raise (signature/error ctx token "expected a trait name"))))))))
           (fields (if (= (array/length names) 0) (array/literal Member)
             (try/result (members ctx item (get ctor type)))))
-          (entry (new Schema item vars fields rules))]
+          (entry (new Schema item (get ctor type) vars fields rules))]
           (do (vector/push (get state schemas) entry)
             (set state changed true)
             (variant _ Ok entry)))))))
@@ -173,6 +173,22 @@
             ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
             (_ (variant _ Ok (variant _ None)))))))))
 
+; Deriving a trait also requires each parent on the same receiver.
+; Use the current inference pass so generic bounds flow back to the right parameters.
+(fn/private check-parents [(state State) (target Target)] (result/T unit/T signature/Error)
+  (let/* [
+    (entry (get target entry))
+    (item (get entry item))
+    (owner (get item owner))
+    (rule (get target rule))
+    (parents (try/result (signature/parents (get state index) (get rule trait))))]
+    (array/try-for-each parents (lambda [(parent symbol/Definition)] (result/T unit/T signature/Error)
+      (match (try/result (require state owner (variant _ Some target) parent (get entry receiver)))
+        ((None) (variant _ Ok ()))
+        ((Some why)
+          (raise (signature/problem (get item source) (get rule token)
+            (text/format "deriving " (symbol/spelling (get state index) owner (get rule trait)) " requires " why)))))))))
+
 (fn/private inspect [(state State) (entry Schema)] (result/T unit/T signature/Error)
   (let/* [
     (item (get entry item))
@@ -180,7 +196,7 @@
     (name (symbol/spelling (get state index) owner item))]
     (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signature/Error)
       (let target (new Target entry rule)
-        (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signature/Error)
+        (do (try/result (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signature/Error)
           (let/* [
             (type (get field type))
             (label (get field name))
@@ -198,7 +214,8 @@
             (match gap
               ((None) (variant _ Ok ()))
               ((Some why) (raise (signature/problem (get item source) (get type token)
-                (text/format "cannot derive implementation for " name ": field " label " requires " why)))))))))))))
+                (text/format "cannot derive implementation for " name ": field " label " requires " why)))))))))
+          (check-parents state target)))))))
 
 (fn/private settle [(state State)] (result/T unit/T signature/Error)
   (do

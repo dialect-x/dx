@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings', 'results']
+  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -2098,6 +2098,34 @@ async function checkItems() {
     }
   }
 }
+async function checkDerivations() {
+  const imports = '(import std/equal :as e) (import std/hash :as h) (import std/order :as o)'
+  const unrelated = '(struct Other [] :derive [e/Eq])'
+  for (const [trait, head] of [['h/Hash', '(struct Key []'], ['o/Ord', '(enum Key (Only)']]) {
+    const manual = '(fn same [(x Key) (y Key)] bool/T true) (impl e/Eq Key (equal same))'
+    for (const [rules, impl] of [[trait, ''], [trait + ' e/Eq', ''], [trait, manual], [trait, ''], ['e/Eq ' + trait, '']]) {
+      const line = `${head} :derive [${rules}])`
+      writeFileSync(file, [imports, unrelated, line, impl].join('\n'))
+      const valid = rules.includes('e/Eq') || !!impl
+      await compare(valid, false, valid ? undefined : {
+        bootstrap: 'MissingImpl("equal/Eq", "Key")',
+        standalone: `${file}:3:${line.indexOf(trait) + 1}: deriving ${trait} requires Key to implement e/Eq`,
+      })
+    }
+  }
+  // A single specialization cannot supply the parent for every receiver.
+  const key = '(struct (Key A) [(id A)] :derive [h/Hash])'
+  for (const generic of [false, true]) {
+    const impl = generic
+      ? '(fn (same (A e/Eq)) [(x (Key A)) (y (Key A))] bool/T true) (impl e/Eq Key :params [A] (equal same))'
+      : '(fn same [(x (Key i32/T)) (y (Key i32/T))] bool/T true) (impl e/Eq (Key i32/T) (equal same))'
+    writeFileSync(file, [imports, key, impl].join('\n'))
+    await compare(generic, false, generic ? undefined : {
+      bootstrap: 'MissingImpl("equal/Eq", "Key")',
+      standalone: `${file}:2:35: deriving h/Hash requires (Key A) to implement e/Eq`,
+    })
+  }
+}
 async function checkGrowth() {
   // Changing an alias can turn a finite recursive layout into an unbounded one.
   // Detect it even when no function instantiates the declaration.
@@ -2854,6 +2882,7 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
+  await checkDerivations()
   await checkGrowth()
   writeFileSync(dep, '(fn value [] i32/T 43)')
   writeFileSync(file, source)
@@ -2867,10 +2896,10 @@ async function checkAll() {
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
-    bindings: checkBindings, results: checkPrivateResults}
+    bindings: checkBindings, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'constructors', 'bindings', 'results')
+  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
