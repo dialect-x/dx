@@ -18,6 +18,23 @@ if (selected) {
       2)) :when false true)
     (_ false)))`)
   rejected(['--check-file', patternEntry], patternModel + ':4:7: unreachable match pattern')
+  for (const [type, pattern, token, reason] of [
+    ['(array/T i32/T)', ':array x :rest', 'x', "duplicate binding 'x'"],
+    ['byte-array/T', ':bytes :rest', '42', 'expected a binding name after :rest'],
+    ['(array/T bool/T)', ':array :rest', '(:array x)', 'expected a binding name after :rest'],
+  ]) {
+    file('patterns/model.dx', `(fn f [(xs ${type})] i32/T
+  (match xs
+    ((${pattern}
+      ${token}) 1)
+    (_ 0)))`)
+    rejected(['--check-file', patternEntry], patternModel + ':4:7: ' + reason)
+  }
+  file('patterns/model.dx', `(fn f [(xs (array/T bool/T))] i32/T
+  (match xs
+    ((:array :rest tail) (array/length tail))
+    ((:array) 0)))`)
+  rejected(['--check-file', patternEntry], patternModel + ':4:6: unreachable match pattern')
 }
 
 for (const [arms, reason] of [

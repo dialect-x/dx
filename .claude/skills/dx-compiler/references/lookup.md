@@ -842,6 +842,9 @@ Keep the full declaration in the coverage matrix so `coverage/candidate` can rec
 Check `checkPackedFields` in `tests/signatures.mjs` for Wasm storage widths and diagnostics.
 
 For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
+Treat ignored and named suffixes alike for coverage.
+Only `Capture` needs a copy before the guard, with an empty branch that never reads a seed element.
+Run `tests/run-wasm.sh --compiler FILE.wasm arrays bytes` to exercise both storage layouts and check the Wasm for bare `:rest`.
 Keep packed byte bounds local to the pattern so that a bound byte has the full integer domain when matched again in its body.
 Check the behavior with `./dx test --compiler FILE.wasm compiler/binary.test.dx tests/byte-array.test.dx tests/array_patterns.test.dx`.
 Use `node tests/signatures.mjs --items` to compare rejected byte patterns and count unsigned loads in the emitted Wasm.

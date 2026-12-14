@@ -49,9 +49,9 @@ export const moduleGroups = {
   'module-name': (work, compile) => checkModuleName(compile),
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  bytes: (work, compile) => checkByteFields(compile),
-  arrays: (work, compile) => {
-    checkProjectedArrays(compile)
+  bytes: (work, compile, standalone) => checkByteFields(compile, standalone),
+  arrays: (work, compile, standalone) => {
+    checkProjectedArrays(compile, standalone)
     checkReferenceArrays(compile)
   },
   base64: (work, compile) => checkBase64(compile),

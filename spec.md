@@ -332,6 +332,10 @@ The compiler preserves evaluation order, delayed reads of nested mutable fields,
 [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`.
+The self-hosted compiler accepts `(:array first :rest tail)` and `(:bytes tag :rest payload)`.
+A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
+Bare `:rest` and `:rest _` ignore the same suffix without allocating.
+For computed bounds, `array/slice` and `byte-array/slice` return an optional copy of a half-open range.
 The [hello script](examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
 The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards.
 The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
@@ -1161,10 +1165,9 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Allow an array pattern such as `(:array first :rest tail)` to bind the remaining elements.
-Give `tail` the subject's array type and copy the suffix so mutations cannot change the original array.
-Keep a bare trailing `:rest` allocation-free.
-Check empty suffixes, generic elements, guard behavior, duplicate bindings and editor queries on the new binder.
+Locate array bounds traps at the failing operation in a mapped build of the self-hosted compiler.
+Start with ordinary and packed array reads and writes, then cover bulk copies and fills.
+Distinguish nested operations on one line and verify that unmapped binaries keep their existing encoding.
 
 ## Design goals
 

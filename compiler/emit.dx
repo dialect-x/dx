@@ -518,9 +518,52 @@
 (fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 32) (binary/unsigned out index)))
 
+; Copy the suffix only when the prefix matched, before evaluating the guard.
+; Seed nonempty arrays from the first remaining element to support non-null references.
+(fn/private capture-rest [(state State) (index i32/T) (type i32/T) (start i32/T) (access i32/T) (token reader/Form)] unit/T
+  (let out (get state out)
+    (do
+      (vector/push out 4)
+      (vector/push out 127)
+      (read-slot state index)
+      (vector/push out 251)
+      (vector/push out 15)
+      (constant out start)
+      (vector/push out 107)
+      (let length (save state (variant _ I32))
+        (do
+          (load out length)
+          (vector/push out 4)
+          (vector/push out 64)
+          (read-slot state index)
+          (constant out start)
+          (gc out access type)
+          (load out length)
+          (gc out 6 type)
+          (let target (save state (variant _ Nullable type))
+            (do
+              (vector/push (get state slots) (new Binding token target))
+              (load out target)
+              (constant out 0)
+              (read-slot state index)
+              (constant out start)
+              (load out length)
+              (gc out 17 type)
+              (binary/unsigned out type)
+              (vector/push out 5)
+              (gc out 8 type)
+              (binary/unsigned out 0)
+              (vector/push out 33)
+              (binary/unsigned out target)
+              (vector/push out 11)))))
+      (constant out 1)
+      (vector/push out 5)
+      (constant out 0)
+      (vector/push out 11))))
+
 ; Test the length before loading any elements.
 ; All element predicates are pure and each binding captures its value before the guard runs.
-(fn/private array-pattern [(state State) (index i32/T) (subject signature/Type) (parts (array/T pattern/T)) (prefix bool/T)]
+(fn/private array-pattern [(state State) (index i32/T) (subject signature/Type) (parts (array/T pattern/T)) (rest pattern/Remainder)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -530,7 +573,7 @@
       (vector/push out 251)
       (vector/push out 15)
       (constant out (array/length parts))
-      (vector/push out (if prefix 79 70))
+      (vector/push out (match rest ((Exact) 70) (_ 79)))
       (vector/push out 4)
       (vector/push out 127)
       (constant out 1)
@@ -544,6 +587,9 @@
               (try/result (project state part))
               (vector/push out 113))))
             (variant _ Ok (+ i 1))))))
+      (match rest
+        ((Capture token) (capture-rest state index type (array/length parts) load token))
+        (_ ()))
       (vector/push out 5)
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
@@ -696,7 +742,7 @@
           (variant _ Ok (vector/push out 11))))
       ((Case _ item _ parts) (case-pattern state index (get pattern type) item parts))
       ((Record _ members) (record-pattern state index (get pattern type) members))
-      ((Array parts prefix) (array-pattern state index (get pattern type) parts prefix))
+      ((Array parts rest) (array-pattern state index (get pattern type) parts rest))
       ((Alias inner token)
         (do (vector/push (get state slots) (new Binding token index))
           (predicate state index inner)))

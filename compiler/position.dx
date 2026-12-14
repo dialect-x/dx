@@ -66,7 +66,9 @@
       ((Bind) (local q (get p form) (get p type)))
       ((Alias child token) (do (local q token (get p type)) (apply visit child)))
       ((:or (Present child) (Narrow child)) (apply visit child))
-      ((Array children _) (array/for-each children visit))
+      ((Array children rest)
+        (do (array/for-each children visit)
+          (match rest ((Capture token) (local q token (get p type))) (_ ()))))
       ((Record _ parts) (array/for-each parts (lambda [part]
         (do (field q (get part label) (get part field)) (apply visit (get part pattern))))))
       ((Case token item _ children)

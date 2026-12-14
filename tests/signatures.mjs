@@ -2767,7 +2767,7 @@ function checkBytePatterns() {
     ['((:bytes (:or 1 (:range 2 256))) 1) (_ 0)', /byte pattern from 0 through 255/],
     ['((:bytes (:as -1 n)) n) (_ 0)', /byte pattern from 0 through 255/],
     ['((:bytes 2.5) 1) (_ 0)', /byte pattern from 0 through 255/],
-    ['((:bytes :rest x) x) (_ 0)', /end of a byte pattern/],
+    ['((:bytes :rest x y) 1) (_ 0)', /end of a byte pattern/],
     ['((:array x) x) (_ 0)', /expected an array/],
     ['((:bytes 1) 0) ((:bytes) :when false 0) ((:bytes 1) 1) (_ 0)', /unreachable match pattern/],
     ['((:bytes) 0) ((:bytes 1 :rest) 0) ((:bytes x :rest) :when false x) ' +
@@ -3998,7 +3998,7 @@ function checkSignatures() {
     '(struct S [(x bool/T)]) (enum E (P S bool/T)) (fn f [(v E)] i32/T (match v ((P {} true) 1)))',
     '(enum E (P (array/T bool/T) bool/T)) (fn f [(v E)] i32/T (match v ((P (:array :rest) true) 1)))',
     arrayMatch('((:array _ :rest) 1) ((:array true) 2) (_ 0)'),
-    arrayMatch('((:array :rest tail) 1) (_ 0)'),
+    arrayMatch('((:array :rest tail extra) 1) (_ 0)'),
     arrayMatch('((:array a a) 1) (_ 0)'),
     arrayMatch('((:array) 0)'),
     arrayMatch('((:array _ :rest) 1)'),

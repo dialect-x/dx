@@ -636,6 +636,13 @@ A final `:rest` ignores zero or more elements without allocating a slice.
 Write it once at the end.
 For example, `(:array first :rest)` matches every nonempty array and `(:array :rest)` matches every array, including an empty one.
 
+In the self-hosted compiler, write `(:array first :rest tail)` to bind the remaining elements as an array of the same type.
+The suffix can be empty.
+The guard and body share one shallow copy, so writing a slot in `tail` leaves the original slot unchanged.
+Referenced elements still have the same identity.
+Use `(:array :rest all)` to copy the entire subject or `:rest _` to ignore the suffix without copying it.
+For a range with computed bounds, use [`array/slice`](standard-library.md#arrays).
+
 The checker combines length and element coverage.
 These two arms cover every length, so a trailing wildcard would be unreachable.
 The [hello command](../../../../examples/hello.dx) uses the same pattern.
@@ -685,6 +692,7 @@ See [copy](../../../../examples/copy.dx) and [cat](../../../../examples/cat.dx) 
 
 Match a `byte-array/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two.
 A trailing `:rest` ignores the remainder without copying it.
+The self-hosted compiler also accepts `(:bytes tag :rest payload)`, where `tag` is an `i32/T` and `payload` is a fresh `byte-array/T`.
 The length check precedes the reads, so a short buffer safely falls through.
 Use [array patterns](#array-patterns) for an `(array/T i32/T)`.
 

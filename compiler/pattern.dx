@@ -20,9 +20,11 @@
 ; Describes the test and the child patterns needed to match a value.
 (enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
   (Record (array/T record/Field) (array/T Projection))
-  (Array (array/T T) bool/T)
+  (Array (array/T T) Remainder)
   (Null) (Present T) (Narrow T)
   (Case reader/Form variant/Case (array/T text/T) (array/T T)))
+; Distinguishes an exact length from a prefix with an ignored or captured suffix.
+(enum Remainder (Exact) (Ignore) (Capture reader/Form))
 ; Matches a named record field.
 ; Keeps its label, resolved field and nested pattern together.
 (struct Projection [(label reader/Form) (field record/Field) (pattern T)])
@@ -257,16 +259,26 @@
       (try/result (array-type/require-element type (get scope source) form))))
     (local (with scope {limit (if bytes 255 0)}))
     (last (- (array/length items) 1))
-    (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
-    (count (if prefix (- last 1) last))
+    (end (array/get items last))
+    (named (and (> last 1)
+      (match (get (array/get items (- last 1)) value) ((Keyword "rest") true) (_ false))))
+    (bare (match (get end value) ((Keyword "rest") true) (_ false)))
+    (count (if named (- last 2) (if bare (- last 1) last)))
     (children (try/result (array/try-init count
       (lambda [(i i32/T)] (result/T T signature/Error)
         (let child (array/get items (+ i 1))
           (match (get child value)
             ((Keyword "rest") (raise (error scope child
               (if bytes "put :rest once at the end of a byte pattern" "put :rest once at the end of an array pattern"))))
-            (_ (check local element child true))))))))]
-    (variant _ Ok (new T form type (variant Op Array children prefix)))))
+            (_ (check local element child true))))))))
+    (rest (if named
+      (match (get end value)
+        ((Symbol "_") (variant Remainder Ignore))
+        ((Symbol name)
+          (do (try/result (bind scope end name type)) (variant Remainder Capture end)))
+        (_ (raise (error scope end "expected a binding name after :rest"))))
+      (if bare (variant Remainder Ignore) (variant Remainder Exact))))]
+    (variant _ Ok (new T form type (variant Op Array children rest)))))
 
 ; Nullable equality references have an outer presence case and an inner heap class.
 (fn/private narrow [(scope Scope) (type signature/Type) (form reader/Form) (target signature/Type)
@@ -381,9 +393,10 @@
       ((:or (Null) (Present _))
         (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
-      ((Array _ prefix)
-        (if (and prefix (= (array/length parts) 0)) (variant _ Any)
-          (variant _ Array (signature/render-type (signature/underlying (get pattern type))) parts prefix)))
+      ((Array _ rest)
+        (let prefix (match rest ((Exact) false) (_ true))
+          (if (and prefix (= (array/length parts) 0)) (variant _ Any)
+            (variant _ Array (signature/render-type (signature/underlying (get pattern type))) parts prefix))))
       ((Record labels members)
         (let fields (array/repeat (variant coverage/Pattern Any) (array/length labels))
           (do (array/fold members 0 (lambda [i member]

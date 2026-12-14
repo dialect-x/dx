@@ -1,6 +1,56 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 
-export function checkProjectedArrays(compile) {
+function checkSuffixes(compile) {
+  const bytes = compile(`
+(type/alias (Items A) (array/T A))
+(fn/private (suffix A) [(xs (Items A))] (Items A)
+  (match xs
+    ((:array _ :rest tail) tail)
+    ((:array) (array/literal _))))
+(fn size [(n i32/T)] i32/T
+  (array/length (suffix (array/repeat "hello" n))))
+(fn fresh [(n i32/T)] bool/T
+  (let xs (array/repeat 7 n)
+    (match xs
+      ((:array :rest all) (and (= (array/length all) n) (! (ref/same xs all)))))))
+(fn guarded [(allow bool/T)] i32/T
+  (let xs (array/literal _ 10 20 30)
+    (match xs
+      ((:array first :rest tail) :when (do (array/set tail 0 32) allow)
+        (+ first (array/get tail 0)))
+      ((:array _ second :rest) second)
+      (_ -1))))
+(fn shallow [] i32/T
+  (let/* [
+    (row (array/literal _ 0))
+    (xs (array/literal _ row row))
+    (tail (suffix xs))]
+    (do
+      (array/set (array/get tail 0) 0 42)
+      (array/set tail 0 (array/literal _ 1))
+      (array/get (array/get xs 1) 0))))
+(fn choice [(n i32/T)] i32/T
+  (match (array/literal _ n 21 42)
+    ((:or (:array 1 :rest tail) (:array 2 _ :rest tail)) (array/get tail 0))
+    (_ -1)))`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.deepEqual([0, 1, 2, 8].map(api.size), [0, 0, 1, 7])
+  assert.deepEqual([0, 3].map(api.fresh), [1, 1])
+  assert.equal(api.guarded(1), 42)
+  assert.equal(api.guarded(0), 20)
+  assert.equal(api.shallow(), 42)
+  assert.deepEqual([1, 2, 3].map(api.choice), [21, 42, -1])
+  const ignored = rest => compile(`(fn first [(xs (array/T i32/T))] i32/T
+  (match xs ((:array n :rest${rest}) n) (_ 0)))`)
+  const bare = ignored('')
+  assert.deepEqual(ignored(' _'), bare)
+  assert.doesNotMatch(execFileSync('wasm-tools', ['print', '-'], {input: bare, encoding: 'utf8'}), /array\.(new|copy)/)
+}
+
+/** Checks storage identity and specialization for projected array values. */
+export function checkProjectedArrays(compile, standalone) {
+  if (standalone) checkSuffixes(compile)
   // Only the last forwarder has multiple written calls.
   // Each call must allocate its own array even when the specialization is shared.
   {

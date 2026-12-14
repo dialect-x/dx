@@ -1,11 +1,31 @@
 import {checkLeb128} from './leb128.mjs'
 import assert from 'node:assert/strict'
 
-export function checkByteFields(compile) {
+/** Checks packed patterns, byte encodings and field access. */
+export function checkByteFields(compile, standalone) {
+  if (standalone) checkByteSuffixes(compile)
   checkBytePatterns(compile)
   checkPackedPatterns(compile)
   checkLeb128(compile)
   for (const endian of ['le', 'be']) checkOrder(compile, endian)
+}
+
+function checkByteSuffixes(compile) {
+  const bytes = compile(`
+(fn size [(n i32/T)] i32/T
+  (match (byte-array/repeat 255 n)
+    ((:bytes 255 :rest tail) (byte-array/length tail))
+    (_ -1)))
+(fn copy [] i32/T
+  (let xs (byte-array/literal 0 255 128)
+    (match xs
+      ((:bytes 0 :rest tail)
+        (do (byte-array/set tail 0 1)
+          (+ (byte-array/get xs 1) (byte-array/get tail 1))))
+      (_ -1))))`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.deepEqual([0, 1, 2, 9].map(api.size), [-1, 0, 1, 8])
+  assert.equal(api.copy(), 383)
 }
 
 function checkBytePatterns(compile) {

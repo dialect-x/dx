@@ -91,6 +91,23 @@ try {
   await compare(true)
   assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('definition 5 7'), {ok: true, definition: 'app.dx:4:19'})
+  for (const [type, pattern, length] of [
+    ['(array/T A)', 'array', 'array/length'],
+    ['byte-array/T', 'bytes', 'byte-array/length'],
+  ]) {
+    const binding = '    ((:' + pattern + ' _ :rest tail)'
+    const use = '      (' + length + ' tail))'
+    writeFileSync(file, `(fn ${pattern === 'array' ? '(size A)' : 'size'} [(xs ${type})] i32/T
+  (match xs
+${binding}
+${use}
+    (_ 0)))`)
+    const column = binding.indexOf('tail') + 1
+    await compare(true)
+    assert.deepEqual(await request('type 3 ' + column), {ok: true, type})
+    assert.deepEqual(await request('definition 4 ' + (use.indexOf('tail') + 1)),
+      {ok: true, definition: 'app.dx:3:' + column})
+  }
   writeFileSync(file, '(fn answer [] i32/T 42) (export "answer" answer)')
   await compare(false)
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
