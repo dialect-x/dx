@@ -1,4 +1,5 @@
 (import std/argument)
+(import std/byte-array)
 (import std/directory)
 (import std/duration)
 (import std/vector)
@@ -309,6 +310,28 @@
 (fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (with-open-read path (lambda [(file File)] (result/T Acc i32/T)
     (fold-chunks (get file fd) initial step))))
+
+; Distinguishes an input size limit from an operating system error.
+(enum ByteReadError (Io i32/T) (InputLimit))
+
+(fn/private collect-bytes [(parts (vector/T byte-array/T)) (room i32/T)] (result/T byte-array/T ByteReadError)
+  (let/* [
+    (chunk (try/result (read-bytes) :map-error (variant/fn ByteReadError Io)))
+    (size (byte-array/length chunk))]
+    (if (> size room) (raise (variant ByteReadError InputLimit))
+      (if (= size 0)
+        (match (byte-array/concat (array/of-vector parts))
+          ((Some input) (variant _ Ok input))
+          ((None) (raise (variant ByteReadError InputLimit))))
+        (do
+          (vector/push parts chunk)
+          (collect-bytes parts (- room size)))))))
+
+; Collects binary stdin up to a required byte limit.
+; Returns InputLimit for negative limits or oversized input without returning a partial buffer.
+(fn read-stdin-bytes [(limit i32/T)] (result/T byte-array/T ByteReadError)
+  (if (< limit 0) (raise (variant ByteReadError InputLimit))
+    (collect-bytes (vector/create) limit)))
 
 ; Diagnoses failures while reading text.
 ; Distinguishes a host I/O error from the byte offset of invalid UTF-8.

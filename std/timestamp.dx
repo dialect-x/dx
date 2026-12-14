@@ -1,0 +1,153 @@
+(import std/ascii)
+(import std/date)
+(import std/equal)
+(import std/hash)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Represents a UTC instant with nanosecond precision in years 0000 through 9999.
+(struct/opaque T [(seconds i64/T) (nanos i32/T)] :derive [equal/Eq hash/Hash order/Ord])
+
+; Identifies the malformed field or a UTC instant outside the supported calendar.
+(enum Error (InvalidDate) (InvalidTime) (InvalidFraction) (InvalidOffset) (OutOfRange))
+
+(fn/private display-error [(e Error)] text/T
+  (match e
+    ((InvalidDate) "expected a Gregorian date in YYYY-MM-DD form")
+    ((InvalidTime) "expected a time from T00:00:00 through T23:59:59")
+    ((InvalidFraction) "expected one to nine fractional digits")
+    ((InvalidOffset) "expected Z or a signed HH:MM offset")
+    ((OutOfRange) "UTC year outside 0000 through 9999")))
+
+(impl text/Display Error (display display-error))
+
+; Returns whole seconds since 1970-01-01T00:00:00Z rounded down.
+(fn unix-seconds [(instant T)] i64/T (get instant seconds))
+
+; Returns the nonnegative fraction of the current second in nanoseconds.
+(fn nanosecond [(instant T)] i32/T (get instant nanos))
+
+; Constructs a UTC instant from whole Unix seconds and a fraction in 0 through 999999999.
+(fn maybe-of-unix-seconds [(seconds i64/T) (nanosecond i32/T :default 0)] (option/T T)
+  (if (or (< nanosecond 0) (>= nanosecond 1000000000)
+    (i64/< seconds (i64/literal "-62167219200")) (i64/> seconds (i64/literal "253402300799")))
+    (variant _ None)
+    (variant _ Some (new T seconds nanosecond))))
+
+; Callers establish the width before reading each pair.
+(fn/private pair [(source text/T) (at i32/T) (max i32/T) (error Error)] (result/T i32/T Error)
+  (let/* [
+    (a (text/code-unit-at source at))
+    (b (text/code-unit-at source (+ at 1)))
+    (value (+ (* 10 (- a 48)) (- b 48)))]
+    (if (and (ascii/is-digit a) (ascii/is-digit b) (<= value max))
+      (variant _ Ok value)
+      (raise error))))
+
+(fn/private time-of-day [(source text/T)] (result/T i32/T Error)
+  (let/* [
+    (e (variant Error InvalidTime))
+    (t (text/code-unit-at source 10))
+    (h (try/result (pair source 11 23 e)))
+    (m (try/result (pair source 14 59 e)))
+    (s (try/result (pair source 17 59 e)))]
+    (if (and (or (= t 84) (= t 116)) (= (text/code-unit-at source 13) 58)
+      (= (text/code-unit-at source 16) 58))
+      (variant _ Ok (+ (* h 3600) (+ (* m 60) s)))
+      (raise e))))
+
+(fn/private offset [(source text/T) (at i32/T) (end i32/T)] (result/T i32/T Error)
+  (let e (variant Error InvalidOffset)
+    (if (= at end) (raise e)
+      (match (text/code-unit-at source at)
+        ((:or 90 122) (if (= end (+ at 1)) (variant _ Ok 0) (raise e)))
+        ((:or 43 45)
+          (if (or (!= (- end at) 6) (!= (text/code-unit-at source (+ at 3)) 58)) (raise e)
+            (let/* [
+              (h (try/result (pair source (+ at 1) 23 e)))
+              (m (try/result (pair source (+ at 4) 59 e)))
+              (delta (+ (* h 3600) (* m 60)))]
+              (variant _ Ok (if (= (text/code-unit-at source at) 45) (- 0 delta) delta)))))
+        (_ (raise e))))))
+
+(fn/private finish [(source text/T) (at i32/T) (end i32/T) (seconds i64/T) (nanos i32/T)]
+  (result/T T Error)
+  (let/* [
+    (delta (try/result (offset source at end)))
+    (utc (i64/- seconds (i64/from-i32 delta)))]
+    (match (maybe-of-unix-seconds utc :nanosecond nanos)
+      ((Some instant) (variant _ Ok instant))
+      ((None) (raise (variant Error OutOfRange))))))
+
+(fn/private fraction [(source text/T) (at i32/T) (end i32/T) (seconds i64/T) (value i32/T) (place i32/T)]
+  (result/T T Error)
+  (if (and (< at end) (ascii/is-digit (text/code-unit-at source at)))
+    (if (= place 0) (raise (variant Error InvalidFraction))
+      (let digit (- (text/code-unit-at source at) 48)
+        (fraction source (+ at 1) end seconds (+ value (* digit place)) (i32// place 10))))
+    (if (= at 20) (raise (variant Error InvalidFraction)) (finish source at end seconds value))))
+
+; Parses an RFC 3339 timestamp with an explicit offset and up to nine fractional digits.
+; Accepts lowercase t and z and treats -00:00 as zero for the instant.
+; Rejects leap seconds and dates that fall outside the supported years after normalization.
+(fn try-parse [(source text/T)] (result/T T Error)
+  (let end (text/code-unit-length source)
+    (do
+      ; Check the last digit first so slicing the date cannot split a surrogate pair.
+      (if (and (>= end 10) (ascii/is-digit (text/code-unit-at source 9))) ()
+        (raise (variant Error InvalidDate)))
+      (let/* [
+        (day (try/result (date/try-parse (text/slice source 0 10)) :map-error (lambda [_] (variant Error InvalidDate))))
+        (_ (if (< end 19) (raise (variant Error InvalidTime)) ()))
+        (time (try/result (time-of-day source)))
+        (base (i64/* (i64/from-i32 (date/epoch-day day)) (i64/from-i32 86400)))
+        (seconds (i64/+ base (i64/from-i32 time)))]
+        (if (and (> end 19) (= (text/code-unit-at source 19) 46))
+          (fraction source 20 end seconds 0 100000000)
+          (finish source 19 end seconds 0))))))
+
+(fn/private two [(n i32/T)] text/T
+  (if (< n 10) (text/format "0" n) (text/of-i32 n)))
+
+(fn/private fraction-text [(n i32/T) (width i32/T)] text/T
+  (if (= n 0) ""
+    (if (= (i32/% n 10) 0) (fraction-text (i32// n 10) (- width 1))
+      (let digits (text/of-i32 n)
+        (text/format "." (text/slice "000000000" (text/code-unit-length digits) width) digits)))))
+
+(fn/private clock-text [(time i32/T) (include-seconds bool/T)] text/T
+  (text/format (two (i32// time 3600)) ":" (two (i32/% (i32// time 60) 60))
+    (if include-seconds (text/format ":" (two (i32/% time 60))) "")))
+
+(fn/private render [(instant T) (delta i32/T) (suffix text/T)] (option/T text/T)
+  (let/* [
+    (seconds (i64/+ (unix-seconds instant) (i64/from-i32 delta)))
+    (unit (i64/from-i32 86400))
+    (days (i64/low-bits (i64// seconds unit)))
+    (rem (i64/low-bits (i64/% seconds unit)))
+    (time (if (< rem 0) (+ rem 86400) rem))
+    (day (if (< rem 0) (- days 1) days))
+    (d (try/option (date/maybe-of-epoch-day day)))]
+    (variant _ Some (text/format (date/format d) "T" (clock-text time true)
+      (fraction-text (nanosecond instant) 9) suffix))))
+
+; Formats the instant in UTC with a Z suffix and no trailing fractional zeros.
+(fn format [(instant T)] text/T
+  (match (render instant 0 "Z")
+    ((Some value) value)
+    ((None) (trap))))
+
+; Displays local time with a signed HH:MM offset and includes offset seconds when needed.
+; @param offset-seconds Seconds east of UTC from -93599 through 93599.
+; @returns None for an invalid offset or a local year outside 0000 through 9999.
+(fn maybe-format-offset [(instant T) (offset-seconds i32/T)] (option/T text/T)
+  (if (or (< offset-seconds -93599) (> offset-seconds 93599)) (variant _ None)
+    (let/* [
+      (west (< offset-seconds 0))
+      (magnitude (if west (- 0 offset-seconds) offset-seconds))
+      (digits (clock-text magnitude (!= (i32/% magnitude 60) 0)))]
+      (render instant offset-seconds (text/format (if west "-" "+") digits)))))
+
+(impl text/Display T (display format))

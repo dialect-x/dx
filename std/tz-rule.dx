@@ -1,0 +1,135 @@
+(import std/ascii)
+(import std/date)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(struct/private Change [(month i32/T) (week i32/T) (weekday i32/T) (time i32/T)])
+(struct/private Season [(offset i32/T) (start Change) (end Change)])
+
+; Represents a fixed offset or a recurring pair of changes from a TZif footer.
+(struct/opaque T [(standard i32/T) (season (option/T Season))])
+
+; Reports the zero-based UTF-16 offset of an invalid or unsupported field.
+(enum Error (InvalidRule i32/T))
+
+(struct/private Cursor [(source text/T) (mut at i32/T)])
+
+(fn/private peek [(c Cursor)] i32/T
+  (let at (get c at)
+    (if (< at (text/code-unit-length (get c source))) (text/code-unit-at (get c source) at) -1)))
+
+(fn/private advance [(c Cursor)] unit/T
+  (set c at (+ (get c at) 1)))
+
+(fn/private take [(c Cursor) (ch i32/T)] bool/T
+  (if (= (peek c) ch) (do (advance c) true) false))
+
+(fn/private name-body [(c Cursor) (quoted bool/T)] unit/T
+  (match (peek c)
+    ((:or (:range 65 90) (:range 97 122)) (do (advance c) (name-body c quoted)))
+    ((:or 43 45 (:range 48 57)) (if quoted (do (advance c) (name-body c quoted)) ()))
+    (_ ())))
+
+(fn/private name [(c Cursor)] (result/T unit/T Error)
+  (let/* [
+    (quoted (take c 60))
+    (start (get c at))]
+    (do
+      (name-body c quoted)
+      (if (or (< (- (get c at) start) 3) (and quoted (! (take c 62))))
+        (raise (variant _ InvalidRule start))
+        (variant _ Ok ())))))
+
+(fn/private digits [(c Cursor) (value i32/T) (width i32/T)] i32/T
+  (let ch (peek c)
+    (if (and (> width 0) (ascii/is-digit ch))
+      (do (advance c) (digits c (+ (* 10 value) (- ch 48)) (- width 1)))
+      value)))
+
+(fn/private number [(c Cursor) (min-width i32/T) (max-width i32/T) (lo i32/T) (hi i32/T)]
+  (result/T i32/T Error)
+  (let/* [
+    (start (get c at))
+    (n (digits c 0 max-width))]
+    (if (or (< (- (get c at) start) min-width) (< n lo) (> n hi))
+      (raise (variant _ InvalidRule start))
+      (variant _ Ok n))))
+
+(fn/private clock [(c Cursor) (max-hours i32/T)] (result/T i32/T Error)
+  (let/* [
+    (sign (match (peek c) (45 (do (advance c) -1)) (43 (do (advance c) 1)) (_ 1)))
+    (h (try/result (number c 1 (if (= max-hours 24) 2 3) 0 max-hours)))
+    (m (if (take c 58) (try/result (number c 2 2 0 59)) 0))
+    (s (if (take c 58) (try/result (number c 2 2 0 59)) 0))]
+    (variant _ Ok (* sign (+ (* 3600 h) (+ (* 60 m) s))))))
+
+(fn/private expect [(c Cursor) (ch i32/T)] (result/T unit/T Error)
+  (if (take c ch) (variant _ Ok ()) (raise (variant _ InvalidRule (get c at)))))
+
+(fn/private change [(c Cursor)] (result/T Change Error)
+  (let/* [
+    (_ (try/result (expect c 44)))
+    (_ (try/result (expect c 77)))
+    (m (try/result (number c 1 2 1 12)))
+    (_ (try/result (expect c 46)))
+    (w (try/result (number c 1 1 1 5)))
+    (_ (try/result (expect c 46)))
+    (d (try/result (number c 1 1 0 6)))
+    (time (if (take c 47) (try/result (clock c 167)) 7200))]
+    (variant _ Ok (new Change m w d time))))
+
+; Parses a nonempty POSIX footer without its surrounding newlines.
+; Supports fixed offsets and paired Mmonth.week.weekday rules with signed wall times.
+; Rejects Julian rules, implicit transition dates and time basis suffixes.
+(fn try-parse [(source text/T)] (result/T T Error)
+  (let/* [
+    (c (new Cursor source 0))
+    (_ (try/result (name c)))
+    (standard (- 0 (try/result (clock c 24))))]
+    (if (= (peek c) -1) (variant _ Ok (new T standard (variant _ None)))
+      (let/* [
+        (_ (try/result (name c)))
+        (offset (if (= (peek c) 44) (+ standard 3600) (- 0 (try/result (clock c 24)))))
+        (start (try/result (change c)))
+        (end (try/result (change c)))]
+        (if (!= (peek c) -1) (raise (variant _ InvalidRule (get c at)))
+          (variant _ Ok (new T standard (variant _ Some (new Season offset start end)))))))))
+
+; Week five denotes the final occurrence even in months with only four.
+(fn/private change-day [(rule Change) (year i32/T)] i32/T
+  (let/* [
+    (month (get rule month))
+    (first (match (date/maybe-create year month 1) ((Some d) (date/epoch-day d)) (_ (trap))))
+    (weekday (i32/% (+ first 4) 7))
+    (delta (i32/% (- (+ 7 (get rule weekday)) weekday) 7))
+    (index (+ delta (* 7 (- (get rule week) 1))))]
+    (match (date/maybe-create year month (+ index 1))
+      ((Some _) (+ first index))
+      ((None) (+ first (- index 7))))))
+
+; Wall time is relative to the offset in effect immediately before each change.
+; Signed times can move a transition across a year boundary.
+(fn/private latest [(rule Change) (before i32/T) (year i32/T) (now i64/T)] i64/T
+  (let/* [
+    (midnight (i64/* (i64/from-i32 (change-day rule year)) (i64/from-i32 86400)))
+    (utc (i64/+ midnight (i64/from-i32 (- (get rule time) before))))]
+    (if (i64/<= utc now) utc (latest rule before (- year 1) now))))
+
+; Returns seconds east of UTC at a Unix second, applying a change at its exact instant.
+; Folds the full signed 64-bit time range into one 400-year Gregorian cycle.
+(fn offset-seconds [(rule T) (unix-seconds i64/T)] i32/T
+  (let standard (get rule standard)
+    (match (get rule season)
+      ((None) standard)
+      ((Some season)
+        (let/* [
+          (cycle (i64/literal "12622780800"))
+          (rem (i64/% unix-seconds cycle))
+          (now (if (i64/< rem (i64/from-i32 0)) (i64/+ rem cycle) rem))
+          (day (i64/low-bits (i64// now (i64/from-i32 86400))))
+          (next (match (date/maybe-of-epoch-day day) ((Some d) (+ (date/year d) 1)) (_ (trap))))
+          (seasonal (get season offset))
+          (start (latest (get season start) standard next now))
+          (end (latest (get season end) seasonal next now))]
+          (if (i64/> start end) seasonal standard))))))

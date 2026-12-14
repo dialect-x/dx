@@ -1,0 +1,125 @@
+(import std/equal)
+(import std/hash)
+(import std/order)
+(import std/text)
+(import std/timestamp :as ts)
+
+(fn/private parse [(source text/T)] ts/T
+  (match (ts/try-parse source) ((Ok value) value) (_ (trap))))
+
+(fn/private canonical [(source text/T) (expected text/T)] bool/T
+  (let instant (parse source)
+    (and (text/= (ts/format instant) expected) (equal/same instant (parse expected)))))
+
+(fn/private invalid [(source text/T)] bool/T
+  (match (ts/try-parse source)
+    ((Err error) (> (text/code-unit-length (text/of error)) 0))
+    (_ false)))
+
+(test "timestamp normalizes signed offsets across leap days and year boundaries"
+  (and
+    (canonical "2000-03-01T01:02:03+05:45" "2000-02-29T19:17:03Z")
+    (canonical "1900-02-28T23:00:00-03:30" "1900-03-01T02:30:00Z")
+    (canonical "2023-12-31T11:00:00-23:59" "2024-01-01T10:59:00Z")
+    (canonical "2024-01-01T00:00:00+23:59" "2023-12-31T00:01:00Z")))
+
+(test "timestamp trims only trailing fractional zeros"
+  (and
+    (canonical "0000-02-29t00:00:00.000000000z" "0000-02-29T00:00:00Z")
+    (canonical "0032-11-09T00:01:02.0002100-00:00" "0032-11-09T00:01:02.00021Z")
+    (canonical "1970-01-01T00:00:00.000000001Z" "1970-01-01T00:00:00.000000001Z")
+    (canonical "9999-12-31T23:59:59.999999999Z" "9999-12-31T23:59:59.999999999Z")))
+
+(test "timestamp stores floor seconds and positive nanoseconds before the epoch"
+  (let/* [
+    (before (parse "1970-01-01T00:00:59.999999999+00:01"))
+    (epoch (parse "1970-01-01T00:00:00Z"))]
+    (and (i64/= (ts/unix-seconds before) (i64/from-i32 -1))
+      (= (ts/nanosecond before) 999999999)
+      (text/= (text/of before) "1969-12-31T23:59:59.999999999Z")
+      (match (order/compare before epoch) ((Less) true) (_ false))
+      (match (ts/maybe-of-unix-seconds (i64/from-i32 -86400))
+        ((Some midnight) (text/= (ts/format midnight) "1969-12-31T00:00:00Z"))
+        (_ false)))))
+
+(test "timestamp equality, hashing and ordering compare instants"
+  (let/* [
+    (a (parse "2038-01-19T03:14:08.5Z"))
+    (b (parse "2038-01-18T23:14:08.500-04:00"))
+    (c (parse "2038-01-19T03:14:08.500000001Z"))]
+    (and (equal/same a b) (= (hash/of a) (hash/of b))
+      (i64/= (ts/unix-seconds a) (i64/literal "2147483648"))
+      (match (order/compare a b) ((Equal) true) (_ false))
+      (match (order/compare c b) ((Greater) true) (_ false)))))
+
+(fn/private outside [(seconds i64/T) (nanos i32/T)] bool/T
+  (match (ts/maybe-of-unix-seconds seconds :nanosecond nanos)
+    ((None) true)
+    (_ false)))
+
+(test "timestamp validates both endpoints before narrowing to days"
+  (and
+    (i64/= (ts/unix-seconds (parse "0000-01-01T00:00:00Z")) (i64/literal "-62167219200"))
+    (i64/= (ts/unix-seconds (parse "9999-12-31T23:59:59Z")) (i64/literal "253402300799"))
+    (outside (i64/literal "-62167219201") 999999999)
+    (outside (i64/literal "253402300800") 0)
+    (outside (i64/literal "-9223372036854775808") 0)
+    (outside (i64/literal "9223372036854775807") 0)
+    (outside (i64/from-i32 0) -1)
+    (outside (i64/from-i32 0) 1000000000)
+    (match (ts/try-parse "0000-01-01T00:00:59+00:01") ((Err (OutOfRange)) true) (_ false))
+    (match (ts/try-parse "9999-12-31T23:59:00-00:01") ((Err (OutOfRange)) true) (_ false))))
+
+(test "timestamp requires exact clock fields and rejects invalid dates and leap seconds"
+  (and (invalid "2025-02-29T01:02:03Z") (invalid "2024-04-31T00:00:00Z")
+    (invalid "2020-01-01 12:30:00Z") (invalid "2020-01-01T1:30:00Z")
+    (invalid "2020-01-01T24:00:00Z") (invalid "2020-01-01T12:60:00Z")
+    (invalid "2016-12-31T23:59:60Z") (invalid "2020-01-01T12:00:0aZ")
+    (invalid "2020-01-01T12:00:00,123Z") (invalid "2020-01-01T12:00:00.Z")
+    (invalid "2020-01-01T12:00:00.1234567890Z")))
+
+(test "timestamp requires one complete explicit offset"
+  (and (invalid "1999-01-01T12:00:00") (invalid "1999-01-01T12:00:00+2400")
+    (invalid "1999-01-01T12:00:00+24:00") (invalid "1999-01-01T12:00:00-00:60")
+    (invalid "1999-01-01T12:00:00+00.00") (invalid "1999-01-01T12:00:00+00:00Z")
+    (invalid "1999-01-01T12:00:00Z ")))
+
+(fn/private prefixes [(s text/T) (n i32/T)] bool/T
+  (if (= n (text/code-unit-length s)) true
+    (and (invalid (text/slice s 0 n)) (prefixes s (+ n 1)))))
+
+(test "timestamp reports every truncated prefix without reading past the input"
+  (prefixes "2024-12-31T23:59:59.000000001-00:01" 0))
+
+(test "timestamp rejects astral characters that straddle the date boundary"
+  (and (invalid "2000-02-2🚀T00:00:00Z") (invalid "2000-02-29🚀00:00:00Z")))
+
+(fn/private shows-offset [(value ts/T) (offset i32/T) (expected text/T)] bool/T
+  (match (ts/maybe-format-offset value offset)
+    ((Some s) (text/= s expected))
+    (_ false)))
+
+(test "timestamp renders supplied offsets east and west of UTC without losing subsecond precision"
+  (let instant (parse "1970-01-01T00:00:00.0002Z")
+    (and
+      (shows-offset instant 0 "1970-01-01T00:00:00.0002+00:00")
+      (shows-offset instant 20700 "1970-01-01T05:45:00.0002+05:45")
+      (shows-offset instant -12600 "1969-12-31T20:30:00.0002-03:30")
+      (shows-offset instant -1 "1969-12-31T23:59:59.0002-00:00:01")
+      (shows-offset instant 1172 "1970-01-01T00:19:32.0002+00:19:32")
+      (shows-offset instant 93599 "1970-01-02T01:59:59.0002+25:59:59")
+      (shows-offset instant -93599 "1969-12-30T22:00:01.0002-25:59:59")
+      (text/= (ts/format instant) "1970-01-01T00:00:00.0002Z"))))
+
+(fn/private invalid-offset [(value ts/T) (offset i32/T)] bool/T
+  (match (ts/maybe-format-offset value offset)
+    ((None) true)
+    (_ false)))
+
+(test "timestamp rejects invalid offset magnitudes and out-of-range local dates"
+  (let/* [
+    (first (parse "0000-01-01T00:00:00Z"))
+    (last (parse "9999-12-31T23:59:59Z"))]
+    (and (invalid-offset first -1) (invalid-offset last 1)
+      (invalid-offset first 93600) (invalid-offset last -93600)
+      (invalid-offset first 2147483647) (invalid-offset last -2147483648))))

@@ -1,5 +1,6 @@
 /_build/
 /lib/dx.wasm
+/lib/tzdata/
 /.mooncakes/
 /.local/
 __pycache__/

@@ -1,0 +1,79 @@
+(import std/tz-rule :as tz)
+
+(fn/private parse [(s text/T)] tz/T
+  (match (tz/try-parse s) ((Ok rule) rule) (_ (trap))))
+
+(fn/private change [(s text/T) (utc i32/T) (before i32/T) (after i32/T)] bool/T
+  (let rule (parse s)
+    (and
+      (= (tz/offset-seconds rule (i64/from-i32 (- utc 1))) before)
+      (= (tz/offset-seconds rule (i64/from-i32 utc)) after))))
+
+(test "POSIX offsets count west of UTC and quoted abbreviations can contain signs and digits"
+  (let epoch (i64/from-i32 0)
+    (and
+      (= (tz/offset-seconds (parse "UTC0") epoch) 0)
+      (= (tz/offset-seconds (parse "<+0545>-5:45") epoch) 20700)
+      (= (tz/offset-seconds (parse "ABC+1:02:03") epoch) -3723)
+      (= (tz/offset-seconds (parse "<-0930>9:30") epoch) -34200))))
+
+(test "default seasonal offsets and clocks apply to the second Sunday and first Sunday"
+  (let s "EST5EDT,M3.2.0,M11.1.0"
+    (and
+      (change s 1710054000 -18000 -14400)
+      (change s 1730613600 -14400 -18000))))
+
+(test "week five picks the last Sunday in months with four or five Sundays"
+  (let s "CET-1CEST,M3.5.0,M10.5.0/3"
+    (and
+      (change s 1711846800 3600 7200)
+      (change s 1729990800 7200 3600))))
+
+(test "negative seasonal shifts and southern half-hour seasons use the prior wall offset"
+  (let/* [
+    (winter "IST-1GMT0,M10.5.0,M3.5.0/1")
+    (summer "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0")]
+    (and
+      (change winter 1711846800 0 3600)
+      (change winter 1729990800 3600 0)
+      (change summer 1712415600 39600 37800)
+      (change summer 1728142200 37800 39600))))
+
+(test "extended wall clocks and signed changes can cross a UTC year boundary"
+  (and
+    (change "EET-2EEST,M3.4.4/50,M10.4.4/50" 1711756800 7200 10800)
+    (change "AAA0BBB,M1.1.0/-1,M5.1.0" 1672527600 0 3600)
+    (change "AAA0BBB,M4.1.0,M12.5.0/26" 1704070800 3600 0)
+    (change "AAA0BBB,M1.1.1/+2:00:01,M5.1.0" 1704074401 0 3600)))
+
+(test "recurring rules cover the full signed Unix range and repeat every 400 years"
+  (let/* [
+    (s (parse "NZST-12NZDT,M9.5.0,M4.1.0/3"))
+    (r (parse "EST5EDT,M3.2.0,M11.1.0"))]
+    (and
+      (= (tz/offset-seconds s (i64/literal "-9223372036854775808")) 46800)
+      (= (tz/offset-seconds s (i64/literal "9223372036854775807")) 46800)
+      (= (tz/offset-seconds r (i64/literal "-10912726800")) -14400)
+      (= (tz/offset-seconds r (i64/literal "14332834800")) -14400))))
+
+(fn/private invalid [(s text/T)] bool/T
+  (match (tz/try-parse s) ((Err (InvalidRule _)) true) (_ false)))
+
+(test "POSIX footer parsing rejects malformed fields and unsupported rule forms"
+  (and
+    (invalid "")
+    (invalid "UT0")
+    (invalid "ABC")
+    (invalid "<+05-5")
+    (invalid "ABC25")
+    (invalid "ABC-2:60")
+    (invalid "ABC-2:04:60")
+    (invalid "ABC0DEF")
+    (invalid "ABC0DEF,J90,J300")
+    (invalid "ABC0DEF,90,300")
+    (invalid "ABC0DEF,M0.2.1,M10.1.0")
+    (invalid "ABC0DEF,M3.6.1,M10.1.0")
+    (invalid "ABC0DEF,M3.1.7,M10.1.0")
+    (invalid "ABC0DEF,M3.1.0/-168,M10.1.0")
+    (invalid "ABC0DEF,M3.1.0,M10.1.0/2u")
+    (invalid "UTC0\n")))

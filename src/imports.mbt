@@ -309,6 +309,10 @@ fn standard_source(name : String) -> String? {
       "std/argument" => args_source
       "std/clock" => clock_source
       "std/duration" => duration_source
+      "std/date" => date_source
+      "std/timestamp" => timestamp_source
+      "std/tz-rule" => tz_rule_source
+      "std/tzif" => tzif_source
       "std/process" => process_source
       "std/tcp" => tcp_source
       "std/digraph" => digraph_source

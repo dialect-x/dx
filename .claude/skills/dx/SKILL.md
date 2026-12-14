@@ -83,6 +83,7 @@ See [protocols and host access](../../../spec.md#protocols-and-host-access).
 | Scalar operations, conversions, SIMD and wide integers | [Numeric operations](references/numerics.md) |
 | Host imports, exports, typed callbacks, tables, memory and exception tags | [Wasm interop](references/wasm-interop.md) |
 | Lists, iterators, arrays, maps, text, packed bytes and error propagation | [Standard library](references/standard-library.md) |
+| Dates, UTC instants and time zones | [Calendar operations](references/standard-library.md#dates-and-instants) and [IANA updates](references/standard-library.md#refreshing-time-zone-data) |
 | Binary integrity and decompression | [Checksums and compressed data](references/standard-library.md#checksums-and-compressed-data) |
 | Binary identifiers and text encodings | [UUIDs](references/standard-library.md#uuids), [hexadecimal bytes](references/standard-library.md#hexadecimal-bytes) and [Base64](references/standard-library.md#base64) |
 | HTTP services | [URLs](references/standard-library.md#url-components-and-query-fields), [HTTP requests](references/standard-library.md#http-requests) and [TCP](references/standard-library.md#tcp) |

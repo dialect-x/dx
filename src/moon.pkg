@@ -69,6 +69,50 @@ dev_build(
 )
 
 rule(
+  name: "embed-date",
+  command: "moon tool embed --text --name date_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-date",
+  input: "../std/date.dx",
+  output: "date_source.mbt",
+)
+
+rule(
+  name: "embed-timestamp",
+  command: "moon tool embed --text --name timestamp_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-timestamp",
+  input: "../std/timestamp.dx",
+  output: "timestamp_source.mbt",
+)
+
+rule(
+  name: "embed-tz-rule",
+  command: "moon tool embed --text --name tz_rule_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-tz-rule",
+  input: "../std/tz-rule.dx",
+  output: "tz_rule_source.mbt",
+)
+
+rule(
+  name: "embed-tzif",
+  command: "moon tool embed --text --name tzif_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-tzif",
+  input: "../std/tzif.dx",
+  output: "tzif_source.mbt",
+)
+
+rule(
   name: "embed-process",
   command: "moon tool embed --text --name process_source -i $input -o $output",
 )

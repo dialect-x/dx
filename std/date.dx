@@ -1,0 +1,119 @@
+(import std/ascii)
+(import std/equal)
+(import std/hash)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Represents a proleptic Gregorian date from 0000-01-01 through 9999-12-31.
+(struct/opaque T [(year i32/T) (month i32/T) (day i32/T)] :derive [equal/Eq hash/Hash order/Ord])
+
+; Describes an invalid calendar field or a syntax error measured in UTF-16 code units.
+(enum Error (InvalidLength i32/T) (ExpectedDigit i32/T) (ExpectedHyphen i32/T) (InvalidMonth) (InvalidDay))
+
+; Returns the four-digit year as a number from 0 through 9999.
+(fn year [(date T)] i32/T (get date year))
+
+; Returns the month from 1 through 12.
+(fn month [(date T)] i32/T (get date month))
+
+; Returns the day of the month starting at 1.
+(fn day [(date T)] i32/T (get date day))
+
+; Checks the Gregorian leap year rule, including leap centuries divisible by 400.
+(fn is-leap-year [(y i32/T)] bool/T
+  (and (= (i32/% y 4) 0) (or (!= (i32/% y 100) 0) (= (i32/% y 400) 0))))
+
+(fn/private month-length [(y i32/T) (m i32/T)] i32/T
+  (match m
+    (2 (if (is-leap-year y) 29 28))
+    ((:or 4 6 9 11) 30)
+    (_ 31)))
+
+; Constructs a date when the supplied year, month and day are valid without normalization.
+(fn maybe-create [(y i32/T) (m i32/T) (d i32/T)] (option/T T)
+  (if (and (>= y 0) (<= y 9999) (>= m 1) (<= m 12) (>= d 1) (<= d (month-length y m)))
+    (variant _ Some (new T y m d))
+    (variant _ None)))
+
+; Counts elapsed days since 0000-01-01, including a leap day in year zero.
+(fn/private year-start [(y i32/T)] i32/T
+  (+ (* y 365) (+ (- (i32// (+ y 3) 4) (i32// (+ y 99) 100)) (i32// (+ y 399) 400))))
+
+(fn/private days-before [(y i32/T) (m i32/T)] i32/T
+  (if (= m 1) 0 (+ (month-length y (- m 1)) (days-before y (- m 1)))))
+
+; Counts signed days since 1970-01-01 without applying a time zone.
+(fn epoch-day [(date T)] i32/T
+  (let y (year date)
+    (+ (- (year-start y) 719528) (+ (days-before y (month date)) (- (day date) 1)))))
+
+(fn/private of-year-day [(y i32/T) (m i32/T) (offset i32/T)] T
+  (let n (month-length y m)
+    (if (< offset n) (new T y m (+ offset 1))
+      (of-year-day y (+ m 1) (- offset n)))))
+
+; Each 400-year cycle has 146097 days, so the mean year length predicts the year within one.
+(fn/private year-at [(days i32/T)] i32/T
+  (let guess (i32// (* days 400) 146097)
+    (if (< days (year-start guess)) (- guess 1)
+      (if (>= days (year-start (+ guess 1))) (+ guess 1) guess))))
+
+; Converts signed days since 1970-01-01 to a date if the year fits four digits.
+(fn maybe-of-epoch-day [(value i32/T)] (option/T T)
+  (if (or (< value -719528) (> value 2932896)) (variant _ None)
+    (let/* [
+      (days (+ value 719528))
+      (y (year-at days))]
+      (variant _ Some (of-year-day y 1 (- days (year-start y)))))))
+
+(fn/private digit [(s text/T) (at i32/T)] (result/T i32/T Error)
+  (let unit (text/code-unit-at s at)
+    (if (ascii/is-digit unit) (variant _ Ok (- unit 48))
+      (raise (variant Error ExpectedDigit at)))))
+
+(fn/private two [(s text/T) (at i32/T)] (result/T i32/T Error)
+  (let/* [
+    (a (try/result (digit s at)))
+    (b (try/result (digit s (+ at 1))))]
+    (variant _ Ok (+ (* 10 a) b))))
+
+(fn/private field [(s text/T) (at i32/T)] (result/T i32/T Error)
+  (if (= (text/code-unit-at s at) 45) (two s (+ at 1))
+    (raise (variant Error ExpectedHyphen at))))
+
+; Parses exactly YYYY-MM-DD with ASCII digits and two hyphens.
+(fn try-parse [(s text/T)] (result/T T Error)
+  (let size (text/code-unit-length s)
+    (if (!= size 10) (raise (variant Error InvalidLength size))
+      (let/* [
+        (century (try/result (two s 0)))
+        (tail (try/result (two s 2)))
+        (y (+ (* century 100) tail))
+        (m (try/result (field s 4)))
+        (d (try/result (field s 7)))]
+        (match (maybe-create y m d)
+          ((Some date) (variant _ Ok date))
+          ((None) (if (or (< m 1) (> m 12)) (raise (variant Error InvalidMonth))
+            (raise (variant Error InvalidDay)))))))))
+
+(fn/private padded [(n i32/T)] text/T
+  (if (< n 10) (text/format "0" n) (text/of-i32 n)))
+
+; Formats the date as YYYY-MM-DD with leading zeroes.
+(fn format [(date T)] text/T
+  (let y (year date)
+    (text/format (padded (i32// y 100)) (padded (i32/% y 100)) "-" (padded (month date)) "-" (padded (day date)))))
+
+(impl text/Display T (display format))
+
+(fn/private display-error [(error Error)] text/T
+  (match error
+    ((InvalidLength n) (text/format "expected 10 date code units, got " n))
+    ((ExpectedDigit at) (text/format "expected a digit at offset " at))
+    ((ExpectedHyphen at) (text/format "expected a hyphen at offset " at))
+    ((InvalidMonth) "expected a month from 01 through 12")
+    ((InvalidDay) "invalid day for this month")))
+
+(impl text/Display Error (display display-error))

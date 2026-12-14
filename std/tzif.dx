@@ -1,0 +1,137 @@
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/tz-rule)
+
+; Stores validated UTC transition seconds, their offsets and the optional recurring rule.
+(struct/opaque T [(times (array/T i64/T)) (offsets (array/T i32/T)) (rule (option/T tz-rule/T))])
+
+; Distinguishes malformed TZif data from unsupported versions and leap-second tables.
+(enum Error (Incomplete) (InvalidHeader) (UnsupportedVersion) (LeapSeconds) (InvalidCount)
+  (InvalidType) (InvalidTransition) (InvalidFooter))
+
+(struct/private Block [(times i32/T) (count i32/T) (types i32/T) (size i32/T)
+  (names i32/T) (standard i32/T) (universal i32/T) (end i32/T)])
+
+; Callers check the complete header or data block before reading fields.
+(fn/private word [(data byte-array/T) (at i32/T)] i32/T
+  (match (byte-array/read-i32-be data at) ((Some n) n) ((None) (trap))))
+
+; Bounds the count by division before multiplying to avoid wrapping the byte length.
+(fn/private advance [(end i32/T) (at i32/T) (count i32/T) (width i32/T)] (result/T i32/T Error)
+  (do
+    (if (< count 0) (raise (variant Error InvalidCount)) ())
+    (if (> count (i32// (- end at) width)) (raise (variant Error Incomplete)) ())
+    (variant _ Ok (+ at (* count width)))))
+
+(fn/private read-block [(data byte-array/T) (at i32/T) (width i32/T)] (result/T Block Error)
+  (let/* [
+    (end (byte-array/length data))
+    (times (try/result (advance end at 1 44)))
+    (version (byte-array/get data (+ at 4)))
+    (ut (word data (+ at 20)))
+    (std (word data (+ at 24)))
+    (leaps (word data (+ at 28)))
+    (count (word data (+ at 32)))
+    (size (word data (+ at 36)))
+    (chars (word data (+ at 40)))]
+    (do
+      (if (!= (word data at) 1415211366) (raise (variant Error InvalidHeader)) ())
+      (if (or (< version 50) (> version 52)) (raise (variant Error UnsupportedVersion)) ())
+      (if (!= version (byte-array/get data 4)) (raise (variant Error InvalidHeader)) ())
+      (if (!= leaps 0) (raise (variant Error LeapSeconds)) ())
+      (if (or (< size 1) (< chars 1) (and (!= ut 0) (!= ut size)) (and (!= std 0) (!= std size)))
+        (raise (variant Error InvalidCount)) ())
+      (let/* [
+        (types (try/result (advance end times count (+ width 1))))
+        (names (try/result (advance end types size 6)))
+        (standard (try/result (advance end names chars 1)))
+        (universal (try/result (advance end standard std 1)))
+        (next (try/result (advance end universal ut 1)))]
+        (variant _ Ok (new Block times count types size names standard universal next))))))
+
+(fn/private indicator [(data byte-array/T) (at i32/T) (end i32/T) (index i32/T)] i32/T
+  (if (= at end) 0 (byte-array/get data (+ at index))))
+
+(fn/private read-type [(data byte-array/T) (b Block) (i i32/T)] (result/T i32/T Error)
+  (let/* [
+    (at (+ (get b types) (* i 6)))
+    (offset (word data at))
+    (dst (byte-array/get data (+ at 4)))
+    (name (byte-array/get data (+ at 5)))
+    (std (indicator data (get b standard) (get b universal) i))
+    (ut (indicator data (get b universal) (get b end) i))]
+    (if (or (= offset -2147483648) (> dst 1) (>= name (- (get b standard) (get b names)))
+      (> std 1) (> ut std))
+      (raise (variant Error InvalidType))
+      (variant _ Ok offset))))
+
+(fn/private transitions [(data byte-array/T) (b Block) (types (array/T i32/T))
+  (times (array/T i64/T)) (offsets (array/T i32/T)) (i i32/T)] (result/T unit/T Error)
+  (if (= i (get b count)) (variant _ Ok ())
+    (let/* [
+      (at (+ (get b times) (* i 8)))
+      (index (byte-array/get data (+ (- (get b types) (get b count)) i)))
+      (t (i64/from-bits (word data at) (word data (+ at 4))))]
+      (do
+        (if (or (>= index (get b size)) (and (> i 0) (i64/<= t (array/get times (- i 1)))))
+          (raise (variant Error InvalidTransition)) ())
+        (array/set times i t)
+        (array/set offsets (+ i 1) (array/get types index))
+        (transitions data b types times offsets (+ i 1))))))
+
+(fn/private printable [(data byte-array/T) (at i32/T) (end i32/T)] bool/T
+  (if (= at end) true
+    (let c (byte-array/get data at)
+      (if (or (< c 32) (> c 126)) false (printable data (+ at 1) end)))))
+
+(fn/private footer [(data byte-array/T) (at i32/T)] (result/T (option/T tz-rule/T) Error)
+  (let last (- (byte-array/length data) 1)
+    (do
+      (if (<= last at) (raise (variant Error Incomplete)) ())
+      (if (or (!= (byte-array/get data at) 10) (!= (byte-array/get data last) 10)
+        (! (printable data (+ at 1) last))) (raise (variant Error InvalidFooter)) ())
+      (if (= (+ at 1) last) (variant _ Ok (variant _ None))
+        (let/* [
+          (n (- last (+ at 1)))
+          (units (array/init n (lambda [i] (byte-array/get data (+ (+ at 1) i)))))
+          (source (text/from-code-units units 0 n))]
+          (match (tz-rule/try-parse source)
+            ((Ok rule) (variant _ Ok (variant _ Some rule)))
+            ((Err _) (raise (variant Error InvalidFooter)))))))))
+
+; Parses TZif versions 2 through 4 without leap-second records.
+; Skips the legacy data block and copies the 64-bit transitions independently of the input.
+(fn try-parse [(data byte-array/T)] (result/T T Error)
+  (let/* [
+    (legacy (try/result (read-block data 0 4)))
+    (b (try/result (read-block data (get legacy end) 8)))
+    (n (get b count))
+    (_ (if (!= (byte-array/get data (- (get b standard) 1)) 0) (raise (variant Error InvalidType)) ()))
+    (types (try/result (array/try-init (get b size) (lambda [i] (read-type data b i)))))
+    (times (array/new-default i64/T n))
+    (offsets (array/repeat (array/get types 0) (+ n 1)))
+    (_ (try/result (transitions data b types times offsets 0)))
+    (rule (try/result (footer data (get b end))))]
+    (do
+      (match rule
+        ((None) ())
+        ((Some r)
+          (if (and (> n 0) (!= (tz-rule/offset-seconds r (array/get times (- n 1))) (array/get offsets n)))
+            (raise (variant Error InvalidFooter)) ())))
+      (variant _ Ok (new T times offsets rule)))))
+
+; Returns the offset east of UTC at a Unix second using binary search.
+; Uses type zero before the first transition and the footer rule after the last.
+; An empty footer keeps the last offset or type zero if no transitions exist.
+(fn offset-seconds [(zone T) (seconds i64/T)] i32/T
+  (let/* [
+    (times (get zone times))
+    (i (array/upper-bound times seconds))]
+    (if (= i (array/length times))
+      (match (get zone rule)
+        ((Some r) (tz-rule/offset-seconds r seconds))
+        ((None) (array/get (get zone offsets) i)))
+      (array/get (get zone offsets) i))))

@@ -1,0 +1,141 @@
+(import std/byte-array)
+(import std/tzif)
+(import std/utf8)
+
+; Builds a 44-byte header and leaves the reserved bytes and leap count zero.
+(fn/private header [(data byte-array/T) (at i32/T) (version i32/T) (count i32/T) (size i32/T) (chars i32/T)] unit/T
+  (do
+    (byte-array/copy data at (byte-array/literal 84 90 105 102) 0 4)
+    (byte-array/set data (+ at 4) version)
+    (byte-array/write-i32-be data (+ at 32) count)
+    (byte-array/write-i32-be data (+ at 36) size)
+    (byte-array/write-i32-be data (+ at 40) chars)
+    ()))
+
+(fn/private with-footer [(data byte-array/T) (rule text/T)] byte-array/T
+  (let/* [
+    (tail (match (utf8/encode rule) ((Ok bytes) bytes) (_ (trap))))
+    (lf (byte-array/literal 10))
+    (chunks (array/literal byte-array/T data lf tail lf))]
+    (match (byte-array/concat chunks) ((Some bytes) bytes) (_ (trap)))))
+
+; Uses two 64-bit transitions outside the signed 32-bit range and overlapping names.
+(fn/private sample [(version i32/T) (rule text/T)] byte-array/T
+  (let data (byte-array/create 134)
+    (do
+      (header data 0 version 0 1 1)
+      (header data 51 version 2 2 5)
+      (byte-array/write-i32-be data 71 2)
+      (byte-array/write-i32-be data 75 2)
+      (byte-array/write-i64-be data 95 (i64/literal "-3000000000"))
+      (byte-array/write-i64-be data 103 (i64/literal "3000000000"))
+      (byte-array/set data 111 1)
+      (byte-array/write-i32-be data 113 -1800)
+      (byte-array/write-i32-be data 119 5400)
+      (byte-array/set data 123 1)
+      (byte-array/set data 124 1)
+      (byte-array/copy data 125 (byte-array/literal 65 66 67 68 0 1 0 1 0) 0 9)
+      (with-footer data rule))))
+
+(test "TZif uses type zero before the first change and the new offset at each exact transition"
+  (let data (sample 52 "")
+    (match (tzif/try-parse data)
+      ((Ok z)
+        (do
+          (byte-array/set data 111 0)
+          (byte-array/set data 95 0)
+          (and
+            (= (tzif/offset-seconds z (i64/literal "-9223372036854775808")) -1800)
+            (= (tzif/offset-seconds z (i64/literal "-3000000001")) -1800)
+            (= (tzif/offset-seconds z (i64/literal "-3000000000")) 5400)
+            (= (tzif/offset-seconds z (i64/literal "2999999999")) 5400)
+            (= (tzif/offset-seconds z (i64/literal "3000000000")) -1800)
+            (= (tzif/offset-seconds z (i64/literal "9223372036854775807")) -1800))))
+      (_ false))))
+
+(test "TZif applies the recurring rule after the final transition"
+  (let data (sample 51 "ABC0DEF,M3.2.0,M11.1.0")
+    (do
+      (byte-array/write-i64-be data 103 (i64/from-i32 0))
+      (byte-array/write-i32-be data 113 0)
+      (match (tzif/try-parse data)
+        ((Ok z)
+          (and
+            (= (tzif/offset-seconds z (i64/from-i32 -1)) 5400)
+            (= (tzif/offset-seconds z (i64/from-i32 0)) 0)
+            (= (tzif/offset-seconds z (i64/from-i32 15552000)) 3600)))
+        (_ false)))))
+
+(test "TZif without transitions uses the footer for all instants or falls back to type zero"
+  (let data (byte-array/create 102)
+    (do
+      (header data 0 50 0 1 1)
+      (header data 51 50 0 1 1)
+      (byte-array/write-i32-be data 95 5400)
+      (and
+        (match (tzif/try-parse (with-footer data "ABC-5:30"))
+          ((Ok z) (= (tzif/offset-seconds z (i64/from-i32 -1)) 19800))
+          (_ false))
+        (match (tzif/try-parse (with-footer data ""))
+          ((Ok z) (= (tzif/offset-seconds z (i64/from-i32 1)) 5400))
+          (_ false))))))
+
+(fn/private rejects [(data byte-array/T)] bool/T
+  (match (tzif/try-parse data) ((Err _) true) (_ false)))
+
+(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+  (if (= end (byte-array/length data)) true
+    (match (byte-array/slice data 0 end)
+      ((Some part) (if (rejects part) (prefixes data (+ end 1)) false))
+      (_ false))))
+
+(fn/private damaged [(at i32/T) (value i32/T)] bool/T
+  (let data (sample 50 "")
+    (do (byte-array/set data at value) (rejects data))))
+
+(test "TZif rejects truncated data, invalid magic, mismatched versions and leap tables"
+  (and
+    (prefixes (sample 50 "") 0)
+    (damaged 0 0)
+    (damaged 51 0)
+    (damaged 55 51)
+    (match (tzif/try-parse (sample 0 "")) ((Err (UnsupportedVersion)) true) (_ false))
+    (damaged 31 1)
+    (damaged 82 1)))
+
+(test "TZif bounds counts before multiplication and validates flags and names"
+  (and
+    (damaged 32 64)
+    (damaged 83 128)
+    (damaged 87 64)
+    (damaged 91 127)
+    (damaged 90 0)
+    (damaged 94 0)
+    (damaged 74 1)
+    (damaged 123 2)
+    (damaged 124 5)
+    (damaged 129 65)
+    (damaged 130 0)
+    (damaged 133 2)))
+
+(test "TZif rejects an unrepresentable offset, invalid transition indexes and non-increasing times"
+  (let data (sample 50 "")
+    (do
+      (byte-array/write-i32-be data 113 -2147483648)
+      (and
+        (rejects data)
+        (damaged 111 2)
+        (damaged 103 128)
+        (let equal (sample 50 "")
+          (do
+            (byte-array/copy equal 95 equal 103 8)
+            (rejects equal)))))))
+
+(test "TZif rejects malformed or inconsistent footers"
+  (and
+    (damaged 134 0)
+    (damaged 135 0)
+    (rejects (sample 51 "ABC0"))
+    (rejects (sample 52 "ABC0:30\n"))
+    (rejects (sample 52 "💡"))
+    (rejects (sample 52 "bad"))))

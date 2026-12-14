@@ -1448,6 +1448,14 @@ Gzip validates optional header checksums, member lengths and CRC-32 across conca
 Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
 Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
 
+### Dates, instants and time zones
+
+The [calendar guide](.claude/skills/dx/references/standard-library.md#dates-and-instants) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
+Calendar days and instants are distinct types.
+The [log filter](examples/log-filter.dx) compares instants across offsets and the [zone command](examples/zone.dx) renders them with supplied zone rules.
+Zone data stays separate from code and the caller chooses the database release.
+Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) independently.
+
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 programs with two helpers.
@@ -1455,9 +1463,10 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add pure Gregorian date validation and conversion to and from signed days since 1970-01-01.
-Exercise leap years, century boundaries and dates before the epoch with independent round trips.
-Then build timestamp parsing and formatting around explicit UTC offsets and use it in a log filter.
+Add a local date and time type without an implicit offset, then resolve it against explicit zone rules.
+Distinguish unique, skipped and repeated wall times and reject ambiguous conversions by default.
+Allow explicit earlier and later choices and test transitions that differ by half an hour or a full day.
+Keep a named zone and an instant together for zoned values and distinguish adding one calendar day from adding 24 elapsed hours.
 
 ## Design goals
 

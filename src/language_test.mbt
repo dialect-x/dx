@@ -14127,6 +14127,25 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "calendar and zone operations have no host imports" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/timestamp :as instant)
+        #|(import std/tzif :as zone)
+        #|(fn run [(text text/T) (data byte-array/T)] i32/T
+        #|  (match (instant/try-parse text)
+        #|    ((Ok t) (match (zone/try-parse data)
+        #|      ((Ok z) (zone/offset-seconds z (instant/unix-seconds t)))
+        #|      (_ -1)))
+        #|    (_ -1)))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "compression writers need no host imports" {
   let wat = @dx.compile_wat(
     @dx.read(

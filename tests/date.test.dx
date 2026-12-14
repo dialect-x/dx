@@ -1,0 +1,103 @@
+(import std/date)
+(import std/equal)
+(import std/hash)
+(import std/order)
+(import std/text)
+
+(fn/private check-date [(s text/T) (days i32/T)] bool/T
+  (match (date/try-parse s)
+    ((Ok value)
+      (and
+        (text/= (date/format value) s)
+        (= (date/epoch-day value) days)
+        (match (date/maybe-of-epoch-day days)
+          ((Some local) (equal/same local value))
+          (_ false))))
+    (_ false)))
+
+(test "Gregorian dates and signed epoch days agree at year and century boundaries"
+  (and
+    (check-date "0000-01-01" -719528)
+    (check-date "0000-02-29" -719469)
+    (check-date "0001-01-01" -719162)
+    (check-date "1582-10-10" -141432)
+    (check-date "1600-03-01" -135080)
+    (check-date "1700-03-01" -98556)
+    (check-date "1900-03-01" -25508)
+    (check-date "1969-12-31" -1)
+    (check-date "1970-01-01" 0)
+    (check-date "1970-01-02" 1)
+    (check-date "2000-02-29" 11016)
+    (check-date "2100-03-01" 47541)
+    (check-date "2400-02-29" 157113)
+    (check-date "9999-12-31" 2932896)))
+
+(fn/private outside [(n i32/T)] bool/T
+  (match (date/maybe-of-epoch-day n)
+    ((None) true)
+    (_ false)))
+
+(test "epoch days outside the four-digit year range fail before arithmetic"
+  (and (outside -2147483648) (outside -719529) (outside 2932897) (outside 2147483647)))
+
+(fn/private invalid [(year i32/T) (month i32/T) (day i32/T)] bool/T
+  (match (date/maybe-create year month day)
+    ((None) true)
+    (_ false)))
+
+(test "date construction rejects invalid fields without carrying into the next month"
+  (and
+    (invalid -1 12 31)
+    (invalid 10000 1 1)
+    (invalid 2020 0 31)
+    (invalid 2020 13 1)
+    (invalid 2020 12 0)
+    (invalid 2020 1 32)
+    (invalid 2020 4 31)
+    (invalid 2020 2 30)
+    (invalid 2021 2 29)
+    (invalid 1900 2 29)
+    (invalid 2100 2 29)
+    (date/is-leap-year 0)
+    (date/is-leap-year 2000)
+    (date/is-leap-year 2024)
+    (! (date/is-leap-year 1800))))
+
+(test "dates require exact ASCII punctuation and distinguish calendar errors"
+  (and
+    (match (date/try-parse "2024-2-29") ((Err (InvalidLength 9)) true) (_ false))
+    (match (date/try-parse "2024-02-29 ") ((Err (InvalidLength 11)) true) (_ false))
+    (match (date/try-parse "2024/02/29") ((Err (ExpectedHyphen 4)) true) (_ false))
+    (match (date/try-parse "２０２４-02-29") ((Err (ExpectedDigit 0)) true) (_ false))
+    (match (date/try-parse "2024-01-+1") ((Err (ExpectedDigit 8)) true) (_ false))
+    (match (date/try-parse "2024-00-12") ((Err (InvalidMonth)) true) (_ false))
+    (match (date/try-parse "2001-02-29") ((Err (InvalidDay)) true) (_ false))))
+
+(test "date fields, equality, hashing and chronological ordering agree across a year boundary"
+  (match (date/maybe-create 999 12 31)
+    ((Some older)
+      (match (date/try-parse "0999-12-31")
+        ((Ok same)
+          (and
+            (equal/same same older)
+            (= (hash/of same) (hash/of older))
+            (text/= (text/of older) "0999-12-31")
+            (= (date/year older) 999)
+            (= (date/month older) 12)
+            (= (date/day older) 31)
+            (match (date/maybe-create 1000 1 1)
+              ((Some newer) (match (order/compare older newer) ((Less) true) (_ false)))
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(fn/private check-cycle [(n i32/T)] bool/T
+  (if (= n 146097) true
+    (let days (- n 719528)
+      (match (date/maybe-of-epoch-day days)
+        ((Some value)
+          (if (= (date/epoch-day value) days) (check-cycle (+ n 1)) false))
+        (_ false)))))
+
+(test "every day in the first 400-year Gregorian cycle survives an epoch round trip"
+  (check-cycle 0))

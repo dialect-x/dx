@@ -390,6 +390,74 @@ Each error carries a zero-based UTF-16 offset.
 `LeadingZero` points at the start of the number and `UnexpectedCharacter` at the unconsumed character.
 Use `text/of` on the error for a diagnostic as in [latest](../../../../examples/latest.dx).
 
+## Dates and instants
+
+A `date/T` is a Gregorian calendar day in years 0000 through 9999.
+Construct it with `date/maybe-create year month day` or parse exactly `YYYY-MM-DD` with `date/try-parse`.
+Invalid days never roll into the next month.
+Use `date/epoch-day` and `date/maybe-of-epoch-day` for signed day numbers relative to 1970-01-01.
+
+A `timestamp/T` is an instant independent of the source offset.
+Both types support equality, hashing, chronological ordering and display.
+Use `timestamp/try-parse` for the supported subset of [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339.html).
+Specify seconds and an explicit `Z` or `±HH:MM` offset.
+Lowercase `t` and `z` work and `-00:00` identifies the same instant as `Z`.
+Fractions have one through nine digits when present.
+Leap seconds and offsets that take the UTC year outside 0000 through 9999 fail.
+
+```dx
+(import std/date)
+(import std/timestamp)
+(import std/text)
+
+(test "the day before the epoch has a negative number"
+  (match (date/try-parse "1969-12-31")
+    ((Ok day) (= (date/epoch-day day) -1))
+    (_ false)))
+
+(test "normalizing an offset retains nanoseconds"
+  (match (timestamp/try-parse "1970-01-01T00:59:59.999999999+01:00")
+    ((Ok t) (text/= (timestamp/format t) "1969-12-31T23:59:59.999999999Z"))
+    (_ false)))
+```
+
+Use `timestamp/maybe-of-unix-seconds seconds :nanosecond n` with whole signed 64-bit seconds and a fraction in 0 through 999999999.
+The inverse operations are `timestamp/unix-seconds` rounded down and `timestamp/nanosecond`.
+Canonical output uses UTC with a `Z` suffix and omits trailing fractional zeros.
+
+### Time zones
+
+Pass bytes from one [TZif](https://www.rfc-editor.org/rfc/rfc9636.html) file to `tzif/try-parse`.
+Use `tzif/offset-seconds zone (timestamp/unix-seconds t)` to get seconds east of UTC at that instant.
+Pass the offset to `timestamp/maybe-format-offset` to display local time.
+It returns `None` for offsets beyond ±25:59:59 or a local date outside the supported years.
+Historical offsets can include seconds and therefore produce display text outside the minute-based input grammar.
+
+The reader uses the 64-bit block of versions 2 through 4 and rejects leap-second tables.
+It uses type zero before the first transition and applies changes at the specified instant.
+An empty footer leaves the last offset in effect.
+`tz-rule/try-parse` accepts fixed offsets and paired month, week and weekday rules with wall-clock transition times.
+Julian rules, implicit transition dates and time basis suffixes are unsupported.
+
+The [zone command](../../../../examples/zone.dx) uses `cli/read-stdin-bytes` with a 1 MiB limit.
+The helper distinguishes `InputLimit` from `Io` and never returns a partial buffer on failure.
+The [log filter](../../../../examples/log-filter.dx) processes one line at a time.
+It stops at malformed input and leaves previously printed lines on stdout.
+
+### Refreshing time zone data
+
+Run `node tools/tzdata.mjs` from the repository root to download the pinned [IANA release](https://www.iana.org/time-zones), verify its SHA-256 and compile the named sources with `zic -b slim`.
+The command prints the versioned directory under `lib/tzdata`.
+Use `--output DIR` to change the parent directory or `--archive FILE` to install a previously downloaded pinned archive offline.
+Compiled files are local build products and applications choose which files to supply.
+The release pin identifies the source archive and the installed zic version can affect binary layout.
+
+Use `node tools/tzdata.mjs --check` in a periodic job.
+It exits 0 for a matching version and 1 for a different release.
+Run `node tools/tzdata.mjs --update` to download the current release over HTTPS, compile it and record the new version and digest in `tools/tzdata.json`.
+Review the pin change and run `python3 tests/tzdata.py` to compare the installed zones with an independent reader before publishing.
+Existing version directories remain available.
+
 ## Durations and monotonic time
 
 `std/duration` is pure.
@@ -1385,6 +1453,8 @@ Reader offsets use these same UTF-16 units.
 `(text/slice value start end)` copies a half-open range of UTF-16 units.
 `(text/from-code-units units start end)` copies the same range from an `(array/T i32/T)` into independent text.
 Both trap on invalid bounds or an unpaired surrogate within the selected range.
+Before slicing an untrusted fixed-width text field, verify that the cut falls on a scalar boundary.
+Test a supplementary character spanning the expected delimiter position.
 To test arbitrary stream boundaries, split encoded bytes with `byte-array/slice` and feed them to `utf8/try-chunks`.
 Construction also traps on a selected unit outside 0 through 65535.
 An empty range yields empty text.

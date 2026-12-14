@@ -1,0 +1,29 @@
+(import std/array)
+(import std/cli)
+(import std/result)
+(import std/text)
+(import std/timestamp)
+(import std/tzif)
+
+(fn/private render [(zone tzif/T) (value text/T)] (result/T text/T text/T)
+  (let/* [
+    (t (try/result (timestamp/try-parse value) :map-error (lambda [e] (text/format value ": " e))))
+    (offset (tzif/offset-seconds zone (timestamp/unix-seconds t)))]
+    (match (timestamp/maybe-format-offset t offset)
+      ((Some local) (variant _ Ok local))
+      ((None) (raise "local time outside supported range")))))
+
+(fn/private convert [(values (array/T text/T))] (result/T (array/T text/T) text/T)
+  (let/* [
+    (data (try/result (cli/read-stdin-bytes 1048576)
+      :map-error (lambda [e] (match e ((Io _) "cannot read stdin") ((InputLimit) "zone file exceeds 1 MiB")))))
+    (zone (try/result (tzif/try-parse data) :map-error (lambda [_] "invalid or unsupported TZif file")))]
+    (array/try-map values (lambda [s] (render zone s)))))
+
+; Renders instants in the time zone supplied as a binary TZif file on stdin.
+(fn main [] unit/T
+  (let values (cli/parse-as "zone" "Convert timestamps using TZif data on stdin."
+    (cli/rest "timestamp" "Instant with Z or an explicit UTC offset." :required true))
+    (match (convert values)
+      ((Ok lines) (array/for-each lines (lambda [line] (cli/println line))))
+      ((Err error) (do (cli/eprintln error) (cli/exit 1))))))

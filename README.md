@@ -529,6 +529,27 @@ printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":t
 The first line prints `125`.
 The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
 
+The [log filter](examples/log-filter.dx) compares instants across UTC offsets.
+It includes `--since`, excludes `--before` and keeps input order.
+Use `--utc` to normalize the leading timestamp while preserving the message.
+
+```sh
+printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 second' |
+  ./dx run examples/log-filter.dx --utc --since 2026-10-25T01:00:00Z
+# 2026-10-25T01:30:00Z second
+```
+
+The [zone converter](examples/zone.dx) takes a single binary zone file on stdin.
+These two instants are an hour apart even though both clocks read 02:30 in Zurich.
+Use an installed TZif file or fetch the [pinned IANA data](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
+
+```sh
+zones=$(node tools/tzdata.mjs)
+./dx run examples/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
+# 2026-10-25T02:30:00+02:00
+# 2026-10-25T02:30:00+01:00
+```
+
 Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx).
 Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
 Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
