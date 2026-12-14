@@ -1,4 +1,8 @@
 (import std/default :as d)
+(import std/equal)
+(import std/hash)
+(import std/map)
+(import std/set)
 (import std/option)
 (import std/vector)
 
@@ -49,3 +53,33 @@
     (and (= (get (get s start) index) 1)
       (= (get (get s end) index) 2)
       (= (global/get count) 2))))
+
+(struct Key [(id i32/T)] :derive [equal/Eq hash/Hash])
+(struct (Catalog V K) [(index (Index K V))] :derive [d/T])
+(struct (Index K V) [(entries (map/T K V))] :derive [d/T])
+
+(fn/private (empty-catalog V (K hash/Hash)) [] (Catalog V K) (d/value))
+
+(test "nested map defaults require hashing on the key alone"
+  (let/* [
+    (catalog ((empty-catalog Token Key)))
+    (items (get (get catalog index) entries))]
+    (do
+      (map/put items (new Key 7) (new Token))
+      (match (map/get items (new Key 7)) ((Some _) true) (_ false)))))
+
+(struct (Group A) [(members (set/T A))] :derive [d/T equal/Eq])
+
+(test "derived equality and defaults share a set element's hashing requirement"
+  (let/* [
+    (a ((d/value (Group Key))))
+    (b ((d/value (Group Key))))]
+    (and (equal/same a b)
+      (set/insert (get a members) (new Key 7))
+      (! (equal/same a b)))))
+
+(struct (Selected A) [(item A) (seen (set/T A))] :derive [d/T])
+
+(test "one parameter may require a default and hashing"
+  (let (selection (Selected i32/T)) (d/value)
+    (and (= (get selection item) 0) (= (set/size (get selection seen)) 0))))

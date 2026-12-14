@@ -264,6 +264,8 @@ The [default tests](tests/default.test.dx) cover independent mutable values, gen
 The self-hosted compiler supports [derived record defaults](.claude/skills/dx/references/standard-library.md#derived-record-defaults).
 Written defaults and optional omissions take precedence over trait calls.
 The checker rejects eager construction cycles, including cycles through generic parameters.
+For a record containing `(map/T K V)`, deriving `default/T` requires `hash/Hash` for `K` and imposes no constraint on `V`.
+If another field stores a required `K` directly, the key also needs `default/T`.
 Run `./dx test tests/fixtures/default.dx` to exercise this extension independently of the MoonBit bootstrap.
 
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
@@ -1208,10 +1210,9 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer distinct trait requirements for individual type parameters of derived implementations.
-For `(struct (Index K V) [(entries (map/T K V))] :derive [default/T])`, require `hash/Hash` for `K` and leave `V` unconstrained.
-Propagate these bounds through nested records and preserve inherited traits, error paths and eager cycle checks.
-Exercise both a key without a default and a key without hashing.
+Add short-circuiting vector searches and index lookup on arrays and vectors.
+Exercise empty inputs, mutation, first-match order and appends during traversal.
+Use the searches in trait checking so finding an existing bound or implementation stops the scan immediately.
 
 ## Design goals
 
@@ -1781,7 +1782,10 @@ The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Or
 Deriving `hash/Hash` or `order/Ord` requires `equal/Eq` on the same receiver even when no caller uses the implementation.
 Equality may be handwritten or derived in either order.
 A single specialization cannot satisfy a requirement for every instantiation.
-It propagates field and payload requirements across recursive types until the required type parameters stabilize.
+Each derived implementation tracks distinct pairs of type parameter and required trait.
+Requirements propagate through fields and payloads until recursive declarations stop adding pairs.
+A container can require a different trait than the one being derived, as when equality on a set requires hashing for its elements.
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` to check executable cases and rejection diagnostics.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 Derived `enum/Values` requires a payload-free enum and returns a fresh array in declaration order.

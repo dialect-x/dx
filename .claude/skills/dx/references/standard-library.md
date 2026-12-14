@@ -114,6 +114,11 @@ Here `attempts` starts at 3, `label` at `None` and `verbose` at `false`.
 Only fields without `:default` or `:optional` require a `default/T` implementation.
 This also applies to generic parameters and opaque records.
 
+For `(struct (Index K V) [(entries (map/T K V))] :derive [default/T])`, an empty map needs `hash/Hash` on `K`.
+Neither parameter needs `default/T`.
+Adding a required `(current K)` field makes `K` require both hashing and a default.
+These constraints follow the key through aliases and nested records even if the outer type lists its parameters in a different order.
+
 A required field that would construct the same record again causes a compile error.
 An absent option or empty collection can end the recursion.
 Choose an enum’s initial case in a handwritten implementation.

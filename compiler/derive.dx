@@ -12,9 +12,10 @@
 (import std/vector)
 
 ; Infer requirements on declaration parameters, without expanding recursive applications.
-; Each pass can discover another declaration or mark a slot.
+; Each pass can discover another declaration or add a trait requirement to a parameter.
 (struct/private Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T) (required bool/T)])
-(struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (array/T bool/T))])
+(struct/private Requirement [(slot i32/T) (trait symbol/Definition)])
+(struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (vector/T Requirement))])
 (struct/private Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))
   (mut eager (list/T Schema)) (mut visiting bool/T) (mut checked bool/T)])
@@ -98,7 +99,7 @@
                         (try/result (check-values ctx (get ctor type) token name)) ())
                         (if (and (text/= (get trait owner) "std/default") (variant/is-enum (get ctor type)))
                           (raise (signature/error ctx token (text/format "cannot derive '" name "' on an enum"))) ())
-                        (variant _ Ok (new Rule token trait (array/repeat false (array/length vars)))))
+                        (variant _ Ok (new Rule token trait (vector/create))))
                       (raise (signature/error ctx token (text/format "duplicate derived trait " name)))))
                   (_ (raise (signature/error ctx token (text/format "cannot derive trait " name))))))
               (_ (raise (signature/error ctx token "expected a trait name"))))))))
@@ -113,12 +114,18 @@
 ; At the call site the caller's own bounds supply the evidence.
 (struct/private Target [(entry Schema) (rule Rule)])
 
-(fn/private mark [(state State) (target Target) (binder reader/Form)] unit/T
-  (let needed (get (get target rule) needed)
-    (do (array/fold (get (get target entry) variables) 0 (lambda [i token]
-      (do (if (and (ref/same binder token) (! (array/get needed i)))
-        (do (array/set needed i true) (set state changed true)) ())
-        (+ i 1)))) ())))
+; A container can require a different trait on each parameter or several on one.
+(fn/private mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)
+  (slot i32/T :default 0)] bool/T
+  (let variables (get (get target entry) variables)
+    (if (= slot (array/length variables)) false
+      (if (! (ref/same binder (array/get variables slot))) (mark state target binder trait (+ slot 1))
+        (let needed (get (get target rule) needed)
+          (do
+            (if (vector/fold needed false (lambda [found bound]
+              (or found (and (= slot (get bound slot)) (ref/same trait (get bound trait)))))) ()
+              (do (vector/push needed (new Requirement slot trait)) (set state changed true)))
+            true))))))
 
 (fn/private require [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (raw signature/Type)] (result/T (option/T text/T) signature/Error)
@@ -128,15 +135,10 @@
     (name (symbol/display-name index owner trait))
     (failures ((vector/create (result/T text/T signature/Error))))]
     (match (get type head)
-      ; The implementation of a container may require both a bound and its parents.
       ((Variable binder _) :when (match target
-        ((Some value)
-          (let bound (get (get value rule) trait)
-            (or (ref/same trait bound)
-              (array/any (try/result (signature/parents index bound)) (lambda [parent] (ref/same trait parent))))))
+        ((Some value) (mark state value binder trait))
         (_ false))
-        (do (match target ((Some value) (mark state value binder)) (_ ()))
-          (variant _ Ok (variant _ None))))
+        (variant _ Ok (variant _ None)))
       ; A container bound can lead back to this schema through its element type.
       ; Keep the current fixed point and carry any element requirements back to the field.
       (_ :when (apply (get state accept) trait type (lambda [required element]
@@ -164,22 +166,19 @@
               (let parent (get from entry) (set parent eager (list/prepend entry (get parent eager)))))
             (_ ()))
           (array/find-map (get entry rules) (lambda [rule]
-            (if (ref/same trait (get rule trait)) (variant _ Some (get rule needed)) (variant _ None)))))))
+            (if (ref/same trait (get rule trait)) (variant _ Some (array/of-vector (get rule needed))) (variant _ None)))))))
     ((Builtin) :when (and (text/= (get type name) "array/T")
       (match trait ({owner (:or "std/equal" "std/order")} (standard trait)) (_ false)))
-      (variant _ Some (array/literal bool/T true)))
+      (variant _ Some (array/literal Requirement (new Requirement 0 trait))))
     (_ (variant _ None)))
     (match needed
       ((None) (variant _ Ok (variant _ Some (text/format (signature/render-type type) " to implement " name))))
-      ((Some slots)
-        (let/* [
-          (indices (array/init (array/length slots) (lambda [i] i)))
-          (gap (try/result (array/try-fold indices (variant (option/T text/T) None)
-            (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signature/Error)
-              (match previous
-                ((None) :when (array/get slots i)
-                  (require state owner target trait (array/get (get type args) i)))
-                (_ (variant _ Ok previous)))))))]
+      ((Some bounds)
+        (let gap (try/result (array/try-fold bounds (variant (option/T text/T) None)
+          (lambda [(previous (option/T text/T)) (bound Requirement)] (result/T (option/T text/T) signature/Error)
+            (match previous
+              ((None) (require state owner target (get bound trait) (array/get (get type args) (get bound slot))))
+              (_ (variant _ Ok previous))))))
           (match gap
             ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
             (_ (variant _ Ok (variant _ None)))))))))

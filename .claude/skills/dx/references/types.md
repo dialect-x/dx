@@ -113,6 +113,11 @@ A nested failure names the missing trait and type, then lists the requirements l
 An enum diagnostic identifies the constructor and the one-based payload index, such as `Pair[2]`.
 If a trait name in `:derive` is unsupported, the compiler points to that name within the list.
 
+The self-hosted compiler infers each trait required by each generic parameter independently.
+For example, deriving `equal/Eq` on a record containing `(set/T A)` requires `hash/Hash` on `A` because set membership uses hashing.
+A second derived trait can impose different bounds on the same parameter.
+See [derived record defaults](standard-library.md#derived-record-defaults) for an example with two parameters.
+
 For generic records, the compiler infers bounds from the selected equality implementations of the fields.
 In `(struct (Tagged Value Tag) [(value Value)] :derive [e/Eq])`, only `Value` needs `e/Eq`.
 An alias preserves these requirements.

@@ -939,7 +939,10 @@ See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Or
 Exercise a declaration without callers through `check` before testing the method through `emit`.
 Follow `program/check-type` into `trait/check-derivations` for conflicts and `derive/validate` for the requirements of each member.
 Use `./dx test --filter deriv compiler/program.test.dx` to cover recursive declarations, unused implementations and specialized overlaps.
-When a generic container needs both a trait and its parents, follow `signature/parents` in `derive/require`.
+Follow `trait/constructor-bounds` into `derive/require` for the traits a container demands of each argument.
+The checker records each parameter slot and trait once in `derive/mark` and replays the requirements at actual type arguments in `derive/derived-bound`.
+Use `derive/check-parents` for inherited obligations on the receiver.
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` for defaults, set equality, nested maps and missing bounds.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
 Run `./dx test --compiler FILE.wasm tests/bool_order.test.dx tests/duration.test.dx tests/enum_hash.test.dx`.

@@ -32,7 +32,8 @@ Start with the relevant stage.
 
 Run `./dx test compiler` across stages.
 The self-host check compares automatic `*.test.dx` discovery and execution against the MoonBit bootstrap.
-For syntax supported only by the self-hosted compiler, put named tests in a fixture such as [default.dx](../../../../tests/fixtures/default.dx) and run it explicitly from [self-host.mjs](../../../../tests/self-host.mjs).
+For syntax supported only by the self-hosted compiler, put named tests in a fixture such as [default.dx](../../../../tests/fixtures/default.dx) and run it in a standalone command group called from [self-host.mjs](../../../../tests/self-host.mjs).
+For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../tests/derived-traits.mjs) before the full runtime checks.
 Use `./dx test tests/fixtures/default.dx` for a focused run.
 
 [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
