@@ -2099,6 +2099,28 @@ async function checkItems() {
   }
 }
 async function checkGrowth() {
+  // Changing an alias can turn a finite recursive layout into an unbounded one.
+  // Detect it even when no function instantiates the declaration.
+  for (const item of ['T', '(array/T T)', 'i32/T', 'T']) {
+    writeFileSync(file, `(type/alias (Wrap T) ${item})\n(enum (Tree A) (Next (Tree (Wrap A))))`)
+    const growing = item === '(array/T T)'
+    await compare(!growing, false, growing ? {
+      bootstrap: 'ExpandingType("Tree")',
+      standalone: `${file}:2:23: expanding generic layout for 'Tree'`,
+    } : undefined)
+  }
+  // A change in the other namespace can complete or break a cycle at the same use site.
+  const left = join(dir, 'left.dx')
+  const right = join(dir, 'right.dx')
+  writeFileSync(file, '(import left) (import right)')
+  writeFileSync(left, '(import right :as r) (struct (A T) [(b (r/B (array/T T)))])', {flag: 'wx'})
+  for (const arg of ['i32/T', 'U', 'bool/T']) {
+    writeFileSync(right, `(import left :as l) (enum (B U) (Next (l/A ${arg})))`)
+    await compare(arg !== 'U', false, arg === 'U' ? {
+      bootstrap: 'ExpandingType("left/A")',
+      standalone: `${left}:1:41: expanding generic layout for 'r/B'`,
+    } : undefined)
+  }
   // Keep the caller unchanged while an imported private body selects different instances of the same generic.
   // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
   writeFileSync(file, source)

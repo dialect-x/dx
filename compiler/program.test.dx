@@ -716,3 +716,23 @@
     (result/is-ok (check "(global label eq/T (eq/of-ref \"hello\"))" ""))
     (! (result/is-ok (check (text/format "(global (mut first) text/T \"hello\") "
       "(global later (Nullable text/T) (ref/nullable (global/get first)))") "")))))
+
+(test "a wrapping edge must be on the same parameter cycle to expand a layout"
+  (and
+    (result/is-ok (check "(struct (Swap A B) [(next (Swap B A))])" ""))
+    (result/is-ok (check "(struct (Reset A B) [(next (Reset (array/T B) i32/T))])" ""))
+    (result/is-ok (check "(struct (Tree A) [(children (array/T (Tree A)))])" ""))
+    (match (check "(struct (Grow A B) [(next (Grow (array/T B) A))])" "")
+      ((Err {message "expanding generic layout for 'Grow'"}) true)
+      (_ false))))
+
+(test "aliases preserve parameter flow across records and enums"
+  (let run (lambda [(target text/T)]
+    (check (text/format "(type/alias (Wrap T) " target ") "
+      "(struct (A X) [(field (B (Wrap X)))]) (enum (B Y) (Next (A Y)))") ""))
+    (and
+      (result/is-ok (run "T"))
+      (result/is-ok (run "i32/T"))
+      (match (run "(array/T T)")
+        ((Err {message "expanding generic layout for 'B'"}) true)
+        (_ false)))))

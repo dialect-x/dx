@@ -1,0 +1,64 @@
+(import signature)
+(import std/array)
+(import std/digraph)
+(import std/equal)
+(import std/iter)
+(import std/list)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Identify each type parameter by its defining namespace and binder position.
+(type/alias/private Slot (pair/T text/T i32/T))
+(struct/private Target [(slot Slot) (depth i32/T) (site signature/Type)])
+(struct/private Edge [(from Slot) (to Target)])
+
+; Tracks parameter flow between generic record fields and enum payloads.
+(struct/opaque T [(graph (digraph/T Slot)) (wrapped (vector/T Edge))])
+
+; Starts an empty graph for one program check.
+(fn create [] T
+  (new T (digraph/create) (vector/create)))
+
+; A variable can flow into several parameters in a nested application.
+; Only the innermost direct argument passes it through unchanged.
+(fn/private visit [(state T) (owner text/T) (input signature/Type) (depth i32/T) (targets (list/T Target))] unit/T
+  (let/* [
+    (type (signature/underlying input))
+    (args (get type args))]
+    (match (get type head)
+      ((Variable binder _)
+        (let from (pair/make owner (get binder start))
+          (list/fold targets () (lambda [_ target]
+            (do (digraph/connect (get state graph) from (get target slot))
+              (if (> depth (get target depth))
+                (vector/push (get state wrapped) (new Edge from target)) ()))))))
+      ((Named item)
+        (match (get (get item form) value)
+          ((Group 40 (:array _ {value (Group 40 params)} :rest))
+            (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
+              (let/* [
+                (param (array/get params (+ i 1)))
+                (slot (pair/make (get item owner) (get param start)))
+                (target (new Target slot (+ depth 1) type))]
+                (visit state owner (array/get args i) (+ depth 1) (list/prepend target targets))))))
+          (_ ())))
+      (_ (array/for-each args (lambda [arg] (visit state owner arg (+ depth 1) targets)))))))
+
+; Records a resolved member type after transparent aliases have been expanded.
+(fn observe [(state T) (owner text/T) (type signature/Type)] unit/T
+  (visit state owner type 0 (list/empty)))
+
+; Rejects cycles that wrap a parameter on each trip through the declarations.
+; Permutations and cycles that replace a parameter with a constant stay finite.
+(fn check [(state T)] (result/T unit/T signature/Error)
+  (array/try-for-each (array/of-vector (get state wrapped)) (lambda [edge]
+    (let/* [
+      (target (get edge to))
+      (site (get target site))
+      (reachable (digraph/breadth-first (get state graph) (get target slot)))]
+      (if (iter/any reachable (lambda [slot] (equal/same slot (get edge from))))
+        (raise (signature/problem (get site source) (get site token)
+          (text/format "expanding generic layout for '" (get site name) "'")))
+        (variant _ Ok ()))))))

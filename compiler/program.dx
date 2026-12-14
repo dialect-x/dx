@@ -1,6 +1,7 @@
 (import body)
 (import function)
 (import instance)
+(import growth)
 (import global :as cell)
 (import memory)
 (import reader)
@@ -32,7 +33,7 @@
     (check-definition index item)))
 
 ; Check declarations with their own type variables before any use can specialize them.
-(fn/private check-type [(index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)]
+(fn/private check-type [(layouts growth/T) (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)]
   (result/T unit/T signature/Error)
   (let/* [
     (token (match (get head value) ((Group 40 (:array name :rest)) name) (_ head)))
@@ -46,8 +47,13 @@
     (match tag
       ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
       ((:or "enum" "enum/private" "enum/opaque")
-        (do (try/result (variant/cases ctx type file token)) (trait/check-derivations index item type)))
-      (_ (do (try/result (record/fields ctx owner type file token)) (trait/check-derivations index item type))))))
+        (let cases (try/result (variant/cases ctx type file token))
+          (do (array/for-each cases (lambda [item]
+            (array/for-each (get item payload) (lambda [arg] (growth/observe layouts owner arg)))))
+            (trait/check-derivations index item type))))
+      (_ (let fields (try/result (record/fields ctx owner type file token))
+        (do (array/for-each fields (lambda [field] (growth/observe layouts owner (get field type))))
+          (trait/check-derivations index item type)))))))
 
 ; Checks a single resolved function on demand.
 ; Retains its generic body for reuse across specializations.
@@ -171,6 +177,7 @@
 (fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
+    (layouts (growth/create))
     (groups ((map/create text/T Declarations)))
     (checked-traits ((vector/create symbol/Definition)))
     (expressions ((vector/create symbol/Definition)))
@@ -200,7 +207,7 @@
                         ((Some _) ()))))))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
                   "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private") tag))} head :rest))
-                  (check-type index owner (get unit source) tag head))
+                  (check-type layouts index owner (get unit source) tag head))
                 ((Group 40 (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))
                   (initializer index unit form token name starts))
                 ((Group 40 (:array {value (Symbol "start")} :rest))
@@ -257,6 +264,7 @@
       (let/* [
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
+        (_ (try/result (growth/check layouts)))
         (_ (try/result (instance/check index items)))]
         (variant _ Ok (new Checked (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)

@@ -516,6 +516,11 @@ The standalone checker follows [generic references](compiler/instance.dx) before
 It rejects recursive calls that repeatedly wrap a type argument in another constructor, including calls through imported trait defaults.
 Repeated calls at one type and finite permutations of type arguments are valid.
 
+The [layout check](compiler/growth.dx) also rejects unbounded growth in record and enum declarations before a program uses them.
+For example, a field of type `(array/T (Tree A))` can reuse the enclosing `(Tree A)` layout.
+A field of type `(Tree (array/T A))` would require a new specialization at every level.
+Transparent aliases can forward, wrap or discard parameters across namespace boundaries.
+
 [Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`.
 CSV rows, decoded CLI input, streamed lines and words return optional items directly.
 Iterators and lookahead cursors share this contract.
@@ -1092,9 +1097,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Reject recursive record and enum declarations that generate an unbounded sequence of WasmGC layouts.
-Check direct cycles, mutual recursion and aliases even when no function instantiates the declaration.
-Accept finite parameter permutations and cycles that replace a parameter with a constant.
+Check inherited requirements on derived implementations before the first call site.
+Deriving `hash/Hash` or `order/Ord` requires `equal/Eq` on the same receiver.
+Exercise both derive orders, handwritten equality and unrelated implementations in the same namespace.
+Then check the full unsigned Wasm32 table limit range and nested callback inference across enum cases.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

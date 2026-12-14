@@ -86,6 +86,14 @@ For partial signatures, put the only known slot between two unknowns and check a
 Compare function identity across the factory, global, table initializer and element segment.
 Use boolean and integer specializations to detect accidental sharing of a Wasm signature.
 
+## Recursive types
+
+[Growth checking](../../../../compiler/growth.dx) connects the defining parameter of a record or enum to each parameter that receives it.
+Use the resolved declaration and binder position so import aliases and repeated names cannot change parameter identity.
+A wrapping edge requires a return path to the same parameter before it can imply infinite specialization.
+Test a parameter swap, a constant replacement and an array on either side of a recursive type application.
+Run `./dx test compiler/program.test.dx` and `node tests/check-session.mjs --compiler FILE.wasm --cross --growth` to cover declaration checks and edits across files.
+
 ## Private functions and partial types
 
 Treat [inferred private results](../../dx/references/language.md#inferred-private-results) as signature dependencies.
