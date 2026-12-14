@@ -30,7 +30,7 @@
     (match (get type head)
       ((Variable binder _)
         (let from (pair/make owner (get binder start))
-          (list/fold targets () (lambda [_ target]
+          (list/for-each targets (lambda [target]
             (do (digraph/connect (get state graph) from (get target slot))
               (if (> depth (get target depth))
                 (vector/push (get state wrapped) (new Edge from target)) ()))))))

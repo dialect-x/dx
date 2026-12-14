@@ -79,7 +79,7 @@
         (args (get origin types))
         (bindings (if (= (array/length args) 0) (inference/create sig)
           (inference/of-arguments (get sig variables) args)))
-        (_ (try/result (list/try-fold (get node edges) () (lambda [_ expr] (edge graph origin bindings expr)))))]
+        (_ (try/result (list/try-for-each (get node edges) (lambda [expr] (edge graph origin bindings expr)))))]
         (visit graph (+ i 1))))))
 
 ; Checks local specializations without emitting code or instantiating unused standard library bodies.

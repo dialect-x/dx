@@ -78,6 +78,23 @@ The predicate runs once per element from head to tail.
 Empty input produces two empty lists.
 Destructure the result with `(let [matched remaining] (list/partition items keep) body)`.
 
+Use `(list/for-each items visit)` for a unit-valued action on each item from head to tail.
+Use `list/try-for-each` when the action returns `(result/T unit/T E)`.
+It stops at the first failure and returns the original error.
+An empty list succeeds without calling either visitor.
+
+```dx
+(import std/list)
+(import std/result)
+
+(test "report the first negative count"
+  (let counts (list/of-array (array/literal _ 2 -3 -4))
+    (match (list/try-for-each counts
+      (lambda [n] (if (< n 0) (raise n) (variant _ Ok ()))))
+      ((Err n) (= n -3))
+      (_ false))))
+```
+
 `(list/fold items initial step)` visits elements from head to tail and calls `(step accumulator item)`.
 Empty input returns the initial value.
 `(list/filter items keep)` preserves order.

@@ -535,6 +535,11 @@ Queues preserve arrival order and remain available for another traversal.
 The latter returns `order/T` without requiring the elements to implement `order/Ord`.
 The compiler counts repeated callback sites and the Wasm reader checks result arity with these operations.
 
+`list/for-each` and `list/try-for-each` visit items in order with bounded call-stack space.
+The fallible traversal stops at the first error and preserves its identity.
+Both skip the callback on empty input.
+Use `fold/for-each` for code that works across collection types.
+
 `list/append` shares the right tail and reuses the nonempty input if either side is empty.
 `list/concat` and `list/flat-map` join groups in linear time and share the last nonempty group.
 `list/flat-map` evaluates each callback once in input order.
@@ -1252,10 +1257,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `list/for-each` and `list/try-for-each` for actions that need no accumulator.
-Replace unit-valued folds where practical in the compiler and reader.
-Check visitation order, first-error identity, bounded stack space and the emitted bytes for repeated calls.
-Keep the generic `fold/for-each` available for code that abstracts over collection types.
+Explore direct `Self` results in packed trait views with a small immutable counter.
+Check that advancing a packed counter produces another value of the same view and preserves dispatch for two different implementations.
+Keep rejecting `Self` in additional parameters and nested result types.
+Verify that repeated calls neither expose the hidden type nor generate unbounded specializations.
 
 ## Design goals
 

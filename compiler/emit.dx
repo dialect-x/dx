@@ -1437,7 +1437,7 @@
                 (vector/push out 34) (binary/unsigned out remaining)
                 (vector/push out 13) (vector/push out 0)
                 (vector/push out 11))))
-          (list/fold sites () (lambda [_ call] (step call))))
+          (list/for-each sites step))
           (variant _ Ok (load out slot)))))))
 
 (fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
@@ -1742,7 +1742,7 @@
         (unary-calls state (direct-call state (get arg value)) false (list/prepend site stack))))
     (_
       (if (try/result (strict state expr false)) (variant _ Ok true)
-        (do (list/fold stack () (lambda [_ site]
+        (do (list/for-each stack (lambda [site]
           (do (mark state (get state out) (get site form))
             (call state (get site work) (get site tail))
             (restore state))))

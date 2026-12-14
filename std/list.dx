@@ -64,6 +64,18 @@
       (let next (try/result (step initial head))
         (try-fold tail next step)))))
 
+; Visits each item once from head to tail.
+(fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
+  (match items
+    ((Empty) ())
+    ((Link head tail) (do (visit head) (for-each tail visit)))))
+
+; Visits items from head to tail and returns the first error without visiting later items.
+(fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+  (match items
+    ((Empty) (variant _ Ok ()))
+    ((Link head tail) (do (try/result (visit head)) (try-for-each tail visit)))))
+
 ; Traverses a list in the opposite order.
 ; @returns a new list with the last item first.
 (fn (reverse Item) [(items (T Item))] (T Item)

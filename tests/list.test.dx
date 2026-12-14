@@ -5,6 +5,7 @@
 (import std/list)
 (import std/option)
 (import std/order)
+(import std/result)
 
 (test "empty lists compare equal to zero and greater than negative counts"
   (let xs ((list/empty bool/T))
@@ -92,3 +93,42 @@
       (equal/same (list/flat-map groups expand) expected)
       (= (list/length joined) count)
       (match (list/compare-length joined count) ((Equal) true) (_ false)))))
+
+(test "empty traversals skip callbacks"
+  (let xs ((list/empty i32/T))
+    (do
+      (list/for-each xs (lambda [_] (trap)))
+      (match (list/try-for-each xs (lambda [_] (result/T unit/T Item) (trap)))
+        ((Ok _) true) (_ false)))))
+
+(test "visits follow head order and fallible traversal preserves the first error"
+  (let/* [
+    (xs (list/of-array (array/literal _ 1 2 3 4)))
+    (trace (array/literal _ 0))
+    (record (lambda [(n i32/T)] (array/set trace 0 (+ (* 10 (array/get trace 0)) n))))
+    (first (new Item))
+    (later (new Item))
+    (outcome (list/try-for-each xs (lambda [n] (result/T unit/T Item)
+      (do
+        (record n)
+        (if (= n 2) (raise first)
+          (if (> n 2) (raise later) (variant _ Ok ())))))))]
+    (and (match outcome ((Err e) (ref/same e first)) (_ false))
+      (= (array/get trace 0) 12)
+      (do (list/for-each xs record) (= (array/get trace 0) 121234)))))
+
+(test "long traversals use bounded stack space and visit the last item"
+  (let/* [
+    (xs (list/of-iter (iter/range 0 100000)))
+    (next (array/literal _ 0))
+    (visit (lambda [(n i32/T)] unit/T
+      (if (= n (array/get next 0)) (array/set next 0 (+ n 1)) (trap))))]
+    (do
+      (list/for-each xs visit)
+      (and (= (array/get next 0) 100000)
+        (do
+          (array/set next 0 0)
+          (match (list/try-for-each xs (lambda [n] (result/T unit/T bool/T)
+            (do (visit n) (variant _ Ok ()))))
+            ((Ok _) (= (array/get next 0) 100000))
+            (_ false)))))))

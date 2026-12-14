@@ -83,7 +83,7 @@
   (type text/T) (names (array/T text/T))] (option/T Missing)
   (let arities (array/repeat -1 (array/length names))
     (do
-      (list/fold rows () (lambda [_ items]
+      (list/for-each rows (lambda [items]
         (match items
           ((Link (Case _ _ i fields) _) (array/set arities i (array/length fields)))
           (_ ()))))

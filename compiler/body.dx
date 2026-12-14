@@ -992,7 +992,7 @@
   (let/* [
     (seen ((set/create text/T)))
     (names ((vector/create text/T)))
-    (_ (list/fold (get scope locals) () (lambda [_ item]
+    (_ (list/for-each (get scope locals) (lambda [item]
       (if (and (set/insert seen (get item name)) (accepts-local usage (get item type)))
         (vector/push names (get item name)) ()))))
     (hint (match (suggestion/unique name (array/of-vector names))

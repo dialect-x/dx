@@ -139,7 +139,7 @@
       ((Some reason)
         (let bindings (inference/of-arguments (get reason variables) (get type args))
           (do
-            (list/fold (get reason steps) () (lambda [_ step]
+            (list/for-each (get reason steps) (lambda [step]
               (match (get trace remaining)
                 (-1 ())
                 (0 (do
@@ -292,7 +292,7 @@
         (raise (signature/problem (get item source) (get item token) "recursive default construction")))
       (do
         (set entry visiting true)
-        (try/result (list/try-fold (get entry eager) () (lambda [_ child] (check-eager child))))
+        (try/result (list/try-for-each (get entry eager) check-eager))
         (set entry visiting false)
         (set entry checked true)
         (variant _ Ok ())))))

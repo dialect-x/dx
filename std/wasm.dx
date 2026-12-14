@@ -2005,7 +2005,7 @@
 (fn/private open-globals-in [(bytes byte-array/T) (directory (list/T Section)) (imports (list/T Import)) (names (map/T i32/T text/T))] (result/T GlobalReader GlobalError)
   (let values ((vector/create GlobalValue))
     (do
-      (list/fold imports () (lambda [acc entry]
+      (list/for-each imports (lambda [entry]
         (match (get entry descriptor)
           ((Global (I32) _) (vector/push values (variant GlobalValue External entry)))
           ((Global (I64) _) (vector/push values (variant GlobalValue ImportedWide entry)))
@@ -2312,7 +2312,7 @@
         (list/prepend (variant Expression Fragment ") 1 0)") rest)))))
 
 (fn/private write-arguments [(args (list/T Expression)) (out text/Builder)] unit/T
-  (do (list/fold args () (lambda [acc arg]
+  (do (list/for-each args (lambda [arg]
     (do (text/append out " ") (write-expression (list/prepend arg ((list/empty Expression))) out))))
     (text/append out ")")))
 
@@ -4328,7 +4328,7 @@
       ((None) (try/result (function-interface-in bytes directory) :map-error (lambda [e] failure)))))
     (names (try/result (exports-in bytes directory) :map-error (lambda [e] failure)))]
     (do
-      (list/fold names () (lambda [acc entry] (match (get entry kind)
+      (list/for-each names (lambda [entry] (match (get entry kind)
         ((Function) (do (set/insert indices (get entry index)) ())) (_ ()))))
       (variant result/T Ok (new DeclaredFunctions interface indices directory false)))))
 
@@ -4355,13 +4355,13 @@
     (or (set/contains indices index)
       (and (! (get refs scanned-declarations)) (do
         (match (element-segments bytes)
-          ((Ok segments) (list/fold segments () (lambda [acc segment]
+          ((Ok segments) (list/for-each segments (lambda [segment]
             (match (get segment items)
-              ((Functions xs) (list/fold xs () (lambda [acc i] (declare i))))
-              ((Expressions xs) (list/fold xs () (lambda [acc ops] (match ops
+              ((Functions xs) (list/for-each xs declare))
+              ((Expressions xs) (list/for-each xs (lambda [ops] (match ops
                 ((Link (RefFunc i) (Link (End) (Empty))) (declare i)) (_ ())))))))))
           ((Err _) ()))
-        (list/fold (get refs directory) () (lambda [acc section]
+        (list/for-each (get refs directory) (lambda [section]
           (let id (get section id)
             (if (or (= id 4) (= id 6))
               (let/* [
@@ -4369,7 +4369,7 @@
                 (end (+ at (get section length)))]
                 (match (constant-u32 bytes at end)
                   ((Ok n) (match (initializer-refs bytes (get n end) end (get n value) (= id 4) ((list/empty i32/T)))
-                    ((Ok xs) (list/fold xs () (lambda [acc i] (declare i)))) ((Err _) ())))
+                    ((Ok xs) (list/for-each xs declare)) ((Err _) ())))
                   ((Err _) ())))
               ()))))
         (set refs scanned-declarations true)
@@ -6677,7 +6677,7 @@
     (memories ((vector/create Import)))
     (tables ((vector/create Import)))
     (tags ((vector/create Import)))]
-    (do (list/fold imports () (lambda [acc entry] (match (get entry descriptor)
+    (do (list/for-each imports (lambda [entry] (match (get entry descriptor)
       ((Memory _) (vector/push memories entry)) ((Table _ _) (vector/push tables entry)) ((Tag _) (vector/push tags entry)) (_ ()))))
       (index-export-names entries (new FunctionInterface imports entries (map/create) local (function-imports imports) memories tables tags types)))))
 
