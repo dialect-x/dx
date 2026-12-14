@@ -1,3 +1,4 @@
+(import std/array)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -306,6 +307,21 @@
                   ((Some _) candidate))))))))))
 
 (struct/private Prefix [(mut active bool/T)])
+
+; Groups consecutive items into fresh arrays of at most `size` elements.
+; Keeps a short final batch and stops without reading ahead.
+; A nonpositive size leaves the source untouched and yields no batches.
+(fn (chunks Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
+  (let cursor (new Prefix (> size 0))
+    (new T
+      (lambda []
+        (if (get cursor active)
+          (let batch (array/of-iter (take items size))
+            (do
+              (if (< (array/length batch) size) (set cursor active false) ())
+              (if (= (array/length batch) 0) (variant option/T None)
+                (variant option/T Some batch))))
+          (variant option/T None))))))
 
 ; Reads a matching prefix when the delimiter can be discarded.
 ; Consumes the first rejected item and stops.

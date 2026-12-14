@@ -31,6 +31,68 @@
       (match (iter/next a) ((None) true) (_ false))
       (match (iter/next b) ((None) true) (_ false)))))
 
+(test "chunks reads one batch at a time and keeps a short final batch"
+  (let/* [
+    (c (new Countdown 5 0))
+    (batches (iter/chunks (iter/of-cursor c) 2))]
+    (and
+      (= (get c pulls) 0)
+      (match (iter/next batches) ((Some (:array 5 4)) true) (_ false))
+      (= (get c pulls) 2)
+      (match (iter/next batches) ((Some (:array 3 2)) true) (_ false))
+      (= (get c pulls) 4)
+      (match (iter/next batches) ((Some (:array 1)) true) (_ false))
+      (= (get c pulls) 6)
+      (match (iter/next batches) ((None) true) (_ false))
+      (= (get c pulls) 6))))
+
+(test "chunks stops at a full batch boundary until another pull"
+  (let/* [
+    (c (new Countdown 2 0))
+    (batches (iter/chunks (iter/of-cursor c) 2))]
+    (and
+      (match (iter/next batches) ((Some (:array 2 1)) true) (_ false))
+      (= (get c pulls) 2)
+      (match (iter/next batches) ((None) true) (_ false))
+      (match (iter/next batches) ((None) true) (_ false))
+      (= (get c pulls) 3))))
+
+(test "chunks leaves a shared source at the first unread item"
+  (let/* [
+    (c (new Countdown 4 0))
+    (items (iter/of-cursor c))
+    (first (iter/take (iter/chunks items 2) 1))]
+    (and
+      (match (iter/next first) ((Some (:array 4 3)) true) (_ false))
+      (match (iter/next first) ((None) true) (_ false))
+      (match (iter/next items) ((Some 2) true) (_ false))
+      (= (get c pulls) 3))))
+
+(test "chunks handles nonpositive and very large bounds without reserving the bound"
+  (let/* [
+    (c (new Countdown 1 0))
+    (items (iter/of-cursor c))]
+    (and
+      (match (iter/next (iter/chunks items 0)) ((None) true) (_ false))
+      (match (iter/next (iter/chunks items -1)) ((None) true) (_ false))
+      (= (get c pulls) 0)
+      (match (iter/next (iter/chunks items 2147483647)) ((Some (:array 1)) true) (_ false))
+      (match (iter/next (iter/chunks items 1)) ((None) true) (_ false)))))
+
+(test "chunks returns independent arrays for reference items"
+  (let/* [
+    (items (iter/of-array (array/literal text/T "left" "right")))
+    (batches (iter/chunks items 1))]
+    (match (iter/next batches)
+      ((Some first)
+        (match (iter/next batches)
+          ((Some second)
+            (do
+              (array/set first 0 "changed")
+              (text/= (array/get second 0) "right")))
+          (_ false)))
+      (_ false))))
+
 (test "converting lookahead consumes its buffered item first"
   (let/* [
     (c (lookahead/of-iter (iter/range 40 43)))

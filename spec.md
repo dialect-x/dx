@@ -563,6 +563,9 @@ CSV rows, decoded CLI input, streamed lines and words return optional items dire
 Iterators and lookahead cursors share this contract.
 The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
+[Iterator batches](.claude/skills/dx/references/standard-library.md#iterators) collect consecutive items into independent arrays on demand with `iter/chunks`.
+The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termination, nonpositive sizes and a short final batch.
+
 [Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
@@ -1179,10 +1182,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add lazy `iter/chunks` for processing a stream in bounded batches.
-Return independent arrays, retain a short final batch and specify how nonpositive sizes behave.
-Test exact pull counts, exhaustion and early termination with a stateful source.
-Exercise the batches in a standalone script with `while/let`.
+Add lazy `iter/windows` for adjacent comparisons and rolling calculations.
+Yield full overlapping windows as independent arrays and advance by one item between windows.
+Keep large bounds safe on short inputs and leave the source untouched for nonpositive sizes.
+Check exact pull counts, mutation isolation and exhaustion with a stateful cursor.
 
 ## Design goals
 

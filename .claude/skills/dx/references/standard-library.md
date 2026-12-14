@@ -544,6 +544,25 @@ A nonpositive count forwards every remaining item.
 Skipping past the end gives an empty cursor.
 For example, `(array/of-iter (iter/skip (iter/range 10 15) 2))` collects 12, 13 and 14.
 
+Use `(iter/chunks items size)` to read up to `size` items into a fresh array on each pull.
+The final batch can be shorter and an empty input yields no batches.
+A nonpositive size yields nothing without advancing the source.
+Construction reads nothing and a full batch leaves the next item available through the original cursor.
+Storage grows with the items received, so a large size works with a short input.
+
+This self-hosted script prints arguments in pairs and puts a final unpaired argument on its own line.
+
+```dx
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+(fn main [] unit/T
+  (let batches (iter/chunks (iter/of-array (cli/args)) 2)
+    (while/let (Some batch) (iter/next batches)
+      (cli/println (text/join batch " ")))))
+```
+
 Use `(iter/chain first second)` to visit what remains of two cursors in order.
 Construction pulls from neither cursor.
 A direct pull from either input advances the position shared with the chain.
