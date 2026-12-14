@@ -1109,11 +1109,16 @@ The standalone compiler can infer an earlier callback’s input from a later loc
 The MoonBit checker may need a parameter annotation here.
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
 
+When a local lambda simply returns a parameter, the selected argument determines the call’s result type.
+If two conditional arms then disagree, the standalone checker reports the conflict at the second arm.
+An unresolved type argument in a record or enum constructor keeps the alias used at the call site.
+The checker points to the explicit hole when present, including a hole in a parameter annotation that supplies the constructor’s type.
+
 ## Next small milestone
 
-Check the source locations of errors in callbacks with conflicting result types.
-Start with a conditional inside a lambda and a second argument that fixes its expected result.
-Exercise both arm orders and verify that repairing the conflicting expression clears the diagnostic in a resident session.
+Distinguish a conflicting associated type from a missing type argument in generic calls.
+When a receiver supplies a concrete associated type that cannot match the required shape, report the mismatch at the receiver.
+Cover a forwarding function, an imported implementation and a repair that changes only the associated type.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

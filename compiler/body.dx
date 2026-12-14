@@ -2652,14 +2652,21 @@
   (let field (resolved-field state raw)
     (new Initializer field (variant _ None) (default-value (get field type) (get field presence)))))
 
-(fn/private missing-type [(scope Scope) (type signature/Type) (head reader/Form)
-  (label text/T) (variable text/T)] signature/Error
-  (let token (match (array/find (get type args) (lambda [arg]
-    (match arg
-      ({head (Variable _ _) token {value (Symbol "_")}} (text/= variable (get arg name)))
-      (_ false))))
-    ((Some arg) (get arg token))
-    ((None) head))
+; An alias can reorder or hide parameters.
+; Find the hole on the written constructor before expanding its underlying type.
+(fn/private missing-type [(scope Scope) (type signature/Type) (head reader/Form) (variable text/T)] signature/Error
+  (let/* [
+    (label (match (get head value)
+      ((Symbol name) name)
+      ((Group 40 (:array {value (Symbol name)} :rest)) name)
+      (_ (get type name))))
+    ; The hole may also come from a parameter annotation that guides an anonymous case.
+    (token (match (array/find (get type args) (lambda [arg]
+      (match arg
+        ({head (Variable _ _) token {value (Symbol "_")}} (text/= variable (get arg name)))
+        (_ false))))
+      ((Some arg) (get arg token))
+      ((None) head)))]
     (unresolved scope (variant _ Sibling) token (text/format "cannot infer type argument '" variable "' for '" label "'"))))
 
 (fn/private initialize [(scope Scope) (plan record/Plan) (state inference/T) (pattern signature/Type)
@@ -2667,11 +2674,11 @@
   (let/* [
     (inputs (get plan supplied))
     (count (array/length inputs))
-    (values (try/result (infer-inputs scope state pattern (variant _ None) count
+    (values (try/result (infer-inputs scope state (signature/underlying pattern) (variant _ None) count
       (lambda [i] (get (array/get inputs i) value))
       (lambda [i] (let input (array/get inputs i) (input-type (get (get input field) type) (wraps input copy)))))))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (missing-type scope pattern head label variable))))]
+      (missing-type scope pattern head variable))))]
     (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
       (if (< i count)
         (provided scope state label (array/get inputs i) (array/get values i) copy)
@@ -2709,7 +2716,7 @@
       ((Some known) (signature/render-type known))
       ((None) (get pattern name))))
     (plan (try/result (construction-plan scope pattern head label items)))
-    (initializers (try/result (initialize scope plan state pattern head label false)))
+    (initializers (try/result (initialize scope plan state (get ctor type) head label false)))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op New initializers)))))
 
@@ -2799,7 +2806,7 @@
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
       (match (payload-conflict scope state operation types args)
         ((Some problem) problem)
-        (_ (let problem (missing-type scope pattern head label variable)
+        (_ (let problem (missing-type scope (get ctor type) head variable)
           (match (inference/partial state pattern)
             ((Some partial) (with problem {demand (variant _ Partial form partial)}))
             (_ problem))))))))
@@ -2852,7 +2859,7 @@
           ((Some type) (inference/collect state (array/get types i) type))
           (_ ())))) ()))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (missing-type scope pattern head (get pattern name) variable))))
+      (missing-type scope (get ctor type) head variable))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
     (result (inference/substitute state (get ctor type)))
     (params (array/map payload (lambda [type]

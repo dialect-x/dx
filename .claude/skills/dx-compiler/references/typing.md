@@ -148,6 +148,12 @@ For reordered calls, include a three-way rotation with distinct types.
 A swap is its own inverse and cannot expose a reversed mapping.
 Compare the binding and call types after a body-only edit with `tests/commands.sh check-session`.
 Keep the decision about which uses refer to a binding independent of whether the surrounding operation supplies an inference hint.
+For a lambda that returns a parameter directly, check the call in both arms of a conditional with an incompatible sibling.
+The conflict belongs to the conditional even when the enclosing function fixes the result type.
+
+When changing constructor diagnostics, run `node tests/check-session.mjs --compiler dx.wasm --cross --constructors --exits --bindings`.
+Check both a written alias with reordered parameters and an anonymous case guided by a hole in a lambda parameter.
+Compare individual diagnostics with `--compare-acceptance dx.wasm --diagnostic-diff` because a lower total can hide a new regression.
 
 When a lambda reuses a parameter, test with more destination positions than inputs.
 Check the last occurrence with a type query, compare the lambda and target arities and use a side effect to confirm one evaluation per argument.

@@ -526,6 +526,34 @@ ${line}`)
 }
 
 async function checkConstructors() {
+  // The same parameter can be visible or hidden behind an alias after a dependency edit.
+  const declarations = '(enum (Choice A B) (Left A) (Right B)) (struct (Box A B) [(value A)])'
+  for (const [expression, owner] of [
+    ['(new d/Row 1)', 'd/Row'],
+    ['(new (d/Row _) 1)', 'd/Row'],
+    ['(variant (d/Reply _) Left 1)', 'd/Reply'],
+    ['(variant/fn (d/Reply _) Left)', 'd/Reply'],
+    ['(apply (variant/fn (d/Reply _) Left) 1)', 'd/Reply'],
+  ]) {
+    const line = `(fn run [] i32/T (let item ${expression} 0))`
+    writeFileSync(file, '(import dep :as d)\n' + line)
+    for (const slots of ['i32/T Item', 'Item i32/T']) {
+      writeFileSync(dep, `${declarations}
+(type/alias (Reply Item) (Choice ${slots}))
+(type/alias (Row Item) (Box ${slots}))`)
+      const valid = slots.startsWith('Item')
+      // An unapplied constructor has no payload argument to infer from.
+      if (valid && expression.startsWith('(variant/fn ')) {
+        writeFileSync(file, '(import dep :as d)\n' + line.replace('_', 'i32/T'))
+      }
+      await compare(valid)
+      if (!valid) {
+        const column = line.indexOf(line.includes('_') ? '_' : owner) + 1
+        assert.equal((await request()).diagnostic,
+          `${file}:2:${column}: cannot infer type argument 'Item' for '${owner}'`)
+      }
+    }
+  }
   // Distinct call sites can share a specialization.
   // Removing the other call makes the binding concrete again.
   for (const [prefix, item] of [['', 'i32/T'], ['(wrap 41) ', 'A'], ['(apply wrap 0) ', 'A'], ['', 'i32/T']]) {
