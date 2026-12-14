@@ -248,11 +248,10 @@ fn TypeEnv::application_identity(
         }
       }
       ResultVector(types) => {
-        argument_bytes.push(16)
-        if !types.is_empty() {
-          pending.push(None)
-          push_types(types)
-        }
+        // Keep even an empty result vector distinct from extern/T.
+        argument_bytes.push(39)
+        pending.push(None)
+        push_types(types)
       }
       primitive =>
         argument_bytes.push(

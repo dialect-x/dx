@@ -124,12 +124,14 @@ A single phantom scalar parameter takes it to 93 bytes.
 
 
 Run `node verify/generic-records.mjs` to check package records with scalar type arguments.
+Pass `--compiler FILE.wasm` to use the standalone compiler.
+Append `--cross` to also link against the bootstrap compiler in both directions and reject swapped boolean positions.
 It exercises reordered and phantom arguments and checks the caller observes mutation of the original record.
 The pair fixture links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
 It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
 
 
-The generic record verifier checks a twenty-by-twenty matrix of phantom reference and callable arguments through two independent compilations using different import aliases.
+The generic record verifier checks every pair of phantom reference and callable arguments through two independent compilations using different import aliases.
 Nullable and array layers have separate prefix bytes.
 A named type argument encodes its kind, UTF-8 package path, declared name and ordered arguments.
 Byte 0xff separates the name components and byte 0xfe closes the nested argument list.
@@ -138,6 +140,7 @@ In the `Tag` fixture, with the same recursive record declaration loaded in both 
 
 Callable arguments start with a distinct byte for a closure (36), native function (37) or continuation (38).
 The ordered constituent types include the final result and end with 0xfe.
+Native result vectors start with 39 and end with 0xfe even when empty.
 The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and runs the continuation comparison in Wasmtime with stack switching enabled.
 
 
@@ -145,9 +148,10 @@ The fixture distinguishes nested signatures with different arities, calls a boxe
 
 Run `node verify/native-callbacks.mjs` to compare boolean, unit and integer positions across independent dX compilations.
 It checks inferred references, direct function exports, typed factory and table imports and captured closure state.
-The matrix runs against original and optimized providers.
-For one exported identity function, the i32 module uses 6 type-section bytes and 36 bytes total.
-The boolean module uses 13 type-section bytes and 62 bytes total with assembler names included.
+The default matrix runs against original and optimized providers.
+Pass `--compiler FILE.wasm` to check standalone output directly without invoking the bootstrap optimizer.
+For one exported identity function, the i32 module uses 6 type-section bytes and the boolean module uses 13.
+The verifier reports total sizes separately because names and other sections vary by compiler.
 The casts exercise erased references, null, recovery of the original exported function and a trap on a different signature.
 Separate invocations cover i64, f32, f64 and v128 results.
 The pattern cases cover nullable and non-null subjects, guarded and shared arms and direct invocation of a narrowed enum field.

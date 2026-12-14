@@ -1048,8 +1048,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Run the native callback and generic record interoperability checks with a standalone compiler.
-Link providers and consumers built by different compilers to catch disagreements in recursive groups and type markers.
+Extend standalone verification to nominal records, enums and scalar arrays.
+Link providers and consumers in both directions with the bootstrap compiler and check that incompatible layouts still fail.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1809,6 +1809,9 @@ The [identity encoder](compiler/identity.dx) encodes the defining namespace, dec
 The writer includes those bytes in sibling function signatures in the same WasmGC group.
 This distinguishes values with identical field layouts without adding fields to each instance.
 The entry module’s own declarations remain unmarked.
+When a type argument contains a native callback, the identity includes its complete result vector.
+An empty vector `[]` differs from a single `extern/T` result, even for a phantom argument with no corresponding field.
+Rebuild both sides of existing module boundaries that use callback result vectors as type arguments.
 
 Enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.

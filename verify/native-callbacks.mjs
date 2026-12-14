@@ -4,11 +4,23 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {moduleCompiler} from '../tests/fixture.mjs'
+import {takeCompiler} from '../tools/standalone.mjs'
+
+const argsForCompiler = process.argv.slice(2)
+const selected = takeCompiler(argsForCompiler)
+if (argsForCompiler.length) throw new Error('Usage: node verify/native-callbacks.mjs [--compiler FILE.wasm]')
+
+function variants(bytes) {
+  if (selected) return [bytes]
+  const optimized = execFileSync('moon-wasm-opt',
+    ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: bytes})
+  return [bytes, optimized]
+}
 
 const work = mkdtempSync(join(tmpdir(), 'dx-native-callbacks-'))
 try {
-  const compile = fixtureCompiler(work)
+  const compile = moduleCompiler(work, selected)
   const instantiate = (binary, imports) => new WebAssembly.Instance(new WebAssembly.Module(binary), imports).exports
   // Initializers and expressions for the same specialization must agree on the function reference itself, including its boolean adapter.
   const copies = instantiate(compile(`
@@ -429,8 +441,7 @@ try {
       (table slots funcref 1)
       (export "slots" (table slots))
       (fn invoke [] ${result} (table/call slots 0 [${param}] ${result} ${arg}))`))
-    const optimized = execFileSync('moon-wasm-opt', ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: bytes})
-    return {direct, expected, clients, erased, versions: [instantiate(bytes), instantiate(optimized)]}
+    return {direct, expected, clients, erased, versions: variants(bytes).map(bytes => instantiate(bytes))}
   })
   for (const a of cases) {
     for (const provider of a.versions) {
@@ -523,9 +534,7 @@ try {
         (let node (new m/Node callback)
           (if (ref/same (visit node) node) 42 0)))`, modules)
     const step = instantiate(compile('(fn step [(n i32/T)] i32/T (+ n 1))')).step
-    const optimized = execFileSync('moon-wasm-opt',
-      ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: providers})
-    for (const binary of [providers, optimized]) {
+    for (const binary of variants(providers)) {
       const api = instantiate(binary)
       for (const [i, part] of parts.entries()) {
         const cast = consumers[`cast${i}`]
@@ -584,8 +593,7 @@ try {
         (match f
           ((:is Make make) (match g ((:is Consume use) (use (make))) (_ -2)))
           (_ -1)))`))
-    const optimized = execFileSync('moon-wasm-opt', ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: provider})
-    return {expected, client, probe, versions: [instantiate(provider), instantiate(optimized)]}
+    return {expected, client, probe, versions: variants(provider).map(bytes => instantiate(bytes))}
   })
   for (const a of closures) {
     const {probe, versions: [own]} = a

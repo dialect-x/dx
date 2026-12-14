@@ -123,6 +123,9 @@ It validates with wasm-tools and executes on V8 builds with WasmFX.
 Report validation separately when execution is unavailable.
 
 For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs`.
+Repeat both commands with `--compiler FILE.wasm` and add `--cross` to the generic record check to link against the bootstrap compiler in both directions.
+Include a provider that never takes a local reference to its exported function.
+Taking a reference can mask a missing signature marker by registering the type before export.
 Check mismatched providers in both directions for zero, one and two Wasm results.
 Exercise raw host inputs, repeated exports, tables, typed references and separately compiled providers.
 Check that direct dX calls still use the original body and that result counts match both `export` and `export/values`.

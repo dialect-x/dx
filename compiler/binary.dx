@@ -70,7 +70,7 @@
 (fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (- -1 index)))
 
-(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value))])
+(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value)) (signature i32/T)])
 
 (struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
 
@@ -99,9 +99,11 @@
     0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
-(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] i32/T
+; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
+(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))
+  (signature i32/T :default -1)] i32/T
   (let index (vector/length (get heap imports))
-    (do (vector/push (get heap imports) (new Import owner name params results)) index)))
+    (do (vector/push (get heap imports) (new Import owner name params results signature)) index)))
 
 ; Defers a host immediate until reachable functions have been placed in declaration order.
 (fn host-index [(out (vector/T i32/T)) (index i32/T)] unit/T
@@ -832,7 +834,8 @@
             (do (array/set hosts i index)
               (if (set/contains (get heap referenced-imports) i) (vector/push declared index) ())
               (apply header (get item owner) (get item name) 0)
-              (unsigned out (type-index indices entries (function-type (get item parameters) (get item results)))))))
+              (unsigned out (if (>= (get item signature) 0) (get item signature)
+                (type-index indices entries (function-type (get item parameters) (get item results))))))))
         ((Global)
           (match (array/get slots (apply next 3))
             ((Imported owner name type mutable)

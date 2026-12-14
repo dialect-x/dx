@@ -2169,6 +2169,22 @@
     ((Some binding) (if (ref/same (get binding target) target)
       (variant _ Some binding) (find-host plan target (+ i 1))))))
 
+; Scalar markers belong to the boundary signature even when no reference escapes locally.
+(fn/private boundary-type [(plan Plan) (sig function/T) (native bool/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (target (get sig definition))
+    (parts (body/arrow sig))
+    (slots (if native (try/result (signature/native-parts parts)) parts))
+    (type (new signature/Type (get target source) (get target token) "FnRef" (variant _ Builtin) slots))]
+    (match (try/result (storage/value (get plan types) type))
+      ((Ref index) (variant _ Ok index))
+      (_ (trap)))))
+
+(fn/private marked [(type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name (:or "bool/T" "unit/T")} true)
+    (_ false)))
+
 ; Repeated references share a declaration but distinct declarations can observe different host values.
 (fn/private host-binding [(plan Plan) (sig function/T)] (result/T HostBinding signature/Error)
   (let/* [
@@ -2189,7 +2205,9 @@
             (if (text/= (get (signature/underlying type) name) "unit/T")
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))
-          (index (binary/import-function (get plan heap) owner name params results))
+          (signature (if (or (array/any slots marked) (array/any (get sig parameters) (lambda [param] (marked (get param type)))))
+            (try/result (boundary-type plan sig (!= (array/length slots) 1))) -1))
+          (index (binary/import-function (get plan heap) owner name params results signature))
           (binding (new HostBinding target index slots results))]
           (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))
       (_ (trap)))))
@@ -2552,16 +2570,25 @@
 ; Binds a Wasm label to a dX function and its result convention.
 (struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
 
-(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T)] (result/T binary/FunctionSlot signature/Error)
+(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)]
+  (result/T binary/FunctionSlot signature/Error)
   (let/* [
     (_ (match (try/result (direct-host plan target native :reexport true))
       ((Some index) (return (variant _ Ok (variant _ Host index))))
       (_ ())))
+    (sig (get (try/result (checked plan target 0)) signature))
+    (host-procedure (match (get (get target form) value)
+      ((Group 40 (:array {value (Symbol "import/fn")} :rest))
+        (text/= (get (signature/underlying (get sig result)) name) "unit/T"))
+      (_ false)))
     (instance (new Instance target (array/literal signature/Type) (variant _ None)))
     (queue (get plan queue))]
-    (if (! (or native (function/imports-values target))) (variant _ Ok (variant _ Local (enqueue queue (variant _ Entry instance) 0)))
+    (if (! (or native host-procedure (function/imports-values target)))
+      (let index (enqueue queue (variant _ Entry instance) 0)
+        (do (if (and (! wrapper) (array/any (body/arrow sig) marked))
+          (binary/declare-function (get plan heap) index (try/result (boundary-type plan sig false))) ())
+          (variant _ Ok (variant _ Local index))))
       (let/* [
-        (sig (get (try/result (checked plan target 0)) signature))
         (source (get target source))
         (token (get target token))
         (_ (if (= (array/length (get sig variables)) 0) ()
@@ -2696,7 +2723,8 @@
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan plain item)))))
     ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
-      (export-slot plan (get item target) (get item native))))))
+      (export-slot plan (get item target) (get item native)
+        :wrapper (and command (text/= (get item label) "_start")))))))
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
     (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))

@@ -359,6 +359,8 @@ const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
+  execFileSync(process.execPath, ['verify/generic-records.mjs', '--compiler', command, '--cross'], {stdio: 'inherit'})
+  execFileSync(process.execPath, ['verify/native-callbacks.mjs', '--compiler', command], {stdio: 'inherit'})
   execFileSync('tests/run-wasm.sh', ['--modules', '--compiler', command], {stdio: 'inherit'})
   execFileSync('tests/run-wasm.sh', ['--runtime', '--compiler', command], {stdio: 'inherit'})
   // CLI recovery also runs the float, multiple-result and continuation fixtures.

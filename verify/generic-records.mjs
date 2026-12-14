@@ -1,19 +1,25 @@
 // Check a pair object and its two-field Wasm calling convention independently.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {moduleCompiler} from '../tests/fixture.mjs'
+import {takeCompiler} from '../tools/standalone.mjs'
+
+const args = process.argv.slice(2)
+const selected = takeCompiler(args)
+const cross = selected && args.length === 1 && args[0] === '--cross'
+if (args.length && !cross) throw new Error('Usage: node verify/generic-records.mjs [--compiler FILE.wasm [--cross]]')
 
 const work = mkdtempSync(join(tmpdir(), 'dx-generic-records-'))
 try {
-  const build = fixtureCompiler(work)
+  const build = moduleCompiler(work, selected)
   const compile = source => new WebAssembly.Module(build('(import std/pair :as p) ' + source))
   // The result vector and raw Wasm parameter widths match in all three signatures.
   // Only the dX marker distinguishes the boolean positions.
   const splitTypes = `(type/alias Flag bool/T) (type/alias P (p/T i32/T i64/T))`
-  const splitProvider = new WebAssembly.Instance(compile(`
+  const splitSource = `
     ${splitTypes}
     (fn split [(b Flag) (n i32/T)] P
       (p/make (if b n 0) (i64/literal "9007199254740993")))
@@ -21,8 +27,8 @@ try {
     (fn swapped [(n i32/T) (b Flag)] P (split b n))
     (export/values "pick" split)
     (export/values "ints" integers)
-    (export/values "other" swapped)`)).exports
-  const splitClient = compile(`
+    (export/values "other" swapped)`
+  const clientSource = `
     ${splitTypes}
     (import/values split "p" "pick" [bool/T i32/T] P)
     (export "alias" split)
@@ -36,7 +42,9 @@ try {
     (table slots funcref 1 :init (ref/values split))
     (export "slots" (table slots))
     (fn indirect [(b Flag)] P (table/call-values slots 0 [Flag i32/T] P b 19))
-    (export/values "through" indirect)`)
+    (export/values "through" indirect)`
+  const splitProvider = new WebAssembly.Instance(compile(splitSource)).exports
+  const splitClient = compile(clientSource)
   const link = pick => new WebAssembly.Instance(splitClient, {p: {pick}}).exports
   const split = link(splitProvider.pick)
   const wide = 9007199254740993n
@@ -211,8 +219,9 @@ try {
     ['app/b', '(struct Node [(tail (Nullable Node))])'],
     ['app/tag', '(struct (Tag A) [(value i32/T)]) (enum (Mark A) (Only))'],
   ])
-  function tagged(alias, consumer) {
+  function tagged(alias, consumer, compile = build) {
     const refArgs = [
+      '(FnRef extern/T)', '(FnRef [])', '(FnRef [i32/T i64/T])',
       'text/T', 'byte-array/T', '(Nullable text/T)', '(array/T text/T)',
       `${alias}/Node`, `(Nullable ${alias}/Node)`, '(Nullable b/Node)',
       `(array/T (Nullable ${alias}/Node))`, `(Nullable (array/T ${alias}/Node))`,
@@ -229,7 +238,7 @@ try {
            (fn check${i} [(v eq/T)] bool/T (ref/test ${type} v))`
         : `(fn make${i} [] ${type} (new ${type} ${i}))`
     })
-    return new WebAssembly.Module(build(`
+    return new WebAssembly.Module(compile(`
       (import app/a :as ${alias}) (import app/b :as b) (import app/tag :as t)
       ${declarations.join('\n')}`, libs))
   }
@@ -237,6 +246,24 @@ try {
   const clients = tagged('left', true)
   const checks = new WebAssembly.Instance(clients, {p: producers}).exports
   const names = Object.keys(producers)
+  if (cross) {
+    const peer = moduleCompiler(work, null)
+    const reference = source => new WebAssembly.Module(peer('(import std/pair :as p) ' + source))
+    const otherFlags = new WebAssembly.Instance(reference(splitSource)).exports
+    const otherClient = reference(clientSource)
+    for (const [client, provider] of [[splitClient, otherFlags], [otherClient, splitProvider]]) {
+      const connect = pick => new WebAssembly.Instance(client, {p: {pick}}).exports
+      assert.deepEqual(connect(provider.pick).alias(1, 42), [42, wide])
+      for (const wrong of [provider.ints, provider.other]) {
+        assert.throws(() => connect(wrong), WebAssembly.LinkError)
+      }
+    }
+    const other = new WebAssembly.Instance(tagged('a', false, peer)).exports
+    for (const [client, p] of [[clients, other], [tagged('left', true, peer), producers]]) {
+      const linked = new WebAssembly.Instance(client, {p}).exports
+      for (const name of names) assert.equal(linked['check' + name.slice(4)](p[name]()), 1)
+    }
+  }
   for (const [i, name] of names.entries()) {
     const index = Number(name.slice(4))
     for (const field of names) {
@@ -263,12 +290,14 @@ try {
   const continuationSource = signatures.map((sig, i) => `
     (fn tag${i} [] eq/T (eq/of-ref (new (t/Tag ${sig}) 0)))`).join('\n')
   const target = '(t/Tag (cont/T i32/T bool/T))'
-  build(`(import app/tag :as t) ${continuationSource}
+  const probeBytes = build(`(import app/tag :as t) ${continuationSource}
     (fn probe [] i32/T (match (tag0)
       ((:is ${target} _) (if (or (ref/test ${target} (tag1))
         (or (ref/test ${target} (tag2)) (ref/test ${target} (tag3)))) -1 42))
       (_ 0)))`, libs)
-  const probe = execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', 'probe', join(work, 'client.wasm')],
+  const probePath = join(work, 'probe.wasm')
+  writeFileSync(probePath, probeBytes, {flag: 'wx'})
+  const probe = execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', 'probe', probePath],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
   assert.equal(probe.trim(), '42')
   const typeSize = arg => {
