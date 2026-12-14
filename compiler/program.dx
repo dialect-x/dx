@@ -1,5 +1,6 @@
 (import body)
 (import function)
+(import instance)
 (import global :as cell)
 (import memory)
 (import reader)
@@ -260,8 +261,11 @@
                       (vector/push expressions target)
                       (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
-      (let ordered (try/result (ordered-declarations (get input units) groups))
-        (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out)
+      (let/* [
+        (ordered (try/result (ordered-declarations (get input units) groups)))
+        (items (array/of-vector out))
+        (_ (try/result (instance/check index items)))]
+        (variant _ Ok (new Checked (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))
           (array/of-vector (get ordered elements))))))))

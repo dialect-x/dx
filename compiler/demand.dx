@@ -37,10 +37,10 @@
 
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
-(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step))]
+(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step)) (all bool/T)]
   (list/T Step)
   (match (get expr op)
-    ((Local token) (do (if needed (record live token) ()) rest))
+    ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
       (list/prepend (variant _ Visit value needed)
@@ -48,9 +48,13 @@
     ((Do values) (sequence values 0 needed rest))
     ((Primitive name args) :when (and (! needed) (apply total name))
       (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit arg false) stack))))
-    ((If {op (Bool flag)} yes no) (need (if flag yes no) rest))
+    ((If {op (Bool flag)} yes no) :when (! all) (need (if flag yes no) rest))
     ((If test yes no) (need test (need yes (need no rest))))
-    ((Call target args) (need target (array/fold args rest (lambda [stack arg] (need (get arg value) stack)))))
+    ((Call target args)
+      (let site (match (get target op)
+        ((Function _ (:array _ :rest)) :when all (with target {form (get expr form)}))
+        (_ target))
+        (need site (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))))
     ((:or (TryResult _ value handler) (TryOption _ value handler))
       (need value (match handler ((Some item) (need item rest)) (_ rest))))
     ((Match value arms)
@@ -80,7 +84,22 @@
     ((Link (Define binding) rest)
       (scan live total (list/prepend (variant _ Visit (get binding value) (reads live (get binding token))) rest)))
     ((Link (Visit expr needed) rest)
-      (scan live total (children live expr needed total rest)))))
+      (scan live total (children live expr needed total rest false)))))
+
+; Collects generic references and method calls before dead branches and unused closures disappear.
+(fn references [(expr body/Expr)] (list/T body/Expr)
+  (collect (new T (map/create)) (need expr (list/empty)) (list/empty)))
+
+(fn/private collect [(live T) (steps (list/T Step)) (out (list/T body/Expr))] (list/T body/Expr)
+  (match steps
+    ((Empty) out)
+    ((Link (Define binding) rest) (collect live (need (get binding value) rest) out))
+    ((Link (Visit expr _) rest)
+      (let next (children live expr true (lambda [_] false) rest true)
+        (match (get expr op)
+          ((:or (Function _ (:array _ :rest)) (Native _ (:array _ :rest)) (Method _ _ _ _ _ _))
+            (collect live next (list/prepend expr out)))
+          (_ (collect live next out)))))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

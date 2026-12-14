@@ -361,6 +361,9 @@ Missing, private and duplicate names fail the whole request.
 Exported functions share one queue of reachable helpers and one table of literals.
 Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
 Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
+Follow `instance/check` for the local graph and `instance/expanding` for the ancestry check shared with emission.
+Keep both branches and unused lambda bodies in `demand/references` even when the emitter can discard them.
+Normalize substituted receivers before resolving trait methods so aliases and substitutions retain the same dispatch as emitted calls.
 The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 

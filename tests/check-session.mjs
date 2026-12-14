@@ -14,10 +14,13 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
-  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits']
+  'compare-acceptance': {type: 'string'},
+  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
+const peer = options['compare-acceptance']
+if (peer !== undefined && (!peer || standalone)) throw new Error('Use --compare-acceptance FILE.wasm with the bootstrap checker')
 if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
 delete process.env.DX_COMPILER
 const selected = standalone ? ['--compiler', options.compiler] : []
@@ -26,19 +29,25 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx check '))
 const file = join(dir, 'main.dx')
 const dep = join(dir, 'dep.dx')
-const proc = spawn(dx, ['check', ...selected, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
-const closed = once(proc, 'close')
-const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
-const source = '(import dep :as d) (fn run [] i32/T (d/value))'
-async function request(command = 'check') {
-  proc.stdin.write(command + '\n')
-  const {value, done} = await lines.next()
-  assert.equal(done, false, 'checker exited before replying')
-  return JSON.parse(value)
+function session(args) {
+  const proc = spawn(dx, ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  async function request(command = 'check') {
+    proc.stdin.write(command + '\n')
+    const {value, done} = await lines.next()
+    assert.equal(done, false, 'checker exited before replying')
+    return JSON.parse(value)
+  }
+  return {proc, closed, lines, request}
 }
+const {proc, closed, lines, request} = session(selected)
+const secondary = peer && session(['--compiler', peer])
+let compared = 0
+const source = '(import dep :as d) (fn run [] i32/T (d/value))'
 // Share only the loaded Wasm code.
 // The reference bypasses CompileSession and reads the whole dependency graph again, even for unchanged revisions.
-async function compare(ok, launcher = false) {
+async function compare(ok, launcher = false, expected) {
   let diagnostic
   if (reference) {
     try {
@@ -49,6 +58,7 @@ async function compare(ok, launcher = false) {
       launcher = true
     }
     assert.equal(!diagnostic, ok, diagnostic)
+    if (expected) assert.equal(diagnostic, expected.bootstrap)
   }
   if (standalone || launcher || options['verify-cli']) {
     const result = spawnSync(dx, ['check', ...selected, file], {encoding: 'utf8'})
@@ -56,12 +66,19 @@ async function compare(ok, launcher = false) {
     assert.equal(result.status, ok ? 0 : 1, result.stderr)
     assert.equal(result.stdout, '')
     const stderr = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '').trimEnd()
-    if (reference) assert.equal(stderr, diagnostic)
+    if (standalone && expected) assert.equal(stderr, expected.standalone)
+    else if (reference) assert.equal(stderr, diagnostic)
     if (!ok) assert.ok(stderr)
     else assert.equal(stderr, '')
     diagnostic = stderr
   }
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+  if (secondary) {
+    const reply = await secondary.request()
+    assert.equal(reply.ok, ok, reply.diagnostic || diagnostic)
+    if (!ok) assert.ok(reply.diagnostic)
+    compared++
+  }
 }
 async function checkNameSuggestions() {
   writeFileSync(file, source)
@@ -1723,6 +1740,29 @@ async function checkItems() {
     }
   }
 }
+async function checkGrowth() {
+  // Keep the caller unchanged while an imported private body selects different instances of the same generic.
+  // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
+  writeFileSync(file, source)
+  const dispatch = [
+    '(trait Measure (read [Self] i32/T :default fallback))',
+    '(struct (Box A) [(v A)])',
+    '(impl Measure Box)',
+    '(impl Measure bool/T)',
+    '(fn plain [(x i32/T)] i32/T x)',
+    '(impl Measure i32/T (read plain))',
+    '(fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))',
+    '(fn (use (A Measure)) [(x A)] i32/T (method Measure read x))',
+    '(fn value [] i32/T (local))',
+  ].join('\n')
+  for (const [arg, ok] of [['1', true], ['2', true], ['true', false], ['3', true]]) {
+    writeFileSync(dep, dispatch + `\n(fn/private local [] i32/T (use ${arg}))`)
+    await compare(ok, true, ok ? undefined : {
+      bootstrap: 'ExpandingType("dep/fallback")',
+      standalone: `${dep}:7:42: expanding generic method is unsupported`,
+    })
+  }
+}
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -2434,24 +2474,7 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
-  // Keep the caller unchanged while an imported private body selects different instances of the same generic.
-  // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
-  writeFileSync(file, source)
-  const dispatch = [
-    '(trait Measure (read [Self] i32/T :default fallback))',
-    '(struct (Box A) [(v A)])',
-    '(impl Measure Box)',
-    '(impl Measure bool/T)',
-    '(fn plain [(x i32/T)] i32/T x)',
-    '(impl Measure i32/T (read plain))',
-    '(fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))',
-    '(fn (use (A Measure)) [(x A)] i32/T (method Measure read x))',
-    '(fn value [] i32/T (local))',
-  ].join('\n')
-  for (const [arg, ok] of [['1', true], ['2', true], ['true', false], ['3', true]]) {
-    writeFileSync(dep, dispatch + `\n(fn/private local [] i32/T (use ${arg}))`)
-    await compare(ok)
-  }
+  await checkGrowth()
   writeFileSync(dep, '(fn value [] i32/T 43)')
   writeFileSync(file, source)
   assert.equal((await request('unknown')).ok, false)
@@ -2463,9 +2486,9 @@ async function checkAll() {
 }
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
-    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits}
+    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits, growth: checkGrowth}
   const names = Object.keys(groups).filter(name => options[name])
-  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits')
+  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
@@ -2473,7 +2496,13 @@ try {
     await checkAll()
   }
   assert.deepEqual(await closed, [0, null])
+  if (secondary) {
+    secondary.proc.stdin.end()
+    assert.deepEqual(await secondary.closed, [0, null])
+    console.log(`Matched acceptance on ${compared} resident checks`)
+  }
 } finally {
+  secondary?.proc.kill()
   proc.kill()
   rmSync(dir, {recursive: true, force: true})
 }

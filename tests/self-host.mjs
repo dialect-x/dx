@@ -372,6 +372,7 @@ try {
   for (const tool of ['command-exports', 'deps', 'type-query', 'check-session']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command, '--cross'], {stdio: 'inherit'})
   }
+  execFileSync(process.execPath, ['tests/check-session.mjs', '--compare-acceptance', command], {stdio: 'inherit'})
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>
     execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))

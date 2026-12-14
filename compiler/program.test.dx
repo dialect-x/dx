@@ -20,6 +20,17 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "checking rejects growing calls even before a generic function is exported"
+  (and
+    (match (check "(fn (g A) [(x A)] i32/T (+ 1 (g (array/literal A x))))" "")
+      ((Err {token {start 29} message "expanding generic call is unsupported"}) true)
+      (_ false))
+    (match (check "(fn (g A) [(x A)] i32/T (h (array/literal A x))) (fn (h A) [(x A)] i32/T (g x))" "")
+      ((Err {message "expanding generic call is unsupported"}) true)
+      (_ false))
+    (result/is-ok (check "(fn (f A) [(x A)] i32/T (f (array/literal i32/T 42))) (fn run [] i32/T (f 0))" ""))
+    (result/is-ok (check "(fn (swap A B) [(a A) (b B)] i32/T (swap b a)) (fn run [] i32/T (swap true 42))" ""))))
+
 (test "generic continuation callbacks infer packed inputs from native results"
   (let build (lambda [(first text/T)]
     (check (text/format "(import std/pair) (import std/cont :as c) (fn (id A) [(x A)] A x) "

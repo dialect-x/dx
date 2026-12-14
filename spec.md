@@ -492,6 +492,9 @@ Multiple items, inherited methods and nested callback types are supported.
 The receiver determines the item type, including through imported pack functions.
 Each specialization remains a distinct type.
 Unused specializations can disappear entirely from a command.
+The standalone checker follows [generic references](compiler/instance.dx) before emission.
+It rejects recursive calls that repeatedly wrap a type argument in another constructor, including calls through imported trait defaults.
+Repeated calls at one type and finite permutations of type arguments are valid.
 
 [Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`.
 CSV rows, decoded CLI input, streamed lines and words return optional items directly.
@@ -1053,8 +1056,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Reject unbounded generic specialization during checking, including calls that grow through a trait default.
-Check repaired imports and finite recursion as well as direct and mutual growth.
+Improve standalone type queries for callbacks that construct generic records and enum cases.
+Distinguish the generic binding from the concrete constructor type at each call after edits.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1255,8 +1258,10 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation and lambda exits against fresh checks.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits and specialization growth against fresh checks.
 The self-host suite adds `--cross` to these checks to compare against bootstrap output.
+Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare which edits both compilers accept across the full bootstrap session suite.
+Matching acceptance leaves diagnostic and query differences to be checked separately.
 Use `--list` with the same selection to see which groups run.
 On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.

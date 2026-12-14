@@ -6,6 +6,7 @@
 (import global :as cell)
 (import layout :as storage)
 (import inference)
+(import instance :as specialization)
 (import memory)
 (import pattern)
 (import program)
@@ -33,11 +34,10 @@
 ; Parameters and let bindings share the function's local index space.
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
 (struct/private Binding [(token reader/Form) (index i32/T)])
-(struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
-(struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
+(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (Values specialization/T signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
@@ -45,7 +45,7 @@
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private Label [(token reader/Form) (results (array/T binary/Value))])
-(struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
+(struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
   (native-output (option/T signature/Type))])
@@ -1094,21 +1094,14 @@
       (gc out 2 target)
       (binary/unsigned out 1))))
 
-; Follow the discovery path through mutual recursion as well as direct calls.
-(fn/private expanding [(ancestor Instance) (target symbol/Definition) (args (array/T signature/Type))] bool/T
-  (or (and (ref/same target (get ancestor target)) (inference/grows (get ancestor types) args))
-    (match (get ancestor parent)
-      ((Some parent) (expanding parent target args))
-      ((None) false))))
-
 (fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
   (boundary bool/T :default false)]
   (result/T Work signature/Error)
   (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
     ; Reject growing instantiations before adding a recursive edge.
-    (if (and (> (array/length concrete) 0) (expanding (get state origin) target concrete))
+    (if (and (> (array/length concrete) 0) (specialization/expanding (get state origin) target concrete))
       (raise (signature/problem (get state source) form "expanding generic call is unsupported"))
-      (let item (new Instance target concrete (variant _ Some (get state origin)))
+      (let item (new specialization/T target concrete (variant _ Some (get state origin)))
         (variant _ Ok (if boundary (variant _ Entry item) (variant _ User item)))))))
 
 ; The error payload is on the operand stack.
@@ -2271,7 +2264,7 @@
             (unpack-results state rest))))
       (_ (variant _ Ok ())))))
 
-(fn/private initial-state [(plan Plan) (origin Instance) (file source/Source)
+(fn/private initial-state [(plan Plan) (origin specialization/T) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
     (vector/create) (vector/create) (list/empty) (variant _ None)))
@@ -2289,7 +2282,7 @@
         (_ (unpack-results state result))))))
 
 (fn/private lower [(plan Plan)
-  (instance Instance) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
+  (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
   (result/T binary/Function signature/Error)
   (let/* [
     (target (get instance target))
@@ -2349,14 +2342,14 @@
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
-(fn/private method-work [(plan Plan) (origin Instance) (decl symbol/Definition) (name text/T) (receiver signature/Type)
+(fn/private method-work [(plan Plan) (origin specialization/T) (decl symbol/Definition) (name text/T) (receiver signature/Type)
   (inputs (array/T signature/Type)) (output signature/Type)
   (instances (array/T signature/Type))] (result/T Work signature/Error)
   (match (try/result (trait/resolve-method (get plan symbols) decl name receiver inputs output instances))
     ((Direct target args)
-      (if (and (> (array/length args) 0) (expanding origin target args))
+      (if (and (> (array/length args) 0) (specialization/expanding origin target args))
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
-        (variant _ Ok (variant _ User (new Instance target args (variant _ Some origin))))))
+        (variant _ Ok (variant _ User (new specialization/T target args (variant _ Some origin))))))
     ((Values) (variant _ Ok (variant _ Values origin receiver output)))
     ((Generate kind) (variant _ Ok (variant _ Generate origin receiver (array/get inputs 0) output kind)))
     ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Equality)))))
@@ -2480,7 +2473,7 @@
             (array/map (get record fields) (lambda [field] (get field type))) false (get record fields))))))
       (variant _ Ok (new binary/Function params result locals (array/of-vector out))))))
 
-(fn/private lower-generated [(plan Plan) (origin Instance) (receiver signature/Type)
+(fn/private lower-generated [(plan Plan) (origin specialization/T) (receiver signature/Type)
   (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)
   (let/* [
     (bindings (inference/of-binders (array/literal reader/Form)))
@@ -2497,7 +2490,7 @@
         (array/of-vector (get state out)))))))
 
 ; Use ordinary array lowering so each call allocates fresh storage even for large enums.
-(fn/private enum-values [(plan Plan) (origin Instance) (receiver signature/Type) (output signature/Type)]
+(fn/private enum-values [(plan Plan) (origin specialization/T) (receiver signature/Type) (output signature/Type)]
   (result/T binary/Function signature/Error)
   (let/* [
     (cases (try/result (storage/enum-cases (get plan types) receiver)))
@@ -2506,7 +2499,7 @@
     (expr (new body/Expr (get receiver token) output (variant _ Primitive "array/literal" values)))]
     (lower-generated plan origin receiver (variant _ None) expr)))
 
-(fn/private derive-method [(plan Plan) (origin Instance) (receiver signature/Type) (input signature/Type)
+(fn/private derive-method [(plan Plan) (origin specialization/T) (receiver signature/Type) (input signature/Type)
   (output signature/Type) (kind trait/Generated)] (result/T binary/Function signature/Error)
   (let/* [
     (types (get plan types))
@@ -2525,7 +2518,7 @@
     (if (= (array/length types) 0) qualified
       (text/format qualified "<" (text/join (array/map types signature/render-type) ",") ">"))))
 
-(fn/private debug-instance [(entry text/T) (item Instance)] text/T
+(fn/private debug-instance [(entry text/T) (item specialization/T)] text/T
   (instance-name entry (get item target) (get item types)))
 
 (fn/private debug-name [(entry text/T) (work Work)] text/T
@@ -2581,7 +2574,7 @@
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))
         (text/= (get (signature/underlying (get sig result)) name) "unit/T"))
       (_ false)))
-    (instance (new Instance target (array/literal signature/Type) (variant _ None)))
+    (instance (new specialization/T target (array/literal signature/Type) (variant _ None)))
     (queue (get plan queue))]
     (if (! (or native host-procedure (function/imports-values target)))
       (let index (enqueue queue (variant _ Entry instance) 0)
@@ -2611,7 +2604,7 @@
 (struct External [(label text/T) (target ExternalTarget)])
 
 (fn/private module-state [(plan Plan) (item symbol/Definition)] State
-  (let origin (new Instance item (array/literal signature/Type) (variant _ None))
+  (let origin (new specialization/T item (array/literal signature/Type) (variant _ None))
     (initial-state plan origin (get item source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0)))
 
 ; Each index space starts with its imports even when a declaration has no local uses.
@@ -2730,7 +2723,7 @@
     (slots (try/result (retain-externals plan externals)))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue (get plan queue)
-        (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
+        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None))) 0))
       ((None) -1)))
     (functions (try/result (reachable plan (vector/create))))
     ; Wasmtime 48 looks up captured stacks by canonical index.

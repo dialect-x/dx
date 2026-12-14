@@ -1,0 +1,105 @@
+(import body)
+(import demand)
+(import inference)
+(import program)
+(import reader)
+(import signature)
+(import symbol)
+(import trait)
+(import std/array)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/vector)
+
+; Tracks the chain of specializations that led to a call or function reference.
+(struct T [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T T))])
+
+; Detects a type argument growing through direct or mutually recursive calls.
+(fn expanding [(ancestor T) (target symbol/Definition) (args (array/T signature/Type))] bool/T
+  (or (and (ref/same target (get ancestor target)) (inference/grows (get ancestor types) args))
+    (match (get ancestor parent)
+      ((Some parent) (expanding parent target args))
+      ((None) false))))
+
+(struct/private Node [(item program/Function) (edges (list/T body/Expr))
+  (mut seen (list/T (array/T signature/Type)))])
+(struct/private Pending [(node Node) (origin T)])
+(struct/private Graph [(index symbol/T) (nodes (map/T i32/T (list/T Node))) (queue (vector/T Pending))])
+
+(fn/private key [(item symbol/Definition)] i32/T (get (get item token) start))
+
+; Resolve collisions by declaration identity, including names at equal offsets in different files.
+(fn/private follow [(graph Graph) (origin T) (site reader/Form) (target symbol/Definition)
+  (args (array/T signature/Type)) (message text/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (bucket (match (map/get (get graph nodes) (key target))
+      ((Some items) items)
+      (_ (return (variant _ Ok ())))))
+    (node (match (list/find bucket (lambda [item]
+      (ref/same target (get (get (get item item) signature) definition))))
+      ((Some found) found)
+      (_ (return (variant _ Ok ())))))
+    (_ (if (expanding origin target args)
+      (raise (signature/problem (get (get origin target) source) site message)) ()))]
+    (match (list/find (get node seen) (lambda [prior] (signature/same-types prior args)))
+      ((Some _) (variant _ Ok ()))
+      (_ (do
+        (set node seen (list/prepend args (get node seen)))
+        (variant _ Ok (vector/push (get graph queue) (new Pending node (new T target args (variant _ Some origin))))))))))
+
+(fn/private closed [(type signature/Type)] bool/T
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((:or (Variable _ _) (Projection _ _ _)) false)
+      (_ (array/all (get base args) closed)))))
+
+(fn/private edge [(graph Graph) (origin T) (bindings inference/T) (expr body/Expr)] (result/T unit/T signature/Error)
+  (let apply-type (lambda [(type signature/Type)] (signature/underlying (inference/substitute bindings type)))
+    (match (get expr op)
+      ((:or (Function target types) (Native target types))
+        (follow graph origin (get expr form) target (array/map types apply-type) "expanding generic call is unsupported"))
+      ((Method decl name receiver extra params _)
+        (let/* [
+          (type (apply-type receiver))
+          (_ (if (closed type) () (return (variant _ Ok ()))))
+          (dispatch (try/result (trait/resolve-method (get graph index) decl name type
+            (array/map params apply-type) (apply-type (get expr type)) (array/map extra apply-type))))]
+          (match dispatch
+            ((Direct target args) (follow graph origin (get expr form) target args "expanding generic method is unsupported"))
+            (_ (variant _ Ok ())))))
+      (_ (variant _ Ok ())))))
+
+(fn/private visit [(graph Graph) (i i32/T)] (result/T unit/T signature/Error)
+  (match (vector/maybe-get (get graph queue) i)
+    ((None) (variant _ Ok ()))
+    ((Some {node node origin origin})
+      (let/* [
+        (sig (get (get node item) signature))
+        (args (get origin types))
+        (bindings (if (= (array/length args) 0) (inference/create sig)
+          (inference/of-arguments (get sig variables) args)))
+        (_ (try/result (list/try-fold (get node edges) () (lambda [_ expr] (edge graph origin bindings expr)))))]
+        (visit graph (+ i 1))))))
+
+; Checks local specializations without emitting code or instantiating unused standard library bodies.
+(fn check [(index symbol/T) (items (array/T program/Function))] (result/T unit/T signature/Error)
+  (if (! (array/any items (lambda [item] (> (array/length (get (get item signature) variables)) 0))))
+    (variant _ Ok ())
+    (let graph (new Graph index (map/create) (vector/create))
+      (do
+        (array/for-each items (lambda [item]
+          (match (get item body)
+            ((Some expr)
+              (let/* [
+                (target (get (get item signature) definition))
+                (node (new Node item (demand/references expr) (list/empty)))
+                (nodes (get graph nodes))
+                (id (key target))]
+                (do
+                  (if (> (array/length (get (get item signature) variables)) 0)
+                    (map/put nodes id (list/prepend node (option/value-or (map/get nodes id) (list/empty)))) ())
+                  (vector/push (get graph queue) (new Pending node (new T target (array/literal signature/Type) (variant _ None)))))))
+            (_ ()))))
+        (visit graph 0)))))
