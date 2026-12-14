@@ -9,6 +9,7 @@
 (import program)
 (import reader)
 (import record)
+(import reference)
 (import signature)
 (import source)
 (import symbol)
@@ -1096,6 +1097,30 @@
           (pack-results state packed (array/length (get output args))))
         (variant _ Ok ())))))
 
+(fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (target (array/get args 0))
+    (type (concrete state (get target type)))
+    (base (reference/heap type))
+    (index (try/result (callback-index state base)))
+    (_ (try/result (expression state target false)))
+    (local (save state (try/result (layout state type))))
+    (_ (try/result (array/try-fold args 0 (lambda [i arg]
+      (do (if (> i 0) (try/result (expression state arg false)) ())
+        (variant _ Ok (+ i 1)))))))]
+    (do (load out local)
+      (vector/push out (if (text/= name "cont/bind") 225 227))
+      (binary/unsigned out index)
+      (if (text/= name "cont/bind")
+        (variant _ Ok (binary/unsigned out (try/result (callback-index state (get expr type)))))
+        (let parts (get base args)
+          (do (vector/push out 0)
+            (if (vector-result parts)
+              (pack-results state (concrete state (get expr type)) (array/length (get (array/get parts (- (array/length parts) 1)) args)))
+              (variant _ Ok ()))))))))
+
 (fn/private tag-slot [(state State) (tag body/Tag) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -1368,6 +1393,11 @@
       ((Bulk op args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out)))
+      ((Primitive "cont/new" (:array callback))
+        (do (try/result (expression state callback false))
+          (vector/push out 224)
+          (variant _ Ok (binary/unsigned out (try/result (callback-index state (get expr type)))))))
+      ((Primitive (:as (:or "cont/bind" "cont/resume") name) args) (continuation state expr name args))
       ((Primitive "atomic/fence" _)
         (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
           (variant _ Ok (constant out 0))))

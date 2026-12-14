@@ -165,7 +165,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "->" "FnRef" "text/T" "byte-array/T" "eq/T" "structref"
+    ({head (Builtin) name (:or "array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "eq/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -193,7 +193,7 @@
           (variant _ Ok (variant Head Substitution bound))))
       ((None)
         (match name
-          ((:or "->" "FnRef") (if (> count 0) (variant _ Ok (variant Head Builtin))
+          ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))
             (raise (error ctx token "expected a function result type"))))
           ("array/T" (do (try/result (check-arity ctx token name 1 count))
             (variant _ Ok (variant Head Builtin))))
@@ -201,7 +201,7 @@
             (do (try/result (check-arity ctx token name 1 count))
               (try/result (nullable (get (get ctx item) source) token (array/get args 0)))
               (variant _ Ok (variant Head Builtin))))
-          ((:or "_" "type/of" "cont/T")
+          ((:or "_" "type/of")
             (raise (error ctx token (text/format "unsupported annotation: " name))))
           (_ (if (name/primitive name)
             (do (try/result (check-arity ctx token name 0 count))
@@ -281,9 +281,7 @@
             (variant _ Ok resolved)))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
-    ((Group 40 (:array (:as {value (Symbol "cont/T")} token) :rest))
-      (raise (error ctx token "unsupported type constructor")))
-    ((Group 40 (:as (:array (:as {value (Symbol "FnRef")} token) _ :rest) items))
+    ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "FnRef" "cont/T") kind))} token) _ :rest) items))
       (let/* [
         (last (- (array/length items) 1))
         (args (try/result (array/try-init last (lambda [(i i32/T)] (result/T Type Error)
@@ -296,7 +294,7 @@
                     (raise (error ctx part "write a single native result without brackets"))
                     (variant _ Ok (new Type (source ctx) part "[values]" (variant _ Builtin) values)))))
               (_ (type-form ctx part holes))))))))]
-        (make-type ctx token "FnRef" args)))
+        (make-type ctx token kind args)))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)
         (lambda [i] (type-form ctx (array/get items (+ i 1)) holes))))

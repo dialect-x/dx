@@ -60,12 +60,23 @@ export function validateWithWasmtime(path, bytes) {
     throw new Error('Invalid standalone Wasm output')
   }
   // Both build paths use a fresh temporary directory and remove the compiled file with it.
-  execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
-    '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
-    '-o', path + '.cwasm', path], {stdio: 'pipe'})
+  try {
+    execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
+      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
+      '-o', path + '.cwasm', path], {stdio: 'pipe'})
+  } catch (error) {
+    // Wasmtime can validate recursive continuation layouts that it cannot execute yet.
+    if (!error.stderr?.toString().includes('Stack switching feature not compatible with GC')) throw error
+    try {
+      execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', '-'], {input: bytes, stdio: 'pipe'})
+    } catch (validation) {
+      if (validation.code === 'ENOENT') throw error
+      throw validation
+    }
+  }
 }
 
-// Only inspect a core binary after validation by Wasmtime.
+// Only inspect a core binary after validation.
 // The dX emitter puts function imports first, before memories whose limits Node may reject.
 function functionImports(bytes) {
   let at = 8

@@ -570,3 +570,16 @@
       "(array/get (array/literal i32/T (return 42)) false)"
       "(array/length (array/literal _ (return 42) (trap)))")
       (lambda [body] (! (result/is-ok (check (text/format "(fn f [] i32/T " body ")") "")))))))
+
+(test "continuation signatures check input arity, native results and callback identity"
+  (and
+    (result/is-ok (check (text/format
+      "(import/fn pass \"host\" \"pass\" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T))) "
+      "(fn run [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))") ""))
+    (array/all (array/literal text/T
+      "(cont/new k)" "(cont/new (lambda [(x i32/T)] x))" "(cont/resume 1)" "(cont/resume k)"
+      "(cont/resume k 1)" "(cont/bind)" "(cont/bind k false true)" "(cont/bind k 1)")
+      (lambda [body] (! (result/is-ok (check (text/format
+        "(fn f [(k (cont/T bool/T i32/T))] unit/T (do " body " ()))") "")))))
+    (! (result/is-ok (check "(fn f [(k (cont/T [i32/T]))] unit/T ())" "")))
+    (! (result/is-ok (check "(fn f [(k (cont/T []))] (cont/T unit/T) k)" "")))))

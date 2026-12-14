@@ -275,6 +275,8 @@ Command arguments must be valid UTF-8.
 
 Portable commands using one-shot continuations require Wasmtime with `-W stack-switching=y`.
 Plain `./dx run` sets it automatically.
+Some Wasmtime versions cannot execute continuations that use GC allocation.
+If Wasmtime reports this limitation, the standalone compiler can still validate a portable build with `wasm-tools` on the search path.
 The embedded runner used by native builds and directory grants has no stack-switching runtime in the pinned SDK.
 
 ## Inspecting library dependencies

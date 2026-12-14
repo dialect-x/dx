@@ -191,7 +191,7 @@
           (match (array/get (get state values) i)
             ((None) (array/get (get state guides) i))
             (_ (variant _ None))))))
-    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T")})
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "cont/T" "array/T")})
       (let open (array/filter (get state binders) (lambda [binder]
         (and (uses pattern binder)
           (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))

@@ -367,6 +367,17 @@ When adding proposal instructions, also exercise `node tests/launcher.mjs --comp
 A successful Wasmtime invocation can miss a rejection by the JavaScript host during import inspection or resident builds.
 Keep validation before output publication and check that a command combining proposal instructions and host imports still requires its grants.
 
+### Continuations
+
+Run `node tests/signatures.mjs --continuations --quick` for one-shot execution, null traps, binding order and native result packing.
+In `body.dx`, follow `fresh-continuation` for a generic reference inside a direct bind or resume and `new-continuation` for an expected callback signature.
+In `layout.dx`, the continuation depends on its corresponding `FnRef` node, including when a recursive record closes the cycle.
+In `emit.dx`, save the callee before evaluating arguments and reload it last for the Wasm instruction.
+
+Validate recursive layouts independently with `wasm-tools validate --features stack-switching`.
+Wasmtime can reject execution when a continuation uses GC allocation even if the binary passes validation.
+Keep an executable fixture with scalar arguments alongside any validation-only fixture.
+
 ### SIMD operations
 
 Start with `compiler/simd.dx` for the opcode, dynamic operands and immediate kind.

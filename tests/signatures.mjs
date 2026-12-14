@@ -5,13 +5,14 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
+import {validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 
 const quick = process.argv.includes('--quick')
-if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--tables', '--implementations'].includes(process.argv[2]))) {
-  throw new Error('Use --numeric, --arrays, --tables or --implementations before --quick')
+if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--continuations', '--tables', '--implementations'].includes(process.argv[2]))) {
+  throw new Error('Use --numeric, --arrays, --continuations, --tables or --implementations before --quick')
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
@@ -3045,7 +3046,94 @@ function checkAssociated() {
   assert.match(query(ambiguous, 1, {kind: 'emit'}), /overlapping implementations of Source/)
 }
 
+function checkContinuations() {
+  const file = join(work, 'continuation.wasm')
+  // A continuation can participate in the same recursive group as its callback and a record.
+  // Validate this layout even on engines that cannot run stack switching with GC allocation.
+  const recursive = query(`(struct Node [(next (Nullable (cont/T Node i32/T)))])
+(fn/private step [(node Node)] i32/T 42)
+(fn f [] i32/T
+  (let k (cont/new (ref/func step))
+    (cont/resume k (new Node (ref/nullable k)))))`, 0, {kind: 'emit'})
+  writeFileSync(file, recursive)
+  validateWithWasmtime(file, recursive)
+  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: recursive})
+
+  function run(input, trap) {
+    writeFileSync(entry, input)
+    const bytes = query('', 0, {kind: 'emit', name: 'f', standard: true, root: dir, file: 'main.dx'})
+    const reference = execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(input, '{}')})
+    for (const binary of [reference, bytes]) {
+      execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: binary})
+      writeFileSync(file, binary)
+      const result = spawnSync('wasmtime', ['run', ...features, '-W', 'stack-switching=y', '--invoke', 'f', file], {encoding: 'utf8'})
+      if (trap) {
+        assert.notEqual(result.status, 0)
+        assert.match(result.stderr, trap)
+      } else {
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(result.stdout.trim(), '42')
+      }
+    }
+  }
+  run(`(fn/private (id A) [(x A)] A x)
+(fn f [] i32/T (cont/resume (cont/new (ref/func id)) 42))`)
+  run(`(import std/pair)
+(fn/private (both A B) [(x A) (y B)] (pair/T A B)
+  (pair/make x y))
+(fn/private begin-job [] (cont/T i64/T [i32/T i64/T])
+  (cont/bind (cont/new (ref/values both)) 40))
+(fn f [] i32/T
+  (let [x y] (cont/resume (begin-job) (i64/literal "2"))
+    (+ x (i64/low-bits y))))`)
+  run(`(fn/private (id A) [(x A)] A x)
+(fn/private make [] (cont/T i32/T i32/T)
+  (cont/bind (cont/new (ref/nullable (ref/func id)))))
+(fn f [] i32/T (cont/resume (make) 42))`)
+  run(`(fn/private add [(a i32/T) (b i32/T)] i32/T (+ a b))
+(fn f [] i32/T
+  (let k (cont/new (ref/func add))
+    (cont/resume (cont/bind k 40) 2)))`)
+  run(`(fn/private (id A) [(x A)] A x)
+(fn/private make [] (cont/T i32/T i32/T) (cont/new (ref/nullable (ref/func id))))
+(fn f [] i32/T (cont/resume (ref/nullable (make)) 42))`)
+  run(`(global (mut total) i32/T 0)
+(fn/private save [(n i32/T)] unit/T (global/set total n))
+(fn f [] i32/T
+  (let (k (cont/T [])) (cont/bind (cont/new (ref/values save)) 42)
+    (do (cont/resume k) (global/get total))))`)
+  run(`(import std/pair)
+(fn/private (dup A) [(x A)] (pair/T A A) (pair/make x x))
+(fn/private make [] (cont/T i32/T [i32/T i32/T]) (cont/new (ref/values dup)))
+(fn f [] i32/T
+  (let [x y] (cont/resume (make) 21) (+ x y)))`)
+  run(`(fn/private work [] i32/T 42)
+(fn f [] i32/T
+  (let k (cont/new (ref/func work))
+    (do (cont/resume k) (cont/resume k))))`, /continuation already consumed/)
+  run('(fn f [] i32/T (cont/resume (ref/null (cont/T i32/T))))', /null/i)
+  run(`(global (mut slot) (Nullable (cont/T i32/T)) (ref/null (cont/T i32/T)))
+(fn/private work [] i32/T 42)
+(fn f [] i32/T
+  (do
+    (global/set slot (ref/nullable (cont/new (ref/func work))))
+    (cont/resume (global/get slot))))`)
+  run(`(fn/private work [] i32/T 42)
+(fn f [] i32/T
+  (let k (cont/new (ref/func work))
+    (do (cont/bind k) (cont/resume k))))`, /continuation already consumed/)
+  run(`(global (mut trace) i32/T 0)
+(fn/private mark [(n i32/T)] i32/T
+  (do (global/set trace (+ (* 10 (global/get trace)) n)) n))
+(fn/private work [(a i32/T) (b i32/T)] i32/T (global/get trace))
+(fn/private make [] (cont/T i32/T i32/T i32/T)
+  (do (mark 4) (cont/new (ref/func work))))
+(fn f [] i32/T
+  (cont/resume (cont/bind (make) (mark 2)) 0))`)
+}
+
 function checkEmission() {
+  checkContinuations()
   compareEmission('(+ 40 2)', [[]], {name: 'main'})
   compareEmission('(import std/array) (array/length (array/literal i32/T 1 2))', [[]], {name: 'main', standard: true})
   const min = -2147483648
@@ -3176,6 +3264,8 @@ try {
     } else if (process.argv[2] === '--numeric') {
       checkNumericConversions()
       checkMemory()
+    } else if (process.argv[2] === '--continuations') {
+      checkContinuations()
     } else if (process.argv[2] === '--arrays') {
       const {pack, read} = textAdapter()
       checkReferenceArrays(pack, read)
@@ -3190,7 +3280,7 @@ try {
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--continuations', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

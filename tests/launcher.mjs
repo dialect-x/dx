@@ -103,6 +103,12 @@ try {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   assert.equal(invoke(['run', 'main.dx']), '42\n')
+  write('continuation.dx', `(fn/private add [(x i32/T) (y i32/T)] i32/T (+ x y))
+(fn main [] unit/T
+  (let job (cont/bind (cont/new (ref/func add)) 40)
+    (if (= (cont/resume job 2) 42) () (trap))))`)
+  invoke(['build', 'continuation.dx'])
+  assert.equal(invoke(['run', 'continuation.dx']), '')
   const wide = `(import std/pair)
 (import std/i64 :as n)
 (fn main [] unit/T

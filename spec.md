@@ -881,11 +881,15 @@ For example, `(fn f [] i32/T (array/literal bool/T (return 42)))` returns 42.
 A surrounding read still checks the element type and index.
 A literal with an inferred element requires an array context or enough evidence from its elements.
 
+The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
+A fresh generic callback can learn from the supplied arguments and the expected remaining signature.
+Bindings consume their input even when they bind no arguments.
+The [runtime requirements](.claude/skills/dx/references/commands.md#running-commands) depend on the host and the Wasm features used by the callback.
+
 ## Next small milestone
 
-Port continuation signatures, construction, partial application and direct resumption to the standalone compiler.
-Check nullable operands and native result vectors with Wasmtime.
-Preserve the existing restriction on stack switching in the embedded host.
+Port suspension tags, reply types and `:on` handlers to the standalone compiler.
+Exercise handler order, discarded bindings, resuming the captured continuation and exceptions raised across a suspension.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1220,7 +1224,7 @@ The [function checker](compiler/function.dx) uses [type resolution](compiler/sig
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
 It checks the requested header only.
 Scalar and vector defaults share the literal reader used by ordinary expressions.
-Specialized Wasm annotations such as continuations remain outside this subset.
+A continuation signature shares its input and native result syntax with `FnRef` and has a distinct heap type.
 Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
