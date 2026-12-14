@@ -1147,6 +1147,8 @@ Check the full conformance suite including failing programs, diagnostic location
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
+A separate job downloads the candidate and verifies its checksum in a fresh checkout.
+The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes before running the dX suites and a mapped command without MoonBit.
 The published `dx.wasm` is the tested standalone compiler command.
 The in-memory compiler module has a different entry point and cannot serve as this seed.
 

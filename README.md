@@ -459,6 +459,9 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.d
 ./dx test
 ```
 
+To verify a local seed against the checkout without installing MoonBit, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
+It compares successive compiler builds, runs the dX tests and documentation examples and executes a mapped script in a temporary workspace.
+
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid selection fails without falling back to MoonBit.

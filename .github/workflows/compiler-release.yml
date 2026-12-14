@@ -51,8 +51,30 @@ jobs:
             dx.wasm.sha256
           if-no-files-found: error
 
-  publish:
+  bootstrap:
     needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: '48.0.11'
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiler
+      - name: Rebuild the downloaded candidate without MoonBit
+        run: |
+          sha256sum --check dx.wasm.sha256
+          node tests/bootstrap.mjs dx.wasm --candidate
+
+  publish:
+    needs: bootstrap
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
