@@ -47,6 +47,28 @@
                     (set cursor remaining (variant option/T Some next-state))
                     (variant option/T Some value)))))))))))
 
+; Generates items lazily from a fallible state transition.
+; Yields each item as Ok and the first error as Err.
+; Stops calling the step after an error or normal exhaustion.
+(fn (try-unfold State Item E) [(initial State) (step (-> State (result/T (option/T (pair/T Item State)) E)))] (T (result/T Item E))
+  (let cursor (new (UnfoldState State) (variant option/T Some initial))
+    (new T
+      (lambda []
+        (match (get cursor remaining)
+          ((None) (variant _ None))
+          ((Some state)
+            (match (step state)
+              ((Err error)
+                (do (set cursor remaining (variant _ None))
+                  (variant _ Some (variant _ Err error))))
+              ((Ok (None))
+                (do (set cursor remaining (variant _ None)) (variant _ None)))
+              ((Ok (Some entry))
+                (let [value next-state] entry
+                  (do
+                    (set cursor remaining (variant _ Some next-state))
+                    (variant _ Some (variant _ Ok value))))))))))))
+
 ; Traverses a queue without altering it.
 ; Yields items from oldest to newest.
 (fn (of-queue Item) [(items (queue/T Item))] (T Item)

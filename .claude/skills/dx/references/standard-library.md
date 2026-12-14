@@ -907,6 +907,14 @@ Construction and subsequent pulls on an exhausted cursor make no calls to `step`
 With the self-hosted compiler, a [packed cursor](types.md#iterating-from-a-packed-cursor) can supply both the initial state and the step method.
 When each step leaves its input unchanged, two calls to `iter/unfold` can start independent traversals from the same value.
 
+Use `(iter/try-unfold initial step)` when a transition can fail.
+The step returns `(result/T (option/T (pair/T Item State)) E)`.
+An `Ok` containing a pair yields the item as `Ok` and saves the successor for the next pull.
+An `Ok` containing `None` ends the stream immediately.
+An `Err` yields the original error once and ends the stream.
+To stop a reduction at the first source error, use `try/result` on each item in the callback passed to `iter/try-fold`.
+See the [fallible iterator tests](../../../../tests/unfold.test.dx) for both outcomes.
+
 ### Adapting a mutable cursor
 
 When a type already holds its current position, implement `iter/Cursor` and call `iter/of-cursor`.

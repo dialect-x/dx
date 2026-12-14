@@ -69,7 +69,7 @@
   (result/T Form signature/Error)
   (match (get part value)
     ((Symbol "Self") (raise (signature/problem (get trait source) part
-      "Self is only allowed as the first object method parameter, the entire result, a success payload of option/T or result/T or the successor in an optional pair")))
+      "Self is only allowed as the first object method parameter, the entire result, a success payload of option/T or result/T or the successor in an optional pair with or without an outer result/T")))
     ((Symbol name)
       (match (map/get items name)
         ((Some value) (variant _ Ok value))
@@ -82,7 +82,7 @@
         (variant _ Ok (with part {value (variant _ Group c args)}))))
     (_ (variant _ Ok part))))
 
-(enum/private Packing (Plain) (Direct) (Wrapped Form text/T text/T) (Step Form Form))
+(enum/private Packing (Plain) (Direct) (Wrapped Form text/T text/T) (Step Form Form (option/T Form)))
 
 ; Resolve each constructor in the declaring trait before qualifying it for the view.
 (fn/private standard [(v View) (trait symbol/Definition) (head Form) (owner text/T)] (option/T Form)
@@ -111,6 +111,15 @@
           (let ret (call wrapper (array/literal Form (get v type) (try/result (specialize v trait items failure))))
             (variant _ Ok (variant _ Wrapped ret "try/result" "Ok"))))
         (_ (variant _ Ok (variant _ Plain)))))
+    ((Group 40 (:array head (:as {value (Group 40 (:array _ _))} success) failure))
+      (match (standard v trait head "std/result")
+        ((Some wrapper)
+          (match (try/result (packing v trait items success))
+            ((Step optional entry (None))
+              (let ret (call wrapper (array/literal Form optional (try/result (specialize v trait items failure))))
+                (variant _ Ok (variant _ Step ret entry (variant _ Some optional)))))
+            (_ (variant _ Ok (variant _ Plain)))))
+        (_ (variant _ Ok (variant _ Plain)))))
     ((Group 40 (:array head {value (Group 40 (:array inner item {value (Symbol "Self")}))}))
       (let/* [
         (outer (match (standard v trait head "std/option")
@@ -118,7 +127,7 @@
         (pair (match (standard v trait inner "std/pair")
           ((Some name) name) (_ (return (variant _ Ok (variant _ Plain))))))
         (entry (call pair (array/literal Form (try/result (specialize v trait items item)) (get v type))))]
-        (variant _ Ok (variant _ Step (call outer (array/literal Form entry)) entry))))
+        (variant _ Ok (variant _ Step (call outer (array/literal Form entry)) entry (variant _ None)))))
     (_ (variant _ Ok (variant _ Plain)))))
 
 (fn/private forward [(v View) (trait symbol/Definition) (target Form) (items Names)
@@ -135,7 +144,7 @@
     (plan (try/result (packing v trait items result)))
     (ret (match plan
       ((Direct) (get v type))
-      ((:or (Wrapped type _ _) (Step type _)) type)
+      ((:or (Wrapped type _ _) (Step type _ _)) type)
       ((Plain) (try/result (specialize v trait items result)))))
     (args (array/init (array/length types) (lambda [i] (s (text/format "[arg]" (text/of-i32 i))))))
     (bindings (array/init (array/length types) (lambda [i]
@@ -145,15 +154,29 @@
     (returned (match plan
       ((Plain) invoke)
       ((Direct) (call (get v pack) (array/literal Form invoke)))
-      ((Step _ entry)
+      ((Step _ entry outer)
         (let/* [
           (item (s "[item]"))
           (next (s "[next]"))
-          (payload (call (s "try/option") (array/literal Form invoke)))
           (packed (call (get v pack) (array/literal Form next)))
           (pair (call (s "new") (array/literal Form entry item packed)))
-          (some (call (s "variant") (array/literal Form ret (s "Some") pair)))]
-          (call (s "let") (array/literal Form (bracket label (array/literal Form item next)) payload some))))
+          (yield-item (lambda [(optional Form) (payload Form)] Form
+            (let some (call (s "variant") (array/literal Form optional (s "Some") pair))
+              (call (s "let") (array/literal Form (bracket label (array/literal Form item next)) payload some)))))]
+          (match outer
+            ((None) (yield-item ret (call (s "try/option") (array/literal Form invoke))))
+            ((Some optional)
+              ; Propagate errors before inspecting the optional entry so the method runs once.
+              (let/* [
+                (value (s "[entry]"))
+                (payload (call (s "try/result") (array/literal Form invoke)))
+                (none (call (s "None") (array/literal Form)))
+                (some (call (s "Some") (array/literal Form value)))
+                (empty (call (s "variant") (array/literal Form optional (s "None"))))
+                (mapped (call (s "match") (array/literal Form payload
+                  (call none (array/literal Form empty))
+                  (call some (array/literal Form (yield-item optional value))))))]
+                (call (s "variant") (array/literal Form ret (s "Ok") mapped)))))))
       ((Wrapped _ propagate tag)
         (let payload (call (s propagate) (array/literal Form invoke))
           (call (s "variant") (array/literal Form ret (s tag) (call (get v pack) (array/literal Form payload))))))))

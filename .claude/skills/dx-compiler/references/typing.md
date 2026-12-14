@@ -28,6 +28,9 @@ Test an alias collision between namespaces and verify both call counts and the i
 For an [unfold step](../../dx/references/types.md#iterating-from-a-packed-cursor), resolve both the option and pair in the declaring trait.
 Bind the returned pair once and pack only its second field.
 Verify the original item's identity and call counts after exhaustion.
+For a fallible step, propagate the outer result once before matching the option.
+Check that a child view retains its methods on the successor and that an error keeps its identity.
+Exercise constructor aliases in the declaring namespace and reject lookalike types in every wrapper position.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" packed-view` for dispatch and rejection cases.
 Run `node tests/signatures.mjs --views` to compare the two generations of the dX emitter.
 When a previously rejected signature becomes valid, check the shared rejection cases for an obsolete expectation and keep a nearby invalid case.

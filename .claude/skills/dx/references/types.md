@@ -3336,6 +3336,12 @@ For a `trait/view`, pass `(method/ref Source maybe-step _)` as the step function
 The initial cursor determines the receiver type.
 The [persistent cursor tests](../../../../tests/fixtures/persistent-cursor.dx) combine forward and backward implementations of one trait with an associated item type.
 
+For fallible transitions, declare `(try-step [Self] (result/T (option/T (pair/T Item Self)) Error))`.
+Pass `(method/ref Source try-step _)` to `iter/try-unfold` when the trait is named `Source`.
+Both `Item` and `Error` can be fixed associated types.
+Only the successor can contain `Self`.
+A step that fails or reaches the end creates no new packed cursor.
+
 ### Packing a view with fixed associated types
 
 A view can hold values from different implementations of a trait when they agree on the types used by its methods.

@@ -2,6 +2,7 @@
 (import std/iter)
 (import std/option :as o)
 (import std/pair :as p)
+(import std/result :as r)
 
 (trait Source
   (type Item)
@@ -75,3 +76,46 @@
       (match (method Source maybe-step start)
         ((Some entry) (= (method Indexed index (get entry second)) 1))
         (_ false)))))
+
+(trait Fallible
+  (type Item)
+  (type Error)
+  (try-step [Self] (r/T (o/T (p/T Item Self)) Error)))
+(trait Located :extends Fallible (position [Self] i32/T))
+(trait/view (Reader A E) :of (Located (Item A) (Error E)) :pack reader)
+
+(fn/private try-forward [(x Forward)] (r/T (o/T (p/T Token Forward)) Token)
+  (match (maybe-forward x)
+    ((Some entry) :when (< (get (get entry first) number) 0)
+      (variant _ Err (get entry first)))
+    ((:as _ rest) (variant _ Ok rest))))
+
+(impl Fallible Forward (type Item Token) (type Error Token) (try-step try-forward))
+(impl Located Forward (position forward-index))
+
+(test "fallible packed steps preserve items and errors and stop after failure"
+  (let/* [
+    (calls (array/literal _ 0))
+    (first (new Token 42))
+    (error (new Token -1))
+    (start (reader (new Forward (array/literal _ first error first) 0 calls)))
+    (xs (iter/try-unfold start (method/ref Fallible try-step _)))]
+    (and (= (array/get calls 0) 0)
+      (match (iter/next xs) ((Some (Ok x)) (ref/same x first)) (_ false))
+      (match (iter/next xs) ((Some (Err e)) (ref/same e error)) (_ false))
+      (match (iter/next xs) ((None) true) (_ false))
+      (= (array/get calls 0) 2)
+      (= (method Located position start) 0))))
+
+(test "a successful packed step returns the child view and preserves normal exhaustion"
+  (let/* [
+    (calls (array/literal _ 0))
+    (start (reader (new Forward (array/literal _ (new Token 7)) 0 calls)))
+    (advance (method/bind Fallible try-step start))]
+    (match (advance)
+      ((Ok (Some entry))
+        (let next (get entry second)
+          (and (= (method Located position next) 1)
+            (match (method Fallible try-step next) ((Ok (None)) true) (_ false))
+            (= (array/get calls 0) 2))))
+      (_ false))))

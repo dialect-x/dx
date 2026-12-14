@@ -1,0 +1,52 @@
+(import std/iter)
+(import std/option)
+(import std/pair)
+(import std/result)
+
+(struct/private Failure [(position i32/T)])
+(struct/private Counter [(mut calls i32/T)])
+
+(fn/private stream [(counter Counter) (start i32/T) (fail bool/T)] (iter/T (result/T i32/T Failure))
+  (iter/try-unfold start
+    (lambda [(n i32/T)] (result/T (option/T (pair/T i32/T i32/T)) Failure)
+      (do
+        (set counter calls (+ (get counter calls) 1))
+        (if (< n 3)
+          (variant _ Ok (variant _ Some (pair/make (* n 2) (+ n 1))))
+          (if fail (variant _ Err (new Failure n))
+            (variant _ Ok (variant _ None))))))))
+
+(fn/private exhausted [(xs (iter/T (result/T i32/T Failure)))] bool/T
+  (match (iter/next xs) ((None) true) (_ false)))
+
+(test "try-unfold advances on demand and stops after one error"
+  (let/* [
+    (counter (new Counter 0))
+    (xs (stream counter 1 true))]
+    (and (= (get counter calls) 0)
+      (match (iter/next xs) ((Some (Ok x)) (= x 2)) (_ false))
+      (= (get counter calls) 1)
+      (match (iter/next xs) ((Some (Ok x)) (= x 4)) (_ false))
+      (match (iter/next xs) ((Some (Err error)) (= (get error position) 3)) (_ false))
+      (exhausted xs) (exhausted xs)
+      (= (get counter calls) 3))))
+
+(fn/private add [(sum i32/T) (item (result/T i32/T Failure))] (result/T i32/T Failure)
+  (let n (try/result item)
+    (variant _ Ok (+ sum n))))
+
+(test "try-fold sums successful pulls and normal exhaustion is permanent"
+  (let/* [
+    (counter (new Counter 0))
+    (xs (stream counter 1 false))]
+    (and (match (iter/try-fold xs 0 add) ((Ok sum) (= sum 6)) (_ false))
+      (exhausted xs) (exhausted xs)
+      (= (get counter calls) 3))))
+
+(test "try-fold propagates an immediate source error without retrying"
+  (let/* [
+    (counter (new Counter 0))
+    (xs (stream counter 8 true))]
+    (and (match (iter/try-fold xs 0 add) ((Err error) (= (get error position) 8)) (_ false))
+      (exhausted xs)
+      (= (get counter calls) 1))))

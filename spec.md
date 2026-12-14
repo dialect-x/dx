@@ -481,6 +481,9 @@ The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementati
 
 A [packed cursor](tests/fixtures/persistent-cursor.dx) can return `(option/T (pair/T Item Self))` directly to `iter/unfold`.
 The step keeps the item and packs the successor into the original child view.
+A fallible step returns `(result/T (option/T (pair/T Item Self)) E)` to `iter/try-unfold`.
+Each pull invokes the method once until the first error or normal exhaustion.
+The compiler preserves the item and error values and only packs a successor for a successful item.
 Only the standard option, result and pair declarations qualify, including through import aliases.
 Additional parameters, yielded items, error types and other nested results cannot contain `Self`.
 
@@ -563,6 +566,10 @@ Queues preserve arrival order and remain available for another traversal.
 [Sequence searches](tests/sequence_search.test.dx) count positions from zero at the beginning of each search.
 `list/any` and `list/all` short-circuit and `list/find-index` returns the first matching position.
 `iter/find-index` consumes through the match and leaves the remaining items available.
+
+[Fallible iteration](tests/unfold.test.dx) starts with `iter/try-unfold` and a state transition returning `(result/T (option/T (pair/T Item State)) E)`.
+The iterator yields an `Ok` per item and at most one final `Err`.
+Normal exhaustion produces no further item and neither terminal case calls the transition again.
 
 [List sizing](tests/list.test.dx) uses `list/length` for full counts and `list/compare-length` for a bounded comparison with an `i32/T` count.
 The latter returns `order/T` without requiring the elements to implement `order/Ord`.
@@ -1298,10 +1305,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `iter/try-unfold` for state transitions that can fail.
-Accept a step returning `(result/T (option/T (pair/T Item State)) E)` and expose an iterator of `(result/T Item E)`.
-Yield a failure once and stop permanently on either failure or normal exhaustion.
-Check laziness, state changes, repeated pulls and composition with `iter/try-fold` on both compilers before extending packed cursor signatures.
+Collect streams of results with `vector/try-of-iter`, `array/try-of-iter` and `list/try-of-iter`.
+Preserve order and item identity and return the first error without consuming later items.
+Use the existing fallible fold machinery and verify empty streams, large inputs, error identity and cursor position on both compilers.
+Exercise a fallible packed cursor as a producer in the self-hosted compiler.
 
 ## Design goals
 

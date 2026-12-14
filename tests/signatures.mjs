@@ -2332,6 +2332,26 @@ function checkViews() {
   const countdown = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
   const sum = new WebAssembly.Instance(new WebAssembly.Module(countdown)).exports.f
   for (const n of [-1, 0, 1, 2, 42, 10000]) assert.equal(sum(n), n <= 0 ? 0 : n * (n + 1) / 2)
+  writeFileSync(entry, `(import std/option)
+(import std/pair)
+(import std/iter)
+(import std/result)
+(trait/object Count :type Cursor :pack cursor
+  (try-step [Self] (result/T (option/T (pair/T i32/T Self)) i32/T)))
+(fn step [(n i32/T)] (result/T (option/T (pair/T i32/T i32/T)) i32/T)
+  (if (< n 0) (variant _ Err n)
+    (variant _ Ok (if (= n 0) (variant _ None)
+      (variant _ Some (pair/make n (- n 1)))))))
+(impl Count i32/T (try-step step))
+(fn add [(sum i32/T) (item (result/T i32/T i32/T))] (result/T i32/T i32/T)
+  (let n (try/result item) (variant _ Ok (+ sum n))))
+(fn f [(n i32/T)] i32/T
+  (match (iter/try-fold (iter/try-unfold (cursor n) try-step) 0 add)
+    ((Ok total) total)
+    ((Err error) error)))`)
+  const checked = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  const fold = new WebAssembly.Instance(new WebAssembly.Module(checked)).exports.f
+  for (const n of [-42, 0, 1, 2, 10000]) assert.equal(fold(n), n < 0 ? n : n * (n + 1) / 2)
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
     ['(read [Self] (array/T Self))', /Self is only allowed/],
