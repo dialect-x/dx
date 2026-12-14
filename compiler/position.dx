@@ -156,7 +156,7 @@
           ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name)) name)
           (_ form))
           (if (hit q token) (answer q (get item source) (get item token) type) ())))
-      ((Call (:as {op (Local _)} target) (:array arg))
+      ((Call (:as {op (:or (Local _) (Function _ _))} target) (:array arg))
         (if (hit q (get target form)) (visit q target) (visit q (get arg value))))
       ((Call target args)
         (do (visit q target) (array/for-each args (lambda [arg] (visit q (get arg value))))))
@@ -209,6 +209,7 @@
       ; Follow the operand under the cursor in tail position, including interrupted arithmetic.
       ((:or (Do (:array left right)) (Primitive _ (:array left right)))
         (if (contains q (get left form)) (visit q left) (visit q right)))
+      ((Interrupted _ (:array arg)) (visit q arg))
       ((:or (Do args) (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
         (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args))
         (array/for-each args child))

@@ -974,12 +974,17 @@ A source map associates the loop instruction’s callback with the outermost app
 The final call has its own source location.
 The same instructions run with and without a source map.
 
+Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
+The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
+The standalone compiler checks each annotation from the outside in and resolves its holes from the inside out.
+Assignments evaluate receivers in source order before storing the innermost value.
+An early return skips pending stores and calls.
+
 ## Next small milestone
 
-Reduce stack usage for nested field writes, partial type ascriptions and generic calls.
-Start with 4,000 writes to a unit field and check the order of receiver effects and early exits.
-Then check 12,000 partial array annotations and an early return under 4,000 generic applications.
-Exercise these cases together with nested record and enum construction on the default Wasm stack.
+Infer a common native function reference type for conditionals, selections, match arms and exception handlers.
+Preserve compatible signatures and widen distinct ones without losing nullability.
+Then check reference globals and constant table initializers.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

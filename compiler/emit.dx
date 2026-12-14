@@ -407,7 +407,7 @@
       (if (or (= (+ i 1) (array/length steps)) (signature/exits (get (array/get steps i) type)))
         (let step (array/get steps i)
           (match (get step op)
-            ((Do inner) :when (signature/exits (get step type)) (sequence state inner 0 tail))
+            ((:or (Do inner) (Interrupted _ inner)) :when (signature/exits (get step type)) (sequence state inner 0 tail))
             (_ (expression state step tail))))
         (do (try/result (expression state (array/get steps i) false))
           (vector/push out 26)
@@ -1430,6 +1430,42 @@
         (try/result (expression state expr false))
         (scalar-steps state rest)))))
 
+; Resolve unary calls from the outside in and emit them in operand order.
+(struct/private DirectSite [(form reader/Form) (work Work) (tail bool/T)])
+
+(fn/private unary-calls [(state State) (expr body/Expr) (tail bool/T) (stack (list/T DirectSite))]
+  (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Call {op (Function target types)} (:array arg))
+      (let site (new DirectSite (get expr form) (try/result (instance state (get expr form) target types)) tail)
+        (unary-calls state (get arg value) false (list/prepend site stack))))
+    (_
+      (do (try/result (expression state expr false))
+        (variant _ Ok (list/fold stack () (lambda [_ site]
+          (do (mark state (get state out) (get site form))
+            (call state (get site work) (get site tail))
+            (restore state)))))))))
+
+(struct/private WriteSite [(entry storage/Record) (field record/Field)])
+
+; Leave receivers on the operand stack until the innermost value is available.
+(fn/private assignment [(state State) (base body/Expr) (field record/Field) (value body/Expr)
+  (stack (list/T WriteSite))] (result/T unit/T signature/Error)
+  (do (try/result (expression state base false))
+    (let pending (list/prepend (new WriteSite (try/result (shape state base)) field) stack)
+      (match (get value op)
+        ((Set next _ member rhs) (assignment state next member rhs pending))
+        (_ (do (try/result (expression state value false))
+          (variant _ Ok (finish-writes (get state out) pending))))))))
+
+(fn/private finish-writes [(out (vector/T i32/T)) (stack (list/T WriteSite))] unit/T
+  (match stack
+    ((Empty) ())
+    ((Link site rest)
+      (do (access out 5 (get site entry) (get site field))
+        (constant out 0)
+        (finish-writes out rest)))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -1525,11 +1561,7 @@
       ((Get base _ field)
         (do (try/result (expression state base false))
           (variant _ Ok (access out 2 (try/result (shape state base)) field))))
-      ((Set base _ field value)
-        (do (try/result (expression state base false))
-          (try/result (expression state value false))
-          (access out 5 (try/result (shape state base)) field)
-          (variant _ Ok (constant out 0))))
+      ((Set base _ field value) (assignment state base field value (list/empty)))
       ((Match subject arms) (branches state (get expr type) subject arms tail))
       ((Text value) (variant _ Ok (literal state value)))
       ((Int n) (variant _ Ok (constant out n)))
@@ -1695,6 +1727,8 @@
             (mark state out (get expr form))
             (call state work tail)
             (variant _ Ok (restore state)))))
+      ((Call {op (Function _ _)} (:array {value {op (Call {op (Function _ _)} (:array _))}}))
+        (unary-calls state expr tail (list/empty)))
       ((Call {op (Function target types) type signature} args)
         (let work (try/result (instance state (get expr form) target types))
           (do (try/result (arguments state (get signature args) args))

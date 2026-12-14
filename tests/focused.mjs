@@ -1,3 +1,4 @@
+import {checkDepth} from './depth.mjs'
 import {checkBranchHints} from './branch-hint.mjs'
 import {checkCalls} from './call.mjs'
 import {checkArithmetic} from './arithmetic.mjs'
@@ -40,6 +41,7 @@ let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
 const moduleGroups = {
+  depth: (work, compile) => checkDepth(compile),
   calls: (work, compile) => checkCalls(compile, Boolean(selected)),
   arithmetic: (work, compile) => checkArithmetic(compile),
   exceptions: (work, compile) => checkExceptions(compile),

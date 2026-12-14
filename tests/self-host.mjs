@@ -85,6 +85,13 @@ function checkScripts(command, cwd) {
   const leaf = String(deep.lastIndexOf('x') + 1)
   assert.match(invoke('definition', ['deep.dx', '1', leaf], 0).stdout, /deep\.dx:1:12\n$/)
   assert.equal(invoke('type', ['deep.dx', '1', leaf], 0).stdout, 'i32/T\n')
+  const writes = '(fn writes [(cell Cell)] unit/T ' + '(set cell value '.repeat(4000) + '()' + ')'.repeat(4000) + ')'
+  const generic = '(fn wrap [(n i32/T)] i32/T ' + '(keep '.repeat(4000) + 'n' + ')'.repeat(4000) + ')'
+  const exit = generic.replace('wrap', 'stop').replace('n)', '(as i32/T (return n)))')
+  write('nested.dx', ['(struct Cell [(mut value unit/T)])', '(fn (keep A) [(x A)] A x)', writes, generic, exit].join('\n'))
+  assert.equal(invoke('type', ['nested.dx', '3', String(writes.lastIndexOf('value') + 1)], 0).stdout, 'unit/T\n')
+  assert.equal(invoke('type', ['nested.dx', '4', String(generic.lastIndexOf('n') + 1)], 0).stdout, 'i32/T\n')
+  assert.match(invoke('definition', ['nested.dx', '5', String(exit.lastIndexOf('keep') + 1)], 0).stdout, /nested\.dx:2:6\n$/)
   write('expression.dx', '(import local) (+ (local/code) 25)')
   invoke('check', ['expression.dx'], 0)
   write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')

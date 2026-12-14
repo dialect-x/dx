@@ -420,25 +420,37 @@
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
     value))
 
-(fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (label text/T)]
-  (result/T Expr signature/Error)
+(struct/private Annotation [(plan signature/Constructor) (label text/T)])
+
+; Only the innermost ascription supplies a hint to the initializer.
+(fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (label text/T)
+  (stack (list/T Annotation))] (result/T Expr signature/Error)
   (let/* [
     (plan (try/result (signature/open-type (get scope context) annotation)))
     (pattern (get plan type))
-    (slots (get plan variables))]
-    (if (= (array/length slots) 0)
-      (let value (try/result (infer scope init (variant _ Some pattern)))
-        (do (try/result (require-type scope pattern value label))
-          (variant _ Ok (ascribed value pattern))))
-      (let/* [
-        (_ (match (get scope caller)
-          ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}}
-            (raise (error scope (array/get slots 0) "expected a complete type in a global initializer")))
-          (_ ())))
-        (state (inference/of-binders slots))
-        (value (try/result (generic-argument scope init state pattern)))
-        (_ (try/result (lambda-type/resolve (get scope context) plan (get value type) label)))]
-        (variant _ Ok value)))))
+    (slots (get plan variables))
+    (_ (match (get scope caller)
+      ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}} :when (> (array/length slots) 0)
+        (raise (error scope (array/get slots 0) "expected a complete type in a global initializer")))
+      (_ ())))
+    (pending (list/prepend (new Annotation plan label) stack))]
+    (match (get init value)
+      ((Group 40 (:array {value (Symbol "as")} next value))
+        (annotated scope next value "ascription" pending))
+      (_ (finish-annotations scope (if (= (array/length slots) 0)
+        (try/result (infer scope init (variant _ Some pattern)))
+        (try/result (generic-argument scope init (inference/of-binders slots) pattern))) pending)))))
+
+(fn/private finish-annotations [(scope Scope) (value Expr) (stack (list/T Annotation))] (result/T Expr signature/Error)
+  (match stack
+    ((Empty) (variant _ Ok value))
+    ((Link {plan plan label label} rest)
+      (let pattern (get plan type)
+        (if (= (array/length (get plan variables)) 0)
+          (do (try/result (require-type scope pattern value label))
+            (finish-annotations scope (ascribed value pattern) rest))
+          (do (try/result (lambda-type/resolve (get scope context) plan (get value type) label))
+            (finish-annotations scope value rest)))))))
 
 (fn/private initializer [(scope Scope) (binder reader/Form) (init reader/Form)] (result/T Binding signature/Error)
   (do
@@ -450,7 +462,7 @@
           (match (get token value)
             ((Group _ _) (try/result (pattern/validate (get scope source) token)))
             (_ ()))
-          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init "binding")))))))
+          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init "binding" (list/empty))))))))
       (_ ()))
     (match (get init value)
       ((Symbol name)
@@ -3057,6 +3069,30 @@
     (variant _ Ok (strict-operation form (builtin scope form (get op output))
       (variant Op Simd (get op code) bytes args) args))))
 
+; A required A -> A parameter propagates the same expected type through every application.
+; Resolve the innermost call once and retain each outer call's own location.
+(fn/private repeated-generic [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (stack (list/T Application))] (result/T Expr signature/Error)
+  (match items
+    ((:array token (:as {value (Group 40 (:as (:array {value (Symbol op)} _) inner))} arg)) :when (text/= name op)
+      (do
+        ; An interrupted call loses its callee in the typed tree.
+        (match (symbol/cursor-at (get scope index) (get scope source) (array/get inner 0) true)
+          ((Some _) (do (try/result (target scope (array/get inner 0) name)) ()))
+          (_ ()))
+        (repeated-generic scope arg inner name sig expected guide (list/prepend (new Application form token name) stack))))
+    (_
+      (let value (try/result (named-call scope form items name 1 sig expected guide))
+        (match (get value op)
+          ((Call target _)
+            (variant _ Ok (list/fold stack value (lambda [previous site]
+              (invocation (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
+          ((Interrupted result _)
+            (variant _ Ok (list/fold stack value (lambda [previous site]
+              (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
+          (_ (trap)))))))
+
 (fn/private ordinary-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
@@ -3064,6 +3100,11 @@
     (match (try/result (target scope token name))
       ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
       ((Bound expr) (call scope form items name 1 expr))
+      ((Declared (:as {variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
+        result output} sig)) :when (match (signature/underlying input)
+          ({head (Variable id _)} (and (ref/same id binder) (signature/same input output)))
+          (_ false))
+        (repeated-generic scope form items name sig expected guide (list/empty)))
       ((Declared sig) (named-call scope form items name 1 sig expected guide))
       ((Missing)
         (match name
@@ -3359,20 +3400,28 @@
                   ((Some op) (simd-operation scope form items name op))
                   (_ (ordinary-call scope form items written expected guide)))))))))))
 
-(fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
-  (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)
+(struct/private WriteSite [(form reader/Form) (receiver Expr) (label reader/Form) (field record/Field)])
+
+; Check each receiver before the next one and check assigned values from the inside out.
+(fn/private assignment [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
+  (name text/T) (token reader/Form) (stack (list/T WriteSite))] (result/T Expr signature/Error)
   (let/* [
     (receiver (try/result (infer scope input)))
     (field (try/result (record/lookup (get scope context) (get scope owner) (declared-type receiver)
-      (get scope source) label name (match write ((Some _) true) (_ false)))))]
-    (match write
-      ((None) (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
-        (new Expr form (get field type) (variant Op Get receiver label field)))))
-      ((Some token)
-        (let value (try/result (infer scope token (variant _ Some (get field type))))
-          (do (try/result (require-type scope (get field type) value (text/format "field '" name "'")))
-            (variant _ Ok (strict-operation form (builtin scope form "unit/T")
-              (variant Op Set receiver label field value) (array/literal Expr receiver value)))))))))
+      (get scope source) label name true)))
+    (pending (list/prepend (new WriteSite form receiver label field) stack))]
+    (match (get token value)
+      ((Group 40 (:array {value (Symbol "set")} base (:as {value (Symbol key)} member) rhs))
+        (assignment scope token base member key rhs pending))
+      (_ (finish-writes scope (try/result (infer scope token (variant _ Some (get field type)))) pending)))))
+
+(fn/private finish-writes [(scope Scope) (value Expr) (stack (list/T WriteSite))] (result/T Expr signature/Error)
+  (match stack
+    ((Empty) (variant _ Ok value))
+    ((Link {form form receiver receiver label label field field} rest)
+      (do (try/result (require-type scope (get field type) value (text/format "field '" (get field name) "'")))
+        (finish-writes scope (strict-operation form (builtin scope form "unit/T")
+          (variant Op Set receiver label field value) (array/literal Expr receiver value)) rest)))))
 
 ; An unreachable suffix can borrow a hint for holes without constraining a reachable sibling.
 (fn/private sequence [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (i i32/T)
@@ -3414,7 +3463,7 @@
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))
-        (annotated scope (array/get items 1) (array/get items 2) "ascription")))
+        (annotated scope (array/get items 1) (array/get items 2) "ascription" (list/empty))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
       (branches scope form items expected guide))
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
@@ -3424,9 +3473,14 @@
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
       (make-variant scope form items 3 head token name (try/result (enum-constructor scope head expected guide)) expected guide))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
-      (access scope form input label name (variant _ None)))
+      (let/* [
+        (receiver (try/result (infer scope input)))
+        (field (try/result (record/lookup (get scope context) (get scope owner) (declared-type receiver)
+          (get scope source) label name false)))]
+        (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
+          (new Expr form (get field type) (variant Op Get receiver label field))))))
     ((Group 40 (:array {value (Symbol "set")} input (:as {value (Symbol name)} label) value))
-      (access scope form input label name (variant _ Some value)))
+      (assignment scope form input label name value (list/empty)))
     ((Group 40 (:array {value (Symbol "lambda")} :rest))
       (match (lambda-type/parse form)
         ((Some input)

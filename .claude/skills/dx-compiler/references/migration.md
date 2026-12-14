@@ -294,6 +294,11 @@ When removing recursive descent, test mixed operators, both nesting directions a
 A deep expression can compile and still exhaust the stack during an editor query.
 Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deepest operand.
 
+Run the `depth` group for field writes, partial annotations and generic applications.
+Test a successful chain with observable effects and a chain interrupted by a return.
+Resolve substitutions with `signature/underlying` before comparing a generic parameter with its binder.
+Check definition queries separately for interrupted calls because the typed tree can omit the callee.
+
 For exception handlers, run the `exceptions` group on both compilers.
 Keep the first handler’s payload block innermost and emit table entries in source order.
 Check both the normal branch past the handlers and a transfer from an early arm to an enclosing label.
