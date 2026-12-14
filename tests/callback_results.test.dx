@@ -983,3 +983,41 @@
     (match (select (variant Part Seed 42) (variant Part Callback (lambda [n] (> n 0))) false)
       ((Callback f) (f 1))
       (_ false))))
+
+(enum/private (ChainStep A B C D) (Start A) (First (-> A B)) (Second (-> B C)) (Third (-> C D)))
+
+(fn/private forward-chain [(n i32/T)] i32/T
+  (let step
+    (match n
+      (0 (variant ChainStep First (lambda [x] x)))
+      (1 (variant ChainStep Second (lambda [x] x)))
+      (2 (variant ChainStep Third (lambda [x] x)))
+      (_ (variant ChainStep Start 42)))
+    (match step
+      ((Start x) x)
+      ((First f) (f 1))
+      ((Second f) (f 2))
+      ((Third f) (f 3)))))
+
+(fn/private reverse-chain [(n i32/T)] i32/T
+  (let step
+    (match n
+      (0 (variant ChainStep Third (lambda [x] x)))
+      (1 (variant ChainStep Second (lambda [x] x)))
+      (2 (variant ChainStep First (lambda [x] x)))
+      (_ (variant ChainStep Start 42)))
+    (match step
+      ((Start x) x)
+      ((First f) (f 1))
+      ((Second f) (f 2))
+      ((Third f) (f 3)))))
+
+(test "sibling callbacks propagate types through a chain in either order"
+  (and (= (forward-chain 0) 1)
+    (= (forward-chain 1) 2)
+    (= (forward-chain 2) 3)
+    (= (forward-chain 3) 42)
+    (= (reverse-chain 0) 3)
+    (= (reverse-chain 1) 2)
+    (= (reverse-chain 2) 1)
+    (= (reverse-chain 3) 42)))

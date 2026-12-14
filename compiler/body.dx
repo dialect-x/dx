@@ -292,6 +292,18 @@
                 (first-evidence parts (+ i 1) inputs))))))
         (_ (first-evidence parts (+ i 1) inputs))))))
 
+; A later callback can supply the input to an earlier one.
+; Retry only while another type variable gains a value or a partial shape.
+(fn/private learn-siblings [(state inference/T) (pattern signature/Type) (parts (array/T Branch))]
+  (result/T (array/T Branch) signature/Error)
+  (let/* [
+    (bound (inference/bound-count state))
+    (guided (inference/guide-count state))
+    (updated (try/result (array/try-map parts (lambda [part] (learn-payload state pattern part)))))]
+    (if (or (> (inference/bound-count state) bound) (> (inference/guide-count state) guided))
+      (learn-siblings state pattern updated)
+      (variant _ Ok updated))))
+
 ; Combine known slots without treating an open binder from a sibling as a concrete type.
 (fn/private sibling-hint [(parts (array/T Branch)) (extra (option/T signature/Constructor) :default (variant _ None))
   (site (option/T reader/Form) :default (variant _ None))] (result/T (option/T signature/Type) signature/Error)
@@ -306,13 +318,7 @@
             (state (inference/of-binders (get ctor variables)))]
             (do (array/for-each parts (lambda [part]
               (inference/collect-result state pattern (variant _ None) (partial-result part))))
-              ; A callback can learn its input and then reveal the owner of another callback's result.
-              (let/* [
-                (before (inference/guide-count state))
-                (retry (lambda [(part Branch)] (learn-payload state pattern part)))
-                (updated (try/result (array/try-map parts retry)))
-                (latest (if (> (inference/guide-count state) before)
-                  (try/result (array/try-map updated retry)) updated))]
+              (let latest (try/result (learn-siblings state pattern parts))
                 ; Report the first remaining hole after learning from siblings.
                 (match site
                   ((Some form)

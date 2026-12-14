@@ -3974,6 +3974,10 @@ The arms must agree on one function type.
 When a callback returns `(r/T A E)`, an `Ok` in one arm can determine `A` and an `Err` in another can determine `E`.
 A sibling argument or constructor field can also supply a missing type.
 
+When match arms construct different variants of the same generic enum, a seed of type `A` can determine the input of a callback of type `(-> A B)`.
+Its result can in turn determine the input of `(-> B C)`, even when that arm comes first.
+If the callbacks depend on each other without a known input, annotate a parameter to break the cycle.
+
 An enclosing generic signature can leave some or all inputs unknown.
 In this example, `increment` determines the open input of `twice`.
 The lambda takes the same input and both choices must return that type.

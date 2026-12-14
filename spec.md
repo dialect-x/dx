@@ -1299,6 +1299,7 @@ Each result of `import/values` must independently satisfy the host interface rul
 
 Both compilers can infer a [callback payload](tests/callback_results.test.dx) from a sibling enum case even when the constructor names the enum explicitly.
 For example, a case carrying a seed of type `A` can supply the input to a callback of type `(-> A B)` in another arm.
+An inferred output can supply the next callback’s input across several match arms in either order.
 
 The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
 The MoonBit checker may need a parameter annotation here.
@@ -1330,28 +1331,22 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer callback inputs independently of the order of match arms.
-The standalone checker accepts the callback chain in declaration order and fails on the first lambda below in reverse order.
-The reference checker accepts both.
+Infer a callback input through a named generic factory when another arm supplies the input type.
+Both checkers currently require an annotation on `x` below.
+Writing `(variant Step Next (lambda [x] x))` directly already works.
 
 ```dx
-(enum (Steps A B C D) (Start A) (First (-> A B)) (Second (-> B C)) (Third (-> C D)))
-(fn answer [(n i32/T)] i32/T
-  (let step
-    (match n
-      (0 (variant Steps Third (lambda [x] x)))
-      (1 (variant Steps Second (lambda [x] x)))
-      (2 (variant Steps First (lambda [x] x)))
-      (_ (variant Steps Start 42)))
+(enum (Step A B) (Seed A) (Next (-> A B)))
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn answer [(flag bool/T)] i32/T
+  (let step (if flag (next (lambda [x] x)) (variant Step Seed 42))
     (match step
-      ((Start x) x)
-      ((First f) (f 42))
-      ((Second f) (f 42))
-      ((Third f) (f 42)))))
+      ((Seed x) x)
+      ((Next f) (f 42)))))
 ```
 
-Propagate newly discovered types across pending arms until no more variables gain information.
-Execute all branches in both orders and check the diagnostics for unresolved and conflicting inputs.
+Check both branch orders and preserve diagnostics for missing or conflicting inputs.
+Only propagate information from the factory’s declared result to its arguments.
 
 ## Design goals
 

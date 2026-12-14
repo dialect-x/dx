@@ -33,6 +33,14 @@
   (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
     "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))
 
+(test "unresolved sibling callbacks stop without inventing an input type"
+  (reports "(enum (Step A B) (Next (-> A B)) (Back (-> B A))) (fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [x] x)) (variant Step Back (lambda [x] x))) 0))"
+    "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
+
+(test "an inferred sibling input cannot replace a conflicting seed"
+  (reports "(enum (Step A B) (Next (-> A B)) (Seed A)) (fn f [(flag bool/T)] i32/T (let step (if flag (variant Step Next (lambda [(x bool/T)] x)) (variant Step Seed 42)) 0))"
+    "argument 1 of 'Seed' expects bool/T, got i32/T"))
+
 (test "partial callbacks keep the earliest known parameter type"
   (and
     (reports "(fn f [] i32/T (let make (if true (lambda [(n i32/T)] (return (array/literal _)))\r\n  (lambda [(n bool/T)] (array/literal _ n))) 0))"

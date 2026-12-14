@@ -632,7 +632,10 @@ The numeric subset includes `i64/literal` with signed decimal text, `f64/reinter
 For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body expand strings product`.
 In `expand`, the result of the outer fold guides the inner empty list.
 In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type.
-Use `body branch sibling-hint collect-arms finish-inputs` on `compiler/body.dx` to trace deferred expressions.
+Use `body branch sibling-hint learn-siblings collect-arms finish-inputs` on `compiler/body.dx` to trace deferred expressions.
+Retry pending callbacks only while a binder gains a concrete type or a partial guide.
+Test arm permutations in separate functions because a shared enclosing choice can supply evidence that masks an order dependency.
+Include a cycle with no known input to check termination.
 In `named-call`, preserve a partially inferred nominal result when specialization still needs an argument.
 Check that two factories can supply complementary slots and that a bare result variable still needs independent evidence.
 Only use a partial constructor as evidence for the expression that produced it.
