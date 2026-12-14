@@ -1563,8 +1563,13 @@
   (name text/T) (start i32/T) (token reader/Form) (pending Delayed)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
+    ; A projection returns the selected argument's type.
+    ; Check it against the surrounding expression at the call site.
+    (output (match (get pending family)
+      ((Some {shape (Projection _)}) (variant option/T None))
+      (_ expected)))
     (attempt (applied-lambda scope (get pending scope) items name start
-      (get pending input) (get pending annotation) expected guide
+      (get pending input) (get pending annotation) output guide
       (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None))) (variant _ Some token)))
     (result (try/result attempt))
     (_ (note-use pending (array/get items (- start 1))))

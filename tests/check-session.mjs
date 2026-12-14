@@ -464,6 +464,26 @@ ${declaration}
 
 async function checkBindings() {
   if (standalone) await checkShadowedInput()
+  // The argument to keep determines its result even when pick supplies an expected type.
+  for (const [left, right, mismatch] of [
+    ['(keep false)', '42', 'bool/T, got i32/T'],
+    ['(keep 41)', '42'],
+    ['41', '(apply keep false)', 'i32/T, got bool/T'],
+    ['41', '(apply keep 42)'],
+  ]) {
+    const line = `    (pick (lambda [flag] (if flag ${left} ${right})) 0)))`
+    writeFileSync(file, `(fn (pick A) [(f (-> bool/T A)) (other A)] A (f true))
+(fn answer [] i32/T
+  (let keep (lambda [x] x)
+${line}`)
+    await compare(!mismatch)
+    if (mismatch) {
+      assert.equal((await request()).diagnostic,
+        `${file}:4:${line.indexOf(right) + 1}: argument 3 of 'if' expects ${mismatch}`)
+    } else {
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> i32/T i32/T)'})
+    }
+  }
   // Resuming an annotated binding must preserve the initializer location.
   {
     const nested = '(fn answer [] i32/T\n  (let x (let (y i32/T) (let/* [(z false)] z) y) x))'
