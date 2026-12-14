@@ -1474,6 +1474,7 @@ Run `node verify/effect.mjs --mutate` to replay both kinds of unsound compiler c
 ### Typed parser combinators
 
 [Text grammars](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) preserve distinct field types through nested pairs and destructuring.
+Use `parser/and-then` to select a parser from an earlier value, `parser/natural` for bounded decimal lengths, `parser/take` for scalar counts and `parser/repeat` for item counts.
 The [tagged tree query](tools/sexp-query.dx) combines a recursive grammar with the JSON string scanner.
 Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons, failure offsets and recursion limits.
 
@@ -1485,9 +1486,8 @@ The [runner checks](tests/dx-test.mjs) replay a byte round trip that reduces to 
 
 ## Next small milestone
 
-Support text grammars where an earlier field determines what to read next.
-Exercise a typed dependent parser on length-prefixed text with Unicode scalars and explicit size bounds.
-Check failure offsets, commitment and recursive depth through the dependent step.
+Compare sorted streams without materializing them and represent sparse spans as normalized half-open ranges.
+Test duplicate keys, early termination, interval boundaries and old snapshots against independent models.
 
 ## Design goals
 
@@ -1551,6 +1551,31 @@ Avoid eager initialization that would make an unrelated feature observable.
 Before a stable release, improve an API when the new contract is clearer.
 Migrate the library, compiler, examples, tests and documentation together and remove superseded names.
 For changes that cross many projects, consider a structural rewrite with a preview and a type check.
+
+### Standard library roadmap
+
+Cover common tasks in the standard library even when a task can also be solved by composing several lower-level functions.
+Organize APIs around the data and contracts they share.
+Give each addition a runnable example, a failure or boundary test and a check that unused imports add no runtime cost.
+Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
+
+1. **Collections and text.**
+   Add sorted stream comparison, sparse range algebra, stable sorted updates and compressed prefix lookup.
+   Include composable ordering, seeded sampling and shuffling, combinations, interleaving, case conversion, indentation and Unicode edit distance.
+   Support payloads on ranges with an explicit policy for merging overlaps.
+2. **Parsing and validation.**
+   Extend grammars with source spans, labels, longest matches and bounded scans.
+   Share path-aware validation between predicates, typed results and assertions.
+   Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
+3. **Testing and tools.**
+   Reduce stateful failure traces while preserving the kind of failure.
+   Combine deterministic file traversal with typed readers and writers.
+   Keep structured logs and progress events independent of terminal rendering.
+   Use resident compiler sessions for interactive evaluation.
+4. **Concurrency and services.**
+   Model bounded channels, selection, serial work, task groups and event subscriptions with deterministic transitions.
+   Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
+   Build supervised actors, remote request handling and clock synchronization on those contracts.
 
 ### Typed effects
 

@@ -14127,6 +14127,20 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "typed parser combinators infer dependent field and item types" {
+  let source =
+    #|(import std/parser :as p)
+    #|(fn run [(s text/T)] bool/T
+    #|  (let/* [
+    #|    (size (p/left (p/natural 64) (p/literal ":")))
+    #|    (item (p/and-then size p/take))
+    #|    (batch (p/and-then size (lambda [n] (p/repeat item n))))]
+    #|    (match (p/run batch s) ((Ok (:array "x")) true) (_ false))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "typed parser combinators infer heterogeneous sequence fields" {
   let wat = @dx.compile_wat(
     @dx.read(

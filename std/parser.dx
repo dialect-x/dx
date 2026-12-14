@@ -58,7 +58,7 @@
     ((Some scalar) :when (accept scalar) (scan source (advance at scalar) accept))
     (_ at)))
 
-(fn/private take [(label text/T) (required bool/T) (accept (-> i32/T bool/T))] (T text/T)
+(fn/private take-run [(label text/T) (required bool/T) (accept (-> i32/T bool/T))] (T text/T)
   (new T (lambda [source at _]
     (let end (scan source at accept)
       (if (and required (= at end)) (raise (new Error at label false))
@@ -66,11 +66,46 @@
 
 ; Consumes the longest run of matching Unicode scalars, including an empty run.
 (fn take-while [(accept (-> i32/T bool/T))] (T text/T)
-  (take "" false accept))
+  (take-run "" false accept))
 
 ; Consumes a nonempty run of matching Unicode scalars.
 (fn take-while1 [(label text/T) (accept (-> i32/T bool/T))] (T text/T)
-  (take label true accept))
+  (take-run label true accept))
+
+(fn/private take-end [(source text/T) (at i32/T) (remaining i32/T)] (result/T i32/T Error)
+  (if (= remaining 0) (variant _ Ok at)
+    (match (text/scalar-at source at)
+      ((Some c) (take-end source (advance at c) (- remaining 1)))
+      (_ (raise (new Error at "a Unicode scalar" false))))))
+
+; Takes exactly count Unicode scalars and reports the first missing scalar.
+; A negative count is a fatal configuration error.
+(fn take [(count i32/T)] (T text/T)
+  (new T (lambda [source at _]
+    (if (< count 0) (raise (new Error at "a nonnegative scalar count" true))
+      (let end (try/result (take-end source at count))
+        (variant _ Ok (new Step (text/slice source at end) end)))))))
+
+(fn/private digits [(source text/T) (at i32/T) (value i32/T) (cutoff i32/T)
+  (last i32/T) (label text/T)] (Reply i32/T)
+  (let digit (if (< at (text/code-unit-length source)) (- (text/code-unit-at source at) 48) -1)
+    (if (or (< digit 0) (> digit 9))
+      (if (< value 0) (raise (new Error at "a decimal digit" false)) (variant _ Ok (new Step value at)))
+      (let prefix (if (< value 0) 0 value)
+        (if (or (> prefix cutoff) (and (= prefix cutoff) (> digit last)))
+          (raise (new Error at label false))
+          (digits source (+ at 1) (+ (* prefix 10) digit) cutoff last label))))))
+
+; Reads one or more ASCII decimal digits with an inclusive upper bound.
+; Accepts leading zeros and fails on the first digit that would exceed the bound.
+(fn natural [(limit i32/T :default 2147483647)] (T i32/T)
+  (let/* [
+    (cutoff (i32/div-unsigned limit 10))
+    (last (i32/rem-unsigned limit 10))
+    (label (text/format "an integer from 0 through " limit))]
+    (new T (lambda [source at _]
+      (if (< limit 0) (raise (new Error at "a nonnegative upper bound" true))
+        (digits source at -1 cutoff last label))))))
 
 ; Transforms a successful value without changing the consumed input.
 (fn (map A B) [(p (T A)) (transform (-> A B))] (T B)
@@ -138,41 +173,60 @@
 (fn/private (finish A) [(out (vector/T A)) (at i32/T)] (Reply (array/T A))
   (variant _ Ok (new Step (array/of-vector out) at)))
 
-(fn/private (repeat A B) [(p (T A)) (separator (option/T (T B))) (source text/T)
+(fn/private (collect A B) [(p (T A)) (count i32/T) (separator (option/T (T B))) (source text/T)
   (at i32/T) (depth i32/T) (out (vector/T A))] (Reply (array/T A))
-  (let start (match separator
-    ((Some sep) :when (> (vector/length out) 0)
-      (match (read sep source at depth)
-        ((Ok step) (if (= (get step next) at) (raise (new Error at "a consuming separator" true)) (get step next)))
-        ((Err e) (if (get e fatal) (raise e) (return (finish out at))))))
-    (_ at))
-    (match (read p source start depth)
-      ((Err e) (if (or (get e fatal) (!= start at)) (raise e) (finish out at)))
-      ((Ok step)
-        (if (= (get step next) start) (raise (new Error start "a consuming item" true))
-          (do
-            (vector/push out (get step value))
-            (repeat p separator source (get step next) depth out)))))))
+  (if (= count (vector/length out)) (finish out at)
+    (let start (match separator
+      ((Some sep) :when (> (vector/length out) 0)
+        (match (read sep source at depth)
+          ((Ok step) (if (= (get step next) at) (raise (new Error at "a consuming separator" true)) (get step next)))
+          ((Err e) (if (get e fatal) (raise e) (return (finish out at))))))
+      (_ at))
+      (match (read p source start depth)
+        ((Err e) (if (or (>= count 0) (get e fatal) (!= start at)) (raise e) (finish out at)))
+        ((Ok step)
+          (if (= (get step next) start) (raise (new Error start "a consuming item" true))
+            (do
+              (vector/push out (get step value))
+              (collect p count separator source (get step next) depth out))))))))
+
+; Parses exactly count consuming items and leaves subsequent input untouched.
+; A negative count is a fatal configuration error.
+(fn (repeat A) [(p (T A)) (count i32/T)] (T (array/T A))
+  (new T (lambda [source at depth]
+    (if (< count 0) (raise (new Error at "a nonnegative item count" true))
+      (collect p count (variant (option/T (T unit/T)) None) source at depth (vector/create))))))
 
 ; Collects consecutive matches until ordinary failure and rejects empty matches.
 (fn (many A) [(p (T A))] (T (array/T A))
   (new T (lambda [source at depth]
-    (repeat p (variant (option/T (T unit/T)) None) source at depth (vector/create)))))
+    (collect p -1 (variant (option/T (T unit/T)) None) source at depth (vector/create)))))
 
 ; Parses zero or more items separated by a required delimiter between adjacent items.
 ; Rejects a trailing separator and requires both parsers to advance on success.
 (fn (separated A B) [(p (T A)) (separator (T B))] (T (array/T A))
   (new T (lambda [source at depth]
-    (repeat p (variant option/T Some separator) source at depth (vector/create)))))
+    (collect p -1 (variant option/T Some separator) source at depth (vector/create)))))
 
-(fn/private (descend A) [(p (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+(fn/private enter [(at i32/T) (depth i32/T)] (result/T i32/T Error)
   (if (>= depth 128) (raise (new Error at "at most 128 nested parser calls" true))
-    (read p source at (+ depth 1))))
+    (variant _ Ok (+ depth 1))))
+
+; Chooses the next parser from a successful value and continues at its end offset.
+; The selected parser shares the recursion budget and normal backtracking rules.
+(fn (and-then A B) [(p (T A)) (next (-> A (T B)))] (T B)
+  (new T (lambda [source at depth]
+    (let/* [
+      (step (try/result (read p source at depth)))
+      (start (get step next))
+      (level (try/result (enter start depth)))]
+      (read (next (get step value)) source start level)))))
 
 ; Delays parser construction until input is read and limits nested deferred calls to 128.
 (fn (defer A) [(make (-> (T A)))] (T A)
   (new T (lambda [source at depth]
-    (descend (make) source at depth))))
+    (let level (try/result (enter at depth))
+      (read (make) source at level)))))
 
 (struct/private (Link A) [(mut target (option/T (T A)))])
 
@@ -183,7 +237,7 @@
     (self (new (T A) (lambda [source at depth]
       (match (get link target)
         ((None) (raise (new Error at "a completed recursive grammar" true)))
-        ((Some p) (descend p source at depth))))))
+        ((Some p) (read p source at (try/result (enter at depth))))))))
     (root (build self))]
     (do (set link target (variant _ Some root)) root)))
 

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/ascii)
+(import std/gen)
 (import std/json)
 (import std/pair)
 (import std/parser :as p)
@@ -184,3 +185,91 @@
         (_ false))
       (fails-at object "{\"a\":01}" 6)
       (fails-at object "{\"a\":0,}" 7))))
+
+(fn/private frame [(limit i32/T)] (p/T text/T)
+  (p/and-then (p/left (p/natural limit) (p/literal ":"))
+    (lambda [size] (p/commit (p/take size)))))
+
+(test "dependent lengths count scalars and leave the next prefix untouched"
+  (let frames (p/many (frame 4))
+    (and
+      (match (p/run frames "2:🍋a0:03:x:y") ((Ok (:array "🍋a" "" "x:y")) true) (_ false))
+      (match (p/run frames "1:🍋2:x") ((Err {offset 7 fatal true}) true) (_ false))
+      (match (p/run (frame 0) "0:") ((Ok "") true) (_ false))
+      (fails-at (frame 4) "1:🍋a" 4)
+      (fatal (p/many (p/take 0)) "")
+      (fatal (p/take -1) ""))))
+
+(test "natural checks bounds before arithmetic and only consumes ASCII digits"
+  (let n (p/natural)
+    (and
+      (match (p/run n "2147483647") ((Ok 2147483647) true) (_ false))
+      (fails-at n "2147483648" 9)
+      (fails-at n "999999999999999999999" 9)
+      (fails-at n "-1" 0)
+      (fails-at n "３" 0)
+      (fails-at n "" 0)
+      (fails-at (frame 12) "013:ignored" 2)
+      (fails-at (frame 0) "1:" 0)
+      (fails-at (p/take 2147483647) "🍋" 2)
+      (fatal (p/natural -1) "0"))))
+
+(test "ordinary dependent failures backtrack and commitment starts after the prefix"
+  (let/* [
+    (prefix (p/left (p/natural 8) (p/literal ":")))
+    (fallback (p/literal "2:x"))
+    (retry (p/or-else (p/and-then prefix p/take) fallback))
+    (strict (p/or-else (frame 8) fallback))
+    (skip (p/and-then prefix (lambda [_] (p/take -1))))]
+    (and
+      (match (p/run retry "2:x") ((Ok "2:x") true) (_ false))
+      (match (p/run strict "2:x") ((Err {offset 3 fatal true}) true) (_ false))
+      (match (p/run skip "2?") ((Err {offset 1 fatal false}) true) (_ false))
+      (match (p/run skip "2:") ((Err {offset 2 fatal true}) true) (_ false)))))
+
+(fn/private dynamic [] (p/T text/T)
+  (p/or-else (p/literal "x")
+    (p/and-then (p/literal "(") (lambda [_] (p/left (dynamic) (p/literal ")"))))))
+
+(test "dependent recursion stops at the shared limit before calling another builder"
+  (let grammar (dynamic)
+    (and
+      (match (p/run grammar (nest 128)) ((Ok "x") true) (_ false))
+      (match (p/run grammar (nest 129)) ((Err {offset 129 fatal true}) true) (_ false))
+      (fatal (p/defer dynamic) (nest 128))
+      (match (p/run grammar (nest 1)) ((Ok "x") true) (_ false))
+      (match (p/run (p/many (frame 1)) (text/join (array/repeat "1:x" 512) ""))
+        ((Ok items) (= (array/length items) 512))
+        (_ false)))))
+
+(test "generated scalar frames replay delimiters and supplementary characters" [seed]
+  (let/* [
+    (alphabet (array/literal _ "a" "🍋" ":" "9" " " "中" "𝄞"))
+    (chars (gen/map (gen/below (array/length alphabet)) (lambda [i] (array/get alphabet i))))
+    (payload (gen/sample (gen/array chars 65) seed))
+    (value (text/join payload ""))
+    (encoded (text/format (array/length payload) ":" value))]
+    (match (p/run (frame 64) encoded)
+      ((Ok s) (text/= s value))
+      (_ false))))
+
+(test "dependent item counts preserve the following delimiter and reject incomplete batches"
+  (let/* [
+    (count (p/left (p/natural 3) (p/literal ";")))
+    (items (p/and-then count (lambda [n] (p/repeat (frame 4) n))))
+    (batch (p/left items (p/literal "!")))]
+    (and
+      (match (p/run batch "2;1:🍋2::!!") ((Ok (:array "🍋" ":!")) true) (_ false))
+      (match (p/run batch "0;!") ((Ok (:array)) true) (_ false))
+      (fails-at batch "2;1:x!" 5)
+      (fails-at batch "1;1:x1:y!" 5)
+      (fails-at (p/repeat (p/literal "x") 2147483647) "x" 1)
+      (fatal (p/repeat (p/literal "") 1) "")
+      (fatal (p/repeat (p/literal "x") -1) ""))))
+
+(fn/private guarded [(n i32/T)] (p/T text/T)
+  (if (> n 128) (trap)
+    (p/and-then (p/literal "") (lambda [_] (guarded (+ n 1))))))
+
+(test "the depth guard runs before the dependent builder"
+  (fatal (guarded 0) ""))

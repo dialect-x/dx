@@ -3054,7 +3054,33 @@ Here the key is text, the digit is a Unicode scalar and the marker is optional t
 Use `p/combine` to pass two results straight to a constructor without building an intermediate pair.
 For example, [the tagged tree reader](../../../../std/sexp.dx) joins a tag and an array of children with `(p/combine (p/right ws tag) (p/many child) (variant/fn T Node))`.
 Use `p/recursive` to build a grammar once with a reference to itself or `p/defer` for delayed construction on each visit.
-Both share a limit of 128 nested calls.
+Each use of a recursive reference, deferred parser or dynamically selected parser shares a limit of 128 nested calls.
+The guard runs before the next dynamic builder and sequential items reuse the same budget.
+
+Use `p/and-then` when the next parser depends on a value just read.
+The callback runs only after success and the selected parser starts at the next unread scalar.
+An ordinary failure still allows backtracking to the start of the whole sequence.
+Here a colon commits to a payload of the declared length.
+
+```dx
+(import std/parser :as p)
+
+(test "two length-prefixed fields"
+  (let/* [
+    (length (p/left (p/natural 64) (p/literal ":")))
+    (field (p/and-then length (lambda [n] (p/commit (p/take n)))))
+    (count (p/left (p/natural 8) (p/literal ";")))
+    (batch (p/and-then count (lambda [n] (p/repeat field n))))]
+    (match (p/run batch "2;1:🍋3:a:b")
+      ((Ok (:array "🍋" "a:b")) true)
+      (_ false))))
+```
+
+`p/natural` reads ASCII decimal digits including leading zeros and fails at the first digit above the inclusive limit, which defaults to 2147483647.
+`p/take` counts Unicode scalars, so a supplementary character counts as one even though it advances the UTF-16 offset by two.
+`p/repeat` takes an item parser and an exact count and requires each item to consume input.
+Both accept zero and avoid preallocating from an untrusted count.
+Negative limits and counts are fatal configuration errors.
 
 `p/or-else` retries at the original offset and reports the farther failure, favoring the first on ties.
 Use `p/commit` around the rest of a production once its opening token has matched.
