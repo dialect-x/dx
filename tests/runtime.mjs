@@ -76,9 +76,11 @@ for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(se
 
 {
   const depth = 512
+  const left = '(if flag '.repeat(depth) + '42' + ' 0)'.repeat(depth)
   const nested = '(if flag (variant o/T None) '.repeat(depth) + '(variant o/T Some 42)' + ')'.repeat(depth)
   const source = `(import std/result :as r)
 (import std/option :as o)
+(fn left [(flag bool/T)] i32/T ${left})
 (fn deep [(flag bool/T)] i32/T
   (match ${nested} ((None) 0) ((Some n) n)))
 (import/fn visit "m" "visit" [i32/T] i32/T)
@@ -144,7 +146,7 @@ for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(se
     ((Ok n) n)
     ((Err e) e)))`
   const visits = []
-  const {pick, branch, deep, guarded, factory, record, operands, stopped, history, "stop-history": stopHistory, closure, composed, "captured-arm": capturedArm} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
+  const {pick, branch, left: leftArm, deep, guarded, factory, record, operands, stopped, history, "stop-history": stopHistory, closure, composed, "captured-arm": capturedArm} = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     m: {visit(n) { visits.push(n); return n }},
   }).exports
   for (const [input, result] of [[3, 13], [-2, -12]]) {
@@ -172,6 +174,8 @@ for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(se
   assert.deepEqual(visits.splice(0), [1, 2, 3, 4])
   assert.throws(stopped, WebAssembly.RuntimeError)
   assert.deepEqual(visits.splice(0), [1, 2, 3])
+  assert.equal(leftArm(0), 0)
+  assert.equal(leftArm(1), 42)
   assert.equal(deep(0), 42)
   assert.equal(deep(1), 0)
   for (const flag of [0, -1, 1]) {

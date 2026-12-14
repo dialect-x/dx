@@ -299,6 +299,10 @@ When removing recursive descent, test mixed operators, both nesting directions a
 A deep expression can compile and still exhaust the stack during an editor query.
 Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deepest operand.
 
+For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.
+Small changes to the emitter can grow its own Wasm stack frames even for unrelated input.
+Check both arms through `branch-steps` and follow the cursor through `visit` in `compiler/position.dx`.
+
 Run the `depth` group for nested bindings, field writes, partial annotations and generic applications.
 For nested bindings, vary the position in `let/*` and test both the initializer and the body.
 Check the innermost local with `type` and `definition` even after the program runs successfully.

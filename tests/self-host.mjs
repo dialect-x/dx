@@ -85,6 +85,19 @@ function checkScripts(command, cwd) {
   const leaf = String(deep.lastIndexOf('x') + 1)
   assert.match(invoke('definition', ['deep.dx', '1', leaf], 0).stdout, /deep\.dx:1:12\n$/)
   assert.equal(invoke('type', ['deep.dx', '1', leaf], 0).stdout, 'i32/T\n')
+  for (const [name, open, close, flag] of [
+    ['left.dx', '(if flag ', ' 0)', 'true'],
+    ['right.dx', '(if flag 0 ', ')', 'false'],
+  ]) {
+    const head = '(fn deep [(flag bool/T) (leaf i32/T)] i32/T '
+    const start = head + open.repeat(1024)
+    write(name, start + 'leaf' + close.repeat(1024) + ')\n' +
+      `(fn main [] unit/T (if (= (deep ${flag} 42) 42) () (trap)))`)
+    invoke('run', [name], 0)
+    const position = [name, '1', String(start.length + 1)]
+    assert.equal(invoke('type', position, 0).stdout, 'i32/T\n')
+    assert.equal(invoke('definition', position, 0).stdout, join(script, name) + ':1:' + (head.indexOf('leaf') + 1) + '\n')
+  }
   const prefix = '(fn shadow [(x bool/T)] i32/T ' + '(let/* [(y x) ((x _) (do () () '.repeat(1024)
   const local = '(let x 42 x)'
   const body = prefix + local + '))] (let z x z))'.repeat(1024) + ')'

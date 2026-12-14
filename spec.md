@@ -437,9 +437,11 @@ Use `option/or-else` to try another optional lookup.
 It preserves a present option by identity and invokes the fallback once on absence.
 Use `result/or-else` for fallible recovery, including a change of error type.
 Success wraps the original payload in a fresh `Ok` of the output type.
-The bootstrap discards the callback body for a fresh success in command builds.
-For a runtime input they test the tag once and can call a literal lambda directly on failure, passing its captures without a closure allocation.
+Both compilers omit an unused callback literal for a fresh `Some` or `Ok` in command builds.
 Both argument expressions still run in order.
+For example, in `(option/value-or-else (variant option/T Some (read)) (do (log) (lambda [] (retry))))`, the command calls `read` and then `log`.
+It can omit the import for `retry`.
+For a runtime input the bootstrap can call a literal lambda directly on failure, passing its captures without a closure allocation.
 
 Both compilers eliminate the failure branch of [immediate successful propagation](tests/known-branch.mjs) through `try/option` and `try/result`.
 The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
@@ -1002,6 +1004,10 @@ The standalone compiler checks each annotation from the outside in and resolves 
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
 
+Both compilers run [512 nested conditionals](tests/runtime.mjs) with the deep expression in either arm.
+The standalone emitter uses an explicit work list for the two arms and the end of each block.
+The [standalone command](tests/self-host.mjs) also executes 1,024 nested conditionals and resolves the innermost local by type and definition.
+
 Both compilers handle [1,024 nested initializers](tests/depth.mjs) with `let`, `let/*` and `do` on the default Wasm stack.
 The initializer sees the surrounding bindings and a new local becomes visible only after its value is computed.
 The standalone compiler also handles deeply nested binding bodies and later initializers in a binding list.
@@ -1014,10 +1020,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Omit unused recovery callbacks for fresh successes in standalone commands.
-Start with `value-or-else` and `or-else` in [command reachability](tests/command-reachability.mjs).
-Keep callback construction effects and traps in order after the input payload.
-Verify that changing the error type of a successful result builds the expected output variant.
+Discard unused values in standalone commands when their evaluation is free of effects and traps.
+Start with unused function references, callback literals and arrays of callbacks from [command reachability](tests/command-reachability.mjs).
+Follow aliases by declaration identity and check shadowing and closure captures.
+Compare the emitted bytes with an empty command and verify the event order when an initializer calls the host or traps.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

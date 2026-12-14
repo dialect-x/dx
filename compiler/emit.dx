@@ -417,6 +417,9 @@
 (fn/private local-steps [(state State) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
   (match pending
     ((Empty) (variant _ Ok false))
+    ; Dropping a callback can omit its body after evaluating its construction effects.
+    ((Link (Evaluate {op (:or (Lambda _ _) (Function _ _))} _) (Link (Drop) rest))
+      (local-steps state rest))
     ((Link (Evaluate expr tail) rest)
       (match (get expr op)
         ((Let bindings body)
@@ -1544,6 +1547,61 @@
           (_ (vector/push (get state out) 0))) ())
       (variant _ Ok stopped))))
 
+(enum/private BranchStep
+  (Arm State body/Expr)
+  (Else State body/Expr)
+  (End bool/T))
+
+; Keep both arms on the work list so either side can contain a deep conditional.
+; A local exit skips the rest of its arm while the other arm still needs code.
+(fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (steps (list/T BranchStep))]
+  (result/T bool/T signature/Error)
+  (match steps
+    ((Empty) (variant _ Ok false))
+    ((Link (Else state expr) rest)
+      (do (vector/push out 5)
+        (branch-steps out tail (list/prepend (variant _ Arm state expr) rest))))
+    ((Link (End exits) rest)
+      (do (vector/push out 11)
+        (match rest ((Empty) ()) (_ (if exits (vector/push out 0) ())))
+        (branch-steps out tail rest)))
+    ((Link (Arm state expr) rest)
+      (match (get expr op)
+        ((If {op (Bool flag)} yes no)
+          (branch-steps out tail (list/prepend (variant _ Arm state (if flag yes no)) rest)))
+        ((If test yes no)
+          (if (try/result (strict state test false))
+            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail rest)))
+            (let inner (nested state)
+              (do (match (get (get expr form) value)
+                ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
+                ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
+                (_ ()))
+                (vector/push out 4)
+                (binary/value out (try/result (layout state (get expr type))))
+                (branch-steps out tail (list/prepend (variant _ Arm inner yes)
+                  (list/prepend (variant _ Else inner no)
+                    (list/prepend (variant _ End (signature/exits (get expr type))) rest))))))))
+        (_ (match rest
+          ((Empty) (strict state expr tail))
+          (_ (do (try/result (expression state expr tail)) (branch-steps out tail rest)))))))))
+
+; A fresh success cannot invoke the fallback.
+; The input runs first and its payload stays on the stack through callback construction.
+(fn/private recovered [(state State) (target signature/Type) (wrap bool/T) (tag i32/T)
+  (payload body/Expr) (fallback body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+  (let out (get state out)
+    (do
+      (match (get fallback op)
+        ((:or (Lambda _ _) (Function _ _)) :when (! wrap) (return (strict state payload tail)))
+        (_ ()))
+      (if wrap (constant out tag) ())
+      (if (try/result (strict state payload false)) (return (variant _ Ok true)) ())
+      (if (try/result (local-steps state (list/prepend (variant _ Evaluate fallback false)
+        (list/prepend (variant _ Drop) (list/empty))))) (return (variant _ Ok true)) ())
+      (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
+      (variant _ Ok false))))
+
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let out (get state out)
     (let (emitted (result/T unit/T signature/Error)) (match (get expr op)
@@ -1796,6 +1854,11 @@
             (variant _ Ok (restore state)))))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (Function _ _)} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
+      ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
+        token {value (Symbol (:as (:or "value-or-else" "or-else") name))}} _)}
+        (:array {slot 0 value {op (Variant _ item (:array payload))}} {slot 1 value fallback}))
+        :when (= (get item index) (if (text/= owner "std/option") 1 0))
+        (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
       ((Call {op (Function target types) type signature} args)
         (let work (try/result (instance state (get expr form) target types))
           (do (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
@@ -1846,20 +1909,7 @@
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
-      ; Both arms have been checked but only the selected arm can require host imports.
-      ((If {op (Bool flag)} yes no) (return (strict state (if flag yes no) tail)))
-      ((If test yes no)
-        (do (if (try/result (strict state test false)) (return (variant _ Ok true)) ())
-          (match (get (get expr form) value)
-            ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
-            ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
-            (_ ()))
-          (vector/push out 4)
-          (binary/value out (try/result (layout state (get expr type))))
-          (try/result (expression (nested state) yes tail))
-          (vector/push out 5)
-          (try/result (expression (nested state) no tail))
-          (variant _ Ok (vector/push out 11))))
+      ((If _ _ _) (return (branch-steps out tail (list/prepend (variant _ Arm state expr) (list/empty)))))
       ((Trap) (variant _ Ok ())))
       (do (try/result emitted) (variant _ Ok false)))))
 
