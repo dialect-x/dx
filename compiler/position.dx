@@ -204,6 +204,9 @@
       ((Resume value arms) (do (visit q value) (array/for-each arms (lambda [clause]
         (match clause ((Handle arm) (visit q (get arm body))) ((Switch _) ()))))))
       ((Indirect _ _ args) (array/for-each args child))
+      ; Follow the operand under the cursor in tail position, including interrupted arithmetic.
+      ((:or (Do (:array left right)) (Primitive _ (:array left right)))
+        (if (contains q (get left form)) (visit q left) (visit q right)))
       ((:or (Do args) (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
         (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args))
         (array/for-each args child))

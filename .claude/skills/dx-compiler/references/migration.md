@@ -290,6 +290,10 @@ Use `binary/unsigned` for a raw import index.
 Check direct calls, tail calls, callback references, the start function and a shift across index 127.
 For memory instructions, check a nonzero memory index, bounds and the host export separately.
 
+When removing recursive descent, test mixed operators, both nesting directions and early exits with the default stack limit.
+A deep expression can compile and still exhaust the stack during an editor query.
+Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deepest operand.
+
 For exception handlers, run the `exceptions` group on both compilers.
 Keep the first handler’s payload block innermost and emit table entries in source order.
 Check both the normal branch past the handlers and a transfer from an early arm to an enclosing label.

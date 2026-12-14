@@ -405,7 +405,10 @@
     (if (= i (array/length steps))
       (do (vector/push out 65) (variant _ Ok (vector/push out 0)))
       (if (or (= (+ i 1) (array/length steps)) (signature/exits (get (array/get steps i) type)))
-        (expression state (array/get steps i) tail)
+        (let step (array/get steps i)
+          (match (get step op)
+            ((Do inner) :when (signature/exits (get step type)) (sequence state inner 0 tail))
+            (_ (expression state step tail))))
         (do (try/result (expression state (array/get steps i) false))
           (vector/push out 26)
           (sequence state steps (+ i 1) tail))))))
@@ -1354,6 +1357,34 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
+; Integer division, remainder and non-saturating float truncations can trap.
+(fn/private scalar-code [(state State) (form reader/Form) (code i32/T)] unit/T
+  (let out (get state out)
+    (match code
+      ((:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177))
+        (do (mark state out form) (vector/push out code) (restore state)))
+      (_ (vector/push out code)))))
+
+(enum/private ScalarStep (Read body/Expr) (Write reader/Form i32/T))
+
+; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
+(fn/private scalar-steps [(state State) (steps (list/T ScalarStep))] (result/T unit/T signature/Error)
+  (match steps
+    ((Empty) (variant _ Ok ()))
+    ((Link (Write form code) rest)
+      (do (scalar-code state form code) (scalar-steps state rest)))
+    ((Link (Read expr) rest)
+      (do (match (get expr op)
+        ((Primitive name (:array left right))
+          (match (opcode name)
+            ((Some code)
+              (return (scalar-steps state (list/prepend (variant _ Read left)
+                (list/prepend (variant _ Read right) (list/prepend (variant _ Write (get expr form) code) rest))))))
+            (_ ())))
+        (_ ()))
+        (try/result (expression state expr false))
+        (scalar-steps state rest)))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -1594,21 +1625,23 @@
         (do (try/result (expression state arg false))
           (variant _ Ok (cast out test-only (try/result (layout state target))))))
       ((Primitive name args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (match (opcode name)
-            ; Integer division, remainder and non-saturating float truncations can trap.
-            ((Some (:as (:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177)) code))
-              (do (mark state out (get expr form))
-                (vector/push out code)
-                (variant _ Ok (restore state))))
-            ((Some code) (variant _ Ok (vector/push out code)))
-            ((None)
-              (match (saturating name)
-                ((Some code)
-                  (do (vector/push out 252)
-                    (variant _ Ok (vector/push out code))))
-                ((None) (raise (signature/problem (get state source) (get expr form)
-                  (text/format "unsupported primitive " name)))))))))
+        (let op (opcode name)
+          (do (match op
+            ((Some code) :when (= (array/length args) 2)
+              (return (scalar-steps state (list/prepend (variant _ Read (array/get args 0))
+                (list/prepend (variant _ Read (array/get args 1))
+                  (list/prepend (variant _ Write (get expr form) code) (list/empty)))))))
+            (_ ()))
+            (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (match op
+              ((Some code) (variant _ Ok (scalar-code state (get expr form) code)))
+              ((None)
+                (match (saturating name)
+                  ((Some code)
+                    (do (vector/push out 252)
+                      (variant _ Ok (vector/push out code))))
+                  ((None) (raise (signature/problem (get state source) (get expr form)
+                    (text/format "unsupported primitive " name))))))))))
       ((Method decl name receiver instances inputs args)
         (let work (try/result (method-work (get state plan) (get state origin) decl name
           (concrete state receiver) (array/map inputs (lambda [type] (concrete state type)))

@@ -1,4 +1,5 @@
 import {checkBranchHints} from './branch-hint.mjs'
+import {checkArithmetic} from './arithmetic.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
 import {checkBooleans} from './boolean.mjs'
@@ -3158,6 +3159,7 @@ assert.equal(handlers.early(1), 41n)
 assert.equal(handlers.nested(), 4n)
 assert.equal(handlers.capture(), 23)
 
+checkArithmetic(compile)
 checkExceptions(compile)
 
 const laneCases = [0, 1, 2, 3]

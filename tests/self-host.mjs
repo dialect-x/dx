@@ -80,6 +80,11 @@ function checkScripts(command, cwd) {
   }
   assert.match(invoke('definition', ['query.dx', '3', '1'], 1).stderr, /no definition at this position/)
   invoke('type', ['query.dx', '0', '1'], 2)
+  const deep = '(fn deep [(x i32/T)] i32/T ' + '(i32/+ '.repeat(12_000) + 'x' + ' 1)'.repeat(12_000) + ')'
+  write('deep.dx', deep)
+  const leaf = String(deep.lastIndexOf('x') + 1)
+  assert.match(invoke('definition', ['deep.dx', '1', leaf], 0).stdout, /deep\.dx:1:12\n$/)
+  assert.equal(invoke('type', ['deep.dx', '1', leaf], 0).stdout, 'i32/T\n')
   write('expression.dx', '(import local) (+ (local/code) 25)')
   invoke('check', ['expression.dx'], 0)
   write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')

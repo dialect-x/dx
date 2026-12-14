@@ -961,12 +961,15 @@ The standalone compiler supports [ordered exception handlers](tests/exception.mj
 The first matching tag wins even when two imports share a tag instance.
 Exceptions raised by a handler propagate to the enclosing `try`.
 
+Both compilers handle [12,000 nested binary arithmetic operations](tests/arithmetic.mjs) on the default stack.
+The standalone checker tracks pending operands explicitly and the emitter evaluates each left operand before its right sibling.
+An early exit skips the remaining runtime work while the checker still validates both operands.
+
 ## Next small milestone
 
-Reduce compiler stack usage on deeply nested expressions.
-Start with the 12,000-operation scalar expression in the binary emission tests.
-Verify evaluation order and error locations without increasing the Wasm stack limit.
-Then check nested calls, bindings and type aliases.
+Handle deeply nested calls through local closures and native function references.
+Exercise 4,000 applications, callee selection before argument evaluation and early exits in both positions.
+Then check nested bindings, projections and type aliases.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

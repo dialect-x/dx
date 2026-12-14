@@ -1608,6 +1608,63 @@
     (pair (try/result (signature/packed (get scope index) slots)))]
     (variant _ Ok (strict-operation form pair (variant Op WideArithmetic code args) args))))
 
+; All inputs and the result of these binary operations share one scalar type.
+(fn/private maybe-binary-type [(name text/T)] (option/T text/T)
+  (match name
+    ((:or "i32/+" "i32/-" "i32/*" "i32//" "i32/%" "i32/&" "i32/|" "i32/^"
+      "i32/<<" "i32/>>" "i32/>>>" "i32/rotate-left" "i32/rotate-right" "i32/div-unsigned" "i32/rem-unsigned") (variant _ Some "i32/T"))
+    ((:or "i64/+" "i64/-" "i64/*" "i64//" "i64/%" "i64/&" "i64/|" "i64/^"
+      "i64/<<" "i64/>>" "i64/>>>" "i64/rotate-left" "i64/rotate-right" "i64/div-unsigned" "i64/rem-unsigned") (variant _ Some "i64/T"))
+    ((:or "f32/+" "f32/-" "f32/*" "f32//" "f32/min" "f32/max" "f32/copy-sign") (variant _ Some "f32/T"))
+    ((:or "f64/+" "f64/-" "f64/*" "f64//" "f64/min" "f64/max" "f64/copy-sign") (variant _ Some "f64/T"))
+    (_ (variant _ None))))
+
+; The expected type and scope stay fixed while checking a tree of arithmetic operations.
+(struct/private BinarySite [(form reader/Form) (name text/T) (written text/T)])
+(enum/private BinaryFrame (Left BinarySite reader/Form) (Right BinarySite Expr))
+
+(fn/private binary-input [(scope Scope) (type signature/Type) (token reader/Form)
+  (stack (list/T BinaryFrame))] (result/T Expr signature/Error)
+  (do
+    (match (get token value)
+      ((Group 40 (:array (:as {value (Symbol written)} head) left right))
+        (let name (match written
+          ((:or "+" "-" "*") :when (text/= (get type name) "i32/T")
+            (match (try/result (target scope head written))
+              ((Missing) (variant (option/T text/T) Some written))
+              (_ (variant _ None))))
+          (_ (match (symbol/scalar (get scope index) (get scope owner) written)
+            ((Some resolved)
+              (let op (scalar-name resolved)
+                (match (maybe-binary-type op)
+                  ((Some family) :when (text/= family (get type name)) (variant _ Some op))
+                  (_ (variant _ None)))))
+            (_ (variant _ None)))))
+          (match name
+            ((Some op) (return (binary-input scope type left
+              (list/prepend (variant _ Left (new BinarySite token op written) right) stack))))
+            (_ ()))))
+      (_ ()))
+    (binary-result scope type (try/result (infer scope token (variant _ Some type))) stack)))
+
+(fn/private binary-result [(scope Scope) (type signature/Type)
+  (value Expr) (stack (list/T BinaryFrame))] (result/T Expr signature/Error)
+  (match stack
+    ((Empty) (variant _ Ok value))
+    ((Link (Left site right) rest)
+      (do (try/result (check-argument scope (get site written) 0 type value))
+        (binary-input scope type right (list/prepend (variant _ Right site value) rest))))
+    ((Link (Right site left) rest)
+      (do (try/result (check-argument scope (get site written) 1 type value))
+        (binary-result scope type
+          (strict (get site form) (with type {token (get site form)}) (get site name) (array/literal Expr left value)) rest)))))
+
+(fn/private binary-expression [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (name text/T) (written text/T) (family text/T)] (result/T Expr signature/Error)
+  (do (try/result (check-count scope items 1 written 2))
+    (binary-input scope (builtin scope form family) (array/get items 1)
+      (list/prepend (variant _ Left (new BinarySite form name written) (array/get items 2)) (list/empty)))))
+
 (fn/private primitive [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (arity i32/T) (input text/T) (output text/T)] (result/T Expr signature/Error)
   (let/* [
@@ -2986,7 +3043,7 @@
       ((Declared sig) (named-call scope form items name 1 sig expected guide))
       ((Missing)
         (match name
-          ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
+          ((:or "+" "-" "*") (binary-expression scope form items name name "i32/T"))
           ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
           (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
             ((Some op) (invoke scope form items op expected guide))
@@ -3018,6 +3075,12 @@
       (_ (return written))))]
     (text/format prefix "/" symbol)))
 
+(fn/private scalar-name [(resolved text/T)] text/T
+  (if (or (text/starts-with resolved "i32/") (text/starts-with resolved "i64/")
+    (text/starts-with resolved "f32/") (text/starts-with resolved "f64/"))
+    (scalar-operator (text/slice resolved 0 3) resolved)
+    resolved))
+
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
@@ -3026,10 +3089,7 @@
     (resolved (match (symbol/scalar (get scope index) (get scope owner) written)
       ((Some value) value)
       (_ (return (ordinary-call scope form items written expected guide)))))
-    (name (if (or (text/starts-with resolved "i32/") (text/starts-with resolved "i64/")
-      (text/starts-with resolved "f32/") (text/starts-with resolved "f64/"))
-      (scalar-operator (text/slice resolved 0 3) resolved)
-      resolved))]
+    (name (scalar-name resolved))]
     (match name
       ("try" (try-expression scope form items expected guide))
       ("throw"
@@ -3186,9 +3246,6 @@
       ((:or "i64/count-leading-zeros" "i64/count-trailing-zeros" "i64/count-ones"
         "i64/sign-extend-8" "i64/sign-extend-16" "i64/sign-extend-32")
         (primitive scope form items name 1 "i64/T" "i64/T"))
-      ((:or "i64/+" "i64/-" "i64/*" "i64//" "i64/%" "i64/&" "i64/|" "i64/^"
-        "i64/<<" "i64/>>" "i64/>>>" "i64/rotate-left" "i64/rotate-right" "i64/div-unsigned" "i64/rem-unsigned")
-        (primitive scope form items name 2 "i64/T" "i64/T"))
       ((:or "i64/=" "i64/!=" "i64/<" "i64/>" "i64/<=" "i64/>="
         "i64/less-unsigned" "i64/greater-unsigned" "i64/less-equal-unsigned" "i64/greater-equal-unsigned")
         (primitive scope form items name 2 "i64/T" "bool/T"))
@@ -3218,14 +3275,10 @@
       ("i32/reinterpret-f32" (primitive scope form items name 1 "f32/T" "i32/T"))
       ((:or "f32/abs" "f32/neg" "f32/ceil" "f32/floor" "f32/truncate" "f32/nearest" "f32/sqrt")
         (primitive scope form items name 1 "f32/T" "f32/T"))
-      ((:or "f32/+" "f32/-" "f32/*" "f32//" "f32/min" "f32/max" "f32/copy-sign")
-        (primitive scope form items name 2 "f32/T" "f32/T"))
       ((:or "f32/=" "f32/!=" "f32/<" "f32/>" "f32/<=" "f32/>=")
         (primitive scope form items name 2 "f32/T" "bool/T"))
       ((:or "f64/abs" "f64/neg" "f64/ceil" "f64/floor" "f64/truncate" "f64/nearest" "f64/sqrt")
         (primitive scope form items name 1 "f64/T" "f64/T"))
-      ((:or "f64/+" "f64/-" "f64/*" "f64//" "f64/min" "f64/max" "f64/copy-sign")
-        (primitive scope form items name 2 "f64/T" "f64/T"))
       ((:or "f64/=" "f64/!=" "f64/<" "f64/>" "f64/<=" "f64/>=")
         (primitive scope form items name 2 "f64/T" "bool/T"))
       ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
@@ -3266,21 +3319,21 @@
       ((:or "and" "bool/&&") (primitive scope form items "and" (- (array/length items) 1) "bool/T" "bool/T"))
       ((:or "or" "bool/||") (primitive scope form items "or" (- (array/length items) 1) "bool/T" "bool/T"))
       ((:or "!" "bool/!") (primitive scope form items name 1 "bool/T" "bool/T"))
-      ((:or "i32/+" "i32/-" "i32/*" "i32//" "i32/%" "i32/&" "i32/|" "i32/^"
-        "i32/<<" "i32/>>" "i32/>>>" "i32/rotate-left" "i32/rotate-right" "i32/div-unsigned" "i32/rem-unsigned")
-        (primitive scope form items name 2 "i32/T" "i32/T"))
       ((:or "i32/=" "i32/!=" "i32/<" "i32/>" "i32/<=" "i32/>="
         "i32/less-unsigned" "i32/greater-unsigned" "i32/less-equal-unsigned" "i32/greater-equal-unsigned")
         (primitive scope form items name 2 "i32/T" "bool/T"))
       ((:or "let" "let/*" "lambda" "match" "apply" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))
       (_
-        (match (memory-op/maybe-find name)
-          ((Some op) (memory-operation scope form items name op))
+        (match (maybe-binary-type name)
+          ((Some family) (binary-expression scope form items name written family))
           (_
-            (match (simd/maybe-find name)
-              ((Some op) (simd-operation scope form items name op))
-              (_ (ordinary-call scope form items written expected guide)))))))))
+            (match (memory-op/maybe-find name)
+              ((Some op) (memory-operation scope form items name op))
+              (_
+                (match (simd/maybe-find name)
+                  ((Some op) (simd-operation scope form items name op))
+                  (_ (ordinary-call scope form items written expected guide)))))))))))
 
 (fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
   (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)
