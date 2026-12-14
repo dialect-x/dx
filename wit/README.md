@@ -51,3 +51,8 @@ To inspect the intermediate files, build the same component in a temporary direc
 Embedding records the interface in a core module.
 Component construction checks that the module implements the selected world.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` to check the round trip and rejection cases.
+
+## Viewport
+
+The [widget world](viewport/0.1.0/widget.wit) imports a width and exports a function to center a widget.
+The [viewport host](../host/README.md#viewport) demonstrates how to grant the import explicitly and what happens when it is missing.

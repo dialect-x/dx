@@ -1580,11 +1580,12 @@ The launcher snapshots regular WIT files inside the workspace, builds the curren
 Checks discard the bytes and builds publish only after validation.
 Direct commands and plain modules remain independent of component tooling.
 
-Next, exercise a single [host import](#2-versioned-interfaces-and-components) with an explicit grant.
-Use a deterministic scalar service and a small embedding host.
-Prove that a missing grant rejects the import before guest execution and an authorized call returns the expected value.
-Keep the pure motion component usable without any grants.
-Measure the added build and launch cost before introducing a general provider registry.
+The [viewport host](host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
+The motion component still runs without any grants.
+
+Next, pass a single UTF-8 string from a component host to a dX export using the canonical ABI.
+Test empty input, multibyte text, embedded zeros and repeated calls with bounded memory.
+Keep allocation and ownership explicit before extending this path to lists or resources.
 
 ## Design goals
 
@@ -1874,7 +1875,7 @@ Resolve local dependencies first and reject conflicts before compilation.
 Include the complete interface graph and adapter versions in build cache keys and session invalidation.
 
 The [scalar export test](tests/component.mjs) compares the core and component results and checks signature rejection.
-Exercise an imported host function with an explicit grant next.
+The [host test](tests/component-host.mjs) checks a required import with and without its grant.
 Keep GC objects internal and implement canonical ABI handling for strings, lists, results and resource lifetimes incrementally.
 Leave ordinary core modules and command builds independent of component tooling.
 

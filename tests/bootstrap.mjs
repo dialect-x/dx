@@ -28,7 +28,7 @@ function verify() {
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
   const files = ['dx', 'LICENSE', 'AUTHORS.md', 'README.md']
-  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
@@ -37,7 +37,7 @@ function verify() {
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (includeNative && (path === 'tools' || path === 'app') && /\.(c|h)$/.test(file)) ||
+        (includeNative && (['tools', 'app', 'host'].includes(path)) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
   }

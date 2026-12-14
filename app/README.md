@@ -24,3 +24,8 @@ cd app/outline
 
 The compiler needs the shared workspace to follow the package dependency.
 The running command only reads standard input.
+
+## Viewport
+
+The [widget](viewport/widget.dx) centers a rectangle using a width supplied by its host.
+Follow the [host walkthrough](../host/README.md#viewport) to try the same component with and without the grant.

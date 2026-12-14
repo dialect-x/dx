@@ -1,0 +1,3 @@
+(library "viewport"
+  (target widget (component "widget.dx")
+    (world "dx:viewport/widget@0.1.0" (path "../../wit/viewport/0.1.0"))))

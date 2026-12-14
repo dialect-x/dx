@@ -1,0 +1,8 @@
+; Reads the viewport width from a host-provided WIT function.
+(import/fn width "$root" "width" [] i32/T)
+
+; Centers a widget with any spare pixel on the right.
+; @returns the left coordinate or -1 for negative or oversized widgets.
+(fn center [(size i32/T)] i32/T
+  (let available (width)
+    (if (or (< size 0) (> size available)) -1 (i32// (- available size) 2))))
