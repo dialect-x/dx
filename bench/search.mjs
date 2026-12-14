@@ -13,6 +13,7 @@ const workloads = [
 ]
 const {values} = parseArgs({options: {profile: {type: 'boolean'}, compiler: {type: 'string'}}})
 const compiler = values.compiler === undefined ? process.env.DX_COMPILER : resolve(values.compiler)
+if (!compiler) process.env.DX_MOONBIT = '1'
 const flags = compiler ? ['--compiler', compiler] : []
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b)

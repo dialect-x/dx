@@ -1,3 +1,4 @@
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
@@ -7,7 +8,6 @@ import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed, option] = process.argv
 const cross = option === '--cross'
-delete process.env.DX_COMPILER
 if (flag !== '--compiler' || !seed || process.argv.length !== (cross ? 5 : 4)) {
   throw new Error('Usage: node tests/deps.mjs --compiler FILE.wasm [--cross]')
 }

@@ -28,7 +28,7 @@ Use `tests/commands.sh --compare dx.wasm --timings` for the five independent com
 Select `type-query`, `command-exports`, `deps`, `check-session` or `acceptance` to rerun a subset.
 Only the first four groups run fresh cross-checks.
 The acceptance replay compares resident compilers and keeps exact diagnostic assertions for selected cases.
-Leave the bootstrap as the default compiler when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
+Select the MoonBit reference explicitly when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
 
 Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, associated types, derived traits, constructors, bindings and private results.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
@@ -133,7 +133,9 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 
-The test runner clears ambient `DX_COMPILER` so reference checks use the default compiler.
+Import `./reference.mjs` in test entry points that require MoonBit as an independent control.
+Clearing `DX_COMPILER` alone still selects a local build when a seed exists.
+Run the comparison with a seed installed and an invalid ambient `DX_COMPILER` to verify isolation.
 Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
 Replace `--list` with `--timings` to run them.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.

@@ -18,7 +18,10 @@ Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution 
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
 Check selection with MoonBit present and absent, including a caller with its own `lib/dx.wasm`.
-The command and self-hosting suites clear the inherited selection to keep the reference compiler independent.
+Run `tests/commands.sh --compiler lib/dx.wasm local-compiler launcher` to check both source and distribution selection.
+In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
+Clearing `_build` keeps the seed intact.
+The command and self-hosting suites clear the inherited selection and set `DX_MOONBIT=1` for reference runs.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
@@ -57,7 +60,7 @@ A two-field `[ordinal, offset]` row restores the default.
 All coordinates start at zero and source columns count UTF-16 code units.
 Resolve equal offsets in emission order and keep the last position.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
+Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the MoonBit compiler.
 Append one or more group names for a focused run.
 Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `declarations`, `errors` and `startup`.
 Exercise both `declarations` and `errors` after changing `lookup/explicit-exports`.
@@ -73,7 +76,7 @@ Check alias identity and host calls in addition to inspecting export names.
 
 Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
-Both commands also run without the flag against the production compiler.
+Both commands also run without the flag against the MoonBit compiler.
 
 The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
 The adapter returns written forms in closing order through a host callback after parsing succeeds.
@@ -746,7 +749,7 @@ Keep direct projections allocation-free and exercise argument effects on both si
 Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
 Run `./dx test --compiler FILE.wasm tests/immediate_apply.test.dx tests/partial_ascriptions.test.dx tests/namespace.test.dx tests/array_defaults.test.dx tests/optional_fields.test.dx` and `node tests/signatures.mjs --items`.
 The comparison checks circular evidence, incompatible uses and discarded arguments.
-Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the production compiler.
+Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the MoonBit compiler.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
 The header retains one argument with a checked projection plan.

@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join, resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const [, , flag, seed] = process.argv
+if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
+  throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm')
+}
+const repo = fileURLToPath(new URL('../', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'dx development '))
+const root = join(work, 'source')
+const bin = join(work, 'bin')
+const app = join(work, 'app')
+const local = join(root, 'lib/dx.wasm')
+const dx = join(root, 'dx')
+const env = {HOME: work, PATH: bin + ':' + process.env.PATH,
+  ENGINE: execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
+function check(status, pattern, extra = {}, flags = []) {
+  const result = spawnSync(dx, ['check', ...flags, 'app.dx'], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
+  assert.equal(result.status, status, result.stderr)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, pattern)
+}
+try {
+  for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
+  for (const name of ['dx', 'std', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
+  writeFileSync(join(root, 'moon.mod'), '', {flag: 'wx'})
+  writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
+  const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
+  shim('moon', 'echo reference >&2; exit 42')
+  shim('wasmtime', `if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
+  echo "unexpected rebuild" >&2
+  exit 1
+fi
+exec "$ENGINE" "$@"`)
+  check(42, /reference/)
+  cpSync(resolve(seed), local, {errorOnExist: true, force: false})
+
+  // A tiny compiler command makes the selected generation observable on every check.
+  const entry = join(root, 'compiler/lookup.dx')
+  const dependency = join(root, 'compiler/message.dx')
+  const standard = join(root, 'std/fixture.dx')
+  const program = '(import std/cli) (import message) (fn main [] unit/T (do (cli/eprintln (message/get)) (cli/exit 1)))'
+  writeFileSync(entry, program, {flag: 'wx'})
+  writeFileSync(dependency, '(import std/fixture) (fn get [] text/T (fixture/read))', {flag: 'wx'})
+  writeFileSync(standard, '(fn read [] text/T "first")', {flag: 'wx'})
+  check(1, /^first\n$/)
+  check(42, /reference/, {DX_MOONBIT: '1'})
+  check(0, /^$/, {DX_MOONBIT: '1', DX_COMPILER: local})
+  check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
+  check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
+  const hit = {NO_REBUILD: '1'}
+  const cache = join(root, '_build/dx-compiler-v1')
+  const initial = join(cache, readdirSync(cache)[0])
+  const original = readFileSync(initial)
+  for (const output of [local, initial]) {
+    const result = spawnSync(dx, ['build', 'app.dx', '-o', output], {cwd: app, env, encoding: 'utf8'})
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, /Invalid output path/)
+  }
+  writeFileSync(initial, 'damaged')
+  check(1, /^first\n$/, hit)
+  assert.deepEqual(readFileSync(initial), original)
+  writeFileSync(standard, '(fn read [] text/T "other")')
+  check(1, /^other\n$/)
+  assert.deepEqual(readFileSync(initial), original)
+  writeFileSync(dependency, '(fn get [] text/T "local")')
+  check(1, /^local\n$/)
+  rmSync(standard)
+  check(1, /^local\n$/, hit)
+  writeFileSync(entry, program.replace('(message/get)', '"entry"'))
+  check(1, /^entry\n$/)
+  writeFileSync(entry, '(fn main [] unit/T false)')
+  check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
+  writeFileSync(entry, program)
+  check(1, /^local\n$/)
+  rmSync(dependency)
+  check(1, /message.dx/)
+  writeFileSync(dependency, '(fn get [] text/T "again")', {flag: 'wx'})
+  check(1, /^again\n$/)
+  writeFileSync(local, 'broken seed')
+  check(1, /Could not rebuild/)
+  cpSync(resolve(seed), local)
+  rmSync(join(root, '_build'), {recursive: true})
+  check(1, /^again\n$/)
+  assert.deepEqual(readFileSync(local), readFileSync(seed))
+  console.log('Local compiler selection and rebuild checks passed')
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}

@@ -31,6 +31,7 @@ run_session_tool() {
 # Select the compiler before any command can start a MoonBit session.
 # A prebuilt module goes directly to the restricted linker.
 prebuilt=0
+local_seed=
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -42,10 +43,15 @@ case $mode in
         exit 2
       fi
       set -- --compiler "$DX_COMPILER" "$@"
-    elif [[ $prebuilt == 0 && ${1-} != --compiler && -f $repo/lib/dx.wasm ]] &&
-         { [[ ! -f $repo/moon.mod ]] || ! command -v moon >/dev/null; }; then
-      # Only trust a compiler built beside this launcher, never one in the caller's project.
-      set -- --compiler "$repo/lib/dx.wasm" "$@"
+    elif [[ $prebuilt == 0 && ${1-} != --compiler && ${DX_MOONBIT-} != 1 && -f $repo/lib/dx.wasm ]]; then
+      # A distribution already contains the final command and only the editing parser.
+      if [[ -f $repo/tools/bootstrap.mjs ]]; then
+        local_seed=$repo/lib/dx.wasm
+        compiler=$(node "$repo/tools/local-compiler.mjs")
+      else
+        compiler=$repo/lib/dx.wasm
+      fi
+      set -- --compiler "$compiler" "$@"
     fi ;;
 esac
 if [[ $mode == locate ]]; then
@@ -237,7 +243,7 @@ case $mode in
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
-    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || ( -n $standalone && $standalone -ef $output.map ) ]]; then
+    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $local_seed -ef $output.map || ( -n $standalone && $standalone -ef $output.map ) ]]; then
       echo 'Source maps require Wasm output and a writable sidecar path.' >&2
       exit 2
     fi
@@ -245,7 +251,7 @@ case $mode in
       echo 'Build sessions support wasm and wat output without source maps.' >&2
       exit 2
     fi
-    if [[ $entry -ef $output || -d $output || ( -n $standalone && $standalone -ef $output ) ]]; then
+    if [[ $entry -ef $output || -d $output || $local_seed -ef $output || ( -n $standalone && $standalone -ef $output ) ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -260,7 +266,7 @@ if [[ -n $standalone ]]; then
   fi
 fi
 if (( stdio )); then
-  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace"
+  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed"
 fi
 if [[ -z $standalone && ${#map_flags[@]} == 0 ]]; then
   exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --release --build-only --quiet </dev/null)

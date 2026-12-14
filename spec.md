@@ -2,15 +2,18 @@
 
 ## Current bootstrap
 
-The MoonBit compiler checks dX source and targets WasmGC through direct binary emission or WebAssembly text.
-The same compiler powers scripts, reusable command builds and the resident checker.
-The standard library is written in dX and embedded at build time.
+The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
-Without an explicit selection the launcher uses MoonBit if the checkout contains `moon.mod` and `moon` is on the search path.
-Otherwise it checks for `lib/dx.wasm` relative to the launcher.
+Both selections use the supplied binary directly.
+Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](tools/local-compiler.mjs).
+The build cache checks the seed and compiler input graph including standard library imports.
+Each session keeps one compiler generation and a failed rebuild stops the new invocation.
+Without a seed or with `DX_MOONBIT=1`, the checkout uses the MoonBit reference compiler.
+A distribution uses its bundled binary directly.
 The [distribution tool](tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
 The resulting directory can move independently of the source checkout.
 The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
@@ -591,7 +594,7 @@ It caches either the binary payload or fallback WAT separately from the mapped W
 [Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
 A successful reply follows replacement of the Wasm or WAT output.
-The default session reselects the compiler and rereads the sources on each request.
+The MoonBit session reselects the compiler and rereads the sources on each request.
 The standalone session validates the Wasm bytes and checks the destination against the compiler and loaded source files before replacing it.
 Failures leave the last successful output intact.
 [Paired edit timings](bench/README.md#build-sessions) compare both emission paths with one-shot builds.
@@ -721,7 +724,7 @@ Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone 
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
 The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
-It caches compiled suites and checked listings separately from the default compiler.
+It caches compiled suites and checked listings separately from the MoonBit compiler.
 The compiler hashes each source snapshot before returning the suite.
 The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
 Each Markdown block has its own record keyed by document path and block number.
@@ -1151,11 +1154,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Prepare source checkouts to use a locally rebuilt dX compiler by default.
-Start by making reference runs select the MoonBit compiler explicitly so a comparison cannot accidentally run the same compiler twice.
-Verify selection with a local compiler present, a conflicting shell setting and edits to compiler sources.
-Keep source checkouts on MoonBit until a local rebuild can reliably detect stale compiler and library inputs.
-Keep a trusted offline seed available after cache cleanup.
+Expose the dX compiler’s plain module output through `./dx build --module FILE.dx`.
+Exercise a public function with no `main` through a host call and recover its source with `tools/wasm-to-dx.mjs`.
+Rebuild the recovered module and compare results without MoonBit.
+Keep command builds unchanged and verify that cached modules and commands cannot be confused.
 
 ## Design goals
 
@@ -1171,7 +1173,7 @@ Use real tools to identify boilerplate and prefer composable declarations as com
 
 Make dX a language we reach for both to write a short script and to maintain a compiler.
 Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout.
-Keep the MoonBit compiler authoritative while migrating components under conformance tests.
+Develop the self-hosted compiler under conformance tests and keep the bootstrap usable for independent comparisons.
 Use the [compiler coverage milestones](#milestones) to identify gaps.
 
 ### Priorities for everyday use
@@ -1345,8 +1347,8 @@ Exercise optional WebAssembly proposals with a runtime or validator that support
 ## Self-hosting
 
 The dX compiler can rebuild its [standalone command and in-memory compiler](compiler/lookup.dx).
-The production toolchain still provides the main `./dx` launcher, host integration and language features outside the self-hosting subset.
-Keep one production compiler until the rebuilt implementation passes the transition criteria below.
+The launcher and host tools serve both the self-hosted compiler and the MoonBit reference.
+Keep compiler sources compatible with the supported seed until a replacement passes the transition criteria below.
 
 A fresh checkout needs one compatible standalone WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
@@ -1402,7 +1404,7 @@ A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sou
 That module reads the same compiler and library sources through a callback and emits a second generation.
 The second generation repeats the build.
 All three modules must be byte-identical and have no host imports.
-The final generation must observe edits and deletions at the same path, report errors at the same locations as the production compiler and compile a valid program again.
+The final generation must observe edits and deletions at the same path, report errors at the same locations as the MoonBit reference compiler and compile a valid program again.
 
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
 The test supplies a source graph with the actual command and a small result reader.
@@ -1459,7 +1461,7 @@ Run `node tests/signatures.mjs --exports` for export visibility, shared helpers,
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
-Where the production compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
+Where the MoonBit reference compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
 
 The entry takes a relative path, a source loader, an array of function names and a flag controlling standard library imports.
 It returns `(result/T byte-array/T text/T)`.
@@ -1765,7 +1767,7 @@ It compares the resulting declarations with an independent scan of all non-test 
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 A compatible Wasm seed can build the standalone command without MoonBit.
-The production launcher still depends on MoonBit.
+The launcher can use this seed without MoonBit.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
 It queues all requested monomorphic exports before lowering any body.
@@ -2017,7 +2019,7 @@ See [directory and data queries](.claude/skills/dx/references/commands.md#direct
    Use the reader in a real dX tool.
    Check large inputs, filesystem access, binary output, maps, recursive data structures and error reporting.
    Record time and memory for both small edits and clean builds.
-   Resolve missing language and library support in the production compiler.
+   Resolve missing language and library support in the MoonBit reference compiler.
 3. **Component migration.**
    Move each component behind conformance tests as its required syntax and type rules stabilize.
    Keep language feature development in one place.

@@ -15,12 +15,14 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
   Work in `compiler/*.dx`.
   Port one existing behavior and compare it with the bootstrap.
   The dX compiler can rebuild both its [standalone command](references/lookup.md#building-a-wasi-command) and its in-memory `compile` entry point.
-  Run `tests/commands.sh self-host` after changes affecting compiler behavior and keep the production CLI on MoonBit during conformance work.
+  Run `tests/commands.sh self-host` after changes affecting compiler behavior.
+  Unset `DX_COMPILER` and `DX_MOONBIT` to exercise automatic rebuilds from `lib/dx.wasm`.
+  Restart resident sessions after editing the compiler.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.
 - **New language behavior.**
-  Implement it once in `src/*.mbt`.
-  MoonBit remains the production compiler.
-  Start with `src/compile.mbt` for the pipeline.
+  Implement it once in `compiler/*.dx`.
+  Keep the compiler itself buildable with the supported seed before adopting new syntax in its sources.
+  Use `src/compile.mbt` to trace the MoonBit reference pipeline.
   For a syntax change migrate the library, examples, tests and docs together.
 - **Library and tooling.**
   Keep library logic in `std/*.dx`.
@@ -43,8 +45,8 @@ Run broader checks at integration boundaries.
 Use `tests/commands.sh --list` for command groups.
 Keep compiler sources stable during the full Wasm suite.
 
-For a new language construct in the MoonBit bootstrap, implement typing, lowering and target validation.
-Add a successful lowering and a rejected input to the [language tests](../../../src/language_test.mbt).
+For a new language construct, implement typing, lowering and target validation.
+Test successful lowering and rejected input in the affected compiler stage.
 For a port of existing behavior, test the migrated stage against the bootstrap.
 Keep the relevant reference and the milestone in the live spec current.
 

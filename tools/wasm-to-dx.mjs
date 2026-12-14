@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os'
 import {isAbsolute, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compileMoonBit} from './moonbit.mjs'
+import {localCompiler} from './local-compiler.mjs'
 import {toolModule, takeCompiler} from './standalone.mjs'
 
 /**
@@ -67,7 +68,7 @@ if (import.meta.main) {
     console.error(error.message)
     process.exit(2)
   }
-  const result = runRecovery(args, () => buildReader(compiler))
+  const result = runRecovery(args, () => buildReader(compiler || localCompiler()))
   process.stdout.write(result.stdout)
   process.stderr.write(result.stderr)
   process.exitCode = result.status

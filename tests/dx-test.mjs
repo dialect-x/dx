@@ -1,3 +1,4 @@
+import {localCompiler} from '../tools/local-compiler.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -6,10 +7,11 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
+const standalone = process.env.DX_COMPILER || localCompiler()
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
 function cache(file) {
-  const key = createHash('sha256').update((process.env.DX_COMPILER ? 'standalone\0' : '') + join(cwd, file)).digest('hex')
+  const key = createHash('sha256').update((standalone ? 'standalone\0' : '') + join(cwd, file)).digest('hex')
   return join(launcher, '..', '_build', 'dx-tests-v1', key + '.json')
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)

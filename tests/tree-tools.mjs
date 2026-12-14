@@ -1,3 +1,4 @@
+import {localCompiler} from '../tools/local-compiler.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
@@ -11,7 +12,7 @@ import {run, sourceText} from '../tools/select.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx trees '))
-const compiler = process.env.DX_COMPILER
+const compiler = process.env.DX_COMPILER || localCompiler()
 const cmd = (args, input) => execFileSync('./dx', args, {cwd, encoding: 'utf8', input})
 try {
   const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)

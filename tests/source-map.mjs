@@ -1,3 +1,4 @@
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -8,7 +9,6 @@ import {fileURLToPath} from 'node:url'
 
 const standalone = process.argv[2] === '--compiler'
 if (standalone) process.env.DX_COMPILER = resolve(process.argv[3])
-else delete process.env.DX_COMPILER
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-source-map-'))
 try {

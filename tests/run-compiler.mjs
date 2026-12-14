@@ -1,5 +1,6 @@
 // Force a rebuild between taking the speculative copy and selecting the real compiler.
 // Keep both the compiler and the command cache in a private checkout.
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'

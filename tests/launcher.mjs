@@ -201,6 +201,8 @@ try {
   const recovered = execFileSync(process.execPath, [recovery, '--compiler', compiler, 'answer.wasm', 'answer'],
     {cwd: app, env: {...env, DX_COMPILER: join(app, 'dx.wasm')}, encoding: 'utf8'})
   assert.match(recovered, /\(export "answer" /)
+  assert.equal(execFileSync(process.execPath, [recovery, 'answer.wasm', 'answer'],
+    {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'}), recovered)
   write('recovered.dx', recovered)
   const rebuilt = compileStandalone(compiler, join(app, 'recovered.dx'), 'module')
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.answer(), 42)
@@ -330,12 +332,7 @@ try {
   const moon = join(bin, 'moon')
   writeFileSync(moon, '#!/bin/sh\necho "selected moon" >&2\nexit 42\n', {flag: 'wx', mode: 0o755})
   invoke(['check', 'main.dx'], auto)
-  const manifest = join(checkout, 'moon.mod')
-  writeFileSync(manifest, '', {flag: 'wx'})
-  assert.equal(invoke(['check', 'main.dx'], {...auto, status: 42}), 'selected moon\n')
   rmSync(moon)
-  invoke(['check', 'main.dx'], auto)
-  rmSync(manifest)
   await checkSession()
   const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
   assert.deepEqual(JSON.parse(built), {ok: true})

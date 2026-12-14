@@ -1,3 +1,4 @@
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -15,7 +16,6 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx build session-'))
 // Hard links require the compiler and its output to share a filesystem.
 const standalone = seed && join(cwd, 'compiler.wasm')
 if (standalone) process.env.DX_COMPILER = standalone
-else delete process.env.DX_COMPILER
 const entry = join(cwd, 'main.dx')
 const leaf = join(cwd, 'leaf.dx')
 const output = join(cwd, 'session.wasm')

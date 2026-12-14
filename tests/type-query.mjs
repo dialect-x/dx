@@ -1,3 +1,4 @@
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -16,7 +17,6 @@ if (flag && (flag !== '--compiler' || !seed || process.argv.length !== (cross ? 
 }
 const standalone = seed && resolve(seed)
 if (standalone && !cross) process.env.DX_COMPILER = standalone
-else delete process.env.DX_COMPILER
 let compared = 0
 const cwd = mkdtempSync(join(tmpdir(), 'dx types '))
 function runAt(root, status, ...args) {

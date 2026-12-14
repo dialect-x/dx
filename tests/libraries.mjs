@@ -1,3 +1,4 @@
+import {localCompiler} from '../tools/local-compiler.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -12,7 +13,7 @@ const work = mkdtempSync(join(tmpdir(), 'dx libraries '))
 const app = join(work, 'app')
 const entry = join(app, 'main.dx')
 const manifest = join(app, 'dx.lib')
-const workspace = process.env.DX_COMPILER ? ['--workspace', work] : []
+const workspace = (process.env.DX_COMPILER || localCompiler()) ? ['--workspace', work] : []
 const connect = name => writeFileSync(manifest,
   '(library "app" (depend numbers (path "../' + name + '")))')
 const command = (status, ...args) => {

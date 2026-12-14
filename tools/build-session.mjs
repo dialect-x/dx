@@ -8,7 +8,7 @@ import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 import {printWat, validateWithWasmtime} from './standalone.mjs'
 
-const [entry, output, format, standalone, workspace] = process.argv.slice(2)
+const [entry, output, format, standalone, workspace, seed] = process.argv.slice(2)
 const session = standalone
   ? (await import('./standalone-session.mjs')).standaloneSession(standalone, entry, workspace)
   : undefined
@@ -51,6 +51,7 @@ async function build() {
     const previous = lstatSync(output, {throwIfNoEntry: false})
     if (previous) {
       const inputs = reply ? [standalone, entry, ...reply.sources] : [entry]
+      if (seed) inputs.push(seed)
       if (!previous.isFile() || inputs.some(file => {
         const input = statSync(file)
         return previous.dev === input.dev && previous.ino === input.ino

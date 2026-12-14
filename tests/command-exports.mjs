@@ -1,3 +1,4 @@
+import './reference.mjs'
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkLiterals} from './literal.mjs'
@@ -20,7 +21,6 @@ import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed, ...groups] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
-delete process.env.DX_COMPILER
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const selected = ['--compiler', resolve(seed)]
 const cross = groups[0] === '--cross'

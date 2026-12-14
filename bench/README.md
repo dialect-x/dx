@@ -480,7 +480,7 @@ Investigate the launcher's fixed costs first, preserving source and compiler inv
 For quick comparisons, run `node bench/warm-run.mjs --runs-only 11 [BASELINE]`.
 This keeps the compiler lookup, compiler hash and full script launches.
 Omit the flag to include the separate Node, engine and build measurements.
-The default compiler allows Node during warmup and rejects a shell launcher that calls `node` through PATH during timed samples.
+The MoonBit benchmark allows Node during warmup and rejects a shell launcher that calls `node` through PATH during timed samples.
 Install jq and GNU sha256sum for the shell path.
 
 Use `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11` to measure repeated launches with a trusted standalone compiler.
@@ -721,7 +721,7 @@ Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directo
 
 Add `--profile` for six additional pairs per workload.
 Each pair runs the launcher and the direct Node entry point in alternating order and checks both outputs.
-With the default compiler the launcher starts Moon alongside Node.
+With the MoonBit compiler the launcher starts Moon alongside Node.
 Direct execution waits until JavaScript requests the compiler.
 Both default paths use the same Moon build command and content key.
 
@@ -737,7 +737,7 @@ The order alternated between rounds.
 | `search -l cli/println examples/greet.dx` | 493.4 | 55.2 |
 | `select '(form fn main)' examples/hello.dx` | 447.3 | 92.9 |
 
-The stage breakdown below uses the default compiler.
+The stage breakdown below uses the MoonBit compiler.
 
 Stage medians are milliseconds.
 `startup` covers Node startup through argument handling.

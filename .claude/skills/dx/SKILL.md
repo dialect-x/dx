@@ -18,9 +18,10 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   See [hello.dx](../../../examples/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- Without MoonBit, the launcher uses a trusted [standalone compiler](../../../README.md#bootstrap-the-standalone-compiler) rebuilt at `lib/dx.wasm` in its own checkout.
+- With a trusted [seed](../../../README.md#bootstrap-the-standalone-compiler) at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
+  Without a seed the checkout uses MoonBit.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
-  Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER`.
+  Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.
 - Format with `node tools/indent-dx.mjs FILE`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).

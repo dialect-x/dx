@@ -1,4 +1,5 @@
 // Exercise the launcher's content-based dependency cache through a real command build.
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'

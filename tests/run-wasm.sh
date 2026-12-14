@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset DX_COMPILER
+export DX_MOONBIT=1
 modules_only=false
 compiler=
 selection=()

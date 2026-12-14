@@ -1,3 +1,4 @@
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
@@ -7,9 +8,6 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
-
-// Keep the reference runs on the default compiler even in a standalone development shell.
-delete process.env.DX_COMPILER
 
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
 const [flag, destination] = process.argv.slice(2)
@@ -375,7 +373,7 @@ try {
   const command = rebuildCommand(cwd)
   execFileSync('tests/run-wasm.sh', ['--compiler', command, '--cross'], {stdio: 'inherit'})
   checkScripts(command, cwd)
-  execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
+  execFileSync('tests/commands.sh', ['--compiler', command, 'local-compiler', 'launcher', 'build-session', 'source-map',
     'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
   execFileSync('tests/commands.sh', ['--compare', command], {stdio: 'inherit'})
   checkSuites(command, cwd)

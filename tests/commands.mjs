@@ -1,12 +1,10 @@
+import './reference.mjs'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-
-// Keep the reference runs on the default compiler even in a standalone development shell.
-delete process.env.DX_COMPILER
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
@@ -32,10 +30,11 @@ if (comparison) {
   }
   groups.set('acceptance', [process.execPath, 'tests/check-session.mjs', '--compare-acceptance', candidate])
 } else if (standalone) {
+  delete process.env.DX_MOONBIT
   process.env.DX_COMPILER = resolve(values.compiler)
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
-  for (const name of ['type-query', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+  for (const name of ['type-query', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {

@@ -67,6 +67,11 @@ function cached(compiler, entry, layout, query, names = []) {
     seed => compileStandalone(seed, entry, query + '-inputs', {layout, names}))
 }
 
+/** Returns a command built from the selected compiler and the current import graph. */
+export function commandBytes(compiler, entry, layout = sourceLayout(entry)) {
+  return cached(compiler, entry, layout, 'build')
+}
+
 /** Compiles a tool with its declared exports or an ordered list of requested functions. */
 export function toolModule(compiler, entry, names) {
   const query = names === undefined ? 'module' : 'emit'
@@ -198,7 +203,7 @@ if (import.meta.main) {
     layout = sourceLayout(entry, workspace)
     const mapped = mapFlag === '--source-map'
     const result = output && !mapped
-      ? cached(compiler, entry, layout, 'build')
+      ? commandBytes(compiler, entry, layout)
       : compileStandalone(compiler, entry, mapped ? 'mapped-build' : 'check', {layout})
     const record = mapped && JSON.parse(result)
     const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result

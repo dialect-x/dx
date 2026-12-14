@@ -1,3 +1,4 @@
+import './reference.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
@@ -23,7 +24,6 @@ const peer = options['compare-acceptance']
 if (options['diagnostic-diff'] && !peer) throw new Error('--diagnostic-diff requires --compare-acceptance FILE.wasm')
 if (peer !== undefined && (!peer || standalone)) throw new Error('Use --compare-acceptance FILE.wasm with the bootstrap checker')
 if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
-delete process.env.DX_COMPILER
 const selected = standalone ? ['--compiler', options.compiler] : []
 const reference = !standalone || options.cross ? createCompilerSession(readFile) : null
 const dx = fileURLToPath(new URL('../dx', import.meta.url))

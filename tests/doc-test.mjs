@@ -1,3 +1,4 @@
+import {localCompiler} from '../tools/local-compiler.mjs'
 import {declarations, problem} from '../tools/documentation.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -7,6 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
+const standalone = process.env.DX_COMPILER || localCompiler()
 const [documented, detached, trailing, bare] = declarations([
   '; Parses `input`.',
   ';',
@@ -63,7 +65,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
-  const key = createHash('sha256').update((process.env.DX_COMPILER ? 'standalone\0' : '') + path + '\0' + index).digest('hex')
+  const key = createHash('sha256').update((standalone ? 'standalone\0' : '') + path + '\0' + index).digest('hex')
   return join(repo, '_build', 'dx-tests-v1', key + '.json')
 }
 function run(status, ...args) {

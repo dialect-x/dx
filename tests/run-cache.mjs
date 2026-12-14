@@ -1,4 +1,5 @@
 // Exercise the executable path, including fallback when optional tools fail.
+import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'

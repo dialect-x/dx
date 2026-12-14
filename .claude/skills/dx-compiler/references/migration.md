@@ -1,6 +1,7 @@
 # Migrating the compiler to dX
 
-The bootstrap compiles the dX components into WasmGC commands.
+A source checkout with a trusted `lib/dx.wasm` builds the current dX command on demand.
+To select the MoonBit bootstrap explicitly, unset `DX_COMPILER` and prefix the command with `DX_MOONBIT=1`.
 Run these commands on real inputs and compare their answers with the bootstrap on the same source.
 Start with the relevant stage.
 

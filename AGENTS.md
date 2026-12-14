@@ -46,9 +46,11 @@ Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
 Standard-library function names must never start with `to-`.
 
-Keep one production compiler in MoonBit under `src/`.
-Migrate components into `compiler/` in dX under the [self-hosting plan](spec.md#self-hosting).
-Test them against the production compiler and implement each language feature in one place.
+Develop the self-hosted compiler under `compiler/` and keep the MoonBit bootstrap in `src/` for independent checks.
+Implement each feature once and keep the compiler sources buildable by the supported seed.
+Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.claude/skills/dx-compiler/SKILL.md).
+With a trusted `lib/dx.wasm`, leave `DX_COMPILER` and `DX_MOONBIT` unset to test local compiler edits.
+An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.
 Run `tests/run-wasm.sh` for executable WasmGC checks.
 Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root.
@@ -103,7 +105,7 @@ Untracked files can contain existing work.
 For scripted edits across files, transform each destination’s own contents and assert the expected context before writing.
 After a test migration, check the discovered names as well as the pass count.
 
-When adding a construct, give it a focused MoonBit test and exercise its ordinary entry point.
+When adding a construct, give it a focused test in the implementation language and exercise its ordinary entry point.
 
 ## Periodic retrospective
 
