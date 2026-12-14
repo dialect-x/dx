@@ -50,7 +50,7 @@ export function foreignText(work) {
   writeFileSync(wat, `(module (type $s (array (mut i16)))
     (func (export "make") (param i32) (result (ref $s)) (array.new_default $s (local.get 0)))
     (func (export "put") (param (ref $s) i32 i32) (array.set $s (local.get 0) (local.get 1) (local.get 2))))`)
-  execFileSync('moon-wasm-opt', ['--all-features', '--disable-custom-descriptors', wat, '-o', wasm])
+  execFileSync('wasm-tools', ['parse', wat, '-o', wasm])
   const api = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm))).exports
   return s => {
     const value = api.make(s.length)

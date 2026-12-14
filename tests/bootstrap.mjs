@@ -79,7 +79,9 @@ try {
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     run('bash', '-c', '! command -v moon && ! command -v moonrun')
-    run('tests/run-wasm.sh', '--abi', '--compiler', compiler)
+    for (const suite of ['--abi', '--modules', '--runtime']) {
+      run('tests/run-wasm.sh', suite, '--compiler', compiler)
+    }
     run('tests/commands.sh', '--compiler', compiler, '--native', '--timings')
   }
 } finally {

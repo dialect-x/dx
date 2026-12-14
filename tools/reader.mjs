@@ -1,15 +1,15 @@
 import {fileURLToPath} from 'node:url'
-import {compileStandalone} from './standalone.mjs'
+import {toolModule} from './standalone.mjs'
 
 /**
- * Compiles the dX reader once per editing session.
+ * Instantiates the cached dX reader for an editing session.
  * @returns A source range provider shared by queries, files and replacement checks.
  */
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
-  const bytes = compileStandalone(compiler, path, 'emit', {names: ['ranges', 'length', 'unit-at']})
+  const module = toolModule(compiler, path, ['ranges', 'length', 'unit-at'])
   let ranges
-  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+  const api = new WebAssembly.Instance(module, {
     reader: {range(start, end) { ranges.push([start, end]) }},
   }).exports
   return {

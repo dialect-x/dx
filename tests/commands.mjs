@@ -39,14 +39,14 @@ if (comparison) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {
-  for (const name of ['git-graph', 'git-libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
+  for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 if (!comparison) {
-  for (const name of ['libraries', 'format-errors', 'test-report', 'tree-tools']) {
+  for (const name of ['libraries', 'search-cache', 'source-ranges', 'format-errors', 'test-report', 'tree-tools']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('completion', ['bash', 'tests/completion.bash'])

@@ -110,7 +110,10 @@ Standalone runs and builds without source maps share compiled commands in `_buil
 The `build-inputs` query returns the executable and the hashes of the source snapshots checked in that compilation.
 The launcher verifies the compiler bytes, workspace, command record and every input before reuse.
 Library inputs include manifests, the presence and contents of the lockfile and every verified file in pinned dependencies.
-The ordinary `build` query used for bootstrapping still emits raw Wasm.
+Standalone search, selection, bracket repair, source mapping and Wasm inspection reuse compiled tools in `_build/dx-modules-v1/`.
+The `emit-inputs` and `module-inputs` queries report the same source hashes for named exports and declared module exports respectively.
+The cache distinguishes export order and never stores the files being inspected as tool inputs.
+The ordinary `build`, `emit` and `module` queries still emit raw Wasm.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
@@ -1140,11 +1143,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Reuse verified standalone modules for repeated `./dx search` and `./dx select` invocations.
-Start with the search matcher and its repository traversal dependency.
-Include the requested export names and their order in the cache key and keep command and module records distinct.
-Check that editing the matcher, its imports or the compiler rebuilds the module while edits to searched files appear immediately.
-Use the same mechanism for the source range reader once the search checks pass.
+Show type names that the caller can use in standalone field and named argument diagnostics.
+Start with optional values in imported records and functions.
+Cover default imports, explicit aliases and shadowing before shortening a fully qualified name.
+Compare fresh and resident checks with `node tests/check-session.mjs --compare-acceptance FILE.wasm --diagnostic-diff`.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1343,7 +1345,7 @@ Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
-Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
+Select `launcher build-session search search-cache select source-ranges git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
 Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
 Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
@@ -1357,7 +1359,7 @@ Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare whi
 The replay also checks the outcomes of type and definition queries and compares successful answers exactly.
 Focused groups compare diagnostic text and source positions.
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
-Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.
+Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the ABI, module, runtime and standalone command suites with a clean rebuild and no MoonBit on the search path.
 
 Track the compiler build and the default toolchain separately.
 Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.

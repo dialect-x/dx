@@ -73,6 +73,8 @@ For packed traits, collect `view/headers` before expanding method bodies so a pa
 Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
 Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
 Omit the compiler flag for the bootstrap and its additional encoding checks.
+Use `wasm-tools parse` for shared WAT fixtures.
+Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
 Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
 Check observable results on both compilers even when table indices or instruction offsets differ.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
@@ -99,6 +101,8 @@ Put any export group names after `--cross`.
 ## Reading forms
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
+Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.
+Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
 Compare both views of the [dX reader](../../../../compiler/reader.dx).
 Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
 Testing atoms separately misses context-dependent field shorthand.

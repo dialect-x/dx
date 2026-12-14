@@ -1703,11 +1703,16 @@ The dX walker visits siblings in name order, descends depth first and skips hidd
 Explicit files bypass traversal filters.
 The host supplies one directory listing at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
-The host loads one file at a time and caches the compiled matcher by compiler, matcher and repository module content under `_build/dx-search`.
+The host loads one file at a time.
+The default launcher caches the compiled matcher by compiler, matcher and repository module content under `_build/dx-search`.
 The default search needs a buildable compiler, Node and `wasm-tools`.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.
+Standalone search caches the compiled matcher in `_build/dx-modules-v1/` and reads fresh input on each invocation.
+The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
+Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
+A build with `--source-map` still regenerates the command and its positions.
 
 ### Child processes
 

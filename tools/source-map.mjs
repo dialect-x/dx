@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compileStandalone} from './standalone.mjs'
+import {toolModule} from './standalone.mjs'
 import {trapProbe} from './trap-markers.mjs'
 import {assembleWat, compileMoonBit} from './moonbit.mjs'
 
@@ -11,12 +11,12 @@ const binary = readFileSync(join(work, 'command.wasm'))
 const {mapping, compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
 
 // Resolve the body ordinal after assembly using dX's Wasm section and local readers.
-const client = readFileSync(new URL('./source-map.dx', import.meta.url), 'utf8')
 function loadReader() {
   if (positions) {
     const path = fileURLToPath(new URL('./source-map.dx', import.meta.url))
-    return new WebAssembly.Module(compileStandalone(compiler, path, 'module'))
+    return toolModule(compiler, path)
   }
+  const client = readFileSync(new URL('./source-map.dx', import.meta.url), 'utf8')
   const cache = fileURLToPath(new URL('../_build/dx-map-reader.wasm', import.meta.url))
   const key = createHash('sha256').update(compiler).update(client).digest()
   try {

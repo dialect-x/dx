@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {realpathSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cachedCommand} from './command-cache.mjs'
+import {cachedWasm} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -60,6 +60,17 @@ export function compileStandalone(compiler, entry, query, {block, names = [], la
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }
+}
+
+function cached(compiler, entry, layout, query, names = []) {
+  return cachedWasm(compiler, entry, layout, query, names, name => definitionPath(name, layout),
+    seed => compileStandalone(seed, entry, query + '-inputs', {layout, names}))
+}
+
+/** Compiles a tool with its declared exports or an ordered list of requested functions. */
+export function toolModule(compiler, entry, names) {
+  const query = names === undefined ? 'module' : 'emit'
+  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names))
 }
 
 /** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */
@@ -187,8 +198,7 @@ if (import.meta.main) {
     layout = sourceLayout(entry, workspace)
     const mapped = mapFlag === '--source-map'
     const result = output && !mapped
-      ? cachedCommand(compiler, entry, layout,
-        name => definitionPath(name, layout), seed => compileStandalone(seed, entry, 'build-inputs', {layout}))
+      ? cached(compiler, entry, layout, 'build')
       : compileStandalone(compiler, entry, mapped ? 'mapped-build' : 'check', {layout})
     const record = mapped && JSON.parse(result)
     const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result

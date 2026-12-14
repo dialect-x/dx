@@ -89,7 +89,7 @@ exec "$REAL_ENGINE" "$@"
   miss()
   rmSync(manifest)
   const damaged = JSON.parse(readFileSync(record))
-  damaged.command.wasm = ''
+  damaged.artifact.wasm = ''
   writeFileSync(record, JSON.stringify(damaged))
   miss()
   // Change a dependency after compilation but before the launcher can publish its record.
@@ -350,7 +350,7 @@ try {
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
-  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-standalone-v1', 'dx-tests-v1'])
+  assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v1', 'dx-standalone-v1', 'dx-tests-v1'])
   console.log('Ordinary dX commands passed with DX_COMPILER and no MoonBit toolchain')
 } finally {
   rmSync(work, {force: true, recursive: true})

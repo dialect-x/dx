@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const cache = fileURLToPath(new URL('../_build/dx-standalone-v1/', import.meta.url))
+const root = fileURLToPath(new URL('../_build/', import.meta.url))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
 function current(inputs, entry, library, locate) {
@@ -27,20 +27,20 @@ function current(inputs, entry, library, locate) {
 
 function load(path, key, entry, library, locate) {
   try {
-    const {digest, command} = JSON.parse(readFileSync(path, 'utf8'))
-    if (command.key !== key || hash(JSON.stringify(command)) !== digest) return
-    if (current(command.inputs, entry, library, locate)) return Buffer.from(command.wasm, 'base64')
+    const {digest, artifact} = JSON.parse(readFileSync(path, 'utf8'))
+    if (artifact.key !== key || hash(JSON.stringify(artifact)) !== digest) return
+    if (current(artifact.inputs, entry, library, locate)) return Buffer.from(artifact.wasm, 'base64')
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
   }
 }
 
-function save(path, command) {
+function save(path, artifact) {
   const temp = path + '.' + randomUUID()
   try {
-    mkdirSync(cache, {recursive: true})
-    const digest = hash(JSON.stringify(command))
-    writeFileSync(temp, JSON.stringify({digest, command}), {flag: 'wx', mode: 0o600})
+    mkdirSync(dirname(path), {recursive: true})
+    const digest = hash(JSON.stringify(artifact))
+    writeFileSync(temp, JSON.stringify({digest, artifact}), {flag: 'wx', mode: 0o600})
     renameSync(temp, path)
   } catch {
     // Compilation also works in a read-only installation.
@@ -48,12 +48,15 @@ function save(path, command) {
   }
 }
 
-/** Reuses only command bytes compiled from the selected compiler and current source snapshots. */
-export function cachedCommand(compiler, entry, layout, locate, build) {
+/** Reuses only Wasm bytes compiled from the selected compiler and current source snapshots. */
+export function cachedWasm(compiler, entry, layout, query, names, locate, build) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
   const binary = readFileSync(compiler)
-  const key = hash(JSON.stringify([hash(binary), layout]))
-  const path = join(cache, hash(entry) + '.json')
+  const key = hash(JSON.stringify([hash(binary), layout, query, names]))
+  // Several tools can request different exports from the same file.
+  const path = query === 'build'
+    ? join(root, 'dx-standalone-v1', hash(entry) + '.json')
+    : join(root, 'dx-modules-v1', hash(JSON.stringify([entry, query, names])) + '.json')
   const hit = load(path, key, entry, layout.library, locate)
   if (hit) return hit
 

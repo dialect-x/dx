@@ -3,7 +3,7 @@ import {existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync
 import {join, normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
-import {compileStandalone, takeCompiler} from './standalone.mjs'
+import {takeCompiler, toolModule} from './standalone.mjs'
 import {assembleWat} from './moonbit.mjs'
 
 function matcher(binary) {
@@ -52,8 +52,8 @@ export function search(args, print = console.log) {
   const binary = compiler ? null : compilerBinary()
   const checked = performance.now()
   const module = compiler
-    ? new WebAssembly.Module(compileStandalone(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
-      'emit', {names: ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry']}))
+    ? toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
+      ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
     : matcher(binary)
   const loaded = performance.now()
   let root, current, count = 0

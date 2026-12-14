@@ -381,7 +381,7 @@ try {
     'cli-recovery'], {stdio: 'inherit'})
   checkScripts(command, cwd)
   execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
-    'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
+    'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
   execFileSync('tests/commands.sh', ['--compare', command], {stdio: 'inherit'})
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>

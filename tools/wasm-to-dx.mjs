@@ -3,14 +3,14 @@ import {tmpdir} from 'node:os'
 import {isAbsolute, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compileMoonBit} from './moonbit.mjs'
-import {compileStandalone, takeCompiler} from './standalone.mjs'
+import {toolModule, takeCompiler} from './standalone.mjs'
 
 /**
  * Builds a reusable Wasm reader and removes the temporary build directory.
  */
 export function buildReader(compiler) {
   const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
-  if (compiler) return new WebAssembly.Module(compileStandalone(compiler, source, 'module'))
+  if (compiler) return toolModule(compiler, source)
   const work = mkdtempSync(join(tmpdir(), 'dx-wasm-reader-'))
   try {
     const client = readFileSync(source, 'utf8')

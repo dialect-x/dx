@@ -721,9 +721,23 @@ Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directo
 
 Add `--profile` for six additional pairs per workload.
 Each pair runs the launcher and the direct Node entry point in alternating order and checks both outputs.
-The launcher starts Moon alongside Node.
+With the default compiler the launcher starts Moon alongside Node.
 Direct execution waits until JavaScript requests the compiler.
-Both paths use the same Moon build command and content key.
+Both default paths use the same Moon build command and content key.
+
+Use `node bench/search.mjs --compiler FILE.wasm --profile` or set `DX_COMPILER` for standalone search.
+Run `tests/commands.sh --compiler FILE.wasm search-cache` to verify cache hits and invalidation independently of timings.
+
+On an i9-9980HK with Node 26.15.0, ten paired standalone launches gave the following median times in milliseconds.
+Each pair used the same compiler binary and checked identical output after warmup.
+The order alternated between rounds.
+
+| Invocation | Recompile tool | Reuse tool |
+| --- | ---: | ---: |
+| `search -l cli/println examples/greet.dx` | 493.4 | 55.2 |
+| `select '(form fn main)' examples/hello.dx` | 447.3 | 92.9 |
+
+The stage breakdown below uses the default compiler.
 
 Stage medians are milliseconds.
 `startup` covers Node startup through argument handling.

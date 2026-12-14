@@ -4,8 +4,13 @@ import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {standaloneReader} from '../tools/reader.mjs'
 
-const compiler = createCompilerSession(() => { throw new Error('unexpected import') })
+const seed = process.env.DX_COMPILER
+const compiler = seed ? standaloneReader(seed) : createCompilerSession(() => { throw new Error('unexpected import') })
+const driver = seed ? null : JSON.parse(execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
+  '--release', '--build-only', '--quiet'], {encoding: 'utf8'})).artifacts_path[0]
+
 const dir = mkdtempSync(join(tmpdir(), 'dx-ranges-'))
 const wasm = join(dir, 'ranges.wasm')
 function run(input, ...args) {
@@ -37,9 +42,6 @@ function* events(source, ranges) {
   if (batch) yield* read(batch)
 }
 
-const driver = JSON.parse(execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
-  '--release', '--build-only', '--quiet'], {encoding: 'utf8'})).artifacts_path[0]
-
 function* read(source) {
   const output = execFileSync('moonrun', [driver, '--', '--read', source],
     {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024})
@@ -60,6 +62,8 @@ function compare(label, source) {
     assert.deepEqual(ranges[index], range, label + ' range ' + index)
   }
 
+  // The bootstrap CLI additionally provides an independent expanded event stream.
+  if (seed) return ranges.length
   const rows = inspect(source, '--values')
   const eventsFromCompiler = events(source, expected)
   const remaining = []
@@ -88,6 +92,15 @@ function compare(label, source) {
 
 try {
   execFileSync('./dx', ['build', 'compiler/range.dx', '-o', wasm])
+  const nested = '; ]\r\n(😀 ["a\\"b" -0])'
+  const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]
+  assert.deepEqual(JSON.parse(compiler.form_ranges('nested', nested)), written)
+  assert.deepEqual(inspect(nested), written)
+  assert.deepEqual(inspect(nested, '--values'), [
+    [5, 21, 'group', 40, 2], [6, 8, 'symbol', '😀'],
+    [9, 20, 'group', 91, 3], [9, 10, 'symbol', 'list'],
+    [10, 16, 'text', 'a"b'], [17, 19, 'number', '-0', '-9223372036854775808'],
+  ])
   assert.deepEqual(inspect('[😀 😀]', '--values'), [
     [0, 7, 'group', 91, 3], [0, 1, 'symbol', 'list'], [1, 3, 'symbol', '😀'], [4, 6, 'symbol', '😀'],
   ])
@@ -125,7 +138,9 @@ try {
     assert.equal(result.stderr, '<stdin>:' + diagnostic + '\n')
   }
 
-  for (const folder of ['compiler', 'std', 'tools', 'examples', 'tests', 'tests/fixtures', 'bench']) {
+  const folders = ['compiler', 'std', 'tools', 'examples', 'tests', 'tests/fixtures']
+  if (!seed) folders.push('bench')
+  for (const folder of folders) {
     const files = readdirSync(folder).filter(file => file.endsWith('.dx')).sort()
     // Batch Wasmtime launches by directory, keeping each file independently readable.
     const source = files.map(file => {
