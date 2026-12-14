@@ -1264,6 +1264,37 @@ Map different error types into a shared enum before folding.
       ((Ok _) false))))
 ```
 
+## Combinations and permutations
+
+Use `(iter/combinations items k)` to select groups of `k` elements in their original order.
+Use `(iter/permutations items k)` to enumerate every ordering of each group.
+Both visit index sequences in lexicographic order and use each position at most once per row.
+Equal elements at distinct positions can yield identical rows.
+Omitting `k` selects the entire array.
+A size of zero yields one empty row, even for empty input.
+A negative size or a size larger than the array length yields no rows.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "choose pairs or assign two distinct roles"
+  (let people (array/literal _ "Bo" "Ada" "Kit")
+    (and
+      (match (array/of-iter (iter/combinations people 2))
+        ((:array (:array "Bo" "Ada") (:array "Bo" "Kit") (:array "Ada" "Kit")) true)
+        (_ false))
+      (match (array/of-iter (iter/take (iter/permutations people 2) 3))
+        ((:array (:array "Bo" "Ada") (:array "Bo" "Kit") (:array "Ada" "Bo")) true)
+        (_ false)))))
+```
+
+The cursor takes a shallow snapshot at construction.
+Each pull creates a fresh array and shares the selected elements.
+For an input of length n, the cursor uses O(n) storage and each row takes O(k) work.
+Use `iter/take` to limit large searches.
+Neither operation computes the number of results.
+
 ## Iterators
 
 `(iter/take-while items accept)` yields the matching prefix and consumes the first rejected item.
@@ -1304,6 +1335,25 @@ A short input is consumed without yielding a window.
 A nonpositive size leaves the source untouched.
 Each result has independent array slots, so overwriting one cannot affect later windows.
 The items themselves can still refer to shared objects.
+
+Use `iter/zip-all` to pull one row at a time from an array of cursors of the same item type.
+`iter/interleave` emits the items of each complete row one by one.
+Both snapshot the array of cursors at construction and share the underlying stream positions.
+An empty array yields no items.
+The first pull of each round reads left to right and stops at the first exhausted cursor.
+Earlier items in an incomplete round are consumed and discarded.
+Later cursors remain untouched.
+
+```dx
+(import std/array)
+(import std/iter)
+
+(test "interleave complete rounds"
+  (let streams (array/literal _ (iter/range 1 4) (iter/range 10 12) (iter/range 20 22))
+    (match (array/of-iter (iter/interleave streams))
+      ((:array 1 10 20 2 11 21) true)
+      (_ false))))
+```
 
 Use `(iter/chain first second)` to visit what remains of two cursors in order.
 Construction pulls from neither cursor.

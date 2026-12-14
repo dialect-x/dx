@@ -94,6 +94,13 @@ export function checkIterators(compile) {
 (fn value [(xs (array/T Item)) (i i32/T)] i32/T (get (array/get xs i) value))
 (fn size [(xs (array/T i32/T))] i32/T (array/length xs))
 (fn at [(xs (array/T i32/T)) (i i32/T)] i32/T (array/get xs i))
+(fn selections [(n i32/T) (k i32/T) (ordered bool/T)] (iter/T (array/T i32/T))
+  (let xs (array/init n (lambda [i] i))
+    (if ordered (iter/permutations xs k) (iter/combinations xs k))))
+(fn pull-row [(cursor (iter/T (array/T i32/T)))] (Nullable (array/T i32/T))
+  (match (iter/next cursor)
+    ((Some row) (ref/nullable row))
+    ((None) (ref/null (array/T i32/T)))))
 (fn from [(xs (array/T i32/T))] (iter/T i32/T) (iter/of-array xs))
 (fn set-first [(xs (array/T i32/T))] unit/T (array/set xs 0 -1))`)), {host: {record: item => { seen.push(item) }}}).exports
   for (let length = 0; length <= 8; length++) {
@@ -151,6 +158,7 @@ export function checkIterators(compile) {
     assert.deepEqual(seen.splice(0), take ? [3] : [])
   }
   checkQueueModel(api)
+  checkSelections(api)
   assert.equal(api['grow-during-fold'](0), 0)
   assert.equal(api['grow-during-fold'](4), 12348)
   for (const length of [0, 4]) {
@@ -317,5 +325,31 @@ function checkQueueModel(api) {
     }
     for (const state of next) check(state.queue, state.model, state.trace)
     states = next
+  }
+}
+
+// Generate the reference rows by extending prefixes with every legal next position.
+function checkSelections(api) {
+  for (let n = 0; n <= 7; n++) {
+    for (let k = 0; k <= n; k++) {
+      for (const ordered of [false, true]) {
+        const cursor = api.selections(n, k, ordered)
+        function visit(prefix) {
+          if (prefix.length === k) {
+            const row = api['pull-row'](cursor)
+            assert.ok(row, JSON.stringify({n, k, ordered, prefix}))
+            assert.deepEqual(Array.from({length: api.size(row)}, (_, i) => api.at(row, i)), prefix)
+            return
+          }
+          for (let i = 0; i < n; i++) {
+            if (ordered ? prefix.includes(i) : i <= prefix.at(-1)) continue
+            visit([...prefix, i])
+          }
+        }
+        visit([])
+        assert.equal(api['pull-row'](cursor), null)
+        assert.equal(api['pull-row'](cursor), null)
+      }
+    }
   }
 }

@@ -8441,6 +8441,17 @@ test "queue comparisons require the corresponding trait on the element type" {
 }
 
 ///|
+test "iterator selections preserve item types with explicit and omitted sizes" {
+  let source =
+    #|(import std/iter)
+    #|(struct Entry [(value text/T)])
+    #|(fn rows [(items (array/T Entry))] (iter/T (array/T Entry))
+    #|  (iter/chain (iter/combinations items :size 2) (iter/permutations items)))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "iterator prefix predicates infer the source item type" {
   let forms = @dx.read(
     (

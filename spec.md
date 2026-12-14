@@ -1514,11 +1514,18 @@ Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh
 Run `tests/run-wasm.sh random` to compare sample prefixes and subsequent words against an independent model.
 Run `./dx test tests/random.test.dx tests/gen.test.dx` for input preservation, replay and generator composition.
 
+### Lazy selections and stream composition
+
+[Combinations and permutations](.claude/skills/dx/references/standard-library.md#combinations-and-permutations) operate on array snapshots and emit independent rows in position order.
+`iter/zip-all` and `iter/interleave` consume complete rounds from any number of same-typed streams.
+Run `./dx test tests/selection.test.dx` for cursor boundaries and `tests/run-wasm.sh iterators` for exhaustive small-domain comparisons.
+
 ## Next small milestone
 
-Enumerate combinations and permutations lazily over a snapshot of a finite array.
-Yield independent arrays in predictable position order and cover repeated values, zero-length choices and invalid lengths.
-Check small domains exhaustively and stop after a short prefix on a large domain without computing its factorial.
+Index text prefixes with a compressed radix trie.
+Support exact membership and shortest and longest stored prefixes of a query.
+Check insertion order, shared prefixes, empty keys and supplementary Unicode scalars against a linear scan.
+Measure repeated lookup against simpler representations before switching existing callers.
 
 ## Design goals
 
@@ -1591,7 +1598,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add compressed prefix lookup, combinations, interleaving, case conversion, indentation and Unicode edit distance.
+   Add compressed prefix lookup, case conversion, indentation and Unicode edit distance.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

@@ -190,6 +190,33 @@
 (fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
+(fn/private (fill-row A) [(streams (array/T (T A))) (row (array/T A)) (at i32/T)] bool/T
+  (if (= at (array/length streams)) true
+    (match (next (array/get streams at))
+      ((None) false)
+      ((Some item)
+        (do
+          (array/set row at item)
+          (fill-row streams row (+ at 1)))))))
+
+; Yields one fresh array per complete round of left-to-right pulls.
+; Stops at the first exhausted cursor and consumes any earlier items in that round.
+; An empty array of cursors yields no rows.
+(fn (zip-all A) [(streams (array/T (T A)))] (T (array/T A))
+  (let sources (array/clone streams)
+    (unfold () (lambda [_]
+      (if (= (array/length sources) 0) (variant _ None)
+        (let/* [
+          (first (try/option (next (array/get sources 0))))
+          (row (array/repeat first (array/length sources)))]
+          (if (fill-row sources row 1) (variant _ Some (pair/make row ()))
+            (variant _ None))))))))
+
+; Alternates items from all cursors in array order until one runs out.
+; Buffers one complete round before yielding its first item.
+(fn (interleave A) [(streams (array/T (T A)))] (T A)
+  (flat-map (zip-all streams) of-array))
+
 ; Searches the remaining stream.
 ; Consumes through the first matching item and returns it or returns None at exhaustion.
 (fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
@@ -379,6 +406,92 @@
             (array/copy buffer 0 buffer 1 (- size 1))
             (array/set buffer (- size 1) item)
             (variant option/T Some (pair/make (array/clone buffer) buffer))))))))
+
+(fn/private (selections A) [(items (array/T A)) (positions (array/T i32/T)) (advance (-> bool/T))]
+  (T (array/T A))
+  (let snapshot (array/clone items)
+    (unfold true (lambda [first]
+      (if (or first (advance))
+        (let row (array/map positions (lambda [i] (array/get snapshot i)))
+          (variant _ Some (pair/make row false)))
+        (variant _ None))))))
+
+(fn/private consecutive [(positions (array/T i32/T)) (at i32/T) (value i32/T)] unit/T
+  (if (= at (array/length positions)) ()
+    (do
+      (array/set positions at value)
+      (consecutive positions (+ at 1) (+ value 1)))))
+
+; Move the rightmost position that still leaves room for the rest of the row.
+(fn/private next-combination [(positions (array/T i32/T)) (at i32/T) (slack i32/T)] bool/T
+  (if (< at 0) false
+    (let current (array/get positions at)
+      (if (< current (+ at slack))
+        (do (consecutive positions at (+ current 1)) true)
+        (next-combination positions (- at 1) slack)))))
+
+; Yields fresh arrays of elements selected by lexicographically increasing combinations of positions.
+; Snapshots the input slots and defaults to selecting the whole array.
+; Size zero yields one empty row and an invalid size yields no rows.
+(fn (combinations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
+  (let/* [
+    (n (array/length items))
+    (k (option/value-or size n))]
+    (if (or (< k 0) (> k n)) (of-array (array/literal (array/T A)))
+      (if (= k 0) (of-array (array/literal _ (array/literal A)))
+        (let positions (array/init k (lambda [i] i))
+          (selections items positions (lambda [] (next-combination positions (- k 1) (- n k)))))))))
+
+; Free positions form an ordered linked list with n as both head and end marker.
+; Remember the predecessor at each removal so backtracking can restore it in constant time.
+(struct/private Permutation [(positions (array/T i32/T)) (previous (array/T i32/T)) (links (array/T i32/T))])
+
+(fn/private select-position [(state Permutation) (at i32/T) (before i32/T)] unit/T
+  (let/* [
+    (links (get state links))
+    (chosen (array/get links before))]
+    (do
+      (array/set (get state positions) at chosen)
+      (array/set (get state previous) at before)
+      (array/set links before (array/get links chosen)))))
+
+(fn/private fill-permutation [(state Permutation) (at i32/T) (head i32/T)] unit/T
+  (if (= at (array/length (get state positions))) ()
+    (do
+      (select-position state at head)
+      (fill-permutation state (+ at 1) head))))
+
+(fn/private next-permutation [(state Permutation) (at i32/T) (head i32/T)] bool/T
+  (if (< at 0) false
+    (let/* [
+      (chosen (array/get (get state positions) at))
+      (before (array/get (get state previous) at))
+      (links (get state links))]
+      (do
+        (array/set links before chosen)
+        (if (= (array/get links chosen) head)
+          (next-permutation state (- at 1) head)
+          (do
+            (select-position state at chosen)
+            (fill-permutation state (+ at 1) head)
+            true))))))
+
+; Yields fresh arrays of elements selected by lexicographically ordered permutations of positions.
+; Snapshots the input slots and defaults to permuting the whole array.
+; Size zero yields one empty row and an invalid size yields no rows.
+(fn (permutations A) [(items (array/T A)) (size (option/T i32/T) :optional)] (T (array/T A))
+  (let/* [
+    (n (array/length items))
+    (k (option/value-or size n))]
+    (if (or (< k 0) (> k n)) (of-array (array/literal (array/T A)))
+      (if (= k 0) (of-array (array/literal _ (array/literal A)))
+        (let/* [
+          (positions (array/repeat 0 k))
+          (links (array/init (+ n 1) (lambda [i] (if (= i n) 0 (+ i 1)))))
+          (state (new Permutation positions (array/repeat 0 k) links))]
+          (do
+            (fill-permutation state 0 n)
+            (selections items positions (lambda [] (next-permutation state (- k 1) n)))))))))
 
 ; Reads a matching prefix when the delimiter can be discarded.
 ; Consumes the first rejected item and stops.

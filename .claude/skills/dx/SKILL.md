@@ -83,6 +83,7 @@ See [protocols and host access](../../../spec.md#protocols-and-host-access).
 | Scalar operations, conversions, SIMD and wide integers | [Numeric operations](references/numerics.md) |
 | Host imports, exports, typed callbacks, tables, memory and exception tags | [Wasm interop](references/wasm-interop.md) |
 | Lists, iterators, arrays, maps, text, packed bytes and error propagation | [Standard library](references/standard-library.md) |
+| Lazy selections and stream composition | [Combinations and permutations](references/standard-library.md#combinations-and-permutations) and [iterators](references/standard-library.md#iterators) |
 | Random selection and shuffle replay | [Sampling and shuffling](references/standard-library.md#sampling-and-shuffling) |
 | Reproducible properties and smaller failures | [Typed generators](references/standard-library.md#typed-generators) and [shrinking](references/standard-library.md#shrinking-failing-inputs) |
 | Text grammars, typed fields and recursive trees | [Parser combinators](references/standard-library.md#typed-parser-combinators) and [tagged trees](references/standard-library.md#s-expression-adapters) |
