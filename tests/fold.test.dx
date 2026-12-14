@@ -199,3 +199,103 @@
             (= (digits mixed) 12345)
             (= (digits xs) 123))))
       (_ false))))
+
+(fn/private (subtracts (S (fold/Foldable (Item i32/T)))) [(xs S)] bool/T
+  (match (fold/reduce xs (lambda [a b] (- a b)))
+    ((Some 42) true) (_ false)))
+
+(test "reductions use the first item and associate to the left"
+  (let xs (array/literal _ 50 5 3)
+    (and (subtracts xs)
+      (subtracts (list/of-array xs))
+      (subtracts (vector/of-iter (iter/of-array xs)))
+      (subtracts (queue/of-iter (iter/of-array xs)))
+      (subtracts (iter/of-array xs))
+      (subtracts (pair/make 50 8))
+      (match (fold/try-reduce xs (lambda [a b] (result/T i32/T bool/T) (variant _ Ok (- a b))))
+        ((Ok (Some 42)) true) (_ false)))))
+
+(test "empty reductions and a stored None have distinct outcomes"
+  (let/* [
+    (empty (array/literal (option/T i32/T)))
+    (one (array/literal (option/T i32/T) (variant _ None)))
+    (skip (lambda [(_ (option/T i32/T)) (_ (option/T i32/T))] (result/T (option/T i32/T) bool/T) (trap)))]
+    (and
+      (match (fold/reduce empty (lambda [_ _] (trap))) ((None) true) (_ false))
+      (match (fold/reduce one (lambda [_ _] (trap))) ((Some (None)) true) (_ false))
+      (match (fold/try-reduce empty skip) ((Ok (None)) true) (_ false))
+      (match (fold/try-reduce one skip) ((Ok (Some (None))) true) (_ false)))))
+
+(test "singleton reductions preserve identity without invoking the step"
+  (let/* [
+    (item (array/literal _ 42))
+    (xs (list/prepend item (list/empty)))]
+    (and
+      (match (fold/reduce xs (lambda [_ _] (trap)))
+        ((Some value) (ref/same value item)) (_ false))
+      (match (fold/try-reduce xs (lambda [_ _] (result/T (array/T i32/T) bool/T) (trap)))
+        ((Ok (Some value)) (ref/same value item)) (_ false)))))
+
+(test "a failed reduction preserves the error and the unread cursor tail"
+  (let/* [
+    (stream (iter/of-array (array/literal _ 40 2 0 -1)))
+    (failure (byte-array/repeat 42 1))
+    (outcome (fold/try-reduce stream (lambda [a b] (result/T i32/T byte-array/T)
+      (if (= b 0) (if (= a 42) (raise failure) (trap))
+        (if (< b 0) (trap) (variant _ Ok (+ a b)))))))]
+    (match outcome
+      ((Err error)
+        (and (ref/same error failure)
+          (match (iter/next stream) ((Some -1) true) (_ false))))
+      (_ false))))
+
+(test "a custom collection supplies both reduction callback types"
+  (let xs (new Pair true false)
+    (and
+      (match (fold/reduce xs (lambda [a b] (and a (! b)))) ((Some true) true) (_ false))
+      (match (fold/try-reduce xs (lambda [a b] (result/T bool/T i32/T)
+        (if a (variant _ Ok b) (raise 1))))
+        ((Ok (Some false)) true) (_ false)))))
+
+(test "long reductions use bounded stack space"
+  (let items (list/of-iter (iter/range 1 100001))
+    (and
+      (match (fold/reduce items (lambda [a _] (+ a 1))) ((Some 100000) true) (_ false))
+      (match (fold/try-reduce (iter/range 1 100001)
+        (lambda [a _] (result/T i32/T bool/T) (variant _ Ok (+ a 1))))
+        ((Ok (Some 100000)) true) (_ false)))))
+
+(test "ordered reductions handle empty and unsorted collections"
+  (and
+    (match (fold/min ((list/empty i32/T))) ((None) true) (_ false))
+    (match (fold/max ((queue/empty i32/T))) ((None) true) (_ false))
+    (match (fold/min (array/literal _ 7 -2 3)) ((Some -2) true) (_ false))
+    (match (fold/max (pair/make 13 42)) ((Some 42) true) (_ false))))
+
+(struct/private Job [(rank i32/T) (mut visits i32/T)])
+
+(fn/private rank [(job Job)] i32/T
+  (do
+    (set job visits (+ (get job visits) 1))
+    (get job rank)))
+
+(test "keyed extrema project each item once and retain the first object on ties"
+  (let/* [
+    (a (new Job 4 0))
+    (b (new Job 1 0))
+    (c (new Job 4 0))
+    (d (new Job 1 0))
+    (jobs (array/literal _ a b c d))
+    (stream (iter/of-array jobs))]
+    (and
+      (match (fold/min-by jobs rank) ((Some job) (ref/same b job)) (_ false))
+      (match (fold/max-by stream rank) ((Some job) (ref/same a job)) (_ false))
+      (match (iter/next stream) ((None) true) (_ false))
+      (fold/all jobs (lambda [job] (= (get job visits) 2))))))
+
+(test "keyed extrema skip an empty input and evaluate a singleton key"
+  (let job (new Job 7 0)
+    (and
+      (match (fold/max-by ((list/empty Job)) (lambda [_] i32/T (trap))) ((None) true) (_ false))
+      (match (fold/min-by (list/prepend job (list/empty)) rank) ((Some item) (ref/same item job)) (_ false))
+      (= (get job visits) 1))))

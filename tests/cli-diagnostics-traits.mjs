@@ -1,6 +1,14 @@
 import {root, file, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
+rejected([[
+  '(import std/fold :as f)', '(import std/option)', '(import std/order :as o)', '(struct Token [])',
+  '(fn bad [] (option/T i32/T)', '  (f/min-by (array/literal _ 1 2) (lambda [_] (new Token))))',
+].join('\n')], "<input>:6:4: 'f/min-by' requires Token to implement o/Ord")
+rejected([[
+  '(import std/fold :as f)', '(import std/option)', '(fn bad [] (option/T i32/T)',
+  '  (f/reduce (array/literal _ 1 2) (lambda [a b] (< a b))))',
+].join('\n')], '<input>:4:49: lambda result expects i32/T, got bool/T')
 rejected(['(import std/default :as d)\n(struct Token [])\n(fn bad [] Token (d/value))'],
   "<input>:3:19: 'd/value' requires Token to implement d/T")
 rejected(['(import std/equal :as e)\n(fn bad [] bool/T (method e/Eq equal 1 false))'],

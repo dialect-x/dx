@@ -2,6 +2,7 @@
 (import std/iter)
 (import std/list)
 (import std/option)
+(import std/order)
 (import std/pair)
 (import std/queue)
 (import std/result)
@@ -29,6 +30,44 @@
 (fn (left E (T (Foldable (Item E))) Acc)
   [(xs T) (initial Acc) (step (-> Acc E Acc))] Acc
   (method Foldable fold xs initial step))
+
+; Combines items from left to right using the first item as the initial accumulator.
+; @returns `None` on empty input or `Some` with the reduced value.
+(fn (reduce A (T (Foldable (Item A)))) [(xs T) (step (-> A A A))] (option/T A)
+  (left xs (variant (option/T A) None) (lambda [acc item]
+    (match acc
+      ((None) (variant _ Some item))
+      ((Some value) (variant _ Some (step value item)))))))
+
+; Selects the smallest item using `order/min` or returns `None` on empty input.
+(fn (min (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
+  (reduce xs order/min))
+
+; Selects the largest item using `order/max` or returns `None` on empty input.
+(fn (max (A order/Ord) (T (Foldable (Item A)))) [(xs T)] (option/T A)
+  (reduce xs order/max))
+
+(fn/private (extreme-by A (T (Foldable (Item A))) (K order/Ord))
+  [(xs T) (key (-> A K)) (smaller bool/T)] (option/T A)
+  (let best (left xs (variant (option/T (pair/T A K)) None) (lambda [acc item]
+    (let score (key item)
+      (match acc
+        ((None) (variant _ Some (pair/make item score)))
+        ((Some entry)
+          (let better (match (order/compare score (get entry second))
+            ((Less) smaller)
+            ((Greater) (! smaller))
+            ((Equal) false))
+            (if better (variant _ Some (pair/make item score)) acc)))))))
+    (option/map best (lambda [entry] (get entry first)))))
+
+; Selects the first item with the smallest key, computing each key once.
+(fn (min-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
+  (extreme-by xs key true))
+
+; Selects the first item with the largest key, computing each key once.
+(fn (max-by A (T (Foldable (Item A))) (K order/Ord)) [(xs T) (key (-> A K))] (option/T A)
+  (extreme-by xs key false))
 
 ; Visits a collection through its Foldable implementation.
 ; Runs the callback once per item in traversal order.
@@ -62,6 +101,16 @@
 (fn (try-left A (T (TryFold (Item A))) Acc E)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (method TryFold try-fold xs initial step))
+
+; Reduces from the first item and stops at the first failed step.
+; @returns `Ok None` for an empty input or `Ok (Some value)` on success.
+(fn (try-reduce A (T (TryFold (Item A))) E)
+  [(xs T) (step (-> A A (result/T A E)))] (result/T (option/T A) E)
+  (try-left xs (variant (option/T A) None)
+    (lambda [(acc (option/T A)) (item A)] (result/T (option/T A) E)
+      (match acc
+        ((None) (variant _ Ok (variant _ Some item)))
+        ((Some value) (variant _ Ok (variant _ Some (try/result (step value item)))))))))
 
 ; Performs fallible actions across a collection.
 ; Stops visiting items as soon as an action fails.

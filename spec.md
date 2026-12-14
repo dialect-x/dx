@@ -509,6 +509,11 @@ The compiler uses these operations to locate declaration parameters, detect dupl
 Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`.
 The command binary stays identical when the import is unused.
 
+[Reductions](tests/fold.test.dx) start with the first item and combine the remaining items from left to right.
+`fold/reduce` returns an option and `fold/try-reduce` wraps that option in a result to distinguish empty input from a failed step.
+`fold/min` and `fold/max` use the ordering methods of the item type.
+`fold/min-by` and `fold/max-by` evaluate each key once and keep the first item on a tie.
+
 [Shared searches](tests/fold.test.dx) use `fold/TryFold` for `fold/any`, `fold/all`, `fold/find`, `fold/find-index` and `fold/find-map`.
 Queues preserve arrival order and remain available for another traversal.
 [Sequence searches](tests/sequence_search.test.dx) count positions from zero at the beginning of each search.
@@ -1224,10 +1229,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support reductions without a caller-supplied initial value through `fold/reduce` and `fold/try-reduce`.
-Return `None` for an empty collection and use the first item as the initial accumulator otherwise.
-Preserve the difference between an empty input, a stored `None` and a failed step.
-Test noncommutative order, singleton identity, long traversals, custom collections and cursor position on failure.
+Add `fold/group-by` and `fold/count-by` for summaries of records and streams.
+Infer the key from the callback and require `hash/Hash` only for the key.
+Keep input order within each group, compute the key once per item and count without storing the items.
+Exercise collision handling, independent groups, empty inputs and a single-use cursor.
 
 ## Design goals
 

@@ -557,6 +557,52 @@ Each operation consumes the remaining items of an iterator.
     (= (fold/count-if (array/literal _ true false true) (lambda [b] b)) 2)))
 ```
 
+Use `fold/reduce` when the first item should supply the initial accumulator.
+Its callback takes the accumulated value and the next item, in that order, and returns another item of the same type.
+Empty input returns `None`.
+A singleton returns `Some` containing the original item without invoking the callback.
+For example, reducing `50, 5, 3` by subtraction computes `(50 - 5) - 3`.
+
+`fold/try-reduce` requires `fold/TryFold` and returns `(result/T (option/T Item) E)`.
+An empty input gives `Ok None`, a successful reduction gives `Ok (Some value)` and a failed step gives `Err error`.
+On failure an iterator has consumed the offending item and leaves the next one available.
+
+```dx
+(import std/fold)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(fn subtract [(balance i32/T) (cost i32/T)] (result/T i32/T i32/T)
+  (if (> cost balance) (raise cost) (variant _ Ok (- balance cost))))
+
+(test "stop at the first unaffordable item"
+  (let amounts (iter/of-array (array/literal _ 50 8 45 3))
+    (match (fold/try-reduce amounts subtract)
+      ((Err 45) (match (iter/next amounts) ((Some 3) true) (_ false)))
+      (_ false))))
+```
+
+`fold/min` and `fold/max` use the item type’s `order/min` and `order/max` methods.
+For records without a natural order, pass a key function to `fold/min-by` or `fold/max-by`.
+Only the key needs `order/Ord`.
+Both keyed operations compute each key once and keep the first item on a tie.
+All four operations return `None` for an empty collection.
+
+```dx
+(import std/fold)
+(import std/option)
+(import std/text)
+
+(struct Task [(title text/T) (priority i32/T)])
+
+(test "choose the first task with the highest priority"
+  (let tasks (array/literal _ (new Task "email" 1) (new Task "build" 3) (new Task "test" 3))
+    (match (fold/max-by tasks (lambda [task] (get task priority)))
+      ((Some task) (text/= (get task title) "build"))
+      (_ false))))
+```
+
 A pair visits `first` and then `second` directly.
 The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits.
 A fallible fold skips the second visit if the first fails.
