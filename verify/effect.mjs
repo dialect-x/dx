@@ -157,12 +157,40 @@ function* choices() {
   }
 }
 
+// The guard, its fallback and the other case have distinct executable witnesses.
+function* matches() {
+  const names = ['one', 'two', 'read']
+  for (const a of names) for (const b of names) for (const c of names) {
+    for (const guard of [false, true]) for (const invoke of [false, true]) {
+      const text = `(import/fn read "env" "read" [] i32/T)
+(enum Choice (Pick bool/T) (Other))
+(fn one [] i32/T 1)
+(fn two [] i32/T 2)
+(fn enabled [(flag bool/T)] bool/T ${guard ? '(do (read) flag)' : 'flag'})
+(fn invoke [(f (-> i32/T))] i32/T ${invoke ? '(f)' : '0'})
+(fn root [(n i32/T)] i32/T :effects []
+  (let/* [
+    (choice (if (= n 2) (variant Choice Other) (variant Choice Pick (= n 0))))
+    (selected (match choice
+      ((Pick flag) :when (enabled flag) (let alias ${a} alias))
+      ((Pick _) (do () ${b}))
+      ((Other) ${c})))]
+    (invoke selected)))`
+      const input = [a, b, c].findIndex((target, n) =>
+        (n !== 2 && guard) || (invoke && target === 'read'))
+      yield {text, expected: input !== -1, input}
+    }
+  }
+}
+
 const models = [
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
   [derived, 112, '(same-method (get known derived) derived)', 'true'],
   [choices, 324, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
+  [matches, 108, '(union items (targets bindings scope (get arm body)))',
+    '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]
@@ -178,7 +206,7 @@ async function verify(args, source, count, witness = false) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected} of cases) {
+    for (const {text, expected, input = 0} of cases) {
       writeFileSync(file, text)
       proc.stdin.write('check\n')
       const reply = await lines.next()
@@ -192,7 +220,7 @@ async function verify(args, source, count, witness = false) {
           const reached = new Error('Reached env.read')
           const module = new WebAssembly.Module(readFileSync(wasm))
           const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
-          assert.throws(() => instance.exports.root(0), error => error === reached)
+          assert.throws(() => instance.exports.root(input), error => error === reached)
           console.log('Mutation accepted and executed a reachable import:\n' + text)
           return
         }

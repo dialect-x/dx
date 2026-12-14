@@ -107,16 +107,25 @@ function checkScripts(command, cwd) {
   const mapped = `(import std/array)
 (import std/text)
 (import std/cli)
+(enum Mode (Change bool/T) (Keep))
 (fn clean [(s text/T)] text/T (text/replace s "a" "b"))
 (fn keep [(s text/T)] text/T s)
-(fn edit [(items (array/T text/T)) (flag bool/T)] (array/T text/T) :effects []
-  (let transform (if flag clean keep) (array/map items transform)))
+(fn edit [(items (array/T text/T)) (mode Mode) (flag bool/T)] (array/T text/T) :effects []
+  (let transform (match mode
+    ((Change active) :when active (let choose (if flag clean keep) choose))
+    ((Change _) (do () keep))
+    ((Keep) keep))
+    (array/map items transform)))
 (fn main [] unit/T
   (let items (array/literal _ "abc")
-    (cli/print (text/format (array/get (edit items true) 0) (array/get (edit items false) 0)))))`
+    (cli/print (text/format
+      (array/get (edit items (variant _ Change true) true) 0)
+      (array/get (edit items (variant _ Change true) false) 0)
+      (array/get (edit items (variant _ Change false) true) 0)
+      (array/get (edit items (variant _ Keep) true) 0)))))`
   write('mapped.dx', mapped)
   write('plain-map.dx', mapped.replace(' :effects []', ''))
-  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabc')
+  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabcabcabc')
   for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
   const ordered = `(import std/array)

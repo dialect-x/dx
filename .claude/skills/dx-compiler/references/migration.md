@@ -37,6 +37,9 @@ For [host-access bounds](../../dx/references/language.md#host-access-bounds), in
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.
+Collect callback targets from the results of `if`, `match`, `let` and `do` in `effect/targets`.
+Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
+Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
 All roots with the empty bound share a visited set in one pass.
 A failure ends the pass before another root can use a partially checked result.

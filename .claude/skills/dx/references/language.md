@@ -209,6 +209,10 @@ Here `array/map` can call either `clean` or `keep` because the checker can verif
 ```
 
 Replacing either branch with a file-reading callback fails the check, even with a constant condition.
+A `match` expression can also select a callback.
+The checker follows each arm’s result through local bindings and the last expression in a `do` sequence.
+It checks the input, guards and earlier expressions for host calls even if the selected callback is never invoked.
+
 Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
 A helper can accept a function without invoking it.
 An annotation on the helper itself must hold for any caller, so invoking an unrestricted callback parameter there still fails.
@@ -260,7 +264,7 @@ A derived enum value list only constructs cases, while an explicit implementatio
 
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
 It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
-A callback selected by `match` or retrieved from a data structure may still be unresolved.
+A callback extracted from an enum payload or another data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.
 It neither restricts startup or other exports nor grants a capability at runtime.

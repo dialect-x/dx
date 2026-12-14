@@ -1023,3 +1023,35 @@
       (match (check (text/format helpers "(fn bad [] i32/T :effects [] (loop local read 1))") "")
         ((Err {message "cannot verify :effects []: bad -> loop -> loop -> read -> env.read"}) true)
         (_ false)))))
+
+(test "host effects follow guarded match results and preserve unknown payloads"
+  (let helpers (text/format
+    "(enum Choice (Select bool/T) (Use (-> i32/T))) "
+    "(fn one [] i32/T 1) (fn two [] i32/T 2) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn invoke [(f (-> i32/T))] i32/T (f)) "
+    "(fn edit [(choice Choice) (flag bool/T)] i32/T :effects [] ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(invoke (match choice ((Select ok) :when ok (let f (if flag one two) f)) "
+        "((Select _) (do () one)) ((Use _) two))))") ""))
+      (match (check (text/format helpers
+        "(invoke (match choice ((Select ok) :when ok (if flag one read)) (_ two))))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(let f one (invoke (match choice ((Use f) f) (_ f)))))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(invoke (match choice ((Select _) :when (= (read) 0) one) (_ two))))") "")
+        ((Err {message "cannot verify :effects []: edit -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(invoke (match choice ((Select _) one) (_ (do (read) two)))))") "")
+        ((Err {message "cannot verify :effects []: edit -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(invoke (match (read) (0 one) (_ two))))") "")
+        ((Err {message "cannot verify :effects []: edit -> read -> env.read"}) true)
+        (_ false)))))

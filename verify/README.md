@@ -39,6 +39,12 @@ Each callback chooses between two branches using the same flag.
 Each branch can name either of two local functions or the host import.
 The reference evaluates both flag values and rejects the program if either reaches the import in an invoked slot.
 
+Another 108 programs choose a callback with a guarded enum match.
+Each of three arms selects either local function or the host import.
+The guard may call the host independently of whether the helper invokes the callback.
+The model tries three inputs to cover a successful guard, its fallback and a separate case.
+It records an input that reaches the host for replay with a faulty checker.
+
 A separate comparison covers 112 programs with derived equality, hashing and ordering.
 A record or a populated enum case contains one key with three explicit methods.
 Each of the eight possible subsets of those methods can call the host.
@@ -56,7 +62,8 @@ One mutation ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
 A fourth drops the false branch when combining callback targets.
-A fifth hides record fields from the checker while leaving the emitted default intact.
+A fifth omits the result of the guarded match arm.
+A sixth hides record fields from the checker while leaving the emitted default intact.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.
