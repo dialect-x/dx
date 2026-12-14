@@ -6,6 +6,7 @@
 (import std/leb128)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/set)
 (import std/text)
 (import std/utf8)
@@ -87,6 +88,7 @@
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
   (callbacks (map/T i32/T i32/T))
+  (native-signatures (map/T text/T i32/T))
   (indices (map/T text/T i32/T))
   (entries (vector/T (array/T i32/T)))])
 
@@ -94,7 +96,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    0 (set/create) (map/create) (map/create) (vector/create)))
+    0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 (fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] i32/T
@@ -333,12 +335,18 @@
                 (signed out callback)
                 (vector/push entries (array/of-vector out))))
             ((Native count parts)
-              (do (vector/push out 96)
-                (unsigned out count)
-                (iter/for-each (iter/range 0 count) (lambda [i] (value out (array/get parts i))))
-                (unsigned out (- (array/length parts) count))
-                (iter/for-each (iter/range count (array/length parts)) (lambda [i] (value out (array/get parts i))))
-                (vector/push entries (array/of-vector out))))
+              (let start (vector/length out)
+                (do (vector/push out 96)
+                  (unsigned out count)
+                  (iter/for-each (iter/range 0 count) (lambda [i] (value out (array/get parts i))))
+                  (unsigned out (- (array/length parts) count))
+                  (iter/for-each (iter/range count (array/length parts)) (lambda [i] (value out (array/get parts i))))
+                  ; A recursive callback must retain its group identity when exported as a function.
+                  ; Exclude the group header from the signature key and keep scalar markers distinct.
+                  (let bytes (array/of-vector out)
+                    (do (if (and (> (array/length members) 1) (= (array/length (get item marker)) 0))
+                      (map/put (get heap native-signatures) (text/from-code-units bytes start (array/length bytes)) (next-index heap)) ())
+                      (vector/push entries bytes))))))
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
             ((Record fields) (do (write-struct out fields) (vector/push entries (array/of-vector out))))
@@ -856,6 +864,11 @@
           (iter/for-each (iter/range 0 (array/length tags)) (lambda [_] (apply write (variant _ Tag)))))
         ()))))
 
+(struct/private ExportSlot [(mut kind i32/T) (mut index i32/T)])
+
+(fn/private write-export [(out (vector/T i32/T)) (name text/T) (kind i32/T) (index i32/T)] unit/T
+  (do (label out name) (vector/push out kind) (unsigned out index)))
+
 ; Defined functions follow imports in the Wasm function index space.
 ; Multiple export names may refer to the same function slot.
 ; Calls, references, exports and the initializer all use the same base.
@@ -865,6 +878,7 @@
 ; @param function-names Debug labels for defined bodies in emission order.
 ; @param indices-by-name Host or local function slots in export order, defaulting to consecutive slots.
 ; @param order Retained imports in declaration order, defaulting to independent groups by kind.
+; @param explicit Explicit export labels in source order across all index spaces.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
@@ -875,7 +889,8 @@
   (module-name (option/T text/T) :default (variant _ None))
   (mapping (option/T line-map/T) :default (variant _ None))
   (function-names (option/T (array/T text/T)) :default (variant _ None))
-  (order (array/T ImportSlot) :default (array/literal _))] byte-array/T
+  (order (array/T ImportSlot) :default (array/literal _))
+  (explicit (array/T text/T) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -894,6 +909,11 @@
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
+    (pending ((map/create text/T ExportSlot)))
+    (publish (lambda [(name text/T) (kind i32/T) (index i32/T)] unit/T
+      (match (map/get pending name)
+        ((Some item) (do (set item kind kind) (set item index index)))
+        (_ (write-export exports name kind index)))))
     (code ((vector/create i32/T)))
     (hints ((map/create i32/T (vector/T Hint))))
     (snapshots (get heap snapshots))
@@ -923,6 +943,8 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
+      (array/for-each (map/entries-unsorted (get heap native-signatures))
+        (lambda [item] (map/put indices (get item first) (get item second))))
       (unsigned imports import-count)
       (if (and (!= (array/length order) 0) (!= (array/length order) import-count)) (trap) ())
       (write-imports imports heap hosts order declared slots memories imported table-imports memory-imports indices entries)
@@ -956,17 +978,18 @@
 
       (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length externals))
         (lambda [count item] (+ count (vector/length (get item names))))))
+      (array/for-each explicit (lambda [name] (map/put pending name (new ExportSlot -1 -1))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
-        (do (label exports (array/get names i))
-          (vector/push exports 0)
-          (unsigned exports (if (and command (= i last)) (+ base wrapper) (apply slot i))))))
+        (publish (array/get names i) 0 (if (and command (= i last)) (+ base wrapper) (apply slot i)))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (vector/fold (get (array/get memories i) names) () (lambda [_ name]
-          (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
+          (publish name 2 i)))))
       (array/for-each externals (lambda [item]
-        (do (label exports (get item label))
-          (vector/push exports (match (get item kind) ((Table) 1) ((Global) 3) ((Tag) 4)))
-          (unsigned exports (get item slot)))))
+        (publish (get item label) (match (get item kind) ((Table) 1) ((Global) 3) ((Tag) 4)) (get item slot))))
+      (array/for-each explicit (lambda [name]
+        (match (map/get pending name)
+          ((Some item) :when (>= (get item kind) 0) (write-export exports name (get item kind) (get item index)))
+          (_ (trap)))))
       (vector/fold snapshots (+ base first-reader) (lambda [index item]
         (do (label exports (text/format "dx.failure:" (get item name)))
           (vector/push exports 0)

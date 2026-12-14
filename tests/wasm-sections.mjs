@@ -653,7 +653,20 @@ function checkDefinedMemories(moduleBinaries) {
   }
 }
 
-export function checkWasmSections(moduleBinaries, compilers) {
+// Test the reader against executable modules from either compiler.
+// Only the bootstrap has a separate WAT assembly path.
+export function checkWasmSections(compile, standalone) {
+  const moduleBinaries = (source, modules) => [compile(source, modules, standalone ? undefined : 'moon-wasm-opt')]
+  const mixed = compile(`(module/exports explicit)
+    (memory heap 1) (table slots funcref 1) (global n i32/T 42) (tag pause [])
+    (fn answer [] i32/T (global/get n))
+    (export "n" (global n)) (export "slots" (table slots))
+    (export "answer" answer) (export "heap" (memory heap))
+    (export "pause" (tag pause)) (export "again" answer)`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(mixed)).exports
+  assert.deepEqual(Object.keys(api), ['n', 'slots', 'answer', 'heap', 'pause', 'again'])
+  assert.equal(api.answer, api.again)
+  assert.equal(api.answer(), api.n.value)
   checkIntegerData(input => moduleBinaries(input))
   checkScalarMemory(input => moduleBinaries(input))
   checkBulkMemory(input => moduleBinaries(input))
@@ -666,7 +679,7 @@ export function checkWasmSections(moduleBinaries, compilers) {
     (import/values split "m" "split" [i64/T] (pair/T i32/T f64/T))
     (import/global a "m" "first" i32/T) (import/global (mut b) "m" "second" i64/T)
     (import/global c "m" "third" f32/T) (import/global (mut d) "m" "fourth" f64/T)`)
-  const artifacts = [...compilers, ...builds, ...importClient].map(bytes => [bytes, knownSections(bytes)])
+  const artifacts = [mixed, ...builds, ...importClient].map(bytes => [bytes, knownSections(bytes)])
   for (const blob of builds) {
     const actual = [], entries = []
     const kinds = ['function', 'table', 'memory', 'global', 'tag']
@@ -1942,9 +1955,12 @@ export function checkFunctionSections(compile) {
   assert.deepEqual(heapOps, [[20, 106], [22, 106]])
   const tableSize = compile('(table first funcref 1) (table second funcref 3) (fn size [] i32/T (table/size second))')
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(tableSize)).exports.size(), 3)
-  assert.deepEqual(api.instructions(input(tableSize), ...bounds(tableSize)[0]), [0, 0])
+  // Fix the table index independently of whether the compiler removes the unused first table.
+  const indexedSize = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (table 1 funcref) (table 3 funcref) (func (result i32) table.size 1))`})
+  assert.deepEqual(api.instructions(input(indexedSize), ...bounds(indexedSize)[0]), [0, 0])
   assert.deepEqual(groups.splice(0), [[16, 1], [11, 0]])
-  assert.equal(api.expression(input(tableSize), 0), 15)
+  assert.equal(api.expression(input(indexedSize), 0), 15)
   instructions([0, 252, 12, 128, 1, 129, 1, 252, 13, 130, 1, 11], [[128, 129], [13, 130], [11, 0]])
   instructions([0, 252, 14, 128, 1, 129, 1, 11], [[128, 129], [11, 0]])
   instructions([0, 252, 17, 128, 1, 11], [[17, 128], [11, 0]])

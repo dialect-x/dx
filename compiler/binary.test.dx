@@ -27,6 +27,21 @@
   (let number (variant binary/Value I32)
     (new binary/Function (array/repeat number params) number (array/repeat number locals) body)))
 
+(test "exported callbacks reuse their recursive group in either member order"
+  (array/all (array/literal i32/T 0 1) (lambda [index]
+    (let/* [
+      (heap (binary/heap))
+      (node (variant binary/Value Ref (- 1 index)))
+      (field (new binary/Field (variant binary/Value Ref index) false 0))
+      (record (new binary/Member (variant _ Record (array/literal _ field)) (array/literal _)))
+      (callback (new binary/Member (variant _ Native 1 (array/literal _ node node)) (array/literal _)))
+      (_ (binary/group heap (if (= index 0) (array/literal _ callback record) (array/literal _ record callback))))
+      (item (new binary/Function (array/literal _ node) node (array/literal _) (array/literal _ 32 0)))
+      (bytes (binary/module (array/literal _ "identity") (array/literal _ item) heap))]
+      (match (wasm/function-type-indices bytes)
+        ((Ok (:array slot)) (= slot index))
+        (_ false))))))
+
 (test "distinct host declarations retain separate slots and move local exports past imported functions"
   (let/* [
     (heap (binary/heap))

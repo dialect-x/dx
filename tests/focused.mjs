@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {moduleCompiler} from './fixture.mjs'
 import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
-import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkWasmSections} from './wasm-sections.mjs'
+import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 
 let sourceRecovery
@@ -27,15 +27,16 @@ const groups = {
   ])),
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
   'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
-  'wasm-sections': (work, compile) => {
-    checkBinaryEmission(compile)
-    checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
+  'wasm-sections': (work, compile, standalone) => {
+    if (!standalone) checkBinaryEmission(compile)
+    checkTypeSection(compile)
+    checkWasmSections(compile, standalone)
   },
 }
 
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
-const available = selected ? [...Object.keys(moduleGroups), ...Object.keys(recoveryGroups), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
+const available = selected ? [...Object.keys(groups).filter(name => name !== 'wasm-interface'), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))

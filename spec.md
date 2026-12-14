@@ -52,6 +52,7 @@ Both checkers validate explicit exports even without a `main` function.
 Export labels share a namespace across functions, memories, globals, tables and tags.
 A plain module check includes generated test names and implicitly exported functions in that namespace.
 Use `(module/exports explicit)` to suppress implicit function exports.
+In plain modules explicit exports retain their declaration order across functions, tables, memories, globals and tags.
 Command builds instead reserve `_start` and reject empty export labels.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
@@ -1040,8 +1041,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Extend standalone conformance checks to Wasm sections, function signatures and function bodies.
-Separate checks of observable behavior from assertions about a particular assembler's layout.
+Preserve native tail calls across host and module boundaries for functions with zero or several results.
+Use the complete Wasm interface suite to check direct calls, typed references and table calls.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

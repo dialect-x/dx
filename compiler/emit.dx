@@ -2598,6 +2598,13 @@
           () (raise (signature/problem (get target source) (get target token) "a command requires (fn main [] unit/T ...) as its entry point"))))
       ()))
     (plain (match mode ((Plain) true) (_ false)))
+    (labels ((vector/create text/T)))
+    (_ (if plain
+      (array/for-each (get (get (get checked-graph entry) body) declarations) (lambda [form]
+        (match (get form value)
+          ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} {value (Text label)} _))
+            (vector/push labels label))
+          (_ ())))) ()))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan plain item)))))
     ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
@@ -2624,4 +2631,4 @@
       (match mapping
         ((None) (variant _ None))
         ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))
-      (import-order plan (get checked-graph imports))))))
+      (import-order plan (get checked-graph imports)) (array/of-vector labels)))))
