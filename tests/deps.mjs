@@ -156,6 +156,29 @@ try {
   assert.match(invoke(1, 'check', ...compiler, '--target', 'share'), /outside the granted directory/)
   assert.equal(invoke(0, 'run', ...granted, '--target', 'share'), 'shared!\n')
 
+  // Discovery works before the command sources exist and keeps names local to each library.
+  put('app', '(library "app" (depend lib (path "../shared")) (target z (command "late.dx")) (target a (command "first file.dx")))')
+  put('shared', '(library "common" (source "src") (expose item) (target a (command "other🙂.dx")))')
+  const targets = JSON.parse(deps(0, ...granted, '--json')).libraries
+  assert.deepEqual(targets.map(lib => [lib.name, lib.targets]), [
+    ['app', [{name: 'a', command: 'first file.dx'}, {name: 'z', command: 'late.dx'}]],
+    ['common', [{name: 'a', command: '../shared/other🙂.dx'}]],
+  ])
+  assert.equal(deps(0, ...granted), `(dependencies "app"
+  (library "app"
+    (manifest "dx.lib")
+    (source ".")
+    (target "a" (command "first file.dx"))
+    (target "z" (command "late.dx"))
+    (depend "lib" "common"))
+  (library "common"
+    (manifest "../shared/dx.lib")
+    (source "../shared/src")
+    (expose "item")
+    (target "a" (command "../shared/other🙂.dx"))))
+`)
+  assert.match(invoke(1, 'check', ...granted, '--target', 'z'), /regular command entry/)
+
   // Targets use the same library resolver and output path checks as direct files.
   const named = [...compiler, '--target', 'greet']
   const target = file => '(library "app"\n  (target greet (command "' + file + '")))'

@@ -184,6 +184,19 @@
         (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest "}")
           (text/format "\n    (git " repo " " commit " " digest ")"))))))
 
+(fn/private target-info [(lib T) (base (array/T text/T)) (json bool/T)] text/T
+  (let/* [
+    (targets (array/sorted-by (get (get lib manifest) targets) (lambda [item] (get item name))))
+    (rows (array/map targets (lambda [item]
+      (let/* [
+        (name (json/quote (get item name)))
+        (file (join (get lib directory) (get item entry)))
+        (command (json/quote (relative base (parts file) 0)))]
+        (if json (text/format "{\"name\":" name ",\"command\":" command "}")
+          (text/format "\n    (target " name " (command " command "))"))))))]
+    (if (= (array/length rows) 0) ""
+      (if json (text/format ",\"targets\":[" (text/join rows ",") "]") (text/join rows "")))))
+
 (fn/private entry [(graph Graph) (base (array/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [
     (lib (lookup (get graph names) name))
@@ -191,6 +204,7 @@
     (file (json/quote (relative base (parts (get lib file)) 0)))
     (source (json/quote (relative base (parts (join (get lib directory) (get data source))) 0)))
     (pin (pin-info graph (get lib directory) json))
+    (targets (target-info lib base json))
     (exports (array/map (get data exposed) json/quote))
     (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
     (dependencies (array/map edges (lambda [edge]
@@ -201,10 +215,10 @@
         (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
     (if json
       (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"source\":" source
-        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin "}")
+        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin targets "}")
       (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")" pin
         (if (= (array/length exports) 0) "" (text/format "\n    (expose " (text/join exports " ") ")"))
-        (text/join dependencies "") ")"))))
+        targets (text/join dependencies "") ")"))))
 
 ; Prints the complete graph with paths relative to the root library.
 (fn report [(graph Graph) (json bool/T)] text/T

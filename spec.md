@@ -1568,9 +1568,13 @@ The compiler resolves the name to a sibling file and the launcher applies the or
 Keep loose scripts and direct file builds working.
 
 The [application directory](app) contains loose commands and a [named command](app/outline/dx.lib) that imports a sibling package.
-Expose declared commands to tools through dependency inspection before starting component targets.
-Check that both report formats preserve the same target names and paths.
-Keep discovery independent of loading or running the command source.
+The self-hosted `dx deps` lists command targets in S-expression and JSON reports without reading editable command sources.
+Each library owns its names and command paths are relative to the requested root.
+
+Add the first [versioned WIT package](#2-versioned-interfaces-and-components) for a pure scalar export.
+Build a dX core module, embed the selected world and validate the resulting component.
+Compare core and component results for multiple inputs and reject an incompatible export signature.
+Keep this first experiment independent of ordinary builds before integrating the component target into `dx.lib`.
 
 ## Design goals
 
@@ -1882,6 +1886,10 @@ Reject unsupported features, missing providers and denied grants with a precise 
 Never silently switch runtimes or broaden permissions.
 
 Qualify each engine version and execution mode separately.
+For deterministic results compare the same validated bytes and inputs across at least three independent engines when available.
+Count different modes of one engine as a single implementation.
+Treat a two-to-one split as a lead and check it against the specification or an independent calculation.
+Record unsupported features separately from incorrect results.
 Start with pure modules and compare checksums, traps, GC allocation, tail calls and nested collections against independent expectations.
 Require denial tests before enabling I/O.
 Measure startup, warmed throughput, memory and distribution size separately.

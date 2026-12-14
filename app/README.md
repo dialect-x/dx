@@ -10,6 +10,7 @@ It imports the [documentation package](../pkg/documentation) through its [manife
 With a self-hosted compiler, start at the repository root.
 
 ```sh
+./dx deps --workspace . app/outline
 cd app/outline
 ../../dx check --workspace ../.. --target outline
 ../../dx run --workspace ../.. --target outline < ../../std/comment.dx

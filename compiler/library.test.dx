@@ -87,3 +87,15 @@
                 ((:array "main.dx" "./std/api.dx" "./std/internal.dx" "src/local.dx") true)
                 (_ false))))
           (_ false))))))
+
+(test "reports command paths from the root without loading the entry or using the source directory"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("app/dx.lib" (variant _ Ok "(library \"app\" (depend pkg (path \"../lib\")))"))
+      ("lib/dx.lib" (variant _ Ok "(library \"shared\" (source \"src\") (target show (command \"print me.dx\")))"))
+      (_ (raise file))))
+    (match (library/resolve "app" load)
+      ((Ok graph)
+        (and (text/contains (library/report graph false) "(target \"show\" (command \"../lib/print me.dx\"))")
+          (text/contains (library/report graph true) "\"targets\":[{\"name\":\"show\",\"command\":\"../lib/print me.dx\"}]")))
+      (_ false))))

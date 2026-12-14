@@ -416,11 +416,16 @@ The first string names the root library.
 Each `depend` pair maps a local nickname to a provider's declared name.
 A shared provider appears once.
 Paths are relative to the requested directory.
-Libraries, exposed namespaces and nicknames are sorted lexically.
+Libraries, exposed namespaces, command targets and nicknames are sorted lexically.
+With the self-hosted compiler, each library lists its own declared commands as `(target "outline" (command "main.dx"))`.
+A command path is relative to the requested directory even when the provider declares a separate source root.
+Discovery works before the command file exists.
+Use `dx check --target NAME` from the declaring directory to verify the command.
 Strings use dX escaping, so the result can be read as data.
 
 `./dx deps --json calculator` produces an object with `root` and a `libraries` array.
 Each entry has `name`, `manifest`, `source`, an `expose` array and a `dependencies` object keyed by nickname.
+A library declaring commands also has a `targets` array with one `name` and `command` pair per target.
 For example, list every dependency edge with jq.
 
 ```sh
