@@ -2741,7 +2741,7 @@ function checkSiblingInference() {
     ['(fn f [] i32/T (let (xs (array/T _)) (array/literal _) 0))', /cannot infer/],
     ['(fn f [] i32/T (let (xs (array/T _)) 42 0))', /cannot infer|expected/],
     ['(type/alias (Lost A B) (array/T A)) (fn f [] i32/T ' +
-      '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /1:69: cannot infer initializer for 'xs' annotation/],
+      '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /1:69: cannot infer '_' in the type of local 'xs'/],
   ]) {
     assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)

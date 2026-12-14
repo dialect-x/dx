@@ -470,7 +470,27 @@
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
     value))
 
-(struct/private Annotation [(plan signature/Constructor) (label text/T)])
+(struct/private Annotation [(plan signature/Constructor) (binder (option/T reader/Form))])
+
+(fn/private missing-annotation [(binder (option/T reader/Form))] text/T
+  (match binder
+    ((Some {value (Symbol id)}) (text/format "cannot infer '_' in the type of local '" id "'"))
+    (_ "cannot infer '_' in type ascription")))
+
+; Only a direct empty literal can transfer its missing element to the annotation.
+; A discarded alias parameter does not describe the element.
+(fn/private empty-hole [(plan signature/Constructor) (init reader/Form)] (option/T reader/Form)
+  (match (get init value)
+    ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+      (let/* [
+        (pattern (get plan type))
+        (slots (get plan variables))]
+        (match (array-type/element pattern)
+          ((Some element) (array/maybe-get (inference/open-slots (inference/of-binders slots) element) 0))
+          (_ (match (signature/underlying pattern)
+            ({head (Variable _ _)} (array/maybe-get slots 0))
+            (_ (variant _ None)))))))
+    (_ (variant _ None))))
 
 (fn/private binding-annotation [(scope Scope) (annotation reader/Form)] (result/T signature/Constructor signature/Error)
   (let plan (try/result (signature/open-type (get scope context) annotation))
@@ -480,29 +500,34 @@
       (_ (variant _ Ok plan)))))
 
 ; Only the innermost ascription supplies a hint to the initializer.
-(fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (label text/T)
+(fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (binder (option/T reader/Form))
   (stack (list/T Annotation))] (result/T Expr signature/Error)
   (let/* [
     (plan (try/result (binding-annotation scope annotation)))
     (pattern (get plan type))
     (slots (get plan variables))
-    (pending (list/prepend (new Annotation plan label) stack))]
+    (pending (list/prepend (new Annotation plan binder) stack))]
     (match (get init value)
       ((Group 40 (:array {value (Symbol "as")} next value))
-        (annotated scope next value "ascription" pending))
+        (annotated scope next value (variant _ None) pending))
       (_ (finish-annotations scope (if (= (array/length slots) 0)
         (try/result (infer scope init (variant _ Some pattern)))
-        (try/result (generic-argument scope init (inference/of-binders slots) pattern))) pending)))))
+        (match (empty-hole plan init)
+          ((Some hole) (raise (error scope hole (missing-annotation binder))))
+          (_ (try/result (generic-argument scope init (inference/of-binders slots) pattern))))) pending)))))
 
 (fn/private finish-annotations [(scope Scope) (value Expr) (stack (list/T Annotation))] (result/T Expr signature/Error)
   (match stack
     ((Empty) (variant _ Ok value))
-    ((Link {plan plan label label} rest)
-      (let pattern (get plan type)
+    ((Link {plan plan binder binder} rest)
+      (let/* [
+        (pattern (get plan type))
+        (label (match binder ((Some token) (initializer-label token)) (_ "ascription")))]
         (if (= (array/length (get plan variables)) 0)
           (do (try/result (require-type scope pattern value label))
             (finish-annotations scope (ascribed value pattern) rest))
-          (do (try/result (lambda-type/resolve (get scope context) plan (get value type) label))
+          (do (try/result (lambda-type/resolve (get scope context) plan (get value type) label
+            (variant _ Some (missing-annotation binder))))
             (finish-annotations scope value rest)))))))
 
 (fn/private initializer-label [(token reader/Form)] text/T
@@ -520,7 +545,7 @@
           (match (get token value)
             ((Group _ _) (try/result (pattern/validate (get scope source) token)))
             (_ ()))
-          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init (initializer-label token) (list/empty))))))))
+          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init (variant _ Some token) (list/empty))))))))
       (_ ()))
     (match (get init value)
       ((Symbol name)
@@ -1467,9 +1492,7 @@
           (variant _ None))))))]
     (match missing
       ((Some hole)
-        (unresolved scope (get problem demand) hole (match binder
-          ((Some {value (Symbol id)}) (text/format "cannot infer '_' in the type of local '" id "'"))
-          (_ "cannot infer '_' in type ascription"))))
+        (unresolved scope (get problem demand) hole (missing-annotation binder)))
       (_ problem))))
 
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
@@ -2633,7 +2656,7 @@
     (_ false))))
 
 (fn/private provided [(scope Scope) (state inference/T) (label text/T) (input record/Input)
-  (value Expr) (copy bool/T)] (result/T Initializer signature/Error)
+  (value Expr) (copy bool/T) (guide (option/T signature/Constructor))] (result/T Initializer signature/Error)
   (let/* [
     (field (resolved-field state (get input field)))
     (wrap (wraps input copy))
@@ -2642,8 +2665,12 @@
     (if (signature/accepts type (get value type))
       (variant _ Ok (new Initializer field (get input label)
         (if wrap (new Expr (get value form) (get field type) (variant Op Present value)) value)))
-      (raise (error scope site (text/format "field '" (get field name) "' of record '" label
-        "' expects " (signature/render-type type) ", got " (signature/render-type (get value type))))))))
+      (do (match guide
+        ((Some {type pattern})
+          (try/result (inference/check-shape state type (get value type) true (variant _ Some pattern))))
+        (_ ()))
+        (raise (error scope site (text/format "field '" (get field name) "' of record '" label
+          "' expects " (signature/render-type type) ", got " (signature/render-type (get value type)))))))))
 
 (fn/private default-value [(type signature/Type) (mode default/Presence)] Expr
   (match mode
@@ -2676,7 +2703,8 @@
     (unresolved scope (variant _ Sibling) token (text/format "cannot infer type argument '" variable "' for '" label "'"))))
 
 (fn/private initialize [(scope Scope) (plan record/Plan) (state inference/T) (pattern signature/Type)
-  (head reader/Form) (label text/T) (copy bool/T)] (result/T (array/T Initializer) signature/Error)
+  (head reader/Form) (label text/T) (copy bool/T) (guide (option/T signature/Constructor) :default (variant _ None))]
+  (result/T (array/T Initializer) signature/Error)
   (let/* [
     (inputs (get plan supplied))
     (count (array/length inputs))
@@ -2687,7 +2715,7 @@
       (missing-type scope pattern head variable))))]
     (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
       (if (< i count)
-        (provided scope state label (array/get inputs i) (array/get values i) copy)
+        (provided scope state label (array/get inputs i) (array/get values i) copy guide)
         (variant _ Ok (omitted state (array/get (get plan omitted) (- i count)))))))))
 
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
@@ -2722,7 +2750,7 @@
       ((Some known) (signature/render-type known))
       ((None) (get pattern name))))
     (plan (try/result (construction-plan scope pattern head label items)))
-    (initializers (try/result (initialize scope plan state (get ctor type) head label false)))
+    (initializers (try/result (initialize scope plan state (get ctor type) head label false guide)))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op New initializers)))))
 
@@ -3777,7 +3805,7 @@
         (checked (match annotation
           ((None) value)
           ((Some plan) (try/result (finish-annotations scope value
-            (list/prepend (new Annotation plan (initializer-label token)) (list/empty)))))))]
+            (list/prepend (new Annotation plan (variant _ Some token)) (list/empty)))))))]
         (bound-value scope site i (new Binding token checked) rest)))))
 
 ; Validate the entire list in written order before a bad initializer can hide a malformed entry.
@@ -3927,7 +3955,7 @@
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))
-        (annotated scope (array/get items 1) (array/get items 2) "ascription" (list/empty))))
+        (annotated scope (array/get items 1) (array/get items 2) (variant _ None) (list/empty))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
       (branches scope form items expected guide))
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))

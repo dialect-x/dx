@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'results']
+  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -2305,6 +2305,94 @@ async function checkGrowth() {
     })
   }
 }
+async function checkAnnotations() {
+  // Only the closest ascription supplies the literal's element.
+  for (const [inner, element, inferred] of [
+    ['_', '_', null], ['_', 'bool/T', 'bool/T'], ['_', '_', null], ['i32/T', '_', 'i32/T'],
+  ]) {
+    writeFileSync(file, `(fn run [] i32/T
+  (let (xs (array/T _))
+    (as (array/T ${inner})
+      (array/literal ${element}))
+    (array/length xs)))`)
+    await compare(inferred !== null)
+    if (inferred) {
+      assert.deepEqual(await request('type 2 21'), {ok: true, type: inferred})
+      assert.deepEqual(await request(inner === '_' ? 'type 3 18' : 'type 4 22'), {ok: true, type: inferred})
+      assert.deepEqual(await request('type 5 19'), {ok: true, type: `(array/T ${inferred})`})
+    } else {
+      assert.equal((await request()).diagnostic, `${file}:3:18: cannot infer '_' in type ascription`)
+    }
+  }
+  const local = "cannot infer '_' in the type of local 'xs'"
+  const literal = "cannot infer array element type, replace '_' with an element type"
+  writeFileSync(dep, [
+    '(type/alias (Tail A B) (array/T B))',
+    '(struct (Entry A B) [(a A) (b B)])',
+    '(type/alias (Fixed A) (Entry A bool/T))',
+    '(type/alias (Row A) (array/T (array/T A)))',
+    '(type/alias Flag bool/T)',
+    '(type/alias (Reverse A B) (Entry B A))',
+  ].join('\n'))
+  for (const [body, message] of [
+    ['(let (xs (|d/Fixed _)) (new d/Entry 1 2) 0)', "type argument 'd/Fixed' expects bool/T, got i32/T"],
+    ['(let xs (as (|d/Row _) (array/literal _ 42)) 0)', "type argument 'd/Row' expects array/T, got i32/T"],
+    ['(let (xs (d/Reverse |d/Flag _)) (as (d/Entry i32/T i32/T) (new d/Entry 1 2)) 0)',
+      "type argument 'd/Flag' expects bool/T, got i32/T"],
+    ['(let (xs (array/T |_)) (return 42) 0)', local],
+    ['(let (xs (d/Tail _ |_)) (array/literal _) 0)', local],
+    ['(let (xs (d/Tail |_ _)) (array/literal _ 42) 0)', local],
+    ['(let (xs (array/T _)) (do (array/literal |_) (array/literal _ 42)) 0)', literal],
+    ['(let (xs (array/T (|array/T _))) (array/literal _ 42) 0)', 'expected array/T in type argument, got i32/T'],
+    ['(let xs (as (array/T |_) (trap)) 0)', "cannot infer '_' in type ascription"],
+  ]) {
+    writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T\n  ' + body.replace('|', '') + ')')
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:3:${body.indexOf('|') + 3}: ${message}`)
+  }
+  // A resolved type can change without moving the caller's partial annotation.
+  const slots = [
+    '(type/alias Flag bool/T)',
+    '(struct (Entry A B) [(a A) (b B)])',
+    '(type/alias (Reverse B A) (Entry A B))',
+    '(fn (keep T) [(x T)] T x)',
+  ].join('\n')
+  const nested = [
+    '(import dep :as d)',
+    '(fn run [] i32/T',
+    '  (let x ((d/keep (d/Reverse',
+    '    d/Flag _)) (new d/Entry 1 "oops")) 0))',
+  ].join('\n')
+  writeFileSync(dep, slots)
+  writeFileSync(file, nested)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
+  await compare(true)
+  writeFileSync(file, nested.replace('    d/Flag', '      d/Flag'))
+  writeFileSync(dep, slots)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:7: type argument 'd/Flag' expects bool/T, got text/T`)
+  const binding = '(import dep :as d)\n(fn run [] i32/T\n  (let (x (d/Reverse\n    d/Flag _)) (new d/Entry 1 "oops") 0))'
+  writeFileSync(file, binding)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
+  await compare(true)
+  writeFileSync(file, '(fn run [] i32/T (let (xs (array/T\n    _)) (array/literal _) 0))')
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in the type of local 'xs'`)
+  const ascribed = '(import dep :as d)\n(fn run [] i32/T\n  (let x (as (d/Reverse\n    d/Flag _) (new d/Entry 1 "oops")) 0))'
+  writeFileSync(file, ascribed)
+  await compare(true)
+  writeFileSync(dep, slots)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(file, '(fn run [] i32/T (array/length (as (array/T\n    _) (array/literal _))))')
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in type ascription`)
+}
+
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -2826,47 +2914,7 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /main.dx:4:7: cannot infer type argument 'B'/)
   writeFileSync(dep, generic)
   await compare(true)
-  // A resolved type can change without moving the caller's partial annotation.
-  const slots = [
-    '(type/alias Flag bool/T)',
-    '(struct (Entry A B) [(a A) (b B)])',
-    '(type/alias (Reverse B A) (Entry A B))',
-    '(fn (keep T) [(x T)] T x)',
-  ].join('\n')
-  const nested = [
-    '(import dep :as d)',
-    '(fn run [] i32/T',
-    '  (let x ((d/keep (d/Reverse',
-    '    d/Flag _)) (new d/Entry 1 "oops")) 0))',
-  ].join('\n')
-  writeFileSync(dep, slots)
-  writeFileSync(file, nested)
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
-  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
-  await compare(true)
-  writeFileSync(file, nested.replace('    d/Flag', '      d/Flag'))
-  writeFileSync(dep, slots)
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:4:7: type argument 'd/Flag' expects bool/T, got text/T`)
-  const binding = '(import dep :as d)\n(fn run [] i32/T\n  (let (x (d/Reverse\n    d/Flag _)) (new d/Entry 1 "oops") 0))'
-  writeFileSync(file, binding)
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
-  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
-  await compare(true)
-  writeFileSync(file, '(fn run [] i32/T (let (xs (array/T\n    _)) (array/literal _) 0))')
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in the type of local 'xs'`)
-  const ascribed = '(import dep :as d)\n(fn run [] i32/T\n  (let x (as (d/Reverse\n    d/Flag _) (new d/Entry 1 "oops")) 0))'
-  writeFileSync(file, ascribed)
-  await compare(true)
-  writeFileSync(dep, slots)
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
-  writeFileSync(file, '(fn run [] i32/T (array/length (as (array/T\n    _) (array/literal _))))')
-  await compare(false, true)
-  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in type ascription`)
+  await checkAnnotations()
   const rows = '(enum (Reply A E) (Ok A) (Err E))\n(type/alias (Rows A) (array/T (Reply A bool/T)))'
   const items = '(import dep :as d)\n(fn run [] i32/T (array/length (as (d/Rows _) (array/literal _ (variant d/Reply Ok 1)\n    (variant d/Reply Err true)))))'
   writeFileSync(dep, rows)
@@ -3030,10 +3078,10 @@ async function checkAll() {
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
-    bindings: checkBindings, results: checkPrivateResults, derivations: checkDerivations}
+    bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'results')
+  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()

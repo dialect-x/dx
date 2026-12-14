@@ -284,27 +284,47 @@
       ((Some hole) (raise hole))
       ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
 
+(fn/private slot-token [(type signature/Type)] reader/Form
+  (match (get type head)
+    ((Substitution value) (slot-token value))
+    (_ (get type token))))
+
+; Prefer the written argument even when the alias reorders it.
+; A fixed component introduced by the alias belongs to the alias use itself.
+(fn/private written-slot [(root signature/Type) (token reader/Form)] (option/T signature/Type)
+  (match (get root head)
+    ((Substitution value) (written-slot value token))
+    (_ :when (ref/same (get root token) token) (variant _ Some root))
+    (_ (match (array/find-map (get root args) (lambda [arg] (written-slot arg token)))
+      ((:as (Some _) found) found)
+      (_ (match (get root head)
+        ((Alias _ value) (option/map (written-slot value token) (lambda [_] root)))
+        (_ (variant _ None))))))))
+
 ; Locates the first incompatible constructor before reporting an unresolved type argument.
-; Private result annotations also check fixed slots when another slot remains open.
-(fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)]
-  (result/T unit/T signature/Error)
+; An enclosing annotation can supply a fixed field through a chain of substitutions.
+(fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)
+  (origin (option/T signature/Type) :default (variant _ None))] (result/T unit/T signature/Error)
   (let/* [
     (p (signature/underlying pattern))
-    (a (signature/underlying actual))]
+    (a (signature/underlying actual))
+    (root (option/value-or origin pattern))]
     (if (or (signature/exits a) (and (! fixed) (known state pattern))) (variant _ Ok ())
       (match (get p head)
         ((Variable _ _) (variant _ Ok ()))
         (_ :when (! (signature/same-head p a))
-          (raise (signature/problem (get pattern source) (get pattern token)
-            (text/format (if (text/= (get pattern name) "->") "type argument '->' expects a function"
-              (text/format "expected " (get pattern name) " in type argument"))
-              ", got " (signature/render-type actual)))))
+          (match (written-slot root (slot-token pattern))
+            ((None) (variant _ Ok ()))
+            ((Some site)
+              (raise (signature/problem (get site source) (get site token)
+                (text/format (match (get site head)
+                  ((Alias _ _) (text/format "type argument '" (get site name) "' expects " (get p name)))
+                  (_ :when (text/= (get site name) "->") "type argument '->' expects a function")
+                  (_ (text/format "expected " (get site name) " in type argument")))
+                  ", got " (signature/render-type actual)))))))
         (_ :when (= (array/length (get p args)) (array/length (get a args)))
-          (do (try/result (array/try-fold (get p args) 0
-            (lambda [(i i32/T) (child signature/Type)] (result/T i32/T signature/Error)
-              (do (try/result (check-shape state child (array/get (get a args) i) fixed))
-                (variant _ Ok (+ i 1))))))
-            (variant _ Ok ())))
+          (iter/try-for-each (iter/range 0 (array/length (get p args))) (lambda [i]
+            (check-shape state (array/get (get p args) i) (array/get (get a args) i) fixed (variant _ Some root)))))
         (_ (variant _ Ok ()))))))
 
 ; Diagnoses conflicts within a partial type.
@@ -312,9 +332,13 @@
 (fn check-argument [(plan Application) (input signature/Type) (actual signature/Type)]
   (result/T unit/T signature/Error)
   (let pattern (signature/underlying input)
-    (if (array/any (get plan arguments) (lambda [arg] (ref/same arg pattern)))
-      (check-shape (get plan state) pattern actual)
-      (variant _ Ok ()))))
+    (match (array/find (get plan arguments) (lambda [arg] (ref/same (signature/underlying arg) pattern)))
+      ((Some written)
+        (let state (get plan state)
+          (match (hint state written)
+            ((Some expected) :when (! (signature/accepts expected actual)) (check-shape state written actual true))
+            (_ (check-shape state written actual)))))
+      (_ (variant _ Ok ())))))
 
 ; Substitution retains the original argument object through every alias.
 ; A repeated declaration grows without bound when a slot contains its own earlier argument under another constructor.

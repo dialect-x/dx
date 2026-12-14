@@ -151,8 +151,8 @@
 
 ; Checks a written annotation against a concrete type.
 ; Fills independent holes and rejects conflicts or missing evidence at the written site.
-(fn resolve [(ctx signature/Context) (plan signature/Constructor) (actual signature/Type) (label text/T)]
-  (result/T signature/Type signature/Error)
+(fn resolve [(ctx signature/Context) (plan signature/Constructor) (actual signature/Type) (label text/T)
+  (missing (option/T text/T) :default (variant _ None))] (result/T signature/Type signature/Error)
   (let/* [
     (pattern (get plan type))
     (slots (get plan variables))
@@ -161,11 +161,18 @@
     (_ (try/result (array/try-fold slots 0 (lambda [(i i32/T) (slot reader/Form)] (result/T i32/T signature/Error)
       (match (inference/argument state i)
         ((Some inferred) (do (signature/report ctx slot inferred) (variant _ Ok (+ i 1))))
-        ((None) (raise (signature/error ctx slot (text/format "cannot infer " label " annotation")))))))))
+        ((None) (match missing
+          ((Some message)
+            (do (try/result (inference/check-shape state pattern actual true))
+              (raise (signature/error ctx slot message))))
+          (_ (raise (signature/error ctx slot (text/format "cannot infer " label " annotation")))))))))))
     (type (inference/substitute state pattern))]
     (if (signature/accepts type actual) (variant _ Ok type)
-      (raise (signature/error ctx (get pattern token)
-        (text/format label " expects " (signature/render-type type) ", got " (signature/render-type actual)))))))
+      (do (match missing
+        ((Some _) (try/result (inference/check-shape state pattern actual true)))
+        (_ ()))
+        (raise (signature/error ctx (get pattern token)
+          (text/format label " expects " (signature/render-type type) ", got " (signature/render-type actual))))))))
 
 ; Locates a missing lambda type while leaving the expression eligible for another inference pass.
 (fn missing-type [(ctx signature/Context) (slot reader/Form) (output bool/T)] signature/Error

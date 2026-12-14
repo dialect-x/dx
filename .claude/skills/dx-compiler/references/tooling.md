@@ -18,6 +18,7 @@ See `moon test --filter '*concrete body reuse*'`.
 Run `node tests/check-session.mjs` to compare a resident checker against the uncached driver across edits.
 Use `--suggestions` for name suggestions across dependency edits.
 Use `--callbacks` during edits to lambda exits and callback inference.
+Use `--annotations` for partial locals, nested ascriptions and imported aliases.
 Use `--calls` for direct and indirect calls, constructor arguments and generic references across edits.
 For binding diagnostics, run `node tests/check-session.mjs --patterns --verify-cli` to check moved, repeated and repaired patterns quickly.
 Use `--propagation --verify-cli` for option, result and raise diagnostics.

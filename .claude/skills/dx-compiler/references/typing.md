@@ -111,6 +111,9 @@ Check that resolving them with the original generic bindings reproduces the infe
 For [partial local annotations](../../dx/references/types.md#partial-local-annotations) and [ascriptions](../../dx/references/types.md#partial-type-ascriptions), check direct and nested failures separately.
 An empty literal used as the initializer can point to the binding’s missing element type.
 Preserve the inner diagnostic when an unrelated nested literal fails.
+For alias conflicts, trace the failing type through substitutions to the caller’s written argument before falling back to the alias name.
+Test a reordered argument and a component fixed by an imported alias so an error cannot silently move into the dependency.
+Run `node tests/check-session.mjs --annotations --compare-acceptance dx.wasm --diagnostic-diff` to compare locations and inferred types across repairs.
 Run `moon test --filter '*partial locals*'` and `moon test --filter '*ascription*'`.
 Keep nested ascriptions on the checker work stack.
 The Wasm suite checks 12,000 nested annotations around one observable call.

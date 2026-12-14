@@ -1118,11 +1118,16 @@ A receiver’s associated type can determine the input of a callback that appear
 For a constraint such as `(Item (-> E E))`, the input and output must agree before either supplies `E`.
 When they conflict, the checker points to the call and shows the required shape and the receiver’s actual type.
 
+For an empty array literal, the closest partial annotation supplies the element type.
+If neither side determines it, the checker points to the hole in that annotation.
+When an alias reorders arguments, a conflict points to the argument as written by the caller.
+If the alias itself fixes the conflicting type, the diagnostic points to the alias name at the use site.
+
 ## Next small milestone
 
-Preserve the location of an unresolved type hole in local annotations and nested `as` forms.
-Start with an empty array literal that gets its element type from the surrounding annotation.
-Check which hole receives the diagnostic when both are open, then repair one side at a time and query the inferred type.
+Check which unresolved constructor the compiler reports first in a lambda with several exits.
+Start with two branches that raise an empty option and one that returns a successful result.
+Repair each side independently and check that the diagnostic moves to the remaining hole.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
