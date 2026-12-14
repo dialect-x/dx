@@ -1,0 +1,8 @@
+package dx:motion@0.1.0;
+
+/// Models motion along a line with perfectly reflecting endpoints.
+world simulation {
+  /// Returns the position after a whole number of ticks in the inclusive interval from zero to limit.
+  /// Returns -1 for a negative tick count, a nonpositive limit or a start outside the interval.
+  export position: func(start: s32, velocity: s32, ticks: s32, limit: s32) -> s32;
+}

@@ -32,6 +32,7 @@ if (comparison) {
 } else if (standalone) {
   delete process.env.DX_MOONBIT
   process.env.DX_COMPILER = resolve(values.compiler)
+  groups.set('component', [process.execPath, 'tests/component.mjs'])
   groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])

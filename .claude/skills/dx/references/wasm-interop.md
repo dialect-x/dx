@@ -12,6 +12,16 @@ Host getters for removed imports do not run.
 Use an explicit `start` function for required startup effects.
 Library builds retain all declared imports.
 
+## Versioned component interfaces
+
+Follow the [motion example](../../../../wit/README.md#motion) for a pure scalar export.
+Build a core module with the self-hosted compiler and select the exact package version and world when embedding WIT.
+Use `wasm-tools component new` to check the export signature and construct the component.
+Validate it and execute the resulting component through Wasmtime.
+Keep component tooling separate from ordinary module and command builds.
+Use `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` for the host comparison.
+Check the same group in a clean release tree with `node tests/bootstrap.mjs "$(node tools/local-compiler.mjs)" --commands-only component`.
+
 ## Embedded text extension
 
 Build [extension.dx](../../../../app/extension.dx) with `./dx build --module` using the self-hosted compiler.

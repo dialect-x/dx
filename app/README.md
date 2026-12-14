@@ -3,6 +3,11 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Motion
+
+The [motion module](motion/motion.dx) models a point bouncing between two walls.
+Follow the [component walkthrough](../wit/README.md#motion) to call it through a versioned WebAssembly interface.
+
 ## Outline
 
 The [outline command](outline/main.dx) lists the line number and name of each public declaration in a dX source file.

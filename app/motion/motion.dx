@@ -1,0 +1,15 @@
+; @module
+; Computes the position of a point that bounces between two walls.
+
+; Reflects a constant velocity at zero and limit over a whole number of ticks.
+; @returns the final position or -1 for invalid bounds, start or tick count.
+(fn position [(start i32/T) (velocity i32/T) (ticks i32/T) (limit i32/T)] i32/T :effects []
+  (if (or (<= limit 0) (< start 0) (> start limit) (< ticks 0)) -1
+    ; Widen before multiplying so the full signed input range fits.
+    (let/* [
+      (wall (i64/from-i32 limit))
+      (period (i64/+ wall wall))
+      (distance (i64/* (i64/from-i32 velocity) (i64/from-i32 ticks)))
+      (offset (i64/% (i64/+ (i64/from-i32 start) distance) period))
+      (phase (if (i64/< offset (i64/from-i32 0)) (i64/+ offset period) offset))]
+      (i64/low-bits (if (i64/> phase wall) (i64/- period phase) phase)))))

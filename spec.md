@@ -1571,10 +1571,14 @@ The [application directory](app) contains loose commands and a [named command](a
 The self-hosted `dx deps` lists command targets in S-expression and JSON reports without reading editable command sources.
 Each library owns its names and command paths are relative to the requested root.
 
-Add the first [versioned WIT package](#2-versioned-interfaces-and-components) for a pure scalar export.
-Build a dX core module, embed the selected world and validate the resulting component.
-Compare core and component results for multiple inputs and reject an incompatible export signature.
-Keep this first experiment independent of ordinary builds before integrating the component target into `dx.lib`.
+The [motion example](wit/README.md#motion) wraps a core dX module in the `dx:motion/simulation@0.1.0` world with wasm-tools.
+The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
+
+Extend [named targets](#1-named-targets-and-typed-data) with a local component entry and one versioned world.
+Resolve the WIT directory relative to the declaring manifest within the granted workspace.
+Include the world and path in both dependency reports without reading application source.
+Exercise a named build against the motion example and preserve the last good component on failure.
+Keep ordinary builds independent of WIT tools and defer host imports until the pure export works through the launcher.
 
 ## Design goals
 
