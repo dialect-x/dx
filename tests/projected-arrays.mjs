@@ -157,6 +157,10 @@ export function checkProjectedArrays(compile, standalone) {
   (score :left (do (visit 4) 4) :right (do (visit 2) 2)))
 (fn create [(length i32/T)] (array/T Row)
   (a/init length (lambda [i] (new Row i))))
+(fn by-comparison [(rows (array/T Row)) (direction i32/T)] (array/T Row)
+  (a/sorted-with rows (lambda [a b]
+    (order/compare (* direction (i32/rem (get a serial) 5))
+      (* direction (i32/rem (get b serial) 5))))))
 (fn by-key [(rows (array/T Row)) (direction i32/T)] (array/T Row)
   (a/sorted-by rows (lambda [row]
     (let serial (get row serial)
@@ -207,6 +211,8 @@ export function checkProjectedArrays(compile, standalone) {
       assert.notEqual(sorted, rows)
       assert.deepEqual(visits, indices)
       const expected = [...indices].sort((a, b) => direction * (a % 5 - b % 5))
+      const compared = api['by-comparison'](rows, direction)
+      assert.notEqual(compared, rows)
       for (let key = -6; key <= 6; key++) {
         const first = expected.filter(i => direction * (i % 5) < key).length
         const end = expected.filter(i => direction * (i % 5) <= key).length
@@ -223,6 +229,7 @@ export function checkProjectedArrays(compile, standalone) {
       }
       for (const i of indices) {
         assert.equal(api.at(sorted, i), original[expected[i]])
+        assert.equal(api.at(compared, i), original[expected[i]])
         assert.equal(api.at(rows, i), original[i])
       }
     }

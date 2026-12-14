@@ -3,6 +3,7 @@
 (import std/iter)
 (import std/lookup)
 (import std/option)
+(import std/order)
 (import std/pair)
 
 (test "a bound cursor captures one receiver and advances it on every call"
@@ -96,3 +97,29 @@
     (make (method/bind Empty empty false))
     ((item (option/T i32/T)) (make))]
     (= (option/value-or item 42) 42)))
+
+(struct Entry [(priority i32/T)])
+(trait Ranking (compare [Self Entry Entry] order/T))
+
+(fn/private rank [(descending bool/T) (a Entry) (b Entry)] order/T
+  (if descending
+    (order/compare (get b priority) (get a priority))
+    (order/compare (get a priority) (get b priority))))
+
+(impl Ranking bool/T (compare rank))
+
+(test "a bound comparator orders entries without an Ord implementation"
+  (let/* [
+    (low (new Entry 1))
+    (high (new Entry 2))
+    (tie (new Entry 2))
+    (entries (array/literal _ high low tie))
+    (sorted (array/sorted-with entries (method/bind Ranking compare true)))]
+    (do
+      (array/sort-with entries (method/bind Ranking compare false))
+      (and (ref/same (array/get sorted 0) high)
+        (ref/same (array/get sorted 1) tie)
+        (ref/same (array/get sorted 2) low)
+        (ref/same (array/get entries 0) low)
+        (ref/same (array/get entries 1) high)
+        (ref/same (array/get entries 2) tie)))))

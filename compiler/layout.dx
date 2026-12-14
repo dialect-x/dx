@@ -8,6 +8,7 @@
 (import std/array)
 (import std/list)
 (import std/option)
+(import std/order)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -98,6 +99,15 @@
 (fn/private has-payload [(cases (array/T variant/Case))] bool/T
   (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
 
+(struct/private NamedNode [(node Node) (name text/T)])
+
+; The ABI orders by UTF-16 length first and then by code units.
+(fn/private compare-nodes [(left NamedNode) (right NamedNode)] order/T
+  (let size (order/compare (text/code-unit-length (get left name)) (text/code-unit-length (get right name)))
+    (match size
+      ((Equal) (order/compare (get left name) (get right name)))
+      (_ size))))
+
 ; The base and its subtypes precede all nominal markers.
 (fn/private reserve [(index i32/T) (node Node)] i32/T
   (do (set node index index)
@@ -158,12 +168,11 @@
           ((Array element) (match (get root shape)
             ((Array type) (binary/array-type heap element (get type name)))
             (_ (trap)))))))
-      ; The ABI orders by UTF-16 length first and then by code units.
-      (let/* [
-        (lexical (array/sorted-by nodes (lambda [node] (name state (get node type)))))
-        (ordered (array/sorted-by lexical (lambda [node] (text/code-unit-length (name state (get node type))))))]
-        (do (array/fold ordered (binary/next-index heap) reserve)
-          (binary/group heap (array/map ordered (lambda [node] (member state node)))))))))
+      (let ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type)))))
+        (do
+          (array/sort-with ordered compare-nodes)
+          (array/fold ordered (binary/next-index heap) (lambda [index entry] (reserve index (get entry node))))
+          (binary/group heap (array/map ordered (lambda [entry] (member state (get entry node))))))))))
 
 (fn/private edge [(state T) (parent Node) (input signature/Type) (path (list/T signature/Type))]
   (result/T unit/T signature/Error)

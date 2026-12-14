@@ -476,6 +476,25 @@ Empty and singleton inputs also return a fresh array.
 The merge sort uses O(n) auxiliary storage and O(n log n) comparisons.
 Its output can be passed directly to `array/lower-bound`.
 
+Use `(array/sort-with items compare)` in place or `(array/sorted-with items compare)` for a fresh shallow copy.
+Both preserve the input order of ties.
+The comparator takes two items and returns `Less`, `Equal` or `Greater` from `std/order`.
+Keep the ordering consistent and leave the array and sort keys unchanged during comparisons.
+Items need no `order/Ord` implementation, so a [bound method](../../../../tests/fixtures/bound-method.dx) can choose the ordering for each call.
+
+```dx
+(import std/array)
+(import std/order)
+
+(test "reversing the comparator arguments sorts a copy in descending order"
+  (let/* [
+    (items (array/literal _ 2 1 3))
+    (ranked (array/sorted-with items (lambda [a b] (order/compare b a))))]
+    (and (= (array/get ranked 0) 3)
+      (= (array/get ranked 2) 1)
+      (= (array/get items 0) 2))))
+```
+
 Use `(array/sorted-by items key)` to sort by a derived key.
 Only the key type needs `order/Ord`.
 For example, `(array/sorted-by people (lambda [p] (get p name)))` orders records by their text names.

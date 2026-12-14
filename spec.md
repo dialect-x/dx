@@ -872,6 +872,10 @@ The hash uses both halves of the integer, and `duration/T` keys retain nanosecon
 
 [Boolean ordering](tests/bool_order.test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
 
+[Custom comparators](tests/sort.test.dx) let `array/sort-with` reorder an array in place and `array/sorted-with` return a shallow copy.
+Both preserve ties and share the merge sort used by `array/sorted-by`, which still computes each key once.
+The [compiler](compiler/layout.dx) renders each recursive group member’s name once and sorts by UTF-16 length with code units breaking ties.
+
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across four isolated projects.
 
@@ -1275,10 +1279,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `array/sort-with` and `array/sorted-with` for a comparator of type `(-> Item Item order/T)`.
-Share the stable merge sort with the existing ordered operations and preserve the once-per-item key guarantee of `array/sorted-by`.
-Use a bound comparator method to sort records without a global ordering.
-Check tie order, input preservation for the copying variant and equivalence with the natural order on generated data.
+Search arrays sorted with custom comparators using `array/lower-bound-with`, `array/upper-bound-with` and `array/equal-range-with`.
+Compare each probed item with the search key using `(-> Item Key order/T)` so a caller can find records by a single field.
+Share the binary search with natural and projected ordering.
+Check descending order, duplicates, absent keys and logarithmic probe counts against a linear scan.
 
 ## Design goals
 

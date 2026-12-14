@@ -1,0 +1,46 @@
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/order)
+
+(test "empty and singleton sorts skip comparisons and copies have independent slots"
+  (let/* [
+    (empty (array/literal i32/T))
+    (one (array/literal _ 42))
+    (never (lambda [(_ i32/T) (_ i32/T)] order/T (trap)))
+    (none (array/sorted-with empty never))
+    (copy (array/sorted-with one never))]
+    (do
+      (array/sort-with empty never)
+      (array/sort-with one never)
+      (array/set copy 0 7)
+      (and (! (ref/same empty none)) (= (array/length none) 0)
+        (= (array/get one 0) 42)))))
+
+(struct Row [(rank i32/T)])
+
+(test "stable descending comparisons preserve row identity across halves"
+  (let/* [
+    (a (new Row 1))
+    (b (new Row 2))
+    (c (new Row 1))
+    (d (new Row 2))
+    (e (new Row 1))
+    (rows (array/literal _ a b c d e))
+    (descending (lambda [(x Row) (y Row)] (order/compare (get y rank) (get x rank))))
+    (sorted (array/sorted-with rows descending))
+    (correct (lambda [(xs (array/T Row))]
+      (and (ref/same (array/get xs 0) b) (ref/same (array/get xs 1) d)
+        (ref/same (array/get xs 2) a) (ref/same (array/get xs 3) c) (ref/same (array/get xs 4) e))))]
+    (and (correct sorted) (ref/same (array/get rows 0) a)
+      (do (array/sort-with rows descending) (correct rows)))))
+
+(test "custom comparisons agree with natural sorting on generated signed integers" [seed]
+  (let/* [
+    (items (gen/sample (gen/array (gen/integer) 128) seed))
+    (original (array/clone items))
+    (expected (array/sorted items))
+    (sorted (array/sorted-with items (lambda [a b] (order/compare a b))))]
+    (and (equal/same items original)
+      (equal/same sorted expected)
+      (do (array/sort-with items order/compare) (equal/same items expected)))))

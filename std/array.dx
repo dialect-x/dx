@@ -204,60 +204,63 @@
 (fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
   (equal-range-by items key (lambda [item] item)))
 
-(fn/private (merge (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T
+(fn/private (merge T) [(source (array/T T)) (dest (array/T T)) (compare (-> T T order/T))
+  (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T
   (if (= left middle) (array/copy dest out source right (- end right))
     (if (= right end) (array/copy dest out source left (- middle left))
       (let/* [
         (a (array/get source left))
         (b (array/get source right))]
-        (match (order/compare a b)
+        (match (compare a b)
           ((Greater)
             (do (array/set dest out b)
-              (merge source dest left middle (+ right 1) end (+ out 1))))
+              (merge source dest compare left middle (+ right 1) end (+ out 1))))
           (_
             (do (array/set dest out a)
-              (merge source dest (+ left 1) middle right end (+ out 1)))))))))
+              (merge source dest compare (+ left 1) middle right end (+ out 1)))))))))
 
 ; Both arrays start with the same values.
 ; Each level writes its result into dest, so its two child ranges are sorted into source.
-(fn/private (sort-range (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (start i32/T) (end i32/T)] unit/T
+(fn/private (sort-range T) [(source (array/T T)) (dest (array/T T)) (compare (-> T T order/T))
+  (start i32/T) (end i32/T)] unit/T
   (let length (- end start)
     (if (< length 2) ()
       (let middle (+ start (i32/shift-right-unsigned length 1))
         (do
-          (sort-range dest source start middle)
-          (sort-range dest source middle end)
-          (merge source dest start middle middle end start))))))
+          (sort-range dest source compare start middle)
+          (sort-range dest source compare middle end)
+          (merge source dest compare start middle middle end start))))))
+
+; Sorts an array in place using a comparator that returns `Less`, `Equal` or `Greater`.
+; Preserves input order for items that compare equal.
+(fn (sort-with T) [(items (array/T T)) (compare (-> T T order/T))] unit/T
+  (let length (array/length items)
+    (if (> length 1) (sort-range (clone items) items compare 0 length) ())))
+
+; Sorts a shallow copy with the supplied comparator.
+; @returns a fresh array with equal items in their original order.
+(fn (sorted-with T) [(items (array/T T)) (compare (-> T T order/T))] (array/T T)
+  (let result (clone items)
+    (do (sort-with result compare) result)))
 
 ; Reorders an array in place.
 ; Sorts in ascending order while preserving the order of equal elements.
 (fn (sort (T order/Ord)) [(items (array/T T))] unit/T
-  (let length (array/length items)
-    (if (> length 1) (sort-range (clone items) items 0 length) ())))
+  (sort-with items order/compare))
 
 ; Sorts data without modifying the input array.
 ; @returns a stably sorted copy in ascending order.
 (fn (sorted (T order/Ord)) [(items (array/T T))] (array/T T)
-  (let result (clone items)
-    (do (sort result) result)))
+  (sorted-with items order/compare))
 
 (struct/private (Keyed Item Key) [(item Item) (key Key)])
-
-(fn/private (same-key Item (Key equal/Eq)) [(a (Keyed Item Key)) (b (Keyed Item Key))] bool/T
-  (equal/same (get a key) (get b key)))
-
-(fn/private (compare-key Item (Key order/Ord)) [(a (Keyed Item Key)) (b (Keyed Item Key))] order/T
-  (order/compare (get a key) (get b key)))
-
-(impl equal/Eq Keyed (equal same-key))
-(impl order/Ord Keyed (compare compare-key))
 
 ; Orders items by a derived key.
 ; Computes each key once and returns a stably sorted copy.
 (fn (sorted-by Item (Key order/Ord)) [(items (array/T Item)) (key (-> Item Key))] (array/T Item)
   (let entries (map items (lambda [item] (new Keyed item (key item))))
     (do
-      (sort entries)
+      (sort-with entries (lambda [a b] (order/compare (get a key) (get b key))))
       (map entries (lambda [entry] (get entry item))))))
 
 ; Snapshots the current contents of a vector.
