@@ -90,6 +90,8 @@ Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 
 Use a unique system temporary directory for disposable logs, builds, test copies and probes.
+Respect `TMPDIR` so each job can isolate its own files.
+When publishing an output by atomic rename, stage it beside its destination so the rename stays on one filesystem.
 Prefer automatic cleanup such as Python’s `tempfile.TemporaryDirectory` or a `finally` block around Node’s `mkdtempSync`.
 Wait for background jobs to finish before removing their inputs.
 At handoff, check that the task left no scratch files in the checkout.
