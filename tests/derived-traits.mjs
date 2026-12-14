@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -17,6 +17,57 @@ function invoke(mode, file, status) {
 }
 
 try {
+  const bounded = `(import std/cli)
+(import std/equal)
+(import std/hash)
+(import std/order)
+(struct (Point A) [(x A) (y A)] :derive [equal/Eq hash/Hash order/Ord])
+(enum (Tree A) (End) (Node (Point A) (Tree A)) :derive [equal/Eq hash/Hash order/Ord])
+(fn (via (A equal/Eq)) [(a A) (b A)] bool/T (equal/same a b))
+(fn compare [(a (Tree i32/T)) (b (Tree i32/T))] bool/T :effects []
+  (and (via a b) (= (hash/of a) (hash/of b))
+    (match (order/compare a b) ((Equal) true) (_ false))))
+(fn point [(x (Point i32/T))] bool/T :effects [] (method equal/Eq equal x x))
+(fn main [] unit/T
+  (let/* [
+    (p (new (Point i32/T) 1 2))
+    (t (variant (Tree i32/T) Node p (variant _ End)))]
+    (cli/print (and (point p) (compare t t) (! (compare t (variant _ End)))))))`
+  writeFileSync(join(cwd, 'bounded.dx'), bounded, {flag: 'wx'})
+  writeFileSync(join(cwd, 'plain.dx'), bounded.replaceAll(' :effects []', ''), {flag: 'wx'})
+  assert.equal(invoke('run', 'bounded.dx', 0).stdout, 'true')
+  for (const file of ['bounded.dx', 'plain.dx']) invoke('build', file, 0)
+  assert.deepEqual(readFileSync(join(cwd, 'bounded.wasm')), readFileSync(join(cwd, 'plain.wasm')))
+
+  // A prior proof of equality on Box cannot discharge hashing or ordering on Box.
+  const key = equality => `(import std/equal)
+(import std/hash)
+(import std/order)
+(struct Key [(n i32/T)])
+(fn same [(a Key) (b Key)] bool/T
+  (do ${equality ? '(signal)' : '()'} (= (get a n) (get b n))))
+(impl equal/Eq Key (equal same))
+(import/fn signal "env" "signal" [] unit/T)
+(fn code [(a Key)] i32/T (do (signal) (get a n)))
+(fn compare [(a Key) (b Key)] order/T (do (signal) (order/compare (get a n) (get b n))))
+(impl hash/Hash Key (hash code))
+(impl order/Ord Key (compare compare))
+(struct Box [(x Key)] :derive [equal/Eq hash/Hash order/Ord])
+(fn main [] unit/T ())
+${equality ? '' : '(fn safe [(a Box)] bool/T :effects [] (equal/same a a))'}`
+  for (const [name, body, path] of [
+    ['equal', 'bool/T :effects [] (equal/same a a)', 'equal/same -> Box -> same'],
+    ['hash', 'i32/T :effects [] (hash/of a)', 'hash/of -> Box -> code'],
+    ['order', 'order/T :effects [] (order/compare a a)', 'order/compare -> Box -> compare'],
+  ]) {
+    const file = name + '-access.dx'
+    writeFileSync(join(cwd, file), key(name === 'equal') + '\n(fn bad [(a Box)] ' + body + ')', {flag: 'wx'})
+    for (const mode of ['check', 'build']) {
+      const message = invoke(mode, file, 1).stderr
+      assert.ok(message.includes('cannot verify :effects []: bad -> ' + path + ' -> signal -> env.signal'), message)
+    }
+  }
+
   const defaults = fileURLToPath(new URL('./fixtures/default.dx', import.meta.url))
   assert.match(invoke('test', defaults, 0).stdout, /6 passed, 0 failed/)
   let next = 0

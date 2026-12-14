@@ -231,10 +231,27 @@ Concrete type arguments travel through generic calls, recursive helpers and name
 For example, a bounded caller can use `array/upper-bound` on integers because the checker can resolve the comparison for that call.
 An annotation on a generic function itself must still hold for every allowed specialization.
 A receiver whose implementation still depends on a type variable remains unresolved.
-Compiler-generated implementations such as derived equality also remain outside the supported set.
+
+For a concrete record or enum, the checker follows derived equality, hashing and ordering through each field and case payload.
+For example, comparing two points with integer coordinates needs no host access.
+
+```dx
+(import std/equal)
+
+(struct Point [(x i32/T) (y i32/T)] :derive [equal/Eq])
+
+(fn same-point [(a Point) (b Point)] bool/T :effects []
+  (equal/same a b))
+```
+
+A custom field comparison that calls the host makes the derived comparison fail the check.
+The compiler checks every field even when a mismatch in an earlier field could end a particular comparison.
+A field can have host-independent equality and a hash function that calls the host.
+The checker considers only the operations the program requests.
 
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
-It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved or generated trait methods and continuation transfers.
+It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
+Other generated implementations such as derived display and JSON codecs remain unresolved.
 A callback selected at runtime or retrieved from a data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.

@@ -1,5 +1,6 @@
 (import body)
 (import demand)
+(import derive)
 (import function)
 (import inference)
 (import instance)
@@ -20,7 +21,9 @@
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
 (type/alias/private Callbacks (list/T body/Argument))
-(struct/private Work [(origin instance/T) (callbacks Callbacks)])
+(struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
+  (output signature/Type) (arity i32/T)])
+(struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
 (type/alias/private Visits (map/T Key (list/T Work)))
 (struct/private Search [(queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
@@ -71,15 +74,26 @@
       (list/any b (lambda [y]
         (and (= (get x slot) (get y slot)) (same-target (get x value) (get y value)))))))))
 
-(fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)] unit/T
+; The same concrete type can have separate equality, ordering and hashing implementations.
+(fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T
+  (match a
+    ((None) (match b ((None) true) (_ false)))
+    ((Some x) (match b
+      ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
+      (_ false)))))
+
+(fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
+  (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let/* [
     (key (symbol/result-key (get origin target)))
     (seen (get search seen))
     (prior (option/value-or (map/get seen key) (list/empty)))]
     (if (list/any prior (lambda [known]
-      (and (signature/same-types (get (get known origin) types) (get origin types))
+      (and (ref/same (get (get known origin) target) (get origin target))
+        (same-method (get known derived) derived)
+        (signature/same-types (get (get known origin) types) (get origin types))
         (same-callbacks (get known callbacks) args)))) ()
-      (let next (new Work origin args)
+      (let next (new Work origin args derived)
         (do
           (map/put seen key (list/prepend next prior))
           (vector/push (get search queue) next))))))
@@ -91,11 +105,11 @@
     ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))
 
 (fn/private follow [(search Search) (work Work) (item symbol/Definition)
-  (types (array/T signature/Type)) (args Callbacks)] unit/T
+  (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let origin (get work origin)
     (if (and (> (array/length types) 0) (instance/expanding origin item types))
       (unknown search work "expanding generic call")
-      (enqueue search (new instance/T item types (variant _ Some origin)) args))))
+      (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (live demand/T)
   (target body/Expr) (args (array/T body/Argument))] unit/T
@@ -111,6 +125,31 @@
       (follow search work item (array/literal signature/Type) (list/empty)))
     (_ ())))
 
+(fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+  (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
+  (extra (array/T signature/Type)) (args Callbacks)] unit/T
+  (let unresolved (lambda [] (unknown search work (text/format "trait method " name)))
+    (if (instance/closed receiver)
+      (match (trait/resolve-method index decl name receiver inputs output extra)
+        ((Ok (Direct target types)) (follow search work target types args))
+        ((Ok (:or (Equality) (Hash) (Ordering)))
+          (match (get receiver head)
+            ((Named item)
+              (follow search work item (get receiver args) (list/empty)
+                (variant _ Some (new Derivation decl name receiver output (array/length inputs)))))
+            (_ (unresolved))))
+        (_ (unresolved)))
+      (unresolved))))
+
+; Mirror the emitter's derived-fields calls, including every possible enum payload.
+; Queue nested derivations so recursive data types use the ordinary specialization guard.
+(fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
+  (result/T unit/T signature/Error)
+  (let fields (try/result (derive/field-types index (get (get work origin) target) (get item receiver)))
+    (variant _ Ok (array/for-each fields (lambda [field]
+      (method-call index search work (get item decl) (get item name) (signature/underlying field)
+        (array/repeat field (get item arity)) (get item output) (array/literal signature/Type) (list/empty)))))))
+
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (live demand/T) (expr body/Expr)] unit/T
   (match (get expr op)
@@ -119,17 +158,10 @@
     ((Method decl name receiver extra inputs args)
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
-        (type (apply-type receiver))
-        (unresolved (lambda [] (unknown search work (text/format "trait method " name))))]
-        (if (instance/closed type)
-          (match (trait/resolve-method index decl name type (array/map inputs apply-type)
-            (apply-type (get expr type)) (array/map extra apply-type))
-            ((Ok (Direct target types))
-              (let actual (array/init (array/length args)
-                (lambda [i] (new body/Argument i (variant _ None) (array/get args i))))
-                (follow search work target types (callbacks work bindings live actual))))
-            (_ (unresolved)))
-          (unresolved))))
+        (actual (array/init (array/length args)
+          (lambda [i] (new body/Argument i (variant _ None) (array/get args i)))))]
+        (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
+          (apply-type (get expr type)) (array/map extra apply-type) (callbacks work bindings live actual))))
     ((Try _ handlers)
       (array/for-each handlers (lambda [handler]
         (match (get handler tag)
@@ -158,6 +190,33 @@
     (signature/problem (get root source) site
       (text/format "cannot verify :effects []: " (text/join names " -> ") " -> " reason))))
 
+(fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
+  (root symbol/Definition) (site reader/Form)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T unit/T signature/Error)
+  (let item (get (get work origin) target)
+    (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
+        :when (text/starts-with kind "import/")
+        (raise (problem index root site work (text/format module "." field))))
+      (_
+        (let/* [
+          (key (symbol/result-key item))
+          (checked (match (map/get cache key)
+            ((Some known) known)
+            ((None)
+              (let fresh (try/result (apply resolve index item))
+                (do (map/put cache key fresh) fresh)))))
+          (sig (get checked signature))
+          (types (get (get work origin) types))
+          (bindings (if (= (array/length types) 0) (inference/create sig)
+            (inference/of-arguments (get sig variables) types)))]
+          (match (get checked body)
+            ((None) (raise (problem index root site work "host import")))
+            ((Some expr)
+              (variant _ Ok (demand/inspect expr sig (get work callbacks)
+                (lambda [live node] (observe index search work bindings live node)))))))))))
+
 ; Standard library bodies are normally checked on demand.
 ; A failed search stops the pass, so earlier searches have proved every node they visited.
 ; Share the visited set across roots with the same empty bound.
@@ -173,28 +232,10 @@
     (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) (list/empty)))]
     (do
       (try/result (iter/try-for-each pending (lambda [work] (result/T unit/T signature/Error)
-        (let item (get (get work origin) target)
-          (match (get (get item form) value)
-            ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
-              :when (text/starts-with kind "import/")
-              (raise (problem index root site work (text/format module "." field))))
-            (_
-              (let/* [
-                (key (symbol/result-key item))
-                (checked (match (map/get cache key)
-                  ((Some known) known)
-                  ((None)
-                    (let fresh (try/result (apply resolve index item))
-                      (do (map/put cache key fresh) fresh)))))
-                (sig (get checked signature))
-                (types (get (get work origin) types))
-                (bindings (if (= (array/length types) 0) (inference/create sig)
-                  (inference/of-arguments (get sig variables) types)))]
-                (match (get checked body)
-                  ((None) (raise (problem index root site work "host import")))
-                  ((Some expr)
-                    (variant _ Ok (demand/inspect expr sig (get work callbacks)
-                      (lambda [live node] (observe index search work bindings live node)))))))))))))
+        (match (get work derived)
+          ((Some derived) (inspect-derived index search work derived))
+          ((None)
+            (inspect-function index cache search work root site resolve))))))
       (match (get search unknown)
         ((Some work) (raise (problem index root site work (get search reason))))
         ((None) (variant _ Ok ()))))))

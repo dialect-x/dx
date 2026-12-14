@@ -2257,6 +2257,25 @@ async function checkItems() {
   }
 }
 async function checkDerivations() {
+  // A private implementation behind an opaque type can change without changing the public signature.
+  if (standalone && !reference) {
+    writeFileSync(file, `(import dep :as m)
+(import std/equal)
+(fn same [(a m/T)] bool/T :effects [] (equal/same a a))`)
+    for (const host of [false, true, false]) {
+      writeFileSync(dep, `(import std/equal)
+(import std/array)
+(struct/private Key [(n i32/T)])
+(import/fn signal "env" "signal" [] unit/T)
+(fn/private same-key [(a Key) (b Key)] bool/T
+  (do ${host ? '(signal)' : '()'} (= (get a n) (get b n))))
+(impl equal/Eq Key (equal same-key))
+(struct/opaque T [(keys (array/T Key))] :derive [equal/Eq])`)
+      await compare(!host)
+      if (host) assert.match((await request()).diagnostic,
+        /same -> equal\/same -> m\/T -> .* -> m\/same-key -> m\/signal -> env\.signal$/)
+    }
+  }
   const imports = '(import std/equal :as e) (import std/hash :as h) (import std/order :as o)'
   const unrelated = '(struct Other [] :derive [e/Eq])'
   for (const [trait, head] of [['h/Hash', '(struct Key []'], ['o/Ord', '(enum Key (Only)']]) {

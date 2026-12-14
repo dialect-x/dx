@@ -950,3 +950,26 @@
       (match (check (text/format helpers "(fn bad [] i32/T :effects [] ((via bool/T)))") "")
         ((Err {message "cannot verify :effects []: bad -> via -> load -> fetch -> host.read"}) true)
         (_ false)))))
+
+(test "host effects follow recursive derived comparisons through concrete generic arguments"
+  (let declarations (text/format
+    "(import std/equal :as e) "
+    "(struct (Box A) [(node (Tree A))] :derive [e/Eq]) "
+    "(enum (Tree A) (Empty) (More (Box A)) (Leaf A) :derive [e/Eq]) "
+    "(fn (via (A e/Eq)) [(x A)] bool/T (method e/Eq equal x x)) "
+    "(fn safe [(x (Box bool/T))] bool/T :effects [] (via x)) ")
+    (and
+      (result/is-ok (check declarations ""))
+      (match (check (text/format declarations
+        "(struct Key []) (import/fn signal \"env\" \"signal\" [] bool/T) "
+        "(fn compare [(a Key) (b Key)] bool/T (signal)) (impl e/Eq Key (equal compare)) "
+        "(fn unsafe [(x (Box Key))] bool/T :effects [] (via x))") "")
+        ((Err {message "cannot verify :effects []: unsafe -> via -> Box -> Tree -> compare -> signal -> env.signal"}) true)
+        (_ false)))))
+
+(test "host effects reject derived comparisons on open receivers"
+  (match (check (text/format
+    "(import std/equal :as e) (struct (Box A) [(item A)] :derive [e/Eq]) "
+    "(fn (generic (A e/Eq)) [(x (Box A))] bool/T :effects [] (method e/Eq equal x x))") "")
+    ((Err {message "cannot verify :effects []: generic -> trait method equal"}) true)
+    (_ false)))

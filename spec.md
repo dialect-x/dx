@@ -1405,7 +1405,9 @@ For example, a bounded caller can use `array/map` with a known text transformati
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
 It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.
-It rejects unresolved and compiler-generated dispatch.
+For derived equality, hashing and ordering it visits every specialized record field and enum payload.
+The checker distinguishes the three methods even when they share a receiver.
+Unresolved calls and other generated dispatch remain unsupported.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
 ### Loopback TCP
@@ -1606,9 +1608,12 @@ It retains indexed documents in WasmGC across session requests.
 The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-Next, extend [host-access checking](.claude/skills/dx/references/language.md#host-access-bounds) to derived equality on concrete records.
-Follow the equality implementations selected for individual fields and reject a field comparison that can call the host.
-Check both direct and generic calls, preserve conservative diagnostics for unresolved cases and verify the bound adds no runtime code.
+[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow derived equality, hashing and ordering through concrete recursive types.
+The [effect model](verify/README.md#host-access-through-callbacks) tests combinations of field implementations and operations against the standalone checker.
+
+Next, follow the calls made by a derived record default under `:effects []`.
+Follow the same required fields as `body/default-record` and skip optional fields and written literal defaults.
+Reject host access in a required field’s default method and compare successful builds with their unannotated equivalents.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

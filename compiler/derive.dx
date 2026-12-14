@@ -46,6 +46,12 @@
           (new Member (get field name) (get field type) (get field mutable) (> (get field width) 0)
             (match (get field presence) ((Required) true) (_ false))))))))))
 
+; Lists the specialized fields and case payloads visited by a structural derivation.
+(fn field-types [(index symbol/T) (item symbol/Definition) (type signature/Type)]
+  (result/T (array/T signature/Type) signature/Error)
+  (let ctx (signature/context index item (get item owner))
+    (variant _ Ok (array/map (try/result (members ctx item type)) (lambda [field] (get field type))))))
+
 (fn/private requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
   (match (get (get item form) value)
     ((Group _ items)

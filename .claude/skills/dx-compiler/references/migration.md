@@ -38,7 +38,7 @@ All roots with the empty bound share a visited set in one pass.
 A failure ends the pass before another root can use a partially checked result.
 Reuse a visit only when the function, concrete type arguments and known callback bindings including their type arguments match.
 Substitute type arguments at the call site and check expanding recursion before following a new specialization.
-Run `node verify/effect.mjs --mutate` to check the visit key against both recursive models.
+Run `node verify/effect.mjs --mutate` to check the visit key against the recursive and derived-method models.
 Match arguments by resolved slot because source order changes with labels.
 Seed the callee’s parameter tokens before following its local aliases.
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
@@ -46,7 +46,12 @@ A function checked with a known callback must still be revisited with an unknown
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.
 For a concrete method receiver, use the same `trait/resolve-method` selection as `emit/method-work`.
 Follow the selected `Direct` implementation and test both a default and an override.
-Generated dispatch can invoke additional methods on fields, so keep it unresolved until those edges are checked.
+For derived equality, hashing and ordering, mirror `emit/derived-fields` using the specialized types from `derive/field-types`.
+Include every case payload and keep the selected method in the visit key so proving equality cannot discharge hashing.
+Keep other generated calls unresolved until their implicit edges are checked.
+Run `tests/commands.sh --compiler FILE.wasm derived-traits` for direct execution, negative cases and byte comparisons.
+Give negative command fixtures a valid `main` and check the diagnostic path so a missing entry cannot mask the intended failure.
+Run `node tests/check-session.mjs --compiler FILE.wasm --derivations` to exercise edits behind an opaque imported type.
 Run `node bench/effect.mjs` to compare a cycle with one or all functions annotated and verify invalidation after edits.
 When adding an operation that can call a function implicitly, inspect the target in `effect/observe` as well as visiting its operands.
 Test an unresolved target and an imported target reached through a helper.

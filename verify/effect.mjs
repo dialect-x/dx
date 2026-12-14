@@ -1,4 +1,4 @@
-// Checks two recursive helpers with either a callback or a static trait method.
+// Checks host access through callbacks, static trait methods and structural derivations.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
@@ -63,6 +63,48 @@ function methods(program, entry, target) {
   ].join('\n')
 }
 
+function* recursiveCases(source) {
+  for (const a of helpers) for (const b of helpers) {
+    for (const entry of [0, 1]) for (const target of targets) {
+      const program = [a, b]
+      yield {text: source(program, entry, target), expected: callsHost(program, entry, target)}
+    }
+  }
+}
+
+// Each operation on the outer type visits exactly one field with a custom implementation.
+// The field accesses the host precisely when its bit is set in the access mask.
+function* derived() {
+  const operations = ['(equal/same x x)', '(hash/of x)', '(order/compare x x)']
+  for (const shape of ['struct', 'enum']) {
+    const record = shape === 'struct'
+    const declaration = record ? 'struct Box [(item Key)]' : 'enum Box (Empty) (Full Key)'
+    const construct = record ? 'new Box' : 'variant Box Full'
+    for (let access = 0; access < 8; access++) {
+      const body = bit => access & bit ? '(read)' : '0'
+      for (let used = 1; used < 8; used++) {
+        const calls = operations.filter((_, i) => used & (1 << i)).join(' ')
+        const text = `(import std/equal)
+(import std/hash)
+(import std/order)
+(import/fn read "env" "read" [] i32/T)
+(struct Key [])
+(fn same [(a Key) (b Key)] bool/T (do ${body(1)} true))
+(fn code [(a Key)] i32/T ${body(2)})
+(fn compare [(a Key) (b Key)] order/T (do ${body(4)} (variant order/T Equal)))
+(impl equal/Eq Key (equal same))
+(impl hash/Hash Key (hash code))
+(impl order/Ord Key (compare compare))
+(${declaration} :derive [equal/Eq hash/Hash order/Ord])
+(fn root [] i32/T :effects []
+  (let x (${construct} (new Key))
+    (do ${calls} 0)))`
+        yield {text, expected: (access & used) !== 0}
+      }
+    }
+  }
+}
+
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
@@ -73,38 +115,34 @@ async function verify(args, source, witness = false) {
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let accepted = 0, denied = 0
   try {
-    for (const a of helpers) for (const b of helpers) {
-      for (const entry of [0, 1]) for (const target of targets) {
-        const program = [a, b]
-        const expected = callsHost(program, entry, target)
-        const text = source(program, entry, target)
-        writeFileSync(file, text)
-        proc.stdin.write('check\n')
-        const reply = await lines.next()
-        assert.ok(!reply.done, 'checker stopped before answering')
-        const {ok, diagnostic} = JSON.parse(reply.value)
-        if (ok) {
-          if (witness && expected) {
-            // Stop at the first host call, even if the program would recurse forever.
-            const wasm = join(work, 'witness.wasm')
-            execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
-            const reached = new Error('Reached env.read')
-            const module = new WebAssembly.Module(readFileSync(wasm))
-            const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
-            assert.throws(() => instance.exports.root(), error => error === reached)
-            console.log('Mutation accepted and executed a reachable import:\n' + text)
-            return
-          }
-          accepted++
-        } else {
-          assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
-          denied++
+    const cases = source === derived ? derived() : recursiveCases(source)
+    for (const {text, expected} of cases) {
+      writeFileSync(file, text)
+      proc.stdin.write('check\n')
+      const reply = await lines.next()
+      assert.ok(!reply.done, 'checker stopped before answering')
+      const {ok, diagnostic} = JSON.parse(reply.value)
+      if (ok) {
+        if (witness && expected) {
+          // Stop at the first host call, even if the program would recurse forever.
+          const wasm = join(work, 'witness.wasm')
+          execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
+          const reached = new Error('Reached env.read')
+          const module = new WebAssembly.Module(readFileSync(wasm))
+          const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
+          assert.throws(() => instance.exports.root(), error => error === reached)
+          console.log('Mutation accepted and executed a reachable import:\n' + text)
+          return
         }
-        assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
+        accepted++
+      } else {
+        assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
+        denied++
       }
+      assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
     }
     assert.ok(!witness, 'mutation escaped detection')
-    assert.equal(accepted + denied, 784)
+    assert.equal(accepted + denied, source === derived ? 112 : 784)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
     proc.stdin.end()
@@ -116,6 +154,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   await verify(selected, callbacks)
   await verify(selected, methods)
+  await verify(selected, derived)
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})
@@ -124,6 +163,7 @@ try {
     // Drop one part of the visit key at a time and require an executable counterexample.
     for (const [source, condition] of [
       [callbacks, '(same-callbacks (get known callbacks) args)'],
+      [derived, '(same-method (get known derived) derived)'],
       [methods, '(signature/same-types (get (get known origin) types) (get origin types))'],
     ]) {
       const mutant = original.replace(condition, 'true')

@@ -24,7 +24,7 @@ That operation either returns zero or calls either helper with the incoming call
 The root chooses one helper and one of the two concrete callbacks.
 This gives 14 bodies per helper and four roots, or 784 programs.
 A second encoding replaces each callback argument with a type argument whose static trait method performs the same operation.
-The evaluator is shared across all 1,568 programs.
+The evaluator is shared across these 1,568 programs.
 
 The reference evaluator takes at most four steps.
 At a helper entry the only state is the helper identity and the callback identity.
@@ -33,9 +33,17 @@ The callback either returns zero without effects or reaches the import immediate
 Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
+A separate comparison covers 112 programs with derived equality, hashing and ordering.
+A record or a populated enum case contains one key with three explicit methods.
+Each of the eight possible subsets of those methods can call the host.
+Each root uses one of the seven nonempty subsets of operations.
+The expected result is rejection exactly when the two subsets intersect.
+Each operation reaches the key because the test uses a single field and compares the value with itself.
+
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
 One mutation ignores callback bindings when revisiting a helper.
-The other ignores the helper’s concrete type arguments.
+A second ignores the helper’s concrete type arguments.
+A third treats all derived methods of the same concrete type as interchangeable.
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.
 The replay must observe that exception.
