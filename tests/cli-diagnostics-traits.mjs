@@ -1,6 +1,8 @@
 import {root, file, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
+rejected(['(import std/default :as d)\n(struct Token [])\n(fn bad [] Token (d/value))'],
+  "<input>:3:19: 'd/value' requires Token to implement d/T")
 rejected(['(import std/equal :as e)\n(fn bad [] bool/T (method e/Eq equal 1 false))'],
   "<input>:2:40: argument 2 of 'equal' expects i32/T, got bool/T")
 rejected(['(trait A (code [Self] i32/T)) (trait B (code [Self] i32/T)) (trait Both :extends A B)\n(fn bad [] i32/T (method Both ; code\r\n  code 1))'],

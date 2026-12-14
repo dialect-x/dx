@@ -257,6 +257,10 @@ It distinguishes syntax positions from paths through parsed values and reports t
 A call such as `(method/static Make zero Counter)` selects a concrete or bounded type without an existing receiver.
 Ordinary and static methods share implementation checks and specialization.
 
+[Type-directed defaults](.claude/skills/dx/references/standard-library.md#type-directed-defaults) use a static method on `default/T`.
+The expected type selects an implementation for `(default/value)` or a caller can supply the type explicitly.
+The [default tests](tests/default.test.dx) cover independent mutable values, generic bounds and lazy fallbacks.
+
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
 Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
@@ -1197,11 +1201,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add a standard `default/Default` trait with a static method and a generic `default/value` helper.
-Start with numeric zero, false, empty text, absent options and fresh empty arrays.
-Use the existing trait machinery to infer the receiver from the expected type and allow explicit specialization.
-Test user-defined implementations, generic bounds, independent mutable defaults and diagnostics for unsupported types.
-Keep automatic derivation separate until the basic interface has working clients.
+Support `:derive [default/T]` for records in the self-hosted compiler.
+Respect written field defaults and optional omissions, requiring `default/T` only for remaining fields.
+Check declaration order, fresh mutable values, unsupported fields and eager recursive construction.
+Leave enum choices to handwritten implementations.
 
 ## Design goals
 

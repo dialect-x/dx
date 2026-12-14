@@ -278,6 +278,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-default",
+  command: "moon tool embed --text --name default_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-default",
+  input: "../std/default.dx",
+  output: "default_source.mbt",
+)
+
+rule(
   name: "embed-decimal",
   command: "moon tool embed --text --name decimal_source -i $input -o $output",
 )

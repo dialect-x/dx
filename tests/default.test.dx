@@ -1,0 +1,88 @@
+(import std/default :as d)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/queue)
+(import std/set)
+(import std/vector)
+
+(struct Token [])
+(struct Counter [(mut count i32/T)])
+
+(global (mut calls) i32/T 0)
+
+(fn/private counter [] Counter
+  (do
+    (global/set calls (+ (global/get calls) 1))
+    (new Counter 21)))
+(impl d/T Counter (value counter))
+
+(fn/private (initial (Item d/T)) [] Item (d/value))
+
+(test "numeric defaults are positive zero"
+  (and
+    (= (d/value) 0)
+    (i64/= (d/value) (i64/literal "0"))
+    (= (i32/reinterpret-f32 (d/value)) 0)
+    (i64/= (i64/reinterpret-f64 (d/value)) (i64/literal "0"))))
+
+(test "context and explicit specialization select the same default"
+  (and
+    (! (d/value))
+    (text/= (d/value) "")
+    (= ((d/value i32/T)) (method/static d/T value i32/T))
+    (do ((d/value unit/T)) true)))
+
+(test "empty containers need no default for their elements"
+  (and
+    (match ((d/value (option/T Token))) ((None) true) (_ false))
+    (match ((d/value (list/T Token))) ((Empty) true) (_ false))
+    (match (queue/peek ((d/value (queue/T Token)))) ((None) true) (_ false))
+    (= (array/length ((d/value (array/T Token)))) 0)
+    (= (vector/length ((d/value (vector/T Token)))) 0)))
+
+(test "mutable containers have independent storage"
+  (let/* [
+    (a ((d/value (vector/T i32/T))))
+    (b ((d/value (vector/T i32/T))))
+    (bytes ((d/value byte-array/T)))
+    (items ((d/value (array/T i32/T))))]
+    (do
+      (vector/push a 9)
+      (and
+        (= (vector/length b) 0)
+        (= (byte-array/length bytes) 0)
+        (! (ref/same bytes ((d/value byte-array/T))))
+        (! (ref/same items ((d/value (array/T i32/T)))))))))
+
+(test "pair defaults call the user implementation once for each field"
+  (let/* [
+    (before (global/get calls))
+    ([a b] ((initial (pair/T Counter Counter))))]
+    (do
+      (set a count 42)
+      (and (= (global/get calls) (+ before 2))
+        (= (get a count) 42) (= (get b count) 21)))))
+
+(test "map and set defaults have separate backing storage"
+  (let/* [
+    ((a (map/T i32/T Token)) (d/value))
+    ((b (map/T i32/T Token)) (d/value))
+    ((xs (set/T i32/T)) (d/value))
+    ((ys (set/T i32/T)) (d/value))]
+    (do
+      (map/put a 42 (new Token))
+      (and (set/insert xs 42)
+        (= (map/size a) 1) (= (map/size b) 0)
+        (= (set/size xs) 1) (= (set/size ys) 0)))))
+
+(test "option fallback specializes the default factory from its callback type"
+  (let/* [
+    (before (global/get calls))
+    (absent (variant (option/T Counter) None))
+    (present (variant option/T Some (new Counter 42)))]
+    (and
+      (= (get (option/value-or-else absent d/value) count) 21)
+      (= (get (option/value-or-else present d/value) count) 42)
+      (= (global/get calls) (+ before 1)))))

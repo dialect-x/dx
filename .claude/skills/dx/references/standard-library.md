@@ -66,6 +66,32 @@ A set collects each distinct item once.
 Both hash collections require `hash/Hash` on the key or item.
 `vector/copy-into` copies the occupied vector elements into an existing array at the supplied offset.
 
+## Type-directed defaults
+
+Import `std/default` and call `(default/value)` where the expected type is known.
+Write `((default/value i32/T))` to choose a type explicitly or use the bound `(Item default/T)` in generic code.
+Pass `default/value` as a callback to construct a fallback only when needed.
+
+```dx
+(import std/default)
+(import std/option)
+
+(struct Retry [(attempts i32/T)])
+(fn/private retry [] Retry (new Retry 3))
+(impl default/T Retry (value retry))
+
+(test "missing settings use the retry policy"
+  (let missing (variant (option/T Retry) None)
+    (= (get (option/value-or-else missing default/value) attempts) 3)))
+```
+
+Numbers start at positive zero, booleans at `false`, unit at `()` and text at `""`.
+Options start at `None`.
+Byte arrays, arrays, lists, vectors, queues, maps and sets start empty without constructing elements.
+Map keys and set elements still require `hash/Hash`.
+Pairs construct each component from its own default.
+Allocate fresh storage for mutable values so changing one result leaves the next independent.
+
 ## Enumerating cases
 
 Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload.

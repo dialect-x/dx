@@ -1163,6 +1163,7 @@ async function checkOptimizations() {
 (fn unused [] (View i32/T) (pack 42))`), bytes)
     new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports._start()
     // Importing collection traits also loads their implementations and dependencies.
+    assert.deepEqual(build('(import std/default)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/lookup)\n(fn main [] unit/T ())'), empty)
     const direct = `(import std/lookup)

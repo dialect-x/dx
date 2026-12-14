@@ -1,0 +1,48 @@
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/queue)
+(import std/set)
+(import std/vector)
+
+; Provides a conventional initial value for a type.
+; Implementations should allocate fresh storage for mutable values.
+(trait T (value [] Self :static))
+
+; Constructs the default value of the expected type.
+; Supply the type explicitly with `((default/value Item))` when the context leaves it open.
+(fn (value (Item T)) [] Item
+  (method/static T value Item))
+
+(fn/private integer [] i32/T 0)
+(fn/private wide [] i64/T (i64/literal "0"))
+(fn/private single [] f32/T (f32/literal "0"))
+(fn/private double [] f64/T (f64/literal 0.0))
+(fn/private flag [] bool/T false)
+(fn/private nothing [] unit/T ())
+(fn/private blank [] text/T "")
+(fn/private bytes [] byte-array/T (byte-array/repeat 0 0))
+
+(impl T i32/T (value integer))
+(impl T i64/T (value wide))
+(impl T f32/T (value single))
+(impl T f64/T (value double))
+(impl T bool/T (value flag))
+(impl T unit/T (value nothing))
+(impl T text/T (value blank))
+(impl T byte-array/T (value bytes))
+
+(fn/private (absent Item) [] (option/T Item) (variant option/T None))
+(fn/private (items Item) [] (array/T Item) (array/literal Item))
+(fn/private (both (A T) (B T)) [] (pair/T A B)
+  (pair/make ((value A)) ((value B))))
+
+(impl T option/T (value absent))
+(impl T array/T (value items))
+(impl T list/T (value list/empty))
+(impl T queue/T (value queue/empty))
+(impl T map/T (value map/create))
+(impl T set/T (value set/create))
+(impl T vector/T (value vector/create))
+(impl T pair/T (value both))
