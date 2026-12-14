@@ -148,7 +148,8 @@ The type token alone may cover only the head of a compound annotation and miss a
 Run `node tests/check-session.mjs --compiler FILE.wasm --cross --exits --results` after changing this path.
 Compare nested callbacks, private helpers and a pending expression inside a local initializer.
 Use the [diagnostic comparison](tooling.md) for the wider callback corpus.
-Known differences include argument labels for `apply` and missing type arguments in generic references.
+If neither arm supplies a complete type, check whether a later arm solved the parameter mentioned in an earlier diagnostic.
+Two callbacks returning only `Ok` should still leave the error type open.
 When testing sibling callback hints, swap the arms and vary an identity body, an explicit return, a trap and an array literal.
 Inferring only from the sibling’s inputs can expose a whole-function conflict but also hide a more precise diagnostic on the literal.
 Check that an empty literal or a trap still receives a result hint when it needs one.
@@ -157,9 +158,14 @@ For labeled calls, reverse two arguments with conflicting types to verify which 
 Inspect the typed arguments separately to confirm they keep source evaluation order.
 Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once.
 Compare a direct call with `apply` and a stored function.
+In `named-call`, keep the diagnostic label for value arguments separate from the name used to specialize a native reference.
+Let `specialize` choose the first unsolved binder even when the reference has no contextual type.
+Keep the resulting demand retryable so a sibling can supply a signature.
 
 After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`.
 A cycle back to the entry can give one declaration two identities.
+For cross-compiler fixtures, load the compiler sources once and import the module under test from a separate adapter.
+See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types across a cycle without maintaining a second dependency list.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
 Importing the function checker from the pattern checker would introduce a cycle through destructuring.

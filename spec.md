@@ -293,6 +293,10 @@ When `cont/bind` consumes a fresh `cont/new`, its supplied arguments and the exp
 Typed global, table and element initializers share the same entry as expressions.
 An erased `funcref` alone supplies no type arguments.
 
+For an unspecialized generic function reference, the standalone checker names the first missing type argument and the referenced function.
+When `apply` invokes a native reference or a variant constructor, value argument errors identify `apply`.
+When it invokes a named dX function directly, they identify the function.
+
 Immediate pair bindings on `import/values` and `table/call-values` also use native results.
 Right-nested pairs describe any number of results above one.
 The compiler builds only the retained suffix.
@@ -1078,8 +1082,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Improve standalone diagnostics for indirect calls and generic function references.
-Preserve the written call site for `apply` and identify the missing type argument when a generic reference has no usable hint.
+Refresh deferred callback diagnostics after a sibling supplies only part of a signature.
+When two callbacks return `Ok` and neither determines the error type, report the missing result argument at the constructor.
+Check both arm orders, repairs with `Err` and the inferred types after each edit.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

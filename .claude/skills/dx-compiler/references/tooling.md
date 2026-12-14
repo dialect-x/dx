@@ -18,10 +18,11 @@ See `moon test --filter '*concrete body reuse*'`.
 Run `node tests/check-session.mjs` to compare a resident checker against the uncached driver across edits.
 Use `--suggestions` for name suggestions across dependency edits.
 Use `--callbacks` during edits to lambda exits and callback inference.
+Use `--calls` for direct and indirect calls, constructor arguments and generic references across edits.
 For binding diagnostics, run `node tests/check-session.mjs --patterns --verify-cli` to check moved, repeated and repaired patterns quickly.
 Use `--propagation --verify-cli` for option, result and raise diagnostics.
 Use `--items --verify-cli` for associated type constraints and edits to imported implementations.
-Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, propagation, lambda exits, growing generic calls, constructors, bindings and private results.
+Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, constructors, bindings and private results.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
 Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
 Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.

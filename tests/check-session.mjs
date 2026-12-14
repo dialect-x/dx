@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings', 'results']
+  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -994,7 +994,7 @@ async function checkPrivateResults() {
   }
 }
 
-async function checkCallbackApplications() {
+async function checkIndirectCalls() {
   {
     const line = '  (apply (variant/fn _ Both) 42 true))'
     const source = '(enum Pair (Both i32/T bool/T))\n(fn run [] Pair\n'
@@ -1049,6 +1049,38 @@ async function checkCallbackApplications() {
     writeFileSync(file, optional.replace('wrap 42', 'wrap (variant _ Some 42)'))
     await compare(true)
   }
+  // Indirect argument errors name the operation, but a missing type argument names the declaration.
+  for (const kind of ['ref/func', 'ref/values']) {
+    for (const [header, args, bad] of [
+      ['sink [(n i32/T)]', 'true', 1],
+      ['sink [(n i32/T)]', '42', 0],
+      ['(sink A) [(n A) (m A)]', '42 true', 2],
+      ['(sink A) [(n A) (m A)]', '42 43', 0],
+    ]) {
+      const call = `  (apply (${kind} sink) ${args}))`
+      writeFileSync(file, `(fn ${header} unit/T ())\n(fn run [] unit/T\n${call}`)
+      await compare(!bad)
+      if (bad) assert.equal((await request()).diagnostic,
+        `${file}:3:${call.indexOf('true') + 1}: argument ${bad} of 'apply' expects i32/T, got bool/T`)
+    }
+  }
+  writeFileSync(dep, '(fn (id A) [(x A)] A x)')
+  for (const other of ['(lambda [(x bool/T)] x)', 'h/id', '(lambda [(x i32/T)] x)']) {
+    const line = `  (let f (if true h/id ${other}) ()))`
+    const column = line.indexOf('h/id') + 1
+    writeFileSync(file, '(import dep :as h)\n(fn run [] unit/T\n' + line)
+    await compare(other !== 'h/id')
+    if (other === 'h/id') assert.equal((await request()).diagnostic,
+      `${file}:3:${column}: cannot infer type argument 'A' for 'h/id'`)
+    else {
+      const type = other.includes('bool/T') ? 'bool/T' : 'i32/T'
+      assert.deepEqual(await request('type 3 ' + column), {ok: true, type: `(-> ${type} ${type})`})
+    }
+  }
+}
+
+async function checkCallbackApplications() {
+  await checkIndirectCalls()
   {
     const binding = '    ((run (-> _ unit/T)) show)]'
     const hole = binding.indexOf('_') + 1
@@ -2721,11 +2753,11 @@ async function checkAll() {
 }
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
-    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
+    callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, results: checkPrivateResults}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth', 'constructors', 'bindings', 'results')
+  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'constructors', 'bindings', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()

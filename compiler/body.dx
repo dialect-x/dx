@@ -1031,11 +1031,8 @@
         (guide (match guide
           ((Some ctor) :when values (variant option/T Some (with ctor {type (try/result (packed-hint scope (get ctor type)))})))
           (_ guide)))]
-        (do (match expected
-          ((None) :when (match guide ((None) true) (_ false))
-            (raise (unresolved scope (variant _ Sibling) form "cannot infer generic function reference without an expected type")))
-          (_ ()))
-          (inference/collect-result state pattern expected guide)
+        ; Specialization also identifies the first missing binder when there is no hint.
+        (do (inference/collect-result state pattern expected guide)
           (try/result (specialize scope form name sig types state)
             :map-error (lambda [problem] (match (get problem demand)
               ((Argument) (with problem {demand (variant _ Sibling)}))
@@ -1319,6 +1316,8 @@
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
+    ; Native references are invoked through apply, but specialization still belongs to the declaration.
+    (label (if native "apply" name))
     (written (array/get items (- start 1)))
     (head (if native (match (get written value) ((Group _ (:array _ token)) token) (_ (trap))) written))
     (declared (arrow signature))
@@ -1351,7 +1350,7 @@
           (input (array/get supplied i))
           (type (type-at i))
           (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true)))]
-          (do (try/result (check-input scope name input type value))
+          (do (try/result (check-input scope label input type value))
             (variant _ Ok value))))))
       (try/result (infer-inputs scope state result expected (array/length supplied)
         (lambda [i] (get (array/get supplied i) value)) type-at
@@ -1399,7 +1398,7 @@
             (slot (get input slot))
             (type (array/get (get (get callee type) args) slot))
             (target (input-type type (optional-input params slot direct)))]
-            (do (try/result (check-input scope name input target (array/get args i)))
+            (do (try/result (check-input scope label input target (array/get args i)))
               (variant _ Ok (+ i 1))))))) ()))
       (let result (complete-call scope form (if native (try/result (native-reference callee values)) callee) params plan args order direct)
         (variant _ Ok (if (and values (! (signature/exits (get result type))))
@@ -2770,7 +2769,7 @@
             ((Some partial) (with problem {demand (variant _ Partial form partial)}))
             (_ problem))))))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
-    (_ (try/result (validate scope name payload args 0)))
+    (_ (try/result (validate scope (if (= start 2) "apply" name) payload args 0)))
     (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
