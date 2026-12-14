@@ -80,6 +80,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-http",
+  command: "moon tool embed --text --name http_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-http",
+  input: "../std/http.dx",
+  output: "http_source.mbt",
+)
+
+rule(
   name: "embed-tcp",
   command: "moon tool embed --text --name tcp_source -i $input -o $output",
 )

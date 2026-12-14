@@ -2773,6 +2773,45 @@ Keep node records separately when they carry mutable data.
 
 The [import report](../../../../compiler/dependency.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
 
+## HTTP requests
+
+Import [std/http](../../../../std/http.dx) to read one HTTP/1.1 request from byte chunks.
+Create an `http/reader` for each request and call `http/feed` with the reader and the next byte array.
+The reader copies input as it consumes it, so a producer can reuse its buffer.
+
+- `(Ok (More))` consumes the entire chunk and asks for more.
+- `(Ok (Complete request next))` returns the request and the first unconsumed byte offset in this chunk.
+  Pass the suffix starting at `next` to a new reader for the next request.
+- `(Err error)` ends parsing.
+  Stop reading the stream on malformed or ambiguous input.
+
+Call `http/finish` at EOF to detect an `Incomplete` request.
+It succeeds after completion.
+Feeding a finished or failed reader returns `Closed`.
+
+The reader accepts a strict subset of [HTTP/1.1 message syntax](https://www.rfc-editor.org/rfc/rfc9112.html#section-2).
+Use CRLF, ASCII headers and an origin-form path with an optional query.
+The target preserves percent escapes.
+CONNECT, absolute URLs, asterisk targets and fragments are unsupported.
+Supply one Host containing letters, digits, dots or hyphens with an optional decimal port through 65535.
+IPv6 literals are unsupported.
+Applications must still validate the destination and routing policy.
+
+The 16 KiB head limit includes the request line and final blank line.
+Headers retain their order and original spelling with spaces and tabs trimmed around values.
+A single decimal Content-Length bounds the binary body to 1 MiB.
+An absent length means zero.
+The reader rejects all Transfer-Encoding fields, duplicate lengths and comma-separated lengths.
+
+Try the [first-request inspector](../../../../examples/http.dx) with a binary-safe input pipe.
+
+```sh
+printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx
+```
+
+It prints `POST /upload 3 bytes` as soon as the third byte arrives.
+The current TCP exchange adapter waits for EOF before delivering a request.
+
 ## TCP
 
 Import [std/tcp](../../../../std/tcp.dx) for one synchronous request and reply on `127.0.0.1`.

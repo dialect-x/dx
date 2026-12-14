@@ -1406,6 +1406,14 @@ The [server](examples/serve.dx) accepts a bounded number of requests in sequence
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
+### HTTP request framing
+
+The [incremental HTTP reader](.claude/skills/dx/references/standard-library.md#http-requests) consumes a bounded HTTP/1.1 request without host access.
+It preserves field order and reports the first unconsumed offset in the final chunk.
+It accepts one decimal content length or no body and rejects repeated lengths and transfer coding.
+Run `./dx test tests/http.test.dx` for split points, framing and limits.
+Run `tests/commands.sh http` to check the [request inspector](examples/http.dx) with an open input pipe.
+
 ### Embedded text extension
 
 The [text extension](examples/extension.dx) applies a host-independent edit to a UTF-8 document.
@@ -1419,11 +1427,12 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Build a pure incremental HTTP/1.1 request reader with bounded header and body sizes.
-Begin with a single request framed by a validated content length or no body.
-Keep headers in order and check all occurrences of framing fields before combining any values.
-Test every split point, reject ambiguous framing and preserve bytes beyond the message.
-Keep HTTP parsing independent of TCP and exercise message completion without waiting for the client to close its write side.
+Add a pure HTTP/1.1 response writer for a single fixed-length reply.
+Derive the content length from the payload and reject invalid field names, line breaks and caller-supplied framing.
+Cover binary data, empty bodies, HEAD and statuses that forbid a body.
+Exercise the reader and writer together over standard streams.
+Then let the granted loopback listener deliver bounded chunks so a dX handler can respond before EOF.
+Keep protocol parsing in dX and close the connection after one response.
 
 ## Design goals
 

@@ -36,6 +36,7 @@ Compare warm diagnostics with a fresh check.
 
 When adding a standard library module, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`.
 Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.
+Run `tests/commands.sh --compiler FILE.wasm command-references` with a current standalone compiler to exercise that assertion.
 
 ## Diagnostics and fixtures
 

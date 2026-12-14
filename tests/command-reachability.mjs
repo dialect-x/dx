@@ -1774,6 +1774,7 @@ try {
     }
     const empty = '(fn main [] unit/T ())'
     assert.deepEqual(build('(import std/tcp :as socket) ' + empty), build(empty))
+    assert.deepEqual(build('(import std/http :as wire) ' + empty), build(empty))
     await checkAliases(build)
   } else {
     await checkOptimizations()

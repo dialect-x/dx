@@ -269,6 +269,7 @@ fn standard_source(name : String) -> String? {
       "std/map" => map_source
       "std/order" => order_source
       "std/hash" => hash_source
+      "std/http" => http_source
       "std/enum" => enum_source
       "std/default" => default_source
       "std/random" => random_source

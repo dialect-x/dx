@@ -1,0 +1,26 @@
+(import std/cli)
+(import std/http)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private inspect [(reader http/Reader)] unit/T
+  (match (cli/read-bytes)
+    ((Err _) (fail "cannot read input"))
+    ((Ok chunk)
+      (if (= (byte-array/length chunk) 0)
+        (match (http/finish reader)
+          ((Ok _) ())
+          ((Err _) (fail "incomplete request")))
+        (match (http/feed reader chunk)
+          ((Ok (More)) (inspect reader))
+          ((Ok (Complete request _))
+            (cli/println (text/format (get request method) " " (get request target)
+              " " (byte-array/length (get request body)) " bytes")))
+          ((Err (HeaderLimit)) (fail "request head too large"))
+          ((Err (BodyLimit)) (fail "request body too large"))
+          ((Err _) (fail "invalid or unsupported request")))))))
+
+; Summarizes the first HTTP/1.1 request on standard input without waiting for EOF.
+(fn main [] unit/T (inspect (http/reader)))

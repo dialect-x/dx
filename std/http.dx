@@ -1,0 +1,190 @@
+(import std/array)
+(import std/ascii)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Retains the original field name and trims surrounding spaces and tabs from the value.
+(struct Header [(name text/T) (value text/T)])
+
+; Holds one HTTP/1.1 request with ordered headers and an uninterpreted body.
+(struct Request [(method text/T) (target text/T) (headers (array/T Header)) (body byte-array/T)])
+
+; Reports whether another chunk is needed or where the request ends in the current chunk.
+(enum Step (More) (Complete Request i32/T))
+
+; Describes a malformed, unsupported, oversized or unfinished request.
+(enum Error (RequestLine) (InvalidHeader) (InvalidHost) (InvalidLength)
+  (TransferEncoding) (HeaderLimit) (BodyLimit) (Incomplete) (Closed))
+
+(enum/private State (Reading) (Done) (Failed))
+
+; Tracks a single request across arbitrary input boundaries.
+(struct/opaque Reader [
+  (line (array/T i32/T)) (mut used i32/T) (mut total i32/T) (mut cr bool/T)
+  (mut method text/T) (mut target text/T) (headers (vector/T Header))
+  (mut host bool/T) (mut length i32/T) (mut request (option/T Request))
+  (mut copied i32/T) (mut state State)])
+
+; Starts a reader with a 16 KiB head limit and a 1 MiB body limit.
+(fn reader [] Reader
+  (new Reader (array/new-default i32/T 16384) 0 0 false "" "" ((vector/create Header))
+    false -1 (variant _ None) 0 (variant State Reading)))
+
+(fn/private code [(s text/T) (i i32/T)] i32/T
+  (if (and (>= i 0) (< i (text/code-unit-length s))) (text/code-unit-at s i) -1))
+
+(fn/private token-end [(s text/T) (i i32/T)] i32/T
+  (match (code s i)
+    ((:or (:range 48 57) (:range 65 90) (:range 97 122)
+      33 35 36 37 38 39 42 43 45 46 94 95 96 124 126) (token-end s (+ i 1)))
+    (_ i)))
+
+(fn/private hex [(c i32/T)] bool/T
+  (match c
+    ((:or (:range 48 57) (:range 65 70) (:range 97 102)) true)
+    (_ false)))
+
+; Keeps path and query escapes intact for the application.
+(fn/private target-end [(s text/T) (i i32/T)] i32/T
+  (match (code s i)
+    (37 (if (and (hex (code s (+ i 1))) (hex (code s (+ i 2))))
+      (target-end s (+ i 3)) i))
+    ((:or 33 36 (:range 38 59) 61 (:range 63 90) 95 (:range 97 122) 126)
+      (target-end s (+ i 1)))
+    (_ i)))
+
+(fn/private request-line [(r Reader) (s text/T)] (result/T unit/T Error)
+  (let/* [
+    (m (token-end s 0))
+    (a (+ m 1))
+    (b (target-end s a))]
+    (if (and (> m 0) (! (text/= (text/slice s 0 m) "CONNECT")) (= (code s m) 32) (= (code s a) 47)
+      (= (code s b) 32) (text/= (text/slice s (+ b 1) (text/code-unit-length s)) "HTTP/1.1"))
+      (do
+        (set r method (text/slice s 0 m))
+        (set r target (text/slice s a b))
+        (variant _ Ok ()))
+      (raise (variant Error RequestLine)))))
+
+(fn/private skip [(s text/T) (i i32/T) (step i32/T)] i32/T
+  (match (code s i)
+    ((:or 9 32) (skip s (+ i step) step))
+    (_ i)))
+
+(fn/private same [(s text/T) (lower text/T) (i i32/T)] bool/T
+  (let c (code s i)
+    (if (= c -1) (= (code lower i) -1)
+      (if (= (if (and (>= c 65) (<= c 90)) (+ c 32) c) (code lower i))
+        (same s lower (+ i 1)) false))))
+
+(fn/private decimal [(s text/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
+  (let c (code s i)
+    (if (and (= c -1) (> i 0)) (variant _ Ok n)
+      (if (! (ascii/is-digit c)) (raise (variant Error InvalidLength))
+        (let next (+ (* n 10) (- c 48))
+          (if (> next 1048576) (raise (variant Error BodyLimit))
+            (decimal s (+ i 1) next)))))))
+
+(fn/private port [(s text/T) (i i32/T) (n i32/T)] bool/T
+  (let c (code s i)
+    (if (= c -1) true
+      (if (ascii/is-digit c)
+        (let next (+ (* n 10) (- c 48))
+          (if (> next 65535) false (port s (+ i 1) next))) false))))
+
+(fn/private authority [(s text/T) (i i32/T)] bool/T
+  (match (code s i)
+    (-1 (> i 0))
+    (58 (and (> i 0) (ascii/is-digit (code s (+ i 1))) (port s (+ i 1) 0)))
+    ((:or 45 46 (:range 48 57) (:range 65 90) (:range 97 122)) (authority s (+ i 1)))
+    (_ false)))
+
+(fn/private field [(r Reader) (s text/T)] (result/T unit/T Error)
+  (let end (token-end s 0)
+    (do
+      (if (or (= end 0) (!= (code s end) 58)) (raise (variant Error InvalidHeader)) ())
+      (let/* [
+        (name (text/slice s 0 end))
+        (last (skip s (- (text/code-unit-length s) 1) -1))
+        (value (if (= last end) "" (text/slice s (skip s (+ end 1) 1) (+ last 1))))]
+        (do
+          (if (same name "transfer-encoding" 0) (raise (variant Error TransferEncoding)) ())
+          (if (same name "host" 0)
+            (if (or (get r host) (! (authority value 0)))
+              (raise (variant Error InvalidHost)) (set r host true)) ())
+          (if (same name "content-length" 0)
+            (if (>= (get r length) 0) (raise (variant Error InvalidLength))
+              (set r length (try/result (decimal value 0 0)))) ())
+          (vector/push (get r headers) (new Header name value))
+          (variant _ Ok ()))))))
+
+(fn/private line-end [(r Reader)] (result/T unit/T Error)
+  (let s (text/from-code-units (get r line) 0 (get r used))
+    (do
+      (set r used 0)
+      (set r cr false)
+      (if (text/= (get r method) "") (request-line r s)
+        (if (! (text/= s "")) (field r s)
+          (if (! (get r host)) (raise (variant Error InvalidHost))
+            (let body (byte-array/repeat 0 (if (< (get r length) 0) 0 (get r length)))
+              (do
+                (set r request (variant _ Some (new Request (get r method) (get r target)
+                  (array/of-vector (get r headers)) body)))
+                (variant _ Ok ())))))))))
+
+(fn/private consume [(r Reader) (c i32/T)] (result/T unit/T Error)
+  (do
+    (set r total (+ (get r total) 1))
+    (if (get r cr)
+      (if (= c 10) (line-end r) (raise (variant Error InvalidHeader)))
+      (match c
+        (13 (do (set r cr true) (variant _ Ok ())))
+        ((:or 9 (:range 32 126))
+          (do
+            (array/set (get r line) (get r used) c)
+            (set r used (+ (get r used) 1))
+            (variant _ Ok ())))
+        (_ (raise (variant Error InvalidHeader)))))))
+
+(fn/private read [(r Reader) (chunk byte-array/T) (at i32/T)] (result/T Step Error)
+  (match (get r request)
+    ((Some req)
+      (let/* [
+        (body (get req body))
+        (remaining (- (byte-array/length body) (get r copied)))
+        (available (- (byte-array/length chunk) at))
+        (count (if (< remaining available) remaining available))]
+        (do
+          (byte-array/copy body (get r copied) chunk at count)
+          (set r copied (+ (get r copied) count))
+          (if (= count remaining) (variant _ Ok (variant Step Complete req (+ at count)))
+            (variant _ Ok (variant Step More))))))
+    ((None)
+      (if (= (get r total) 16384) (raise (variant Error HeaderLimit))
+        (if (= at (byte-array/length chunk)) (variant _ Ok (variant Step More))
+          (do
+            (try/result (consume r (byte-array/get chunk at)))
+            (read r chunk (+ at 1))))))))
+
+; Consumes bytes through one request and leaves any suffix in the caller’s chunk.
+; Completes without EOF and closes the reader on success or failure.
+(fn feed [(r Reader) (chunk byte-array/T)] (result/T Step Error)
+  (match (get r state)
+    ((Reading)
+      (let step (read r chunk 0)
+        (do
+          (match step
+            ((Ok (More)) ())
+            ((Ok (Complete _ _)) (set r state (variant State Done)))
+            ((Err _) (set r state (variant State Failed))))
+          step)))
+    (_ (raise (variant Error Closed)))))
+
+; Confirms completion at EOF or closes an unfinished reader with Incomplete.
+(fn finish [(r Reader)] (result/T unit/T Error)
+  (match (get r state)
+    ((Done) (variant _ Ok ()))
+    ((Failed) (raise (variant Error Closed)))
+    ((Reading) (do (set r state (variant State Failed)) (raise (variant Error Incomplete))))))

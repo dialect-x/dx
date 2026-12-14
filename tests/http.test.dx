@@ -1,0 +1,136 @@
+(import std/byte-array)
+(import std/http :as wire)
+(import std/text)
+(import std/utf8)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok data) data) (_ (trap))))
+
+(fn/private slice [(data byte-array/T) (a i32/T) (b i32/T)] byte-array/T
+  (match (byte-array/slice data a b) ((Some part) part) (_ (trap))))
+
+(fn/private valid [(req wire/Request)] bool/T
+  (let fields (get req headers)
+    (and (text/= (get req method) "POST") (text/= (get req target) "/test?q=1")
+      (= (array/length fields) 4)
+      (text/= (get (array/get fields 1) name) "X")
+      (text/= (get (array/get fields 1) value) "a:b")
+      (text/= (get (array/get fields 2) name) "x")
+      (text/= (get (array/get fields 2) value) "")
+      (match (get req body) ((:bytes 0 255 13) true) (_ false)))))
+
+(fn/private splits [(data byte-array/T) (at i32/T)] bool/T
+  (let/* [
+    (r (wire/reader))
+    (end (byte-array/length data))
+    (first (wire/feed r (slice data 0 at)))]
+    (if (= at end)
+      (match first ((Ok (Complete req n)) (and (valid req) (= n end))) (_ false))
+      (if (and
+        (match first ((Ok (More)) true) (_ false))
+        (match (wire/feed r (slice data at end))
+          ((Ok (Complete req n)) (and (valid req) (= n (- end at))))
+          (_ false))
+        (match (wire/finish r) ((Ok _) true) (_ false))
+        (match (wire/feed r data) ((Err (Closed)) true) (_ false)))
+        (splits data (+ at 1)) false))))
+
+(test "HTTP preserves ordered headers and binary bodies across every input split"
+  (let/* [
+    (data (bytes "POST /test?q=1 HTTP/1.1\r\nhOSt: localhost:9000\r\nX: a:b \t\r\nx: \t\r\nCONTENT-Length:\t003\r\n\r\nabc"))
+    (n (byte-array/length data))]
+    (do
+      (byte-array/set data (- n 3) 0)
+      (byte-array/set data (- n 2) 255)
+      (byte-array/set data (- n 1) 13)
+      (splits data 0))))
+
+(test "HTTP completes at the declared length and leaves a second request in the chunk"
+  (let/* [
+    (r (wire/reader))
+    (head (bytes "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na"))
+    (rest (bytes "bGET /next HTTP/1.1\r\nHost: x\r\n\r\n!"))]
+    (and
+      (match (wire/feed r head) ((Ok (More)) true) (_ false))
+      (match (wire/feed r rest)
+        ((Ok (Complete req n))
+          (and (= n 1) (match (get req body) ((:bytes 97 98) true) (_ false))
+            (match (wire/feed (wire/reader) (slice rest n (byte-array/length rest)))
+              ((Ok (Complete next count))
+                (and (text/= (get next target) "/next") (= (byte-array/length (get next body)) 0)
+                  (= count (- (byte-array/length rest) 2))))
+              (_ false))))
+        (_ false)))))
+
+(fn/private rejects [(s text/T)] bool/T
+  (match (wire/feed (wire/reader) (bytes s)) ((Err _) true) (_ false)))
+
+(fn/private bad-fields [(s text/T)] bool/T
+  (rejects (text/format "GET / HTTP/1.1\r\nHost: x\r\n" s "\r\n\r\n")))
+
+(test "HTTP rejects ambiguous lengths and unsupported transfer coding before the body"
+  (and (bad-fields "Content-Length: 1\r\ncontent-length: 1")
+    (bad-fields "Content-Length: 1\r\nContent-Length: 2")
+    (bad-fields "Content-Length: 0, 0")
+    (bad-fields "Content-Length: +1")
+    (bad-fields "Content-Length: -1")
+    (bad-fields "Content-Length: ")
+    (bad-fields "Content-Length: 1 2")
+    (bad-fields "Content-Length: 4294967296")
+    (bad-fields "Content-Length: 0\r\nTrAnSfEr-EnCoDiNg: chunked")
+    (bad-fields "Transfer-Encoding: chunked")))
+
+(test "HTTP rejects malformed lines, missing or repeated hosts and folded fields"
+  (and (rejects "GET / HTTP/1.1\r\n\r\n")
+    (rejects "GET / HTTP/1.1\nHost: x\n\n")
+    (rejects "GET / HTTP/1.1\rX")
+    (rejects "GET  / HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET / HTTP/1.0\r\nHost: x\r\n\r\n")
+    (rejects "GET /#x HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET /%2 HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET /%xy HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET /a\\b HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "CONNECT / HTTP/1.1\r\nHost: x\r\n\r\n")
+    (rejects "GET / HTTP/1.1\r\nHost: x:65536\r\n\r\n")
+    (rejects "GET / HTTP/1.1\r\nHost: user@x\r\n\r\n")
+    (bad-fields "Host: y")
+    (bad-fields "Content-Length : 1")
+    (bad-fields " X: y")
+    (bad-fields "X: z\r\n\tmore")))
+
+(test "HTTP preserves escapes and accepts a zero length without consuming a suffix"
+  (let data (bytes "GET /a%2Fb?q=%20 HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\nrest")
+    (match (wire/feed (wire/reader) data)
+      ((Ok (Complete req n))
+        (and (text/= (get req target) "/a%2Fb?q=%20") (= n (- (byte-array/length data) 4))))
+      (_ false))))
+
+(test "HTTP distinguishes early EOF from an empty chunk and closes on failure"
+  (let r (wire/reader)
+    (and
+      (match (wire/feed r (bytes "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\n"))
+        ((Ok (More)) true) (_ false))
+      (match (wire/feed r (bytes "")) ((Ok (More)) true) (_ false))
+      (match (wire/finish r) ((Err (Incomplete)) true) (_ false))
+      (match (wire/feed r (bytes "x")) ((Err (Closed)) true) (_ false)))))
+
+(test "HTTP enforces inclusive head and body limits"
+  (let/* [
+    (prefix (bytes "GET / HTTP/1.1\r\nHost: x\r\nX:"))
+    (head (byte-array/repeat 97 16384))
+    (r (wire/reader))]
+    (do
+      (byte-array/copy head 0 prefix 0 (byte-array/length prefix))
+      (byte-array/copy head 16380 (bytes "\r\n\r\n") 0 4)
+      (and
+        (match (wire/feed (wire/reader) head) ((Ok (Complete _ 16384)) true) (_ false))
+        (do
+          (byte-array/set head 16380 97)
+          (byte-array/set head 16381 97)
+          (match (wire/feed (wire/reader) head) ((Err (HeaderLimit)) true) (_ false)))
+        (match (wire/feed r (bytes "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1048576\r\n\r\n"))
+          ((Ok (More)) true) (_ false))
+        (match (wire/feed r (byte-array/repeat 0 1048576))
+          ((Ok (Complete _ 1048576)) true) (_ false))
+        (match (wire/feed (wire/reader) (bytes "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1048577\r\n\r\n"))
+          ((Err (BodyLimit)) true) (_ false))))))
