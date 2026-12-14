@@ -957,11 +957,16 @@ Both compilers support [labeled loops](tests/loop.mjs).
 The standalone compiler resolves `break` and `continue` to the enclosing loop even when a value block shares its name.
 A typed block that always exits keeps its declared type for checking later bindings without making those bindings reachable.
 
+The standalone compiler supports [ordered exception handlers](tests/exception.mjs).
+The first matching tag wins even when two imports share a tag instance.
+Exceptions raised by a handler propagate to the enclosing `try`.
+
 ## Next small milestone
 
-Extend standalone exception handling to multiple ordered arms.
-Check first-match dispatch, payloads, rethrows and the placement of a final catch-all against the runtime suite.
-Then revisit stack usage on deeply nested expressions.
+Reduce compiler stack usage on deeply nested expressions.
+Start with the 12,000-operation scalar expression in the binary emission tests.
+Verify evaluation order and error locations without increasing the Wasm stack limit.
+Then check nested calls, bindings and type aliases.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1601,7 +1606,7 @@ A `leave` targets the nearest matching `block` in the same function or lambda.
 Its value and the ordinary fallthrough must agree with the block result type.
 [Propagated errors](tests/propagation.test.dx) from `raise` and `try/option :error` share type information independently of successful returns.
 A typed `:map-error` callback can supply a missing error type for an `Ok` operand.
-The dX backend supports local exception tags with ordered payloads and a single `catch`, `catch/ref` or `catch/all` arm.
+The dX backend supports local and imported exception tags with ordered payloads, multiple `catch` or `catch/ref` arms and an optional final `catch/all`.
 A captured exception retains its tag and payload across storage and `rethrow`.
 A null exception reference traps on rethrow.
 An imported exception tag keeps its identity when re-exported, thrown or caught.

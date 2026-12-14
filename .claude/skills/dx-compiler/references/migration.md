@@ -290,6 +290,10 @@ Use `binary/unsigned` for a raw import index.
 Check direct calls, tail calls, callback references, the start function and a shift across index 127.
 For memory instructions, check a nonzero memory index, bounds and the host export separately.
 
+For exception handlers, run the `exceptions` group on both compilers.
+Keep the first handler’s payload block innermost and emit table entries in source order.
+Check both the normal branch past the handlers and a transfer from an early arm to an enclosing label.
+
 For loop transfers, use the resolved loop form as the target identity.
 Count both the loop and its surrounding exit block when crossing a nested loop.
 Run `tests/run-wasm.sh loops` and repeat with `--compiler FILE.wasm` before the group name.

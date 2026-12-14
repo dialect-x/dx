@@ -1224,39 +1224,61 @@
           (vector/push out 12)
           (variant _ Ok (binary/unsigned out depth)))))))
 
-; The inner block receives the payload and optional exception reference.
-; Keep calls inside the protected expression on the stack until the handler is out of scope.
-(fn/private catch-arm [(state State) (type signature/Type) (body body/Expr)
-  (arm body/Handler) (handler body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
-  (let/* [
-    (out (get state out))
-    (done (nested state))
-    (inner (with (nested (nested done)) {protected true}))
-    (params (match (get arm tag)
-      ((Some tag) (get tag payload))
-      (_ (array/literal signature/Type))))
-    (names (get arm binders))
-    (count (array/length names))
-    (values (try/result (array/try-init count (lambda [i]
+(fn/private catch-values [(state State) (arm (body/Handler body/Expr))]
+  (result/T (array/T binary/Value) signature/Error)
+  (let params (match (get arm tag)
+    ((Some tag) (get tag payload))
+    (_ (array/literal signature/Type)))
+    (array/try-init (array/length (get arm binders)) (lambda [i]
       (if (= i (array/length params)) (variant _ Ok (variant binary/Value Ref -23))
         (layout state (array/get params i)))))))
-    (capture (if (get arm capture) 1 0))]
-    (do (vector/push out 2)
-      (binary/value out (try/result (layout state type)))
-      (vector/push out 2)
-      (binary/block-results (get (get state plan) heap) out values)
-      (vector/push out 31) (vector/push out 64) (vector/push out 1)
-      (match (get arm tag)
-        ((Some tag) (do (vector/push out capture) (binary/unsigned out (try/result (tag-slot state tag 0)))))
-        ((None) (vector/push out (+ 2 capture))))
-      (vector/push out 0)
-      (try/result (expression inner body false))
-      (vector/push out 12) (vector/push out 2)
-      (vector/push out 11) (vector/push out 0) (vector/push out 11)
-      (iter/for-each (iter/range 0 count) (lambda [n]
-        (let i (- (- count 1) n)
-          (vector/push (get state slots) (new Binding (array/get names i) (save state (array/get values i)))))))
-      (try/result (expression done handler tail))
+
+; Open the first handler's block last so its target depth is zero.
+; Only the protected body runs inside try_table.
+(fn/private catch-arms [(state State) (type signature/Type) (body body/Expr)
+  (arms (array/T (body/Handler body/Expr))) (tail bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (count (array/length arms))
+    (values (try/result (array/try-map arms (lambda [arm] (catch-values state arm)))))
+    (done (nested state))
+    (scopes (array/repeat done count))
+    (_ (vector/push out 2))
+    (_ (binary/value out (try/result (layout state type))))
+    (inner (iter/fold (iter/range 0 count) done (lambda [outer n]
+      (let i (- (- count 1) n)
+        (do (array/set scopes i outer)
+          (vector/push out 2)
+          (binary/block-results (get (get state plan) heap) out (array/get values i))
+          (nested outer))))))]
+    (do
+      (vector/push out 31) (vector/push out 64)
+      (binary/unsigned out count)
+      (try/result (iter/try-for-each (iter/range 0 count) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+        (let/* [
+          (arm (array/get arms i))
+          (capture (if (get arm capture) 1 0))]
+          (do (match (get arm tag)
+            ((Some tag) (do (vector/push out capture) (binary/unsigned out (try/result (tag-slot state tag 0)))))
+            ((None) (vector/push out (+ 2 capture))))
+            (variant _ Ok (binary/unsigned out i)))))))
+      (try/result (expression (with (nested inner) {protected true}) body false))
+      (vector/push out 12) (binary/unsigned out (+ count 1))
+      (vector/push out 11) (vector/push out 0)
+      (try/result (iter/try-for-each (iter/range 0 count) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+        (let/* [
+          (arm (array/get arms i))
+          (names (get arm binders))
+          (size (array/length names))
+          (types (array/get values i))
+          (remaining (- (- count 1) i))]
+          (do (vector/push out 11)
+            (iter/for-each (iter/range 0 size) (lambda [n]
+              (let j (- (- size 1) n)
+                (vector/push (get state slots) (new Binding (array/get names j) (save state (array/get types j)))))))
+            (try/result (expression (array/get scopes i) (get arm body) tail))
+            (variant _ Ok (if (> remaining 0)
+              (do (vector/push out 12) (binary/unsigned out remaining)) ())))))))
       (variant _ Ok (vector/push out 11)))))
 
 ; Capture only a test's final comparison, through setup forms that forward its value.
@@ -1348,7 +1370,7 @@
   (let out (get state out)
     (match (get expr op)
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
-      ((Try body arm handler) (catch-arm state (get expr type) body arm handler tail))
+      ((Try body arms) (catch-arms state (get expr type) body arms tail))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
       ((Suspend tag args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))

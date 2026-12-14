@@ -616,3 +616,14 @@
   (and
     (reports "(fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
     (reports "(fn f [] unit/T (while :loop true 0))" "argument 3 of 'while' expects unit/T, got i32/T")))
+
+(test "catch/all is final and each handler owns its bindings"
+  (and
+    (reports "(fn f [] i32/T (try 1 (catch/all 2) (catch/all 3)))"
+      "catch/all must be the last handler")
+    (reports "(tag a []) (fn f [] i32/T (try 1 (catch/all [e] 2) (catch a [] 3)))"
+      "catch/all must be the last handler")
+    (reports "(tag a [i32/T]) (fn f [] i32/T (try 1 (catch a [x] x) (catch/ref a [x x] x)))"
+      "expected a distinct handler binding")
+    (reports "(tag a []) (fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
+      "catch/all handler expects i32/T, got bool/T")))

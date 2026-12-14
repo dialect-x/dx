@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+
+/** Checks ordered catches, payload binding and the identity of rethrown exceptions. */
+export function checkExceptions(compile) {
+  for (const expr of [
+    '(try 0)',
+    '(try 0 (catch/all 1) (catch stop [] 2))',
+    '(try 0 (catch/all [e] 1) (catch/all 2))',
+    '(try 0 (catch stop [] 1) (catch/all [] 2))',
+    '(try 0 (catch stop [] 1) (catch/ref data [x] x))',
+    '(try 0 (catch data [x] x) (catch stop [] x))',
+    '(try (throw stop) (catch stop [] 1) (catch/all false))',
+  ]) {
+    assert.throws(() => compile(`(tag stop []) (tag data [i32/T]) (fn run [] i32/T ${expr})`), expr)
+  }
+
+  const multiCatch = new WebAssembly.Module(compile(`
+(import host/tags :as t)
+(tag stop [])
+(fn dispatch [(mode i32/T)] i32/T
+  (try
+    (match mode
+      (0 90)
+      (1 (throw t/second 3))
+      (2 (throw stop))
+      (_ (throw t/first 7)))
+    (catch stop [] 5)
+    (catch t/first [n] (+ 10 n))
+    (catch t/second [n] (+ 20 n))))
+(fn outward [] i32/T
+  (try
+    (try (throw stop)
+      (catch stop [] (throw t/second 31))
+      (catch t/second [_] 0))
+    (catch t/second [n] n)))`, new Map([['host/tags', `
+(import/tag first "host" "first" [i32/T])
+(import/tag second "host" "second" [i32/T])`]])))
+  const first = new WebAssembly.Tag({parameters: ['i32']})
+  for (const second of [new WebAssembly.Tag({parameters: ['i32']}), first]) {
+    const api = new WebAssembly.Instance(multiCatch, {host: {first, second}}).exports
+    assert.deepEqual([0, 1, 2, 3].map(api.dispatch), [90, first === second ? 13 : 23, 5, 17])
+    assert.equal(api.outward(), 31)
+  }
+
+  const fallbackModule = compile(`
+(import lib/fallback :as f)
+(import/fn foreign "host" "foreign" [] i32/T)
+(tag known [i32/T])
+(fn run [(mode i32/T)] i32/T
+  (try
+    (match mode (0 7) (1 (throw known 13)) (2 (trap)) (_ (foreign)))
+    (catch known [n] n)
+    (catch/all (f/value))))
+(fn only [] i32/T (try (foreign) (catch/all 51)))
+(fn outer [] i32/T
+  (try (try (foreign) (catch/all (throw known 55))) (catch known [n] n)))`,
+    new Map([['lib/fallback', '(fn value [] i32/T 42)']]))
+  const foreignTag = new WebAssembly.Tag({parameters: ['i64']})
+  const fallback = new WebAssembly.Instance(new WebAssembly.Module(fallbackModule), {host: {
+    foreign() { throw new WebAssembly.Exception(foreignTag, [123n]) },
+  }}).exports
+  assert.equal(fallback.run(0), 7)
+  assert.equal(fallback.run(1), 13)
+  assert.throws(() => fallback.run(2), WebAssembly.RuntimeError)
+  assert.equal(fallback.run(3), 42)
+  assert.equal(fallback.only(), 51)
+  assert.equal(fallback.outer(), 55)
+
+  const original = new WebAssembly.Exception(foreignTag, [9876543210n])
+  const captureExceptions = new WebAssembly.Module(compile(`
+(import/fn fail "host" "fail" [] i32/T)
+(fn/private (identity T) [(x T)] T x)
+(fn/private propagate [(original exception)] i32/T (rethrow original))
+(fn forward [] i32/T
+  (try (fail) (catch/all [caught] (propagate (identity caught)))))
+(fn delayed [] (-> i32/T)
+  (try (do (fail) (lambda [] i32/T 0))
+    (catch/all [caught] (lambda [] i32/T (rethrow caught)))))
+(fn invoke [(callback (-> i32/T))] i32/T (apply callback))`))
+  const captured = new WebAssembly.Instance(captureExceptions, {host: {
+    fail() { throw original },
+  }}).exports
+  function isOriginal(error) {
+    assert.equal(error, original)
+    assert.equal(error.getArg(foreignTag, 0), 9876543210n)
+    return true
+  }
+  assert.throws(() => captured.forward(), isOriginal)
+  const deferredRethrow = captured.delayed()
+  assert.throws(() => captured.invoke(deferredRethrow), isOriginal)
+
+  const taggedCaptureModule = new WebAssembly.Module(compile(`
+(import signals/events :as e)
+(import/fn fail "host" "fail" [] i64/T)
+(fn handle [] i64/T
+  (try (fail)
+    (catch/ref e/problem [code detail original]
+      (if (< code 0) (rethrow original) (i64/+ (i64/from-i32 code) detail)))
+    (catch/all (i64/from-i32 -1))))`,
+    new Map([['signals/events', '(import/tag problem "host" "problem" [i32/T i64/T])']])))
+  const signal = new WebAssembly.Tag({parameters: ['i32', 'i64']})
+  let incoming = new WebAssembly.Exception(signal, [7, 12345678910n])
+  const taggedCapture = new WebAssembly.Instance(taggedCaptureModule, {host: {
+    problem: signal,
+    fail() { throw incoming },
+  }}).exports
+  assert.equal(taggedCapture.handle(), 12345678917n)
+  incoming = new WebAssembly.Exception(signal, [-3, 999n])
+  assert.throws(() => taggedCapture.handle(), e => {
+    assert.equal(e, incoming)
+    assert.deepEqual([0, 1].map(i => e.getArg(signal, i)), [-3, 999n])
+    return true
+  })
+  incoming = new WebAssembly.Exception(new WebAssembly.Tag({parameters: ['i32', 'i64']}), [7, 2n])
+  assert.equal(taggedCapture.handle(), -1n)
+
+  // Cross the single-byte boundary for the arm count, target depths and tag indices.
+  const tags = Array.from({length: 129}, (_, i) => 't' + i)
+  const wide = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+${tags.map(tag => `(tag ${tag} [])`).join('\n')}
+(fn wide [(fail bool/T)] i32/T
+  (try (if fail (throw t128) 42)
+    ${tags.map((tag, i) => `(catch ${tag} [] ${i})`).join('\n    ')}))`))).exports
+  assert.equal(wide.wide(0), 42)
+  assert.equal(wide.wide(1), 128)
+
+  const local = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+(tag a [i32/T])
+(tag b [i32/T])
+(fn leave-arm [] i32/T
+  (block :result i32/T
+    (try (throw a 42)
+      (catch a [n] (leave :result n))
+      (catch b [n] n)
+      (catch/all 0))))
+(fn exit-loop [] i32/T
+  (do
+    (while true
+      (try (throw b 42)
+        (catch a [_] (trap))
+        (catch b [_] (break))
+        (catch/all (trap))))
+    42))
+(fn from-body [] i32/T
+  (block :result i32/T
+    (try (leave :result 42) (catch a [n] n) (catch/all 0))))`))).exports
+  assert.equal(local['leave-arm'](), 42)
+  assert.equal(local['exit-loop'](), 42)
+  assert.equal(local['from-body'](), 42)
+}

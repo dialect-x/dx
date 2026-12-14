@@ -1255,8 +1255,22 @@ Calling `(rethrow caught)` preserves its identity.
 Wasm traps still propagate.
 The first matching tag wins, even if different imports share a tag.
 A throw from a handler propagates outward past its siblings.
-See [tags.mbt](../../../../src/tags.mbt) for signature checking and lowering.
 Use `raise` for a function returning the standard result type.
+
+```dx
+(tag retry [i32/T])
+(tag stop [])
+
+(test "rethrow skips sibling handlers"
+  (=
+    (try
+      (try (throw retry 42)
+        (catch stop [] 0)
+        (catch/ref retry [_ caught] (rethrow caught))
+        (catch/all 1))
+      (catch retry [n] n))
+    42))
+```
 
 `rethrow` accepts both `exception` and `(Nullable exception)`.
 A null operand traps.

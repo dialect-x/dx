@@ -54,7 +54,7 @@
 ; Preserves the declaration order of suspension handlers and switches.
 (enum Clause (Handle Suspension) (Switch Tag))
 ; Describes a handler with optional tag filtering and exception capture.
-(struct Handler [(tag (option/T Tag)) (binders (array/T reader/Form)) (capture bool/T)])
+(struct (Handler A) [(tag (option/T Tag)) (binders (array/T reader/Form)) (capture bool/T) (body A)])
 ; Dispatches on expression behavior.
 ; Distinguishes literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Vector128 (array/T i32/T)) (Local reader/Form)
@@ -76,7 +76,7 @@
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
   (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
-  (Try Expr Handler Expr) (Throw Tag (array/T Expr)) (Rethrow Expr)
+  (Try Expr (array/T (Handler Expr))) (Throw Tag (array/T Expr)) (Rethrow Expr)
   (Block reader/Form Expr) (Leave reader/Form Expr)
   (Trap) (Return Expr) (While Expr Expr) (Break reader/Form) (Continue reader/Form)
   (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
@@ -2833,23 +2833,53 @@
           (suspension scope (array/get items (+ start i)) output result)))))]
         (variant _ Ok (if (signature/exits (get call type)) call (new Expr form result (variant Op Resume call arms))))))))
 
-(fn/private catch-arm [(scope Scope) (form reader/Form) (body reader/Form) (arm Handler)
-  (handler reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+(fn/private catch-arm [(scope Scope) (form reader/Form) (last bool/T)]
+  (result/T (Handler reader/Form) signature/Error)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "catch/all")} :rest)) :when (! last)
+      (raise (error scope form "catch/all must be the last handler")))
+    ((Group 40 (:array {value (Symbol "catch/all")} handler))
+      (variant _ Ok (new Handler (variant _ None) (array/literal reader/Form) false handler)))
+    ((Group 40 (:array {value (Symbol "catch/all")}
+      {value (Group 91 (:array _ (:as {value (Symbol _)} binder)))} handler))
+      (variant _ Ok (new Handler (variant _ None) (array/literal _ binder) true handler)))
+    ((Group 40 (:array {value (Symbol (:as (:or "catch" "catch/ref") mode))}
+      label {value (Group 91 params)} handler))
+      (let/* [
+        (tag (try/result (exception-tag scope label)))
+        (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))]
+        (variant _ Ok (new Handler (variant _ Some tag) names (text/= mode "catch/ref") handler))))
+    (_ (raise (error scope form "expected catch, catch/ref or catch/all")))))
+
+(fn/private try-expression [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let/* [
-    (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
-    (names (get arm binders))
-    (capture (if (get arm capture) (variant option/T Some (builtin scope form "exception")) (variant _ None)))
-    (local (try/result (handler-scope scope form names payload capture)))
-    (a (try/result (branch scope body expected guide)))
-    (b (try/result (branch local handler expected guide)))
-    (hint (try/result (sibling-hint (array/literal Branch a b) :site (variant _ Some form))))
-    (value (try/result (resolve-branch a hint)))
-    (fallback (try/result (resolve-branch b hint)))
-    (type (if (signature/exits (get value type)) (get fallback type) (get value type)))]
-    (do (try/result (require-type scope type fallback (match (get arm tag)
-      ((None) "catch/all handler") (_ "catch handler"))))
-      (variant _ Ok (new Expr form type (variant Op Try value arm fallback))))))
+    (count (- (array/length items) 2))
+    (_ (if (< count 1) (raise (error scope form "try expects a body and at least one handler")) ()))
+    (normal (try/result (branch scope (array/get items 1) expected guide)))
+    (arms (try/result (array/try-init count (lambda [(i i32/T)] (result/T (Handler Branch) signature/Error)
+      (let/* [
+        (clause (array/get items (+ 2 i)))
+        (arm (try/result (catch-arm scope clause (= (+ i 1) count))))
+        (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
+        (capture (if (get arm capture) (variant option/T Some (builtin scope clause "exception")) (variant _ None)))
+        (local (try/result (handler-scope scope clause (get arm binders) payload capture)))
+        (part (try/result (branch local (get arm body) expected guide)))]
+        (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture) part)))))))
+    (parts (array/init (+ count 1) (lambda [i] (if (= i 0) normal (get (array/get arms (- i 1)) body)))))
+    (hint (try/result (sibling-hint parts :site (variant _ Some form))))
+    (value (try/result (resolve-branch normal hint)))
+    (handlers (try/result (array/try-map arms (lambda [(arm (Handler Branch))] (result/T (Handler Expr) signature/Error)
+      (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture)
+        (try/result (resolve-branch (get arm body) hint))))))))
+    (type (try/result (array/try-fold handlers (get value type)
+      (lambda [(type signature/Type) (arm (Handler Expr))] (result/T signature/Type signature/Error)
+        (if (signature/exits type) (variant _ Ok (get (get arm body) type))
+          (do (try/result (require-type scope type (get arm body) (match (get arm tag)
+            ((None) "catch/all handler") (_ "catch handler"))))
+            (variant _ Ok type)))))))]
+    (variant _ Ok (new Expr form type (variant Op Try value handlers)))))
 
 ; A nested block may shadow a name while a leave still refers to an outer token.
 (fn/private named-block [(scope Scope) (form reader/Form) (label reader/Form) (name text/T)
@@ -3001,20 +3031,7 @@
       (scalar-operator (text/slice resolved 0 3) resolved)
       resolved))]
     (match name
-      ("try"
-        (match items
-          ((:array _ body {value (Group 40 (:array {value (Symbol "catch/all")} handler))})
-            (catch-arm scope form body (new Handler (variant _ None) (array/literal _) false) handler expected guide))
-          ((:array _ body {value (Group 40 (:array {value (Symbol "catch/all")}
-            {value (Group 91 (:array _ (:as {value (Symbol _)} binder)))} handler))})
-            (catch-arm scope form body (new Handler (variant _ None) (array/literal _ binder) true) handler expected guide))
-          ((:array _ body {value (Group 40 (:array {value (Symbol (:as (:or "catch" "catch/ref") mode))}
-            label {value (Group 91 params)} handler))})
-            (let/* [
-              (tag (try/result (exception-tag scope label)))
-              (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))]
-              (catch-arm scope form body (new Handler (variant _ Some tag) names (text/= mode "catch/ref")) handler expected guide)))
-          (_ (raise (error scope form "expected a single exception handler")))))
+      ("try" (try-expression scope form items expected guide))
       ("throw"
         (let/* [
           (_ (if (< (array/length items) 2) (raise (error scope form "expected a tag name")) ()))

@@ -1,4 +1,5 @@
 import {checkBranchHints} from './branch-hint.mjs'
+import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
 import {checkBooleans} from './boolean.mjs'
 import {cliGroups, runCliFiles} from './cli-files.mjs'
@@ -37,6 +38,7 @@ let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
 const moduleGroups = {
+  exceptions: (work, compile) => checkExceptions(compile),
   loops: (work, compile) => checkLoops(compile),
   'branch-hints': (work, compile) => checkBranchHints(compile, Boolean(selected)),
   booleans: (work, compile) => checkBooleans(compile),

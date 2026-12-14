@@ -99,3 +99,9 @@
   (let code "(fn f [] unit/T\n  (while :x true\n    (while :x true\n      (while true (if true (continue :x) (break))))))"
     (and (at code 4 36 "sample.dx:3:12")
       (at code 4 42 "sample.dx:4:8"))))
+
+(test "successive handlers resolve equal names to their own payload bindings"
+  (let code "(tag a [i32/T])\n(tag b [i32/T])\n(fn f [] i32/T\n  (try 0\n    (catch a [x] x)\n    (catch/ref b [x e] x)\n    (catch/all 0)))"
+    (and (at code 5 18 "sample.dx:5:15")
+      (at code 6 24 "sample.dx:6:19")
+      (at code 6 24 "i32/T" false))))
