@@ -16646,6 +16646,18 @@ test "seeded tests validate the binder, result and shared name namespace" {
 }
 
 ///|
+test "shrinking generated arrays stays pure and preserves the element type" {
+  let source =
+    #|(import std/gen)
+    #|(import std/shrink)
+    #|(fn reduced [(seed i32/T)] (array/T i32/T)
+    #|  (get (shrink/sample (gen/array (gen/below 512) 16) seed
+    #|    (shrink/array shrink/integer) (lambda [xs] (= (array/length xs) 0))) value))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "typed generators compose without host imports and preserve element types" {
   let source =
     #|(import std/gen)

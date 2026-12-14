@@ -85,6 +85,7 @@ List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
 Use `tests/commands.sh --list` for focused command checks.
+Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.
 For example, `tests/commands.sh check-session command-cache` covers checker and launcher caching.
 Use `tests/commands.sh --native --timings` for full integration with native packaging.
 See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) for serial execution and test isolation.

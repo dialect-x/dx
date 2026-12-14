@@ -525,6 +525,17 @@ rule(
 dev_build(rule: "embed-gen", input: "../std/gen.dx", output: "gen_source.mbt")
 
 rule(
+  name: "embed-shrink",
+  command: "moon tool embed --text --name shrink_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-shrink",
+  input: "../std/shrink.dx",
+  output: "shrink_source.mbt",
+)
+
+rule(
   name: "embed-glob",
   command: "moon tool embed --text --name glob_source -i $input -o $output",
 )

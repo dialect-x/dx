@@ -645,6 +645,55 @@ Array lengths must fit in available memory.
 
 See the [state and replay tests](../../../../tests/gen.test.dx) and the [binary search property](../../../../tests/random.test.dx).
 
+### Shrinking failing inputs
+
+Use [std/shrink](../../../../std/shrink.dx) to find a simpler example when a seeded property returns false.
+For example, packing integers into bytes preserves only the low eight bits.
+This test checks the round trip for valid byte values.
+
+```dx
+(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/shrink)
+(import std/text)
+
+(fn/private round-trip [(items (array/T i32/T))] (array/T i32/T)
+  (array/of-iter (iter/of-byte-array (byte-array/of-array items))))
+
+(fn/private lossless [(items (array/T i32/T))] bool/T
+  (equal/same (round-trip items) items))
+
+(test "byte round trip" [seed]
+  (let/* [
+    (g (gen/array (gen/integer 0 255) 16))
+    (report (shrink/sample g seed (shrink/array shrink/integer) lossless))
+    (items (get report value))]
+    (equal/same (round-trip items) items)))
+```
+
+Change the upper endpoint to 1024 and replay with `./dx test --seed 0 --cases 1 FILE`.
+The final equality prints the reduced input `[256]` and its round trip `[0]`.
+Use `(get report passed)` when the boolean alone suffices.
+The report also exposes `original` and `attempts`.
+For an existing input, use `(shrink/check input simplify holds :budget 100)`.
+
+The first property call checks the original input.
+Only failures start a search.
+Each subsequent call counts toward the budget, which defaults to 256.
+The search restarts at the first failing candidate and returns the last failure when candidates run out or the budget expires.
+This greedy strategy can miss a smaller failure.
+A trap stops the test immediately.
+Keep callbacks deterministic and leave input values unchanged.
+
+A `(shrink/T A)` takes an `A` and returns a lazy `(iter/T A)` of candidates.
+Choose candidates that preserve the generator's constraints.
+Use `shrink/integer` for ranges containing zero or `(shrink/toward 10)` for a range starting at 10.
+Use `shrink/array` to remove chunks before shrinking individual elements and `shrink/fixed` to preserve length.
+For custom shrinkers, make each iterator step terminate even if the candidate sequence is infinite.
+
 ## Arrays
 
 `(array/T T)` is a mutable fixed-length WasmGC array.

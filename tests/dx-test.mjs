@@ -180,6 +180,29 @@ try {
   assert.match(generated.stderr, /case 1 of 100, replay with --seed 0 --cases 1/)
   assert.equal(run(1, '--seed', '0', '--cases', '1', 'a.test.dx').stderr,
     generated.stderr.replace('case 1 of 100', 'case 1 of 1'))
+  write('a.test.dx', `(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/shrink)
+(import std/text)
+
+(fn/private round-trip [(items (array/T i32/T))] (array/T i32/T)
+  (array/of-iter (iter/of-byte-array (byte-array/of-array items))))
+
+(fn/private lossless [(items (array/T i32/T))] bool/T
+  (equal/same (round-trip items) items))
+
+(test "byte round trip" [seed]
+  (let items (get (shrink/sample (gen/array (gen/integer 0 1024) 16) seed
+    (shrink/array shrink/integer) lossless) value)
+    (equal/same (round-trip items) items)))`)
+  const shrunk = run(1, 'a.test.dx')
+  assert.ok(shrunk.stderr.includes('expected: "[256]"\n    actual: "[0]"'), shrunk.stderr)
+  assert.match(shrunk.stderr, /case 1 of 100, replay with --seed 0 --cases 1/)
+  assert.equal(run(1, '--seed', '0', '--cases', '1', 'a.test.dx').stderr,
+    shrunk.stderr.replace('case 1 of 100', 'case 1 of 1'))
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))

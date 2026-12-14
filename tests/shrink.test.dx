@@ -1,0 +1,74 @@
+(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/shrink)
+
+(fn/private round-trip [(items (array/T i32/T))] (array/T i32/T)
+  (array/of-iter (iter/of-byte-array (byte-array/of-array items))))
+
+(fn/private lossless [(items (array/T i32/T))] bool/T
+  (equal/same (round-trip items) items))
+
+(test "byte truncation shrinks to the first unrepresentable integer"
+  (let/* [
+    (input (array/literal _ 10 1024 7 8))
+    (report (shrink/check input (shrink/array shrink/integer) lossless))]
+    (and (! (get report passed))
+      (equal/same (get report value) (array/literal _ 256))
+      (equal/same input (array/literal _ 10 1024 7 8)))))
+
+(test "replay preserves the original draw and the smaller failing example" [seed]
+  (let/* [
+    (g (gen/array (gen/integer 0 1024) 16))
+    (simplify (shrink/array shrink/integer))
+    (a (shrink/sample g seed simplify lossless))
+    (b (shrink/sample g seed simplify lossless))
+    (original (gen/sample g seed))]
+    (and
+      (equal/same (get a original) original)
+      (equal/same (get a value) (get b value))
+      (= (get a attempts) (get b attempts))
+      (<= (get a attempts) 256)
+      (if (lossless original)
+        (and (get a passed) (= (get a attempts) 0) (equal/same original (get a value)))
+        (and (! (get a passed)) (! (lossless (get a value)))
+          (equal/same (get a value) (array/literal _ 256)))))))
+
+(test "fixed arrays retain length and simplify only within the chosen interval"
+  (let/* [
+    (g (gen/repeat (gen/integer 10 100) 3))
+    (simplify (shrink/fixed (shrink/toward 10)))
+    (r (shrink/sample g 23 simplify (lambda [_] false)))]
+    (equal/same (get r value) (array/literal _ 10 10 10))))
+
+(test "extreme targets use unsigned distances in both directions"
+  (let/* [
+    (up (shrink/toward 2147483647))
+    (down (shrink/toward -2147483648))]
+    (and
+      (equal/same (array/of-iter (iter/take (up -2147483648) 2)) (array/literal _ 2147483647 -1))
+      (equal/same (array/of-iter (iter/take (down 2147483647) 2)) (array/literal _ -2147483648 0))
+      (equal/same (array/of-iter (shrink/integer -5)) (array/literal _ 0 -3 -4))
+      (= (array/length (array/of-iter (shrink/integer 0))) 0))))
+
+(fn/private unused [(n i32/T)] (iter/T i32/T) (trap))
+
+(test "passing inputs and disabled searches never construct a candidate stream"
+  (and
+    (get (shrink/check 1 unused (lambda [_] true)) passed)
+    (! (get (shrink/check 1 unused (lambda [_] false) 0) passed))
+    (= (get (shrink/check 1 unused (lambda [_] false) -1) attempts) 0)))
+
+(test "the budget counts accepted and rejected candidates even for cyclic searches"
+  (let/* [
+    (calls (array/literal _ 0))
+    (holds (lambda [n]
+      (do (array/set calls 0 (+ 1 (array/get calls 0))) (= n 0))))
+    (r (shrink/check 1 (lambda [_] (iter/range 0 2)) holds 10000))]
+    (and (= (get r attempts) 10000) (= (array/get calls 0) 10001) (= (get r value) 1))))
+
+(test "accepting the final candidate does not start another search"
+  (let r (shrink/check 4 (lambda [n] (if (= n 4) (iter/range 0 5) (trap))) (lambda [n] (< n 2)) 3)
+    (and (= (get r attempts) 3) (= (get r value) 2))))

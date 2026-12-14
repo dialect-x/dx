@@ -1477,11 +1477,17 @@ Run `node verify/effect.mjs --mutate` to replay both kinds of unsound compiler c
 The [tagged tree query](tools/sexp-query.dx) combines a recursive grammar with the JSON string scanner.
 Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons, failure offsets and recursion limits.
 
+### Property shrinking
+
+[Bounded shrinking](.claude/skills/dx/references/standard-library.md#shrinking-failing-inputs) reuses the test runner’s seed and equality diagnostics.
+Run `./dx test tests/shrink.test.dx` for search limits, replay and integer boundaries.
+The [runner checks](tests/dx-test.mjs) replay a byte round trip that reduces to a single out-of-range integer.
+
 ## Next small milestone
 
-Make generated failures easy to reproduce and minimize.
-Start with seeded integer arrays in `std/gen` and a failing round-trip property.
-Check that replay reproduces the input and that shrinking preserves the failure within a fixed budget.
+Support text grammars where an earlier field determines what to read next.
+Exercise a typed dependent parser on length-prefixed text with Unicode scalars and explicit size bounds.
+Check failure offsets, commitment and recursive depth through the dependent step.
 
 ## Design goals
 

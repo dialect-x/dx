@@ -1,0 +1,77 @@
+(import std/array)
+(import std/gen)
+(import std/iter)
+(import std/option)
+(import std/pair)
+
+; Lists simpler candidates in the order the search should try them.
+(type/alias (T A) (-> A (iter/T A)))
+
+; Records the original input, the best input found and the number of additional property calls.
+; A passing input has zero attempts and keeps its original value.
+(struct (Report A) [(original A) (value A) (passed bool/T) (attempts i32/T)])
+
+(fn/private (search A) [(original A) (best A) (candidates (iter/T A)) (simplify (T A))
+  (holds (-> A bool/T)) (attempts i32/T) (budget i32/T)] (Report A)
+  (match (iter/next candidates)
+    ((None) (new Report original best false attempts))
+    ((Some candidate)
+      (let/* [
+        (keep (! (holds candidate)))
+        (value (if keep candidate best))
+        (count (+ attempts 1))]
+        (if (= count budget) (new Report original value false count)
+          (search original value (if keep (simplify value) candidates) simplify holds count budget))))))
+
+; Checks one value and greedily restarts from each smaller failing candidate.
+; A nonpositive budget disables shrinking while still checking the original.
+; The property and candidate producer must leave their inputs unchanged.
+(fn (check A) [(input A) (simplify (T A)) (holds (-> A bool/T)) (budget i32/T :default 256)] (Report A)
+  (let passed (holds input)
+    (if (or passed (<= budget 0)) (new Report input input passed 0)
+      (search input input (simplify input) simplify holds 0 budget))))
+
+; Replays one generated input and checks it with a bounded search.
+; Requires a valid generator just like gen/sample.
+(fn (sample A) [(generator (gen/T A)) (seed i32/T) (simplify (T A))
+  (holds (-> A bool/T)) (budget i32/T :default 256)] (Report A)
+  (check (gen/sample generator seed) simplify holds budget))
+
+; Tries the target first and halves the unsigned distance back toward the input.
+; Choose a target inside the generator's range to keep every candidate in range.
+(fn toward [(target i32/T)] (T i32/T)
+  (lambda [value]
+    (let/* [
+      (above (> value target))
+      (distance (if above (- value target) (- target value)))]
+      (iter/unfold distance (lambda [gap]
+        (if (= gap 0) (variant _ None)
+          (variant _ Some (pair/make (if above (- value gap) (+ value gap)) (i32/>>> gap 1)))))))))
+
+; Shrinks a signed integer toward zero without crossing it.
+(fn integer [(value i32/T)] (iter/T i32/T)
+  (apply (toward 0) value))
+
+; Simplifies one element at a time while preserving length and order.
+(fn (fixed A) [(item (T A))] (T (array/T A))
+  (lambda [items]
+    (iter/flat-map (iter/range 0 (array/length items)) (lambda [at]
+      (iter/map (item (array/get items at)) (lambda [value]
+        (array/init (array/length items) (lambda [i]
+          (if (= i at) value (array/get items i))))))))))
+
+; Tries deleting contiguous chunks from large to small before simplifying elements.
+; Each candidate gets a fresh array and shares the retained elements.
+(fn (array A) [(item (T A))] (T (array/T A))
+  (lambda [items]
+    (let/* [
+      (n (array/length items))
+      (widths (iter/unfold n (lambda [width]
+        (if (= width 0) (variant _ None)
+          (variant _ Some (pair/make width (i32/>>> width 1)))))))
+      (cuts (iter/flat-map widths (lambda [width]
+        (iter/map (iter/range 0 (i32/div-unsigned n width)) (lambda [part]
+          (let start (* part width)
+            (array/init (- n width) (lambda [i]
+              (array/get items (if (< i start) i (+ i width)))))))))))]
+      (iter/chain cuts (apply (fixed item) items)))))
