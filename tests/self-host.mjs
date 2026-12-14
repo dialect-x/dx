@@ -361,8 +361,9 @@ try {
   const command = rebuildCommand(cwd)
   execFileSync('tests/run-wasm.sh', ['--modules', '--compiler', command], {stdio: 'inherit'})
   execFileSync('tests/run-wasm.sh', ['--runtime', '--compiler', command], {stdio: 'inherit'})
-  execFileSync('tests/run-wasm.sh', ['--compiler', command, 'cli-diagnostics',
-    'values-recovery', 'float-recovery', 'continuation-recovery'], {stdio: 'inherit'})
+  // CLI recovery also runs the float, multiple-result and continuation fixtures.
+  execFileSync('tests/run-wasm.sh', ['--compiler', command, 'cli-imports', 'cli-diagnostics',
+    'cli-recovery'], {stdio: 'inherit'})
   checkScripts(command, cwd)
   for (const tool of ['launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})

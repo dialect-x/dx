@@ -1,26 +1,40 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {mkdtempSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 
-export function checkBinaryEmission(compile) {
-  const compiler = createCompilerSession(path => assert.fail(path))
+export function checkBinaryEmission(compile, selected, work) {
+  const compiler = selected ? null : createCompilerSession(path => assert.fail(path))
   function check(source, expected, args = []) {
-    const result = compiler.compile_fixture(source, '{}')
-    assert.match(result, /^wasm:/)
-    const bytes = Buffer.from(result.slice(5), 'base64')
-    assert.deepEqual(bytes, compile(source, new Map(), 'wasm-tools'))
-    assert.deepEqual(bytes, compile(source))
+    const bytes = compile(source)
+    if (compiler) {
+      const result = compiler.compile_fixture(source, '{}')
+      assert.match(result, /^wasm:/)
+      assert.deepEqual(bytes, Buffer.from(result.slice(5), 'base64'))
+      assert.deepEqual(bytes, compile(source, new Map(), 'wasm-tools'))
+    }
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.deepEqual(Object.keys(api), Object.keys(expected))
     for (const [key, value] of Object.entries(expected)) assert.equal(api[key](...args), value)
     return api
   }
-  function command(source, traps = false) {
+  function build(source) {
+    if (selected) {
+      const entry = join(mkdtempSync(join(work, 'command-')), 'main.dx')
+      writeFileSync(entry, source, {flag: 'wx'})
+      return compileStandalone(selected, entry, 'build')
+    }
     const result = compiler.compile_command_fixture('main.dx', source)
     assert.match(result, /^wasm:/)
     const bytes = Buffer.from(result.slice(5), 'base64')
     const input = compiler.compile_command('main.dx', source)
     assert.deepEqual(bytes, execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input}))
+    return bytes
+  }
+  function command(source, traps = false) {
+    const bytes = build(source)
     const module = new WebAssembly.Module(bytes)
     assert.deepEqual(WebAssembly.Module.customSections(module, 'name'), [])
     const api = new WebAssembly.Instance(module).exports
@@ -35,6 +49,11 @@ export function checkBinaryEmission(compile) {
     '(fn/private pure [] i32/T 42)',
     '(fn main [] unit/T (let _ (pure) ()))',
   ].join('\n')), empty)
+  // Discarding the callee must preserve evaluation of its arguments.
+  command([
+    '(fn/private double [(x i32/T)] i32/T (+ x x))',
+    '(fn main [] unit/T (let _ (double (i32// 1 0)) ()))',
+  ].join('\n'), true)
   command([
     '(fn/private dead [] bool/T true)',
     '(fn/private divide [] i32/T (i32// 1 0))',
@@ -57,7 +76,8 @@ export function checkBinaryEmission(compile) {
     '(fn/private step' + i + ' [] unit/T ' + (i ? '(step' + (i - 1) + ')' : '(let _ (i32// 1 0) ())') + ')')
   command(['(fn/private removed [] bool/T false)', ...steps, '(fn main [] unit/T (step128))'].join('\n'), true)
   const invalidCommand = '(fn/private dead [] i32/T true) (fn main [] unit/T ())'
-  assert.throws(() => compiler.compile_command('main.dx', invalidCommand), error => {
+  if (selected) assert.throws(() => build(invalidCommand), /function result expects i32\/T, got bool\/T/)
+  else assert.throws(() => compiler.compile_command('main.dx', invalidCommand), error => {
     assert.throws(() => compiler.compile_command_fixture('main.dx', invalidCommand), {message: error.message})
     return true
   })
@@ -66,7 +86,8 @@ export function checkBinaryEmission(compile) {
     '(fn main [] unit/T ()) (export "other" main)',
     '(module/name "named") (fn main [] unit/T ())',
   ]) {
-    assert.equal(compiler.compile_command_fixture('main.dx', source), compiler.compile_command('main.dx', source))
+    if (selected) new WebAssembly.Instance(new WebAssembly.Module(build(source))).exports._start()
+    else assert.equal(compiler.compile_command_fixture('main.dx', source), compiler.compile_command('main.dx', source))
   }
 
   check('42', {main: 42})
@@ -207,18 +228,26 @@ export function checkBinaryEmission(compile) {
     '(fn main [] unit/T (let _ "text" ()))',
     '(fn main [] unit/T (if/likely true () ()))',
   ]) {
-    assert.equal(compiler.compile_fixture(source, '{}'), compiler.compile(source, '{}'))
+    if (selected) assert.ok(WebAssembly.validate(compile(source)))
+    else assert.equal(compiler.compile_fixture(source, '{}'), compiler.compile(source, '{}'))
   }
 
   const conditional = '(if/likely true (x) 0)'
-  for (const expr of ['(let label "abc" 42)', conditional, '(i32/- ' + conditional + ' 1)',
-    '(i32/+ 1 (i32/* 2 ' + conditional + '))', '(id ' + conditional + ')']) {
+  for (const [expr, expected] of [
+    ['(let label "abc" 42)', 42], [conditional, 42], ['(i32/- ' + conditional + ' 1)', 41],
+    ['(i32/+ 1 (i32/* 2 ' + conditional + '))', 85], ['(id ' + conditional + ')', 42],
+  ]) {
     const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn id [(v i32/T)] i32/T v)'
-    assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
-    assert.deepEqual(compile(mixed), compile(mixed, new Map(), 'wasm-tools'))
+    const bytes = compile(mixed)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.y(), expected)
+    if (compiler) {
+      assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
+      assert.deepEqual(bytes, compile(mixed, new Map(), 'wasm-tools'))
+    }
   }
   const invalid = '(fn x [] i32/T 42) (fn y [] i32/T true)'
-  assert.throws(() => compiler.compile(invalid, '{}'), error => {
+  if (selected) assert.throws(() => compile(invalid), /function result expects i32\/T, got bool\/T/)
+  else assert.throws(() => compiler.compile(invalid, '{}'), error => {
     assert.throws(() => compiler.compile_fixture(invalid, '{}'), {message: error.message})
     return true
   })

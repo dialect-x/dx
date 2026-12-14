@@ -75,8 +75,8 @@ function checkBodies(file, helper, wasm, map) {
       return instructions
     }
     const entryPath = '../src%20%23.dx', depPath = '../support.dx'
-    // The standalone compiler retains the unused label call while the bootstrap eliminates it.
-    const firstCall = standalone ? '(label)' : '(u/greeting)'
+    // The unused label call contributes no instructions or source positions.
+    const firstCall = '(u/greeting)'
     verifyBody(exported('probe'), entryPath, expectedLine, expectedColumn, expectedColumn + source[4].indexOf(firstCall) - 2)
     verifyBody(exported('label'), entryPath, 3, line.indexOf('"🙂"'))
     const greeting = verifyBody(exported('greeting'), depPath, 5 + helperShift, 2, declarations[5].indexOf('(message)'))
@@ -86,7 +86,7 @@ function checkBodies(file, helper, wasm, map) {
     verifyBody(called[1][1], depPath, 3 + helperShift, 2)
     const segments = payload.mappings.split(',')
     const fields = standalone
-      ? [4,4,4,4,4,1,4,1,4,4,4,1,4,1,4,1]
+      ? [4,4,4,1,4,1,4,4,4,1,4,1,4,1]
       : [4,1,4,4,1,4,1,4,4,1,4,1]
     // Every unmapped marker encodes just the generated delta (one VLQ field).
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -147,7 +147,7 @@ function checkClosures(file, helper, wasm, map) {
   const wat = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
   const definitions = [...wat.matchAll(/^\(;@[\da-f]+\s+;\)  \(func (?:([$][^ ]+) )?\(;(\d+);\)[^\n]*\n([\s\S]*?)^\(;@([\da-f]+)\s+;\)  \)$/gm)]
   const firstInstruction = body => Number.parseInt(/^\(;@([\da-f]+)\s+;\)    (?!\(local )/m.exec(body)[1], 16)
-  // The values adapter and its target have distinct roles in the two calling conventions.
+  // The standalone native entry includes both normalization and the mapped function body.
   if (standalone) {
     const names = definitions.map(def => def[1])
     for (const name of ['$main', '$support/plus', '$support/plus/adapter', '$initialize', '$_start']) {
@@ -162,9 +162,11 @@ function checkClosures(file, helper, wasm, map) {
   const adapter = definitions.find(def => standalone ? def[1] === '$check/values' : /^\$hostValues\d+$/.test(def[1]))
   const adapterStart = firstInstruction(adapter[3])
   assert.notEqual(decoded.findEntry(0, adapterStart).generatedColumn, adapterStart)
-  const callback = definitions.find(def => def[1] === (standalone ? '$check' : adapter[1].replace('hostValues', 'values')))
+  const callback = standalone ? adapter : definitions.find(def => def[1] === adapter[1].replace('hostValues', 'values'))
   assert.match(callback[3], /@metadata\.code\.branch_hint "\\01"\)\s+\(;@[\da-f]+\s+;\)\s+if\b/)
-  const callbackStart = firstInstruction(callback[3])
+  const body = standalone ? callback[3].split(/local\.set 0\n/)[1] : callback[3]
+  assert.ok(body)
+  const callbackStart = firstInstruction(body)
   const checked = decoded.findEntry(0, callbackStart)
   assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
     [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if/likely flag (trap) ()))'), 2])

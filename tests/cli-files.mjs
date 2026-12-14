@@ -12,7 +12,6 @@ export async function runCliFiles(work, groups = cliGroups, compiler = null) {
   // Each invocation still runs the CLI in a fresh process and reads the current fixture files from disk.
   const driver = join(work, 'cli-driver.wasm')
   if (compiler) {
-    if (groups.some(group => group !== 'cli-diagnostics')) throw new Error('Unsupported standalone CLI group')
     copyFileSync(compiler, driver)
   } else {
     const {artifacts_path: [artifact]} = JSON.parse(execFileSync('moon',

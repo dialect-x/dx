@@ -28,7 +28,7 @@ const groups = {
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
   'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
   'wasm-sections': (work, compile, standalone) => {
-    if (!standalone) checkBinaryEmission(compile)
+    checkBinaryEmission(compile, selected, work)
     checkTypeSection(compile)
     checkWasmSections(compile, standalone)
   },
@@ -36,7 +36,7 @@ const groups = {
 
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
-const available = selected ? [...Object.keys(groups).filter(name => name !== 'wasm-interface'), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
+const available = [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))

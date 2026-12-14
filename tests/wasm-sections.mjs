@@ -6463,6 +6463,17 @@ export function checkFunctionInterface(compile, work) {
   const originalPair = make()
   assert.equal(keep(originalPair), originalPair)
   assert.deepEqual(fields(originalPair), [17, 23])
+  // A host returning a single pair needs conversion even in native tail position.
+  const boxed = compile(`(import std/pair)
+    (type/alias Parts (pair/T i32/T i32/T))
+    (import/fn echo "host" "echo" [Parts] Parts)
+    (fn make [] Parts (pair/make 40 2))
+    (fn forward [(p Parts)] Parts (echo p))
+    (export/values "unpack" forward)`)
+  const hostPair = new WebAssembly.Instance(new WebAssembly.Module(boxed), {host: {echo: p => p}}).exports
+  const shared = hostPair.make()
+  assert.equal(hostPair.forward(shared), shared)
+  assert.deepEqual(hostPair.unpack(shared), [40, 2])
   const mixedLocals = assemble(`(module
     (import "test" "see" (func $see (param i32 i64) (result i32)))
     (func (export "run") (param i32) (result i32)

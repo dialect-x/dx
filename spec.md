@@ -56,6 +56,9 @@ In plain modules explicit exports retain their declaration order across function
 Command builds instead reserve `_start` and reject empty export labels.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
+The standalone compiler emits native function bodies for zero or multiple results.
+Compatible direct calls, calls through references and table calls can forward those results in tail position.
+An imported function returning a single pair still needs a conversion when the caller exposes its fields as native results.
 Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
 Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
@@ -935,6 +938,8 @@ Wasmtime needs it even when the only call is `cli/exit`.
 Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
+Command builds can also remove discarded calls to monomorphic helpers whose bodies contain only simple, nontrapping operations.
+Arguments still run in source order.
 Integer division, checked float truncation and non-null assertions can still trap even when no one reads the result.
 
 Both compilers emit retained host imports in dependency order and preserve declaration order within each namespace.
@@ -947,7 +952,9 @@ Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.was
 
 Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
 Omit `--compiler FILE.wasm` to run the bootstrap with additional checks for its binary encoding.
-The self-hosting check runs CLI diagnostics separately.
+The self-hosting check runs CLI imports, diagnostics and Wasm recovery separately.
+All focused groups in `tests/run-wasm.sh --list` accept `--compiler FILE.wasm`.
+Use `wasm-interface` for cross-module calls and `cli-recovery` for file and command round trips.
 Text literals and earlier immutable text globals can initialize wider reference types.
 An early exit during `text/format` preserves preceding display effects and skips later arguments.
 
@@ -1041,8 +1048,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Preserve native tail calls across host and module boundaries for functions with zero or several results.
-Use the complete Wasm interface suite to check direct calls, typed references and table calls.
+Run the native callback and generic record interoperability checks with a standalone compiler.
+Link providers and consumers built by different compilers to catch disagreements in recursive groups and type markers.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

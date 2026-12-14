@@ -84,7 +84,9 @@ Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module 
 Use `gc-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
 Tree shaking can remove earlier entries without changing the result.
-Groups that require assembler comparisons or the production CLI stay separate.
+Run `wasm-interface` for all three recovery groups plus deep tail calls across modules.
+Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
+The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 
 ## Reading forms

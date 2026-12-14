@@ -56,6 +56,8 @@ Use an alias with multiple results and an empty result list to catch name resolu
 For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`.
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
 Inspect the native entry separately from the ordinary function.
+When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
+Run both `node tests/source-map.mjs --compiler dx.wasm` and `node tests/arithmetic-map.mjs --compiler dx.wasm` after changing native tail calls.
 Compare a fresh constructor with an existing pair and verify that only the latter needs field reads.
 Count pair constructors independently of unrelated enum allocations.
 

@@ -3,13 +3,14 @@ import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recov
 import {execFileSync, spawnSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {root, file, dx, run} from './cli-fixture.mjs'
+import {root, file, compileFile, run, selected as compiler} from './cli-fixture.mjs'
+import {moduleCompiler} from './fixture.mjs'
 
 assert.equal(run(`
   (fn/private scale [(x i32/T)] i32/T (* x 5))
   (fn answer [] i32/T (- (scale 9) 3))`), 42)
 const reverseCli = (...names) => spawnSync(process.execPath,
-  ['tools/wasm-to-dx.mjs', join(root, 'out.wasm'), ...names], {encoding: 'utf8'})
+  ['tools/wasm-to-dx.mjs', ...(compiler ? ['--compiler', compiler] : []), join(root, 'out.wasm'), ...names], {encoding: 'utf8'})
 const missing = reverseCli('missing')
 assert.equal(missing.status, 1)
 assert.equal(missing.stdout, '')
@@ -27,7 +28,7 @@ const shared = file('shared.wat', `(module
   (func $init (drop (call $bump (i32.const 3)))) (start $init)
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
-const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root)
+const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, moduleCompiler(root, compiler))
 checkContinuations()
 {
   const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
@@ -173,10 +174,7 @@ const selection = reverse('two', 'uno', 'one', 'two')
 assert.equal(selection.status, 0, selection.stderr)
 assert.equal((selection.stdout.match(/\(fn\/private /g) ?? []).length, 4)
 assert.equal((selection.stdout.match(/\(global \(mut /g) ?? []).length, 1)
-const rebuiltWat = dx('--file', file('shared.dx', selection.stdout))
-assert.equal(rebuiltWat.status, 0, rebuiltWat.stderr)
-execFileSync('wasm-tools', ['parse', file('rebuilt.wat', rebuiltWat.stdout), '-o', binaryPath])
-const rebuilt = new WebAssembly.Module(readFileSync(binaryPath))
+const rebuilt = buildRecovered(selection.stdout, 'shared.dx')
 assert.deepEqual(WebAssembly.Module.exports(rebuilt).map(e => e.name), ['two', 'uno', 'one'])
 for (const module of [original, rebuilt]) {
   const api = new WebAssembly.Instance(module).exports
@@ -191,10 +189,7 @@ execFileSync('wasm-tools', ['parse', file('host-start.wat', `(module
 const hostStart = new WebAssembly.Module(readFileSync(binaryPath))
 const recoveredStart = reverse('read')
 assert.equal(recoveredStart.status, 0, recoveredStart.stderr)
-const hostWat = dx('--file', file('host-start.dx', recoveredStart.stdout))
-assert.equal(hostWat.status, 0, hostWat.stderr)
-execFileSync('wasm-tools', ['parse', file('rebuilt-start.wat', hostWat.stdout), '-o', binaryPath])
-for (const module of [hostStart, new WebAssembly.Module(readFileSync(binaryPath))]) {
+for (const module of [hostStart, buildRecovered(recoveredStart.stdout, 'host-start.dx')]) {
   let calls = 0
   const error = new Error('startup failed')
   const env = {boot() { if (++calls === 2) throw error }}
@@ -227,11 +222,7 @@ const trapStart = startModule([0])
 writeFileSync(binaryPath, trapStart)
 const trapSource = reverse('read')
 assert.equal(trapSource.status, 0, trapSource.stderr)
-const trapWat = dx('--file', file('trap-start.dx', trapSource.stdout))
-assert.equal(trapWat.status, 0, trapWat.stderr)
-execFileSync('wasm-tools', ['parse', file('trap-start.wat', trapWat.stdout), '-o', binaryPath])
-for (const bytes of [trapStart, readFileSync(binaryPath)]) {
-  const module = new WebAssembly.Module(bytes)
+for (const module of [new WebAssembly.Module(trapStart), buildRecovered(trapSource.stdout, 'trap-start.dx')]) {
   assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
 }
 checkFloatRecovery(root, recoveredModules)
@@ -293,11 +284,8 @@ assert.match(allLocals.stdout, /\(import std\/pair\)/)
 const onlyAnswer = reverse('answer')
 assert.equal(onlyAnswer.status, 0, onlyAnswer.stderr)
 assert.doesNotMatch(onlyAnswer.stdout, /fn\/private (?:unused|twice|idle) /)
-function buildRecovered(source) {
-  const compiled = dx('--file', file('private-functions.dx', source))
-  assert.equal(compiled.status, 0, compiled.stderr)
-  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: compiled.stdout})
-  return new WebAssembly.Module(readFileSync(binaryPath))
+function buildRecovered(source, path = 'private-functions.dx') {
+  return new WebAssembly.Module(compileFile('--file', file(path, source)))
 }
 const hiddenModule = buildRecovered(allLocals.stdout)
 assert.deepEqual(WebAssembly.Module.exports(hiddenModule), [{name: 'answer', kind: 'function'}])

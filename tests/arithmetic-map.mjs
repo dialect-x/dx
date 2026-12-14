@@ -267,8 +267,7 @@ try {
   const tailLine = wide.indexOf('  (do 0 (table/call slots i [i32/T] i32/T 2)))') + 1
   checkCall(tailCall, 0x13, tailLine, tailLine, 9)
   const splitLine = wide.indexOf('  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))') + 1
-  // The standalone command packs multiple results after dispatch.
-  checkCall(trapOffset(split, 0), standalone ? 0x11 : 0x13, splitLine, splitLine, 9)
+  checkCall(trapOffset(split, 0), 0x13, splitLine, splitLine, 9)
   assert.deepEqual(query(wideMap, callOffsets), locations)
   execFileSync(dx, ['build', file, '-o', plain])
   assert.deepEqual(readFileSync(plain),

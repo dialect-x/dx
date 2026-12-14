@@ -8,7 +8,7 @@ import {checkAtomicMemory} from './atomic-memory.mjs'
 import {moduleCompiler} from './fixture.mjs'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
-import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections, interfaceChecks, interfaceFixture} from './wasm-sections.mjs'
+import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
@@ -4448,13 +4448,8 @@ ${types}
 checkFunctionSections(compile)
 checkTypeSection(compile)
 checkWasmSections(compile, Boolean(selected))
-if (selected) {
-  const fixture = interfaceFixture(compile)
-  for (const check of Object.values(interfaceChecks)) check(compile, fixture)
-} else {
-  checkFunctionInterface(compile, work)
-  checkBinaryEmission(compile)
-}
+checkFunctionInterface(compile, work)
+checkBinaryEmission(compile, selected, work)
 checkElementSegments(compile)
 checkWide(compile)
 checkNativeWide(compile, work)

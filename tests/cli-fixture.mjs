@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'
-import {compilerArgs} from '../tools/standalone.mjs'
+import {compilerArgs, sourceDiagnostic} from '../tools/standalone.mjs'
 
 const driver = process.argv[3]
 const standalone = process.argv[4] === '--compiler'
+export const selected = standalone ? driver : null
 // Match the launcher's absolute diagnostic paths even with a relative workdir.
 export const root = resolve(process.argv[2], 'source project')
 export function file(relative, source) {
@@ -15,7 +16,11 @@ export function file(relative, source) {
   return path
 }
 
-export const dx = (...args) => spawnSync('moonrun', [driver, '--', ...args], {encoding: 'utf8'})
+export function dx(...args) {
+  if (!standalone) return spawnSync('moonrun', [driver, '--', ...args], {encoding: 'utf8'})
+  const result = query(args, 'module')
+  return {...result, stdout: result.stdout.toString(), stderr: sourceDiagnostic(result.stderr.toString(), {root})}
+}
 // The standalone checker reads a file graph under the entry directory.
 // Materialize inline sources and temporary overrides there and restore the fixture after each query.
 function query(args, kind) {
@@ -39,18 +44,23 @@ function query(args, kind) {
   }
 }
 
-export function run(...args) {
+export function compileFile(...args) {
   if (standalone) {
     const result = query(args, 'module')
     assert.equal(result.status, 0, result.stderr.toString())
-    return new WebAssembly.Instance(new WebAssembly.Module(result.stdout)).exports.answer()
+    file('out.wasm', result.stdout)
+    return result.stdout
   }
   const result = dx(...args)
   assert.equal(result.status, 0, result.stderr)
   const wat = file('out.wat', result.stdout)
   const wasm = join(root, 'out.wasm')
   execFileSync('wasm-tools', ['parse', wat, '-o', wasm])
-  return new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm))).exports.answer()
+  return readFileSync(wasm)
+}
+
+export function run(...args) {
+  return new WebAssembly.Instance(new WebAssembly.Module(compileFile(...args))).exports.answer()
 }
 export function rejected(args, expected) {
   if (standalone) {

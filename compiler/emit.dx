@@ -47,7 +47,8 @@
 (struct/private Label [(token reader/Form) (results (array/T binary/Value))])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
-  (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))])
+  (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
+  (native-output (option/T signature/Type))])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
@@ -291,7 +292,7 @@
 
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
   (let out (get state out)
-    (do (vector/push out (if tail 18 16))
+    (do (vector/push out (if (and tail (! (native-body state))) 18 16))
       (binary/function-index out (enqueue (get (get state plan) queue) item 0)))))
 
 ; Equal literals share the same global across all reachable functions.
@@ -429,6 +430,19 @@
       ((Some code) (! (can-trap code)))
       (_ false)))))
 
+; Only discard a call when its checked body cannot trap, diverge or have effects.
+; Stop at calls and at the depth limit so recursive functions remain observable.
+(fn/private harmless [(expr body/Expr) (depth i32/T)] bool/T
+  (and (> depth 0)
+    (match (get expr op)
+      ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+        (Vector128 _) (Local _) (GlobalGet _)) true)
+      ((Primitive name args)
+        (and (total name) (array/all args (lambda [arg] (harmless arg (- depth 1))))))
+      ((If test yes no)
+        (and (harmless test (- depth 1)) (harmless yes (- depth 1)) (harmless no (- depth 1))))
+      (_ false))))
+
 (enum/private LocalStep
   (Evaluate body/Expr bool/T)
   (Bind (array/T body/Binding) i32/T body/Expr bool/T)
@@ -447,6 +461,13 @@
       (local-steps state rest))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
       (local-steps state (list/prepend (variant _ Discard args 0) rest)))
+    ((Link (Evaluate (:as {op (Call {op (Function target (:array))} args)} expr) _) (Link (Drop) rest))
+      :when (get (get state plan) command)
+      (match (get (try/result (checked (get state plan) target 0)) body)
+        ((Some body) :when (harmless body 16)
+          (local-steps state (list/prepend (variant _ Discard (array/map args (lambda [arg] (get arg value))) 0) rest)))
+        (_ (if (try/result (strict state expr false)) (variant _ Ok true)
+          (local-steps state (list/prepend (variant _ Drop) rest))))))
     ((Link (Discard args i) rest)
       (if (= i (array/length args)) (local-steps state rest)
         (local-steps state (list/prepend (variant _ Evaluate (array/get args i) false)
@@ -807,6 +828,39 @@
       (try/result (expression state (get arm body) tail))
       (variant _ Ok true))))
 
+; Consecutive i32 literals starting at zero share a single unsigned dispatch.
+; Negative values and values beyond the last literal take the wildcard arm.
+(fn/private dense [(arms (array/T body/Arm))] bool/T
+  (let last (- (array/length arms) 1)
+    (and (>= last 2) (<= last 256)
+      (iter/all (iter/range 0 (+ last 1)) (lambda [i]
+        (match (array/get arms i)
+          ({guard (None) pattern {op (Interval low high false)}}
+            (and (< i last) (i64/= low high) (= (i64/low-bits low) i)))
+          ({guard (None) pattern {op (Wildcard)}} (= i last))
+          (_ false)))))))
+
+(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (last (- (array/length arms) 1))
+    (scopes (array/repeat state (+ last 1)))]
+    (do
+      (iter/for-each (iter/range 0 (+ last 1)) (lambda [i]
+        (do (vector/push out 2) (vector/push out 64)
+          (if (< i last) (array/set scopes (+ i 1) (nested (array/get scopes i))) ()))))
+      (load out index)
+      (vector/push out 14)
+      (binary/unsigned out last)
+      (iter/for-each (iter/range 0 (+ last 1)) (lambda [i] (binary/unsigned out i)))
+      (iter/try-for-each (iter/range 0 (+ last 1)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+        (let depth (- last i)
+          (do (vector/push out 11)
+            (try/result (expression (array/get scopes depth) (get (array/get arms i) body) tail))
+            (vector/push out 12)
+            (variant _ Ok (binary/unsigned out depth)))))))))
+
 (fn/private branches [(state State) (type signature/Type) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)]
   (result/T unit/T signature/Error)
   (let/* [
@@ -816,7 +870,8 @@
     (index (try/result (store state (get subject type))))]
     (do (vector/push out 2)
       (binary/value out (try/result (layout state type)))
-      (try/result (array/try-for-each arms (lambda [item] (arm (nested state) index item tail))))
+      (try/result (if (dense arms) (dispatch (nested state) index arms tail)
+        (array/try-for-each arms (lambda [item] (arm (nested state) index item tail)))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))
@@ -1166,7 +1221,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty)))
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None)))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -1273,7 +1328,7 @@
         (lambda [i] (expression state (array/get args i) false))))
       (load out slot)
       (mark state out site)
-      (vector/push out (if (and tail (! multiple)) 19 17))
+      (vector/push out (if (and tail (bool/= multiple (native-body state))) 19 17))
       (binary/unsigned out base)
       (binary/unsigned out index)
       (restore state)
@@ -1353,7 +1408,7 @@
                 (match (get callee op) ((Local binder) (ref/same token binder)) (_ false)))
               (try/result (applications state token arg (list/empty) native local base arg)))
             (_ (try/result (arguments state (get type args) args))))))
-      (invoke-saved state site native local base (and tail (! multiple)))
+      (invoke-saved state site native local base (and tail (bool/= multiple (native-body state))))
       (if multiple
         (let/* [
           (output (array/get (get type args) (array/length args)))
@@ -1772,6 +1827,7 @@
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)
         (do (try/result (expression state arg (and (< (get state depth) 0) (! (get state protected)))))
+          (if (< (get state depth) 0) (try/result (finish-native state)) ())
           (variant _ Ok (exit state))))
       ((Continue target)
         (do (vector/push out 12)
@@ -1983,6 +2039,22 @@
             (mark state out (get expr form))
             (call state work tail)
             (variant _ Ok (restore state)))))
+      ; Forward compatible imports without a dX adapter frame on the host stack.
+      ((Call {op (Function (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target) _) type sig} args)
+        :when (and tail (! (native-body state)))
+        (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
+          (mark state out (get expr form))
+          (match (try/result (direct-host (get state plan) target false))
+            ((Some i) (do (vector/push out 18) (binary/host-index out i)))
+            (_ (call state (try/result (instance state (get expr form) target (array/literal _))) true)))
+          (variant _ Ok (restore state))))
+      ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
+        (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
+          (let slot (try/result (export-slot (get state plan) target true))
+            (do (vector/push out 18)
+              (variant _ Ok (match slot
+                ((Host i) (binary/host-index out i))
+                ((Local i) (binary/function-index out i))))))))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (Function _ _)} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
       ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
@@ -2137,7 +2209,7 @@
       (array/of-vector out))))
 
 ; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
-(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T)]
+(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (reexport bool/T :default false)]
   (result/T (option/T i32/T) signature/Error)
   (match (get (get target form) value)
     ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
@@ -2146,7 +2218,8 @@
         (binding (try/result (host-binding plan sig)))
         (slots (get binding slots))
         (boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T")))]
-        (variant _ Ok (if (or (and (! native) (= (array/length slots) 0))
+        (variant _ Ok (if (or (and (! native) (! reexport) (= (array/length slots) 0))
+          (and native (= (array/length slots) 1))
           (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))
           (variant _ None) (variant _ Some (get binding index))))))
     (_ (variant _ Ok (variant _ None)))))
@@ -2183,7 +2256,19 @@
 (fn/private initial-state [(plan Plan) (origin Instance) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty)))
+    (vector/create) (vector/create) (list/empty) (variant _ None)))
+
+(fn/private native-body [(state State)] bool/T
+  (match (get state native-output) ((Some _) true) (_ false)))
+
+; Convert only at a real function exit, including explicit returns inside nested control flow.
+(fn/private finish-native [(state State)] (result/T unit/T signature/Error)
+  (match (get state native-output)
+    ((None) (variant _ Ok ()))
+    ((Some result)
+      (match (signature/underlying result)
+        ({head (Builtin) name "unit/T"} (variant _ Ok (vector/push (get state out) 26)))
+        (_ (unpack-results state result))))))
 
 (fn/private lower [(plan Plan)
   (instance Instance) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
@@ -2200,7 +2285,7 @@
     (slots ((vector/create Binding)))
     (params (get sig parameters))
     (local-plan (match (get plan mapping)
-      ((Some _) :when (or (text/starts-with (get source path) "std/") (match unpack ((Some _) true) (_ false)))
+      ((Some _) :when (text/starts-with (get source path) "std/")
         (with plan {mapping (variant _ None)}))
       (_ plan)))
     (state (initial-state local-plan instance source bindings slots (array/length params)))
@@ -2208,8 +2293,8 @@
     (output (try/result (layout state (get sig result))))]
     (do
       (match (get item body)
-        ((Some body) (mark state (get state out) (get body form)))
-        ((None) ()))
+        ((Some body) :when (match unpack ((None) true) (_ false)) (mark state (get state out) (get body form)))
+        (_ ()))
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
           (do (vector/push slots (new Binding (get param token) index))
@@ -2230,10 +2315,13 @@
             (parts (try/result (signature/native-parts (array/literal signature/Type result))))
             (_ (if (signature/same expected (array/get parts 0)) ()
               (raise (signature/problem source token "specialization changed the native result slots"))))]
-            (do (iter/for-each (iter/range 0 (array/length parameters)) (lambda [i] (load (get state out) i)))
-              (call state (variant _ User instance) false)
-              (if (text/= (get result name) "unit/T") (vector/push (get state out) 26)
-                (try/result (unpack-results state result))))))
+            (let native (with state {native-output (variant _ Some result)})
+              (do (match (get item body)
+                ((Some body)
+                  (do (mark native (get native out) (get body form))
+                    (try/result (expression native body true))))
+                ((None) (try/result (host-call native sig))))
+                (try/result (finish-native native))))))
         ((None)
           (match (get item body)
             ((Some body)
@@ -2466,7 +2554,7 @@
 
 (fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T)] (result/T binary/FunctionSlot signature/Error)
   (let/* [
-    (_ (match (try/result (direct-host plan target native))
+    (_ (match (try/result (direct-host plan target native :reexport true))
       ((Some index) (return (variant _ Ok (variant _ Host index))))
       (_ ())))
     (instance (new Instance target (array/literal signature/Type) (variant _ None)))

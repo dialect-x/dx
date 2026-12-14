@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process'
 import {readdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {root, file, dx, run, rejected, project} from './cli-fixture.mjs'
+import {root, file, dx, run, rejected, project, selected} from './cli-fixture.mjs'
 
 const {main, entry} = project()
 assert.equal(run('--file', entry, '--root', root), 42)
@@ -12,7 +12,7 @@ assert.equal(run('--module-source', 'one/math', '(fn n [] i32/T 11)', '--file', 
 
 const wrapper = fileURLToPath(new URL('../dx', import.meta.url))
 function check(...args) {
-  const result = spawnSync(wrapper, ['check', ...args], {cwd: root, encoding: 'utf8'})
+  const result = spawnSync(wrapper, ['check', ...(selected ? ['--compiler', selected] : []), ...args], {cwd: root, encoding: 'utf8'})
   // Concurrent Moon builds can announce a lock wait before the driver's output.
   return {...result, stderr: result.stderr.replace(/^Blocking waiting for file lock [^\n]*\.moon-lock \.\.\.\n/gm, '')}
 }
@@ -29,9 +29,9 @@ assert.equal(check('main.dx', 'extra').status, 2)
 
 for (const [source, expected] of [
   ['(fn unused [] i32/T missing)', 'missing'],
-  ['(fn f [] i32/T 0) (export "other" missing)', 'UnknownExportTarget'],
-  ['(memory heap 1) (data heap 0 [(:i16 65536)])', 'InvalidData'],
-  ['(passive-data bytes [256])', 'InvalidData'],
+  ['(fn f [] i32/T 0) (export "other" missing)', selected ? 'unknown function missing' : 'UnknownExportTarget'],
+  ['(memory heap 1) (data heap 0 [(:i16 65536)])', selected ? 'integer data outside the literal range' : 'InvalidData'],
+  ['(passive-data bytes [256])', selected ? 'expected a byte in 0 through 255' : 'InvalidData'],
 ]) {
   const invalidPath = file('invalid-check.dx', source)
   const compiled = dx('--file', invalidPath)
@@ -45,10 +45,10 @@ for (const [source, expected] of [
 }
 
 file('one/math.dx', '(import absent/target) (fn n [] i32/T 0)')
-rejected(['--file', entry, '--root', root], join(root, 'absent/target.dx'))
-rejected(['--file', join(root, 'missing.dx')], 'missing.dx')
+rejected(['--file', entry, '--root', root], selected ? 'one/math.dx:1:1: absent/target.dx: cannot read file (WASI errno 44)' : join(root, 'absent/target.dx'))
+rejected(['--file', join(root, 'missing.dx')], selected ? 'missing.dx: cannot read file (WASI errno 44)' : 'missing.dx')
 file('one/math.dx', Buffer.from([0xff]))
-rejected(['--file', entry, '--root', root], 'invalid UTF-8')
+rejected(['--file', entry, '--root', root], selected ? 'main.dx:1:1: one/math.dx: invalid UTF-8 at byte 0' : 'invalid UTF-8')
 const broken = file('one/math.dx', '; heading\r\n"🙂" )')
 rejected(['--file', entry, '--root', root], broken + ':2:5: unexpected closing delimiter )')
 const invalid = check('main.dx')
@@ -62,4 +62,4 @@ const open = file('open.dx', '\n  (fn')
 rejected(['--file', open], open + ':2:3: unclosed delimiter, expected )')
 rejected(['--module-source', 'one/math', '\n:', '--file', entry, '--root', root],
   "one/math:2:1: expected a name after ':'")
-rejected(['--file', file('invalid.dx', '(import ../outside)')], 'InvalidImport')
+rejected(['--file', file('invalid.dx', '(import ../outside)')], selected ? 'invalid.dx:1:1: invalid import' : 'InvalidImport')
