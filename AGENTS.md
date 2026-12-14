@@ -89,6 +89,11 @@ Run `./dx test FILE.md` explicitly after editing documentation examples with nam
 Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 
+Use a unique system temporary directory for disposable logs, builds, test copies and probes.
+Prefer automatic cleanup such as Python’s `tempfile.TemporaryDirectory` or a `finally` block around Node’s `mkdtempSync`.
+Wait for background jobs to finish before removing their inputs.
+At handoff, check that the task left no scratch files in the checkout.
+
 Create new files with exclusive writes (for example, Python `open(path, "x")` or Bash `set -C` before redirecting).
 If a path exists, inspect the file and its callers before editing.
 Untracked files can contain existing work.
