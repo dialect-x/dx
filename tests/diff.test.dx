@@ -1,0 +1,80 @@
+(import std/array)
+(import std/diff)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/option)
+(import std/order)
+(import std/pair)
+
+(test "sorted diff pairs duplicates once and drains each unmatched run"
+  (let/* [
+    (left (iter/of-array (array/literal _ 1 1 1 3 4)))
+    (right (iter/of-array (array/literal _ 0 1 3 3 5 6)))]
+    (match (array/of-iter (diff/sorted left right))
+      ((:array (Right 0) (Both 1 1) (Left 1) (Left 1) (Both 3 3) (Right 3) (Left 4) (Right 5) (Right 6)) true)
+      (_ false))))
+
+(test "sorted diff handles empty inputs and a remaining left tail"
+  (and
+    (match (array/of-iter (diff/sorted (iter/range 0 0) (iter/range 0 0)))
+      ((:array) true) (_ false))
+    (match (array/of-iter (diff/sorted (iter/range 0 3) (iter/range 0 0)))
+      ((:array (Left 0) (Left 1) (Left 2)) true) (_ false))))
+
+(test "cross-stream keys support descending order and stable matching"
+  (let/* [
+    (left (iter/of-array (array/literal _ (pair/make 4 "a") (pair/make 4 "b") (pair/make 1 "c"))))
+    (right (iter/of-array (array/literal _ 5 4 2)))
+    (rows (diff/sorted-with left right (lambda [[key _] value] (order/compare value key))))]
+    (match (array/of-iter rows)
+      ((:array (Right 5) (Both [4 "a"] 4) (Left [4 "b"]) (Right 2) (Left [1 "c"])) true)
+      (_ false))))
+
+(struct/private Source [(mut pulls i32/T) (mut offset i32/T) (end i32/T)])
+
+(fn/private pull [(source Source)] (option/T i32/T)
+  (let value (get source offset)
+    (do
+      (set source pulls (+ 1 (get source pulls)))
+      (if (= value (get source end)) (variant _ None)
+        (do (set source offset (+ 1 value)) (variant _ Some value))))))
+
+(impl iter/Cursor Source (type Item i32/T) (next pull))
+
+(test "the diff pulls on demand and remembers buffered values and exhaustion"
+  (let/* [
+    (left (new Source 0 0 5))
+    (right (new Source 0 2 3))
+    (rows (diff/sorted (iter/of-cursor left) (iter/of-cursor right)))]
+    (and
+      (= 0 (get left pulls)) (= 0 (get right pulls))
+      (match (iter/next rows) ((Some (Left 0)) true) (_ false))
+      (= 1 (get left pulls)) (= 1 (get right pulls))
+      (match (iter/next rows) ((Some (Left 1)) true) (_ false))
+      (= 2 (get left pulls)) (= 1 (get right pulls))
+      (match (iter/next rows) ((Some (Both 2 2)) true) (_ false))
+      (= 3 (get left pulls)) (= 1 (get right pulls))
+      (match (array/of-iter rows) ((:array (Left 3) (Left 4)) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false))
+      (= 6 (get left pulls)) (= 2 (get right pulls)))))
+
+(fn/private counts [(items (array/T i32/T)) (key i32/T)] i32/T
+  (array/fold items 0 (lambda [n item] (if (= item key) (+ n 1) n))))
+
+(fn/private model [(a (array/T i32/T)) (b (array/T i32/T))] (array/T (diff/T i32/T i32/T))
+  (array/of-iter (iter/flat-map (iter/range 0 8) (lambda [key]
+    (let/* [
+      (left (counts a key))
+      (right (counts b key))]
+      (iter/map (iter/range 0 (order/max left right)) (lambda [i]
+        (if (>= i left) (variant _ Right key)
+          (if (>= i right) (variant _ Left key)
+            (variant _ Both key key))))))))))
+
+(test "a frequency model agrees with the sorted diff for every occurrence" [seed]
+  (let/* [
+    (g (gen/array (gen/below 8) 64))
+    ([a b] (gen/sample (gen/both g g) seed))
+    (rows (diff/sorted (iter/of-array (array/sorted a)) (iter/of-array (array/sorted b))))]
+    (equal/same (array/of-iter rows) (model a b))))

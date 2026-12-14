@@ -14127,6 +14127,23 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "sorted streams and sparse ranges need no host imports" {
+  let source =
+    #|(import std/diff)
+    #|(import std/iter)
+    #|(import std/range-set :as span)
+    #|(fn run [(n i32/T)] bool/T
+    #|  (let/* [
+    #|    (seen (span/union (span/single 0 n) (span/single 9 12)))
+    #|    (rows (diff/sorted (iter/range 0 n) (iter/range 2 4)))]
+    #|    (match (iter/next rows)
+    #|      ((Some (Left key)) (span/contains seen key))
+    #|      (_ false))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "typed parser combinators infer dependent field and item types" {
   let source =
     #|(import std/parser :as p)

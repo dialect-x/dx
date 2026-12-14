@@ -1466,6 +1466,12 @@ The [ordered index and bag](.claude/skills/dx/references/standard-library.md#per
 The [median command](examples/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
 Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
 
+### Sparse spans and sorted streams
+
+[Sparse ranges](.claude/skills/dx/references/standard-library.md#sparse-ranges) support membership and immutable set operations over half-open intervals.
+[Sorted comparison](.claude/skills/dx/references/standard-library.md#sorted-stream-comparison) pairs matching keys lazily and preserves duplicates.
+Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check both against independent models.
+
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
@@ -1486,8 +1492,9 @@ The [runner checks](tests/dx-test.mjs) replay a byte round trip that reduces to 
 
 ## Next small milestone
 
-Compare sorted streams without materializing them and represent sparse spans as normalized half-open ranges.
-Test duplicate keys, early termination, interval boundaries and old snapshots against independent models.
+Compose comparison functions from key projections, reversal and tie breaking.
+Test consistent ordering across stable sorting, binary search and lazy stream comparison.
+Keep the existing single-evaluation guarantee for keys in `array/sorted-by`.
 
 ## Design goals
 
@@ -1560,7 +1567,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add sorted stream comparison, sparse range algebra, stable sorted updates and compressed prefix lookup.
+   Add stable sorted updates and compressed prefix lookup.
    Include composable ordering, seeded sampling and shuffling, combinations, interleaving, case conversion, indentation and Unicode edit distance.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**

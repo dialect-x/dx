@@ -1,0 +1,86 @@
+(import std/array)
+(import std/bool)
+(import std/gen)
+(import std/iter)
+(import std/range-set :as r)
+
+(fn/private span [(start i32/T) (end i32/T)] (r/Range i32/T)
+  (new r/Range start end))
+
+(test "normalization joins touching and nested ranges without exposing the backing array"
+  (let/* [
+    (input (array/literal _ (span 7 10) (span 2 4) (span 2 3) (span 6 7)
+      (span 4 6) (span 3 5) (span 11 11) (span 99 0)))
+    (items (r/of-array input))
+    (snapshot (r/ranges items))]
+    (do
+      (array/set input 0 (span 0 1))
+      (array/set snapshot 0 (span 1 2))
+      (and
+        (= (r/size items) 1)
+        (match (r/ranges items) ((:array {start 2 end 10}) true) (_ false))
+        (r/contains items 2)
+        (! (r/contains items 10))))))
+
+(test "touching intervals merge in a union and share no points"
+  (let/* [
+    (left (r/single "a" "c"))
+    (right (r/single "c" "e"))
+    (both (r/union left right))]
+    (and
+      (= (r/size (r/intersection left right)) 0)
+      (match (r/ranges both) ((:array {start "a" end "e"}) true) (_ false))
+      (r/contains both "d")
+      (! (r/contains left "c"))
+      (! (r/contains (r/difference both right) "c")))))
+
+(test "difference splits a span at extreme keys without successor arithmetic"
+  (let/* [
+    (all (r/single -2147483648 2147483647))
+    (cut (r/difference all (r/single -1 1)))]
+    (and
+      (match (r/ranges cut)
+        ((:array {start -2147483648 end -1} {start 1 end 2147483647}) true)
+        (_ false))
+      (r/contains cut -2147483648)
+      (! (r/contains all 2147483647))
+      (= (r/size (r/difference all all)) 0)
+      (= (r/size (r/single 1 0)) 0)
+      (= (r/size (r/single 1 1)) 0)
+      (= (r/size (r/union cut ((r/empty i32/T)))) 2))))
+
+(fn/private covers [(items (array/T (r/Range i32/T))) (point i32/T)] bool/T
+  (array/any items (lambda [{start a end b}] (and (<= a point) (< point b)))))
+
+(fn/private canonical [(items (array/T (r/Range i32/T)))] bool/T
+  (iter/all (iter/range 0 (array/length items)) (lambda [i]
+    (let {start a end b} (array/get items i)
+      (and (< a b)
+        (or (= i 0) (< (get (array/get items (- i 1)) end) a)))))))
+
+(fn/private agrees [(items (r/T i32/T)) (expected (-> i32/T bool/T))] bool/T
+  (let spans (r/ranges items)
+    (and
+      (canonical spans)
+      (= (r/size items) (array/length spans))
+      (iter/all (iter/range -13 14) (lambda [point]
+        (let wanted (expected point)
+          (and
+            (bool/= wanted (covers spans point))
+            (bool/= wanted (r/contains items point)))))))))
+
+(test "normalized results match pointwise operations on unsorted input" [seed]
+  (let/* [
+    (endpoint (gen/integer -12 12))
+    (interval (gen/map (gen/both endpoint endpoint) (lambda [[a b]] (span a b))))
+    (samples (gen/array interval 10))
+    ([xs ys] (gen/sample (gen/both samples samples) seed))
+    (left (r/of-array xs))
+    (right (r/of-array ys))]
+    (and
+      (agrees (r/union left right) (lambda [x] (or (covers xs x) (covers ys x))))
+      (agrees (r/intersection left right) (lambda [x] (and (covers xs x) (covers ys x))))
+      (agrees (r/difference left right) (lambda [x] (and (covers xs x) (! (covers ys x)))))
+      (agrees (r/difference right left) (lambda [x] (and (covers ys x) (! (covers xs x)))))
+      (agrees left (lambda [x] (covers xs x)))
+      (agrees right (lambda [x] (covers ys x))))))

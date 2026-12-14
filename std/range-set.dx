@@ -1,0 +1,96 @@
+(import std/array)
+(import std/bool)
+(import std/order)
+(import std/vector)
+
+; Describes an interval from start inclusive to end exclusive.
+(struct (Range Key) [(start Key) (end Key)])
+
+; Stores disjoint half-open ranges in ascending order with touching ranges joined.
+; Keys must keep a stable total order while any snapshot uses them.
+(struct/opaque (T Key) [(edges (array/T Key))])
+
+; Creates a set with no ranges.
+(fn (empty Key) [] (T Key)
+  (new T (array/literal Key)))
+
+(fn/private (less (Key order/Ord)) [(a Key) (b Key)] bool/T
+  (match (order/compare a b) ((Less) true) (_ false)))
+
+; Covers start inclusive through end exclusive, yielding an empty set for equal or reversed bounds.
+(fn (single (Key order/Ord)) [(start Key) (end Key)] (T Key)
+  (if (less start end) (new T (array/literal Key start end)) ((empty Key))))
+
+; Counts the disjoint ranges after merging overlaps and touching endpoints.
+(fn (size Key) [(items (T Key))] i32/T
+  (i32/>>> (array/length (get items edges)) 1))
+
+; Returns the normalized ranges in a fresh array in ascending order.
+(fn (ranges Key) [(items (T Key))] (array/T (Range Key))
+  (let edges (get items edges)
+    (array/init (size items) (lambda [i]
+      (let at (* 2 i)
+        (new Range (array/get edges at) (array/get edges (+ at 1))))))))
+
+; Each endpoint toggles membership, starting outside the set.
+(fn/private inside [(count i32/T)] bool/T
+  (= (i32/& count 1) 1))
+
+; Tests membership by binary search over the ordered endpoints.
+(fn (contains (Key order/Ord)) [(items (T Key)) (key Key)] bool/T
+  (inside (array/upper-bound (get items edges) key)))
+
+(fn/private (join (Key order/Ord)) [(items (array/T (Range Key))) (at i32/T)
+  (end Key) (out (vector/T Key))] (T Key)
+  (if (= at (array/length items))
+    (do (vector/push out end) (new T (array/of-vector out)))
+    (let {start a end b} (array/get items at)
+      (if (less end a)
+        (do
+          (vector/push out end)
+          (vector/push out a)
+          (join items (+ at 1) b out))
+        (join items (+ at 1) (order/max end b) out)))))
+
+; Merges overlapping and adjacent ranges without changing the caller's array.
+; Skips equal and reversed bounds.
+(fn (of-array (Key order/Ord)) [(items (array/T (Range Key)))] (T Key)
+  (let valid (array/filter items (lambda [r] (less (get r start) (get r end))))
+    (if (= (array/length valid) 0) ((empty Key))
+      (do
+        (array/sort-with valid (lambda [a b] (order/compare (get a start) (get b start))))
+        (let/* [
+          (first (array/get valid 0))
+          (out ((vector/create Key)))]
+          (do
+            (vector/push out (get first start))
+            (join valid 1 (get first end) out)))))))
+
+; Consume equal endpoints together so no zero-width gaps or ranges can appear.
+(fn/private (merge (Key order/Ord)) [(a (array/T Key)) (b (array/T Key)) (i i32/T) (j i32/T)
+  (keep (-> bool/T bool/T bool/T)) (out (vector/T Key))] (T Key)
+  (if (and (= i (array/length a)) (= j (array/length b))) (new T (array/of-vector out))
+    (let/* [
+      (cmp (if (= i (array/length a)) (variant order/T Greater)
+        (if (= j (array/length b)) (variant order/T Less)
+          (order/compare (array/get a i) (array/get b j)))))
+      (next-i (match cmp ((Greater) i) (_ (+ i 1))))
+      (next-j (match cmp ((Less) j) (_ (+ j 1))))
+      (covered (keep (inside next-i) (inside next-j)))]
+      (do
+        (if (bool/!= covered (inside (vector/length out)))
+          (vector/push out (if (= i next-i) (array/get b j) (array/get a i)))
+          ())
+        (merge a b next-i next-j keep out)))))
+
+; Covers keys in either set in one pass over both sets of endpoints.
+(fn (union (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+  (merge (get left edges) (get right edges) 0 0 (lambda [a b] (or a b)) (vector/create)))
+
+; Covers keys present in both sets.
+(fn (intersection (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+  (merge (get left edges) (get right edges) 0 0 (lambda [a b] (and a b)) (vector/create)))
+
+; Covers keys present in the left set and absent from the right set.
+(fn (difference (Key order/Ord)) [(left (T Key)) (right (T Key))] (T Key)
+  (merge (get left edges) (get right edges) 0 0 (lambda [a b] (and a (! b))) (vector/create)))

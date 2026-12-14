@@ -377,6 +377,54 @@ Both return fresh arrays in ascending order.
 `rb-tree/is-valid` checks the ordering, balancing and cached sizes in one traversal.
 See the [sliding window example](../../../../examples/median.dx) for a queue and bag updated together.
 
+## Sparse ranges
+
+Use `std/range-set` for intervals over any stable `order/Ord` keys.
+Each `(range-set/Range Key)` includes its start and excludes its end.
+`range-set/single` and `range-set/of-array` skip reversed and empty intervals.
+Overlaps and touching intervals merge into one range.
+`range-set/size` counts the normalized ranges and `range-set/ranges` returns a fresh array in order.
+Membership uses binary search.
+Union, intersection and difference each scan both sets of endpoints once and preserve the inputs.
+
+```dx
+(import std/range-set :as r)
+
+(test "subtract a meeting from the available hours"
+  (let/* [
+    (hours (r/of-array (array/literal _ (new r/Range 9 12) (new r/Range 12 17))))
+    (free (r/difference hours (r/single 11 13)))]
+    (and
+      (r/contains hours 11)
+      (! (r/contains free 11))
+      (r/contains free 13)
+      (match (r/ranges free)
+        ((:array {start 9 end 11} {start 13 end 17}) true)
+        (_ false)))))
+```
+
+## Sorted stream comparison
+
+Use `diff/sorted` on two ascending iterators or `diff/sorted-with` with a comparator of type `(-> A B order/T)` when the element types or ordering differ.
+Both streams must already follow the same key order.
+Pulling the result buffers at most one item from each stream.
+Equal keys pair in encounter order and each extra occurrence appears separately.
+The diff owns both iterators, so consuming either source independently can skip values.
+
+```dx
+(import std/array)
+(import std/diff)
+(import std/iter)
+
+(test "compare two sorted inventories"
+  (let/* [
+    (before (iter/of-array (array/literal _ "a" "a" "b")))
+    (after (iter/of-array (array/literal _ "a" "b" "c")))]
+    (match (array/of-iter (diff/sorted before after))
+      ((:array (Both "a" "a") (Left "a") (Both "b" "b") (Right "c")) true)
+      (_ false))))
+```
+
 ## UUIDs
 
 Use `uuid/try-parse` for exactly 8-4-4-4-12 hexadecimal digits separated by hyphens.

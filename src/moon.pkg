@@ -536,6 +536,28 @@ dev_build(
 )
 
 rule(
+  name: "embed-diff",
+  command: "moon tool embed --text --name diff_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-diff",
+  input: "../std/diff.dx",
+  output: "diff_source.mbt",
+)
+
+rule(
+  name: "embed-range-set",
+  command: "moon tool embed --text --name range_set_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-range-set",
+  input: "../std/range-set.dx",
+  output: "range_set_source.mbt",
+)
+
+rule(
   name: "embed-glob",
   command: "moon tool embed --text --name glob_source -i $input -o $output",
 )

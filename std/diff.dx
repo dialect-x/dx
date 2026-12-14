@@ -1,0 +1,41 @@
+(import std/equal)
+(import std/iter)
+(import std/lookahead)
+(import std/option)
+(import std/order)
+
+; Identifies an unmatched value or a pair of values with equal keys.
+(enum (T A B) (Left A) (Both A B) (Right B) :derive [equal/Eq])
+
+(struct/private (Cursor A B) [(left (lookahead/T A)) (right (lookahead/T B)) (compare (-> A B order/T))])
+
+(fn/private (pull A B) [(cursor (Cursor A B))] (option/T (T A B))
+  (let/* [
+    (left (get cursor left))
+    (right (get cursor right))]
+    (match (lookahead/peek left)
+      ((None) (option/map (lookahead/next right) (variant/fn (T A B) Right)))
+      ((Some a)
+        (match (lookahead/peek right)
+          ((None) (do (lookahead/next left) (variant _ Some (variant _ Left a))))
+          ((Some b)
+            (match (apply (get cursor compare) a b)
+              ((Less) (do (lookahead/next left) (variant _ Some (variant _ Left a))))
+              ((Greater) (do (lookahead/next right) (variant _ Some (variant _ Right b))))
+              ((Equal)
+                (do
+                  (lookahead/next left)
+                  (lookahead/next right)
+                  (variant _ Some (variant _ Both a b)))))))))))
+
+(impl iter/Cursor Cursor :params [A B] (type Item (T A B)) (next pull))
+
+; Aligns two streams sorted in the same key order using a cross-stream comparator.
+; Pairs equal keys in encounter order and emits surplus occurrences individually.
+; The first pull starts reading and buffers at most one item per input.
+(fn (sorted-with A B) [(left (iter/T A)) (right (iter/T B)) (compare (-> A B order/T))] (iter/T (T A B))
+  (iter/of-cursor (new Cursor (lookahead/of-iter left) (lookahead/of-iter right) compare)))
+
+; Aligns two ascending streams and retains every occurrence from both inputs.
+(fn (sorted (A order/Ord)) [(left (iter/T A)) (right (iter/T A))] (iter/T (T A A))
+  (sorted-with left right order/compare))
