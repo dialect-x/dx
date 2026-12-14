@@ -332,6 +332,33 @@ Both visit elements in FIFO order, regardless of how the queues were built.
 They call the element method once per compared pair and stop at the first difference.
 For ordering, a proper prefix sorts first.
 
+## UUIDs
+
+Use `uuid/try-parse` for exactly 8-4-4-4-12 hexadecimal digits separated by hyphens.
+It accepts uppercase and lowercase input and preserves all 128 bits.
+Display produces lowercase canonical text.
+The [UUID command](../../../../examples/uuid.dx) shows how to print a compact identifier with `hex/encode`.
+UUIDs support equality, hashing and unsigned network-byte ordering.
+
+```dx
+(import std/uuid)
+(import std/text)
+
+(test "UUIDs normalize case without changing bits"
+  (match (uuid/try-parse "01234567-89AB-4CDE-8012-3456789ABCDE")
+    ((Ok id)
+      (and (= (uuid/version id) 4)
+        (match (uuid/variant-kind id) ((Standard) true) (_ false))
+        (text/= (text/of id) "01234567-89ab-4cde-8012-3456789abcde")))
+    (_ false)))
+```
+
+`uuid/of-bytes` reads exactly 16 bytes in network order.
+`uuid/bytes` returns a fresh buffer.
+`uuid/v4` takes 16 fresh random bytes from the caller and sets the version and variant bits in a copy.
+It has no built-in randomness source.
+Only interpret the version nibble for the standard variant.
+
 ## Semantic versions
 
 `(semver/try-parse source)` validates a complete [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html) string and returns `(result/T semver/T semver/Error)`.
@@ -1583,6 +1610,30 @@ Both preserve all 64 bits.
 A write returns `true` when the whole field fits.
 On an invalid range it returns `false` and leaves every byte untouched.
 
+### Hexadecimal bytes
+
+Use `hex/encode` for two lowercase digits per byte or pass `:uppercase true`.
+The decoder accepts either case and rejects separators, prefixes and whitespace.
+`hex/maybe-digit` recognizes one ASCII hexadecimal digit by UTF-16 code unit.
+
+```dx
+(import std/hex)
+(import std/text)
+
+(test "hex preserves leading zero bytes"
+  (match (hex/decode "000faC")
+    ((Ok data) (text/= (hex/encode data :uppercase true) "000FAC"))
+    (_ false)))
+```
+
+For streams, create a `hex/decoder` and pass it to `hex/decode-chunk` with each piece of text.
+The decoder keeps an unmatched high digit and emits complete bytes.
+On error the `prefix` field contains the complete bytes from that chunk.
+The `error` field identifies the first invalid character by zero-based UTF-16 offset across chunks.
+Call `hex/finish-decode` to detect an odd digit count at EOF.
+It resets the decoder on success.
+A failed decoder retains the error and subsequent chunks yield an empty prefix.
+
 ### SHA-256
 
 `sha256/digest` takes a byte array and returns a new 32-byte digest.
@@ -2772,6 +2823,35 @@ Keep node records separately when they carry mutable data.
   Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
 
 The [import report](../../../../compiler/dependency.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
+
+## URL components and query fields
+
+Use `url/split-target` on a validated HTTP request target before decoding.
+It keeps an escaped question mark inside the path and distinguishes an absent query from an empty one.
+Split a path into segments before calling `url/decode-component` so an encoded slash stays in its segment.
+`url/encode-component` leaves ASCII letters, digits and `-._~` unchanged and percent-encodes other UTF-8 bytes.
+Component decoding preserves a literal plus sign.
+
+`url/read-query` takes the raw form data without a leading question mark.
+It separates fields at ampersands and splits each field at its first equals sign before decoding.
+It preserves repeated names and their order, skips empty segments and assigns a bare name an empty value.
+In form data a plus sign represents a space and `%2B` represents a plus sign.
+Malformed escapes and invalid UTF-8 return errors with zero-based offsets in the original UTF-16 input.
+
+```dx
+(import std/url)
+(import std/text)
+
+(test "form normalization preserves duplicate fields"
+  (match (url/read-query "tag=dX&tag=a%2bb&title=one%20two&empty")
+    ((Ok fields)
+      (match (url/write-query fields)
+        ((Ok s) (text/= s "tag=dX&tag=a%2Bb&title=one+two&empty="))
+        (_ false)))
+    (_ false)))
+```
+
+The [query command](../../../../examples/query.dx) and the [server’s /query endpoint](../../../../examples/http-server.dx) use the same normalization function.
 
 ## HTTP requests
 

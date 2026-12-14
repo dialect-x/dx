@@ -1,5 +1,6 @@
 (import std/array)
 (import std/byte-array)
+(import std/hex :as base16)
 
 ; The fractional cube roots of the first 64 primes as signed 32-bit words.
 (fn/private constants [] (array/T i32/T)
@@ -85,7 +86,4 @@
 
 ; Computes the SHA-256 digest as 64 lowercase hexadecimal digits.
 (fn hex [(data byte-array/T)] text/T
-  (let bytes (digest data)
-    (text/from-code-units (array/init 64 (lambda [i]
-      (let byte (byte-array/get bytes (i32/>>> i 1))
-        (text/code-unit-at "0123456789abcdef" (if (= (i32/& i 1) 0) (i32/>>> byte 4) (i32/& byte 15)))))) 0 64)))
+  (base16/encode (digest data)))

@@ -80,6 +80,31 @@ dev_build(
 )
 
 rule(
+  name: "embed-hex",
+  command: "moon tool embed --text --name hex_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-hex", input: "../std/hex.dx", output: "hex_source.mbt")
+
+rule(
+  name: "embed-url",
+  command: "moon tool embed --text --name url_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-url", input: "../std/url.dx", output: "url_source.mbt")
+
+rule(
+  name: "embed-uuid",
+  command: "moon tool embed --text --name uuid_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-uuid",
+  input: "../std/uuid.dx",
+  output: "uuid_source.mbt",
+)
+
+rule(
   name: "embed-http",
   command: "moon tool embed --text --name http_source -i $input -o $output",
 )

@@ -1,0 +1,172 @@
+(import std/array)
+(import std/hex)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Holds the raw path and optional raw query of an origin-form request target.
+(struct Target [(path text/T) (query (option/T text/T))])
+
+; Represents one decoded form field in its original position.
+(struct Field [(name text/T) (value text/T)])
+
+; Reports zero-based UTF-16 offsets in the supplied text.
+; Query encoding errors carry the field index followed by the offset in its name or value.
+(enum Error (InvalidEscape i32/T) (InvalidUtf8 i32/T) (InvalidText i32/T)
+  (InvalidName i32/T i32/T) (InvalidValue i32/T i32/T) (TooLarge))
+
+(fn/private display-error [(error Error)] text/T
+  (match error
+    ((InvalidEscape at) (text/format "invalid percent escape at offset " at))
+    ((InvalidUtf8 at) (text/format "invalid UTF-8 at offset " at))
+    ((InvalidText at) (text/format "invalid text at offset " at))
+    ((InvalidName i at) (text/format "invalid name in field " i " at offset " at))
+    ((InvalidValue i at) (text/format "invalid value in field " i " at offset " at))
+    ((TooLarge) "encoded URL text is too large")))
+
+(impl text/Display Error (display display-error))
+
+; Splits a well-formed request target at the first literal question mark before decoding.
+; Preserves the distinction between an absent query and a trailing question mark.
+(fn split-target [(target text/T)] Target
+  (match (text/split-once target "?")
+    ((None) (new Target target (variant _ None)))
+    ((Some parts) (new Target (get parts first) (variant _ Some (get parts second))))))
+
+(fn/private safe [(b i32/T) (form bool/T)] bool/T
+  (match b
+    ((:or (:range 48 57) (:range 65 90) (:range 97 122) 45 46 95) true)
+    (42 form)
+    (126 (! form))
+    (_ false)))
+
+(fn/private output-size [(data byte-array/T) (form bool/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
+  (if (= i (byte-array/length data)) (variant _ Ok n)
+    (let/* [
+      (b (byte-array/get data i))
+      (width (if (or (safe b form) (and form (= b 32))) 1 3))]
+      (if (> n (- 2147483647 width)) (raise (variant Error TooLarge))
+        (output-size data form (+ i 1) (+ n width))))))
+
+(fn/private emit [(data byte-array/T) (form bool/T) (i i32/T) (out (array/T i32/T)) (j i32/T)] text/T
+  (if (= i (byte-array/length data)) (text/from-code-units out 0 j)
+    (let b (byte-array/get data i)
+      (if (or (safe b form) (and form (= b 32)))
+        (do
+          (array/set out j (if (= b 32) 43 b))
+          (emit data form (+ i 1) out (+ j 1)))
+        (do
+          (array/set out j 37)
+          (array/set out (+ j 1) (text/code-unit-at "0123456789ABCDEF" (i32/>>> b 4)))
+          (array/set out (+ j 2) (text/code-unit-at "0123456789ABCDEF" (i32/& b 15)))
+          (emit data form (+ i 1) out (+ j 3)))))))
+
+(fn/private encode [(s text/T) (form bool/T)] (result/T text/T Error)
+  (let/* [
+    (data (try/result (utf8/encode s) :map-error (variant/fn Error InvalidText)))
+    (n (try/result (output-size data form 0 0)))]
+    (variant _ Ok (emit data form 0 (array/new-default i32/T n) 0))))
+
+; Percent-encodes one UTF-8 component using uppercase hex and RFC 3986 unreserved characters.
+(fn encode-component [(s text/T)] (result/T text/T Error)
+  (encode s false))
+
+; Compacts decoded octets into the fresh UTF-8 buffer.
+; On malformed escape the error counts output bytes before the percent sign.
+(fn/private unescape [(data byte-array/T) (form bool/T) (i i32/T) (j i32/T)] (result/T i32/T i32/T)
+  (let n (byte-array/length data)
+    (if (= i n) (variant _ Ok j)
+      (let b (byte-array/get data i)
+        (if (= b 37)
+          (if (< (- n i) 3) (raise j)
+            (let/* [
+              (hi (option/value-or (hex/maybe-digit (byte-array/get data (+ i 1))) -1))
+              (lo (option/value-or (hex/maybe-digit (byte-array/get data (+ i 2))) -1))]
+              (if (or (< hi 0) (< lo 0)) (raise j)
+                (do
+                  (byte-array/set data j (+ (* hi 16) lo))
+                  (unescape data form (+ i 3) (+ j 1))))))
+          (do
+            (byte-array/set data j (if (and form (= b 43)) 32 b))
+            (unescape data form (+ i 1) (+ j 1))))))))
+
+; Recovers a source position only on failure so successful calls need no offset table.
+(fn/private source-offset [(s text/T) (at i32/T) (left i32/T)] i32/T
+  (if (<= left 0) at
+    (match (text/code-unit-at s at)
+      (37 (source-offset s (+ at 3) (- left 1)))
+      ((:range 0 127) (source-offset s (+ at 1) (- left 1)))
+      ((:range 128 2047) (source-offset s (+ at 1) (- left 2)))
+      ((:range 55296 56319) (source-offset s (+ at 2) (- left 4)))
+      (_ (source-offset s (+ at 1) (- left 3))))))
+
+(fn/private decode [(s text/T) (form bool/T) (base i32/T)] (result/T text/T Error)
+  (let/* [
+    (data (try/result (utf8/encode s) :map-error (lambda [at] (variant Error InvalidText (+ base at)))))
+    (n (try/result (unescape data form 0 0)
+      :map-error (lambda [i] (variant Error InvalidEscape (+ base (source-offset s 0 i))))))]
+    (result/map-error (utf8/decode-range data 0 n)
+      (lambda [i] (variant Error InvalidUtf8 (+ base (source-offset s 0 i)))))))
+
+; Decodes percent escapes exactly once, preserves literal plus signs and rejects invalid UTF-8.
+(fn decode-component [(s text/T)] (result/T text/T Error)
+  (decode s false 0))
+
+; Validates raw surrogate pairs before slicing host-supplied text.
+(fn/private find [(s text/T) (at i32/T) (end i32/T) (unit i32/T)] (result/T i32/T Error)
+  (if (or (= at end) (= (text/code-unit-at s at) unit)) (variant _ Ok at)
+    (match (text/code-unit-at s at)
+      ((:range 55296 57343)
+        (match (text/scalar-at s at)
+          ((Some _) (find s (+ at 2) end unit))
+          ((None) (raise (variant Error InvalidText at)))))
+      (_ (find s (+ at 1) end unit)))))
+
+(fn/private fields [(s text/T) (at i32/T) (out (vector/T Field))] (result/T (array/T Field) Error)
+  (let n (text/code-unit-length s)
+    (if (= at n) (variant _ Ok (array/of-vector out))
+      (let/* [
+        (end (try/result (find s at n 38)))
+        (next (if (= end n) n (+ end 1)))]
+        (if (= at end) (fields s next out)
+          (let/* [
+            (sep (try/result (find s at end 61)))
+            (start (if (= sep end) end (+ sep 1)))
+            (name (try/result (decode (text/slice s at sep) true at)))
+            (value (try/result (decode (text/slice s start end) true start)))]
+            (do
+              (vector/push out (new Field name value))
+              (fields s next out))))))))
+
+; Reads a form query without a leading question mark and treats plus signs as spaces.
+; Keeps repeated names in order, skips empty segments and gives bare names empty values.
+(fn read-query [(s text/T)] (result/T (array/T Field) Error)
+  (fields s 0 ((vector/create Field))))
+
+(fn/private field-error [(err Error) (index i32/T) (name bool/T)] Error
+  (match err
+    ((InvalidText at) (if name (variant Error InvalidName index at) (variant Error InvalidValue index at)))
+    (_ err)))
+
+(fn/private write-fields [(items (array/T Field)) (i i32/T) (out text/Builder)] (result/T text/T Error)
+  (if (= i (array/length items)) (variant _ Ok (text/of-builder out))
+    (let/* [
+      (item (array/get items i))
+      (name (try/result (encode (get item name) true) :map-error (lambda [e] (field-error e i true))))
+      (value (try/result (encode (get item value) true) :map-error (lambda [e] (field-error e i false))))
+      (room (- (- 2147483647 (text/builder-length out)) (if (= i 0) 1 2)))]
+      (do
+        (if (or (> (text/code-unit-length name) room) (> (text/code-unit-length value) (- room (text/code-unit-length name))))
+          (raise (variant Error TooLarge)) ())
+        (if (> i 0) (text/append out "&") ())
+        (text/append out name)
+        (text/append out "=")
+        (text/append out value)
+        (write-fields items (+ i 1) out)))))
+
+; Writes ordered form fields without a leading question mark.
+; Emits spaces as plus signs and escapes literal plus signs as %2B.
+(fn write-query [(items (array/T Field))] (result/T text/T Error)
+  (write-fields items 0 (text/builder)))

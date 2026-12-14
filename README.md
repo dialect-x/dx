@@ -493,6 +493,14 @@ The server returns `hello` and closes the connection.
 This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
 It returns 417 for requests with an Expect field.
 
+The `/query` endpoint and the [query command](examples/query.dx) share the same [form codec](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields).
+Repeated keys keep their input order.
+
+```sh
+./dx run examples/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
+# tag=dX&tag=a%2Bb&title=one+two&empty=
+```
+
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
 A custom encoder can rename or omit fields.
 For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`.

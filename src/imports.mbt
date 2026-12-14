@@ -269,6 +269,7 @@ fn standard_source(name : String) -> String? {
       "std/map" => map_source
       "std/order" => order_source
       "std/hash" => hash_source
+      "std/hex" => hex_source
       "std/http" => http_source
       "std/enum" => enum_source
       "std/default" => default_source
@@ -283,6 +284,8 @@ fn standard_source(name : String) -> String? {
       "std/wasm" => wasm_source
       "std/source-map" => source_map_source
       "std/utf8" => utf8_source
+      "std/url" => url_source
+      "std/uuid" => uuid_source
       "std/byte-array" => bytes_source
       "std/base64" => base64_source
       "std/sha256" => sha256_source

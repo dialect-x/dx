@@ -1,0 +1,96 @@
+(import std/array)
+(import std/text)
+(import std/url :as uri)
+
+(test "URL target splits only at the first literal question mark"
+  (let target (uri/split-target "/a%3Fb%2Fc+d?q%3D%26=one?two")
+    (and
+      (text/= (get target path) "/a%3Fb%2Fc+d")
+      (match (get target query) ((Some "q%3D%26=one?two") true) (_ false))
+      (match (get (uri/split-target "/") query) ((None) true) (_ false))
+      (match (get (uri/split-target "/?") query) ((Some "") true) (_ false)))))
+
+(test "URL component encoding uses UTF-8 and escapes delimiters and spaces"
+  (and
+    (match (uri/encode-component "Az-._~09 !*+/=&?%#")
+      ((Ok "Az-._~09%20%21%2A%2B%2F%3D%26%3F%25%23") true) (_ false))
+    (match (uri/encode-component "é猫🙂") ((Ok "%C3%A9%E7%8C%AB%F0%9F%99%82") true) (_ false))
+    (match (uri/decode-component "é%e7%8C%AB%F0%9f%99%82") ((Ok "é猫🙂") true) (_ false))
+    (match (uri/decode-component "a+b%2B%2520%2F") ((Ok "a+b+%20/") true) (_ false))
+    (match (uri/encode-component "") ((Ok "") true) (_ false))
+    (match (uri/decode-component "") ((Ok "") true) (_ false))))
+
+(test "URL component encoding round trips every ASCII character including NUL"
+  (array/all (array/init 128 (lambda [i] i))
+    (lambda [i]
+      (let s (text/from-code-units (array/literal i32/T i) 0 1)
+        (match (uri/encode-component s)
+          ((Ok encoded)
+            (match (uri/decode-component encoded) ((Ok value) (text/= s value)) (_ false)))
+          (_ false))))))
+
+(fn/private canonical [(input text/T) (expected text/T)] bool/T
+  (match (uri/read-query input)
+    ((Ok fields)
+      (match (uri/write-query fields)
+        ((Ok output) (text/= output expected))
+        (_ false)))
+    (_ false)))
+
+(test "URL form parsing keeps repeated names and empty values in order"
+  (and
+    (canonical "" "")
+    (canonical "&&&" "")
+    (canonical "&&a=1&=two&a&b=x=y&=&name=&&" "a=1&=two&a=&b=x%3Dy&=&name=")
+    (canonical "q=a+b%2B%26é&x=%3d&~*=!;" "q=a+b%2B%26%C3%A9&x=%3D&%7E*=%21%3B")
+    (canonical "?k=two?again" "%3Fk=two%3Fagain")
+    (canonical "%26%3d=%2b+%20&%26%3D=%25" "%26%3D=%2B++&%26%3D=%25")))
+
+(test "URL form fields split before decoding and distinguish plus from escaped plus"
+  (match (uri/read-query "a%26b%3Dc=hello+%2B&z=x=y")
+    ((Ok fields)
+      (and
+        (= (array/length fields) 2)
+        (text/= (get (array/get fields 0) name) "a&b=c")
+        (text/= (get (array/get fields 0) value) "hello +")
+        (text/= (get (array/get fields 1) value) "x=y")))
+    (_ false)))
+
+(test "URL query output encodes names and values independently"
+  (let fields (array/literal uri/Field
+    (new uri/Field "π+" "a & b")
+    (new uri/Field "π+" "🙂")
+    (new uri/Field "" ""))
+    (match (uri/write-query fields)
+      ((Ok "%CF%80%2B=a+%26+b&%CF%80%2B=%F0%9F%99%82&=") true)
+      (_ false))))
+
+(test "URL escape errors point to the percent sign in the original UTF-16 source"
+  (and
+    (match (uri/decode-component "%") ((Err (InvalidEscape 0)) true) (_ false))
+    (match (uri/decode-component "a+%0") ((Err (InvalidEscape 2)) true) (_ false))
+    (match (uri/decode-component "é猫🙂%41%0Z") ((Err (InvalidEscape 7)) true) (_ false))
+    (match (uri/read-query "é=🙂&a=%2B%26é%G0") ((Err (InvalidEscape 14)) true) (_ false))
+    (match (uri/read-query "x=1&&b%=a") ((Err e) (text/= (text/of e) "invalid percent escape at offset 6")) (_ false))
+    (match (uri/read-query "x=%2&x=1") ((Err (InvalidEscape 2)) true) (_ false))))
+
+(test "URL decoding rejects invalid UTF-8 instead of replacing or normalizing bytes"
+  (and
+    (match (uri/decode-component "%C0%AF") ((Err (InvalidUtf8 0)) true) (_ false))
+    (match (uri/decode-component "%ED%A0%80") ((Err (InvalidUtf8 0)) true) (_ false))
+    (match (uri/decode-component "%F4%90%80%80") ((Err (InvalidUtf8 0)) true) (_ false))
+    (match (uri/decode-component "é猫🙂%41%f0%9f") ((Err (InvalidUtf8 7)) true) (_ false))
+    (match (uri/read-query "é=🙂&a=%2B%26é%ff") ((Err (InvalidUtf8 14)) true) (_ false))
+    (match (uri/read-query "x=1&%e2%82=a") ((Err (InvalidUtf8 4)) true) (_ false))))
+
+(test "URL query parsing handles large sets of repeated fields without reordering"
+  (let input (text/join (array/repeat "🙂=a%2Bb" 2048) "&")
+    (match (uri/read-query input)
+      ((Ok fields)
+        (and
+          (= (array/length fields) 2048)
+          (text/= (get (array/get fields 2047) value) "a+b")
+          (match (uri/write-query fields)
+            ((Ok output) (text/= output (text/join (array/repeat "%F0%9F%99%82=a%2Bb" 2048) "&")))
+            (_ false))))
+      (_ false))))

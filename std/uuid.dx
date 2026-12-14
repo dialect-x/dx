@@ -1,0 +1,113 @@
+(import std/byte-array)
+(import std/equal)
+(import std/hash)
+(import std/hex)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Stores the 128 bits of a UUID in network order independently of its input buffer.
+(struct/opaque T [(high i64/T) (low i64/T)] :derive [equal/Eq hash/Hash])
+
+; Describes an incorrect input length or a malformed character at a zero-based UTF-16 offset.
+(enum Error (InvalidTextLength i32/T) (InvalidByteLength i32/T)
+  (ExpectedHex i32/T) (ExpectedHyphen i32/T))
+
+; Distinguishes the RFC 9562 layout from the three reserved variant ranges.
+(enum Variant (Ncs) (Standard) (Microsoft) (Future))
+
+(fn/private display-error [(e Error)] text/T
+  (match e
+    ((InvalidTextLength n) (text/format "expected 36 UUID code units, got " n))
+    ((InvalidByteLength n) (text/format "expected 16 UUID bytes, got " n))
+    ((ExpectedHex at) (text/format "expected a hexadecimal digit at offset " at))
+    ((ExpectedHyphen at) (text/format "expected a hyphen at offset " at))))
+
+(impl text/Display Error (display display-error))
+
+(fn/private word [(data byte-array/T) (at i32/T)] i64/T
+  (match (byte-array/read-i64-be data at)
+    ((Some value) value)
+    ((None) (trap))))
+
+; Reads exactly 16 bytes in network order without changing the version or variant.
+(fn of-bytes [(data byte-array/T)] (result/T T Error)
+  (let n (byte-array/length data)
+    (if (= n 16) (variant _ Ok (new T (word data 0) (word data 8)))
+      (raise (variant Error InvalidByteLength n)))))
+
+; Copies the UUID into a fresh 16-byte buffer in network order.
+(fn bytes [(id T)] byte-array/T
+  (let data (byte-array/create 16)
+    (do
+      (byte-array/write-i64-be data 0 (get id high))
+      (byte-array/write-i64-be data 8 (get id low))
+      data)))
+
+; Produces a version 4 UUID by replacing six bits of 16 caller-supplied random bytes.
+; The caller supplies fresh randomness for each identifier.
+(fn v4 [(entropy byte-array/T)] (result/T T Error)
+  (let n (byte-array/length entropy)
+    (if (!= n 16) (raise (variant Error InvalidByteLength n))
+      (let data (byte-array/clone entropy)
+        (do
+          (byte-array/set data 6 (i32/| 64 (i32/& (byte-array/get data 6) 15)))
+          (byte-array/set data 8 (i32/| 128 (i32/& (byte-array/get data 8) 63)))
+          (of-bytes data))))))
+
+; Reads the four raw version bits, meaningful for the Standard variant.
+(fn version [(id T)] i32/T
+  (i32/& 15 (i32/>>> (i64/low-bits (get id high)) 12)))
+
+; Classifies the leading bits of the ninth byte.
+(fn variant-kind [(id T)] Variant
+  (match (i32/>>> (i64/high-bits (get id low)) 29)
+    ((:range 0 3) (variant _ Ncs))
+    ((:or 4 5) (variant _ Standard))
+    (6 (variant _ Microsoft))
+    (_ (variant _ Future))))
+
+(fn/private digit [(s text/T) (at i32/T)] (result/T i32/T Error)
+  (match (hex/maybe-digit (text/code-unit-at s at))
+    ((Some n) (variant _ Ok n))
+    ((None) (raise (variant Error ExpectedHex at)))))
+
+(fn/private parse-bytes [(s text/T) (at i32/T) (out byte-array/T) (i i32/T)] (result/T T Error)
+  (if (= i 16) (of-bytes out)
+    (let/* [
+      (start (match i
+        ((:or 4 6 8 10)
+          (if (= (text/code-unit-at s at) 45) (+ at 1)
+            (raise (variant Error ExpectedHyphen at))))
+        (_ at)))
+      (high (try/result (digit s start)))
+      (low (try/result (digit s (+ start 1))))]
+      (do
+        (byte-array/set out i (+ (* high 16) low))
+        (parse-bytes s (+ start 2) out (+ i 1))))))
+
+; Parses exactly 8-4-4-4-12 hexadecimal digits with hyphens and either letter case.
+; Accepts every bit pattern including the nil and maximum UUIDs.
+(fn try-parse [(s text/T)] (result/T T Error)
+  (let n (text/code-unit-length s)
+    (if (= n 36) (parse-bytes s 0 (byte-array/create 16) 0)
+      (raise (variant Error InvalidTextLength n)))))
+
+(fn/private display [(id T)] text/T
+  (let s (hex/encode (bytes id))
+    (text/format (text/slice s 0 8) "-" (text/slice s 8 12) "-" (text/slice s 12 16)
+      "-" (text/slice s 16 20) "-" (text/slice s 20 32))))
+
+(impl text/Display T (display display))
+
+(fn/private compare-word [(a i64/T) (b i64/T)] order/T
+  (if (i64/= a b) (variant _ Equal)
+    (if (i64/less-unsigned a b) (variant _ Less) (variant _ Greater))))
+
+(fn/private compare [(a T) (b T)] order/T
+  (let leading (compare-word (get a high) (get b high))
+    (match leading
+      ((Equal) (compare-word (get a low) (get b low)))
+      (_ leading))))
+
+(impl order/Ord T (compare compare))

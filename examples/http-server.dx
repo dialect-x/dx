@@ -1,4 +1,5 @@
 (import http :as stream)
+(import query)
 (import serve)
 (import std/cli)
 (import std/http)
@@ -6,6 +7,8 @@
 (import std/result)
 (import std/tcp)
 (import std/text)
+(import std/url)
+(import std/utf8)
 
 (type/alias/private Reply (result/T (option/T byte-array/T) text/T))
 
@@ -17,11 +20,22 @@
 (fn/private reject [(status i32/T)] Reply
   (encoded (http/write-response "GET" status (byte-array/repeat 0 0))))
 
+(fn/private route [(request http/Request)] Reply
+  (let target (url/split-target (get request target))
+    (if (text/= (get target path) "/query")
+      (match (query/normalize (option/value-or (get target query) ""))
+        ((Err _) (reject 400))
+        ((Ok form)
+          (let body (try/result (utf8/encode form) :map-error (lambda [_] "cannot encode query"))
+            (encoded (http/write-response (get request method) 200 body
+              :headers (array/literal http/Header (new http/Header "Content-Type" "application/x-www-form-urlencoded")))))))
+      (encoded (stream/echo request)))))
+
 (fn/private receive [(reader http/Reader) (chunk byte-array/T)] Reply
   (if (= (byte-array/length chunk) 0) (reject 400)
     (match (http/feed reader chunk)
       ((Ok (More)) (variant _ Ok (variant _ None)))
-      ((Ok (Complete request _)) (encoded (stream/echo request)))
+      ((Ok (Complete request _)) (route request))
       ((Err (HeaderLimit)) (reject 431))
       ((Err (BodyLimit)) (reject 413))
       ((Err (UnsupportedExpectation)) (reject 417))
@@ -33,6 +47,6 @@
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (serve/describe port error)) (cli/exit 1)))))
 
-; Serves one binary HTTP/1.1 echo response per loopback connection.
+; Normalizes query fields at /query and echoes request bodies on other paths.
 (fn main [] unit/T
-  (serve/launch "http-server" "Echo one HTTP/1.1 request body per connection on 127.0.0.1." listen))
+  (serve/launch "http-server" "Normalize /query or echo a request body on 127.0.0.1." listen))

@@ -14127,6 +14127,27 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "standard codecs support aliased hex, URL and UUID imports without host calls" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/hex :as base16)
+        #|(import std/url :as uri)
+        #|(import std/uuid :as id)
+        #|(fn run [(s text/T)] text/T
+        #|  (match (uri/decode-component s)
+        #|    ((Ok value)
+        #|      (match (id/try-parse value)
+        #|        ((Ok key) (base16/encode (id/bytes key)))
+        #|        (_ "")))
+        #|    (_ "")))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "HTTP reader and writer handle an aliased import without host calls" {
   let wat = @dx.compile_wat(
     @dx.read(

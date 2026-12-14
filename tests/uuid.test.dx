@@ -1,0 +1,128 @@
+(import std/equal)
+(import std/hash)
+(import std/map)
+(import std/order)
+(import std/text)
+(import std/uuid :as id)
+
+(fn/private parse [(s text/T)] id/T
+  (match (id/try-parse s) ((Ok value) value) (_ (trap))))
+
+(test "UUID canonical text and bytes agree on network order across every field"
+  (let/* [
+    (value (parse "00112233-4455-6677-8899-AAbbcCDDeefF"))
+    (data (id/bytes value))]
+    (and
+      (text/= (text/of value) "00112233-4455-6677-8899-aabbccddeeff")
+      (match data ((:bytes 0 17 34 51 68 85 102 119 136 153 170 187 204 221 238 255) true) (_ false))
+      (= (id/version value) 6)
+      (match (id/variant-kind value) ((Standard) true) (_ false)))))
+
+(test "UUID values own their bytes across mutation of input and output buffers"
+  (let source (byte-array/repeat 255 16)
+    (match (id/of-bytes source)
+      ((Ok value)
+        (do
+          (byte-array/set source 1 0)
+          (byte-array/set (id/bytes value) 15 0)
+          (and
+            (text/= (text/of value) "ffffffff-ffff-ffff-ffff-ffffffffffff")
+            (= (id/version value) 15)
+            (match (id/variant-kind value) ((Future) true) (_ false)))))
+      (_ false))))
+
+(test "UUID v4 matches the RFC 9562 Appendix A.3 vector without mutating its entropy"
+  (let source (id/bytes (parse "919108f7-52d1-3320-5bac-f847db4148a8"))
+    (match (id/v4 source)
+      ((Ok value)
+        (and
+          (text/= (text/of value) "919108f7-52d1-4320-9bac-f847db4148a8")
+          (= (byte-array/get source 6) 51)
+          (= (byte-array/get source 8) 91)
+          (= (id/version value) 4)
+          (match (id/variant-kind value) ((Standard) true) (_ false))))
+      (_ false))))
+
+(fn/private check-byte [(i i32/T)] bool/T
+  (let data (byte-array/repeat i 16)
+    (match (id/of-bytes data)
+      ((Ok value)
+        (and
+          (equal/same (parse (text/of value)) value)
+          (= (id/version value) (i32/>>> i 4))
+          (match (id/variant-kind value)
+            ((Ncs) (< i 128))
+            ((Standard) (and (>= i 128) (< i 192)))
+            ((Microsoft) (and (>= i 192) (< i 224)))
+            ((Future) (>= i 224)))
+          (match (id/v4 data)
+            ((Ok random)
+              (do
+                (byte-array/set data 6 (+ 64 (i32/& i 15)))
+                (byte-array/set data 8 (+ 128 (i32/& i 63)))
+                (match (id/of-bytes data)
+                  ((Ok expected) (equal/same random expected))
+                  (_ false))))
+            (_ false))))
+      (_ false))))
+
+(fn/private all-bytes [(i i32/T)] bool/T
+  (if (= i 256) true (if (check-byte i) (all-bytes (+ i 1)) false)))
+
+(test "UUID covers every byte in version and variant fields and v4 preserves the remaining bits"
+  (all-bytes 0))
+
+(test "UUID ordering compares both halves as unsigned integers"
+  (let/* [
+    (nil (parse "00000000-0000-0000-0000-000000000000"))
+    (a (parse "00000000-0000-0000-7fff-ffffffffffff"))
+    (b (parse "00000000-0000-0000-8000-000000000000"))
+    (c (parse "7fffffff-ffff-ffff-ffff-ffffffffffff"))
+    (d (parse "80000000-0000-0000-0000-000000000000"))]
+    (and
+      (match (order/compare nil a) ((Less) true) (_ false))
+      (match (order/compare b a) ((Greater) true) (_ false))
+      (match (order/compare c d) ((Less) true) (_ false))
+      (match (order/compare d d) ((Equal) true) (_ false)))))
+
+(test "UUID keys ignore input case and distinguish changes to the final bit"
+  (let/* [
+    (table ((map/create id/T i32/T)))
+    (a (parse "01234567-89AB-4CDE-BFED-987654321000"))
+    (b (parse "01234567-89ab-4cde-bfed-987654321000"))
+    (c (parse "01234567-89ab-4cde-bfed-987654321001"))]
+    (do
+      (map/put table a 10)
+      (map/put table b 20)
+      (map/put table c 30)
+      (and
+        (equal/same a b)
+        (! (equal/same b c))
+        (= (hash/of a) (hash/of b))
+        (= (map/size table) 2)
+        (match (map/get table a) ((Some 20) true) (_ false))
+        (match (map/get table c) ((Some 30) true) (_ false))))))
+
+(fn/private malformed [(s text/T) (i i32/T)] bool/T
+  (if (= i 36) true
+    (let/* [
+      (bad (text/format (text/slice s 0 i) "x" (text/slice s (+ i 1) 36)))
+      (ok (match (id/try-parse bad)
+        ((Err (ExpectedHyphen at)) (and (= at i) (= (text/code-unit-at s i) 45)))
+        ((Err (ExpectedHex at)) (and (= at i) (!= (text/code-unit-at s i) 45)))
+        (_ false)))]
+      (if ok (malformed s (+ i 1)) false))))
+
+(test "UUID reports the offending offset for every digit and separator"
+  (malformed "01234567-89ab-4cde-bfed-987654321000" 0))
+
+(test "UUID rejects noncanonical lengths and incorrect byte counts"
+  (and
+    (match (id/try-parse "00112233445566778899aabbccddeeff")
+      ((Err (InvalidTextLength 32)) true) (_ false))
+    (match (id/try-parse "{00112233-4455-6677-8899-aabbccddeeff}")
+      ((Err (InvalidTextLength 38)) true) (_ false))
+    (match (id/of-bytes (byte-array/repeat 0 15))
+      ((Err (InvalidByteLength 15)) true) (_ false))
+    (match (id/v4 (byte-array/repeat 0 17))
+      ((Err (InvalidByteLength 17)) true) (_ false))))

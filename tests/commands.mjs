@@ -46,7 +46,7 @@ if (comparison) {
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 if (!comparison) {
-  for (const name of ['http', 'libraries', 'search-cache', 'source-ranges', 'format-errors', 'test-report', 'tree-tools']) {
+  for (const name of ['codec', 'http', 'libraries', 'search-cache', 'source-ranges', 'format-errors', 'test-report', 'tree-tools']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('completion', ['bash', 'tests/completion.bash'])

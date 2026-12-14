@@ -1,0 +1,91 @@
+(import std/option)
+(import std/result)
+
+(fn/private encode-into [(data byte-array/T) (digits text/T) (out (array/T i32/T)) (at i32/T)] text/T
+  (if (= at (byte-array/length data)) (text/from-code-units out 0 (array/length out))
+    (let/* [
+      (byte (byte-array/get data at))
+      (pos (* 2 at))]
+      (do
+        (array/set out pos (text/code-unit-at digits (i32/>>> byte 4)))
+        (array/set out (+ pos 1) (text/code-unit-at digits (i32/& byte 15)))
+        (encode-into data digits out (+ at 1))))))
+
+; Encodes every byte as two lowercase hexadecimal digits.
+; @param uppercase Selects uppercase letters A through F.
+(fn encode [(data byte-array/T) (uppercase bool/T :default false)] text/T
+  (let digits (if uppercase "0123456789ABCDEF" "0123456789abcdef")
+    (encode-into data digits (array/new-default i32/T (* 2 (byte-array/length data))) 0)))
+
+(fn/private digit [(unit i32/T)] i32/T
+  (match unit
+    ((:range 48 57) (- unit 48))
+    ((:range 65 70) (- unit 55))
+    ((:range 97 102) (- unit 87))
+    (_ -1)))
+
+; Reads one ASCII hexadecimal digit in either case.
+; @returns Its value from 0 through 15 or `None` for any other code unit.
+(fn maybe-digit [(unit i32/T)] (option/T i32/T)
+  (let n (digit unit)
+    (if (< n 0) (variant _ None) (variant _ Some n))))
+
+; Identifies the first invalid digit or a missing final digit by zero-based UTF-16 offset.
+(enum Error (InvalidCharacter i64/T) (UnexpectedEnd i64/T))
+
+; Carries complete bytes from the failing chunk alongside the first error.
+(struct ChunkError [(error Error) (prefix byte-array/T)])
+
+(enum/private Phase (Reading i32/T) (Failed Error))
+
+; Retains at most one unpaired digit between chunks.
+(struct/opaque Decoder [(mut base i64/T) (mut phase Phase)])
+
+; Starts a new hexadecimal stream at offset zero.
+(fn decoder [] Decoder (new Decoder (i64/from-i32 0) (variant Phase Reading -1)))
+
+(fn/private unpack [(d Decoder) (s text/T) (at i32/T) (high i32/T) (out byte-array/T) (pos i32/T)]
+  (result/T byte-array/T ChunkError)
+  (if (= at (text/code-unit-length s))
+    (do
+      (set d base (i64/+ (get d base) (i64/from-i32 at)))
+      (set d phase (variant Phase Reading high))
+      (variant _ Ok out))
+    (let n (digit (text/code-unit-at s at))
+      (if (< n 0)
+        (let/* [
+          (error (variant Error InvalidCharacter (i64/+ (get d base) (i64/from-i32 at))))
+          (prefix (byte-array/repeat 0 pos))]
+          (do
+            (byte-array/copy prefix 0 out 0 pos)
+            (set d phase (variant Phase Failed error))
+            (raise (new ChunkError error prefix))))
+        (if (< high 0) (unpack d s (+ at 1) n out pos)
+          (do
+            (byte-array/set out pos (+ (i32/<< high 4) n))
+            (unpack d s (+ at 1) -1 out (+ pos 1))))))))
+
+; Consumes hexadecimal digits and emits only complete bytes.
+; Later calls after failure repeat the error with an empty prefix.
+(fn decode-chunk [(d Decoder) (chunk text/T)] (result/T byte-array/T ChunkError)
+  (match (get d phase)
+    ((Failed error) (raise (new ChunkError error (byte-array/literal))))
+    ((Reading high)
+      (let digits (+ (text/code-unit-length chunk) (if (< high 0) 0 1))
+        (unpack d chunk 0 high (byte-array/repeat 0 (i32/>>> digits 1)) 0)))))
+
+; Checks for a missing low digit and resets the decoder only on success.
+(fn finish-decode [(d Decoder)] (result/T unit/T Error)
+  (match (get d phase)
+    ((Failed error) (raise error))
+    ((Reading -1) (do (set d base (i64/from-i32 0)) (variant _ Ok ())))
+    ((Reading _)
+      (let error (variant Error UnexpectedEnd (get d base))
+        (do (set d phase (variant Phase Failed error)) (raise error))))))
+
+; Decodes pairs of hexadecimal digits in either case without accepting prefixes or separators.
+(fn decode [(s text/T)] (result/T byte-array/T Error)
+  (let d (decoder)
+    (match (decode-chunk d s)
+      ((Err problem) (raise (get problem error)))
+      ((Ok bytes) (do (try/result (finish-decode d)) (variant _ Ok bytes))))))

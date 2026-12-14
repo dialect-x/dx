@@ -1773,8 +1773,10 @@ try {
       return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
     }
     const empty = '(fn main [] unit/T ())'
-    assert.deepEqual(build('(import std/tcp :as socket) ' + empty), build(empty))
-    assert.deepEqual(build('(import std/http :as wire) ' + empty), build(empty))
+    const baseline = build(empty)
+    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url']) {
+      assert.deepEqual(build(`(import std/${name} :as unused) ` + empty), baseline, name)
+    }
     await checkAliases(build)
   } else {
     await checkOptimizations()

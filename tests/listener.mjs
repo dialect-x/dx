@@ -51,8 +51,8 @@ function start(program, args) {
   }
 }
 
-async function echo(port, body) {
-  const req = httpRequest({host, port, method: 'POST', path: '/upload', agent: false,
+async function echo(port, body, path = '/upload', expected = body) {
+  const req = httpRequest({host, port, method: 'POST', path, agent: false,
     headers: {'Content-Length': body.length}})
   req.setTimeout(5000, () => req.destroy(new Error('HTTP response timed out')))
   const response = once(req, 'response')
@@ -65,8 +65,8 @@ async function echo(port, body) {
     for await (const chunk of res) chunks.push(chunk)
     assert.equal(res.statusCode, 200)
     assert.equal(res.headers.connection, 'close')
-    assert.equal(res.headers['content-length'], String(body.length))
-    assert.deepEqual(Buffer.concat(chunks), body)
+    assert.equal(res.headers['content-length'], String(expected.length))
+    assert.deepEqual(Buffer.concat(chunks), expected)
   } finally {
     req.destroy()
   }
@@ -150,17 +150,21 @@ try {
   assert.equal(invalid.error.code, -32700)
   await native.finish()
 
-  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', '7'])
+  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', '10'])
   await web.ready(ready)
   // The host must read and write several pages even when TCP coalesces the writes.
   const body = Buffer.alloc(1048576)
   for (let i = 0; i < body.length; ++i) body[i] = i % 251
   await echo(port, body)
+  const fields = 'k=a%26b&k=c+d&empty&unicode=%e2%9c%93&x=%2b'
+  await echo(port, Buffer.alloc(0), '/query?' + fields, Buffer.from(new URLSearchParams(fields).toString()))
+  await echo(port, Buffer.from('untouched'), '/query%3Fx=1')
   const post = 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: '
   for (const [input, end, status] of [
     [post + '4\r\n\r\nabc', true, 400],
     [post + '1048577\r\n\r\n', false, 413],
     [post + '42\r\nExpect: 100-continue\r\n\r\n', false, 417],
+    ['GET /query?name=%FF HTTP/1.1\r\nHost: localhost\r\n\r\n', false, 400],
     [post + '1\r\nContent-Length: 2\r\n\r\n', false, 400],
     ['GET / HTTP/1.1\r\nX: ' + 'x'.repeat(16384), false, 431],
   ]) {

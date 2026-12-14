@@ -1423,6 +1423,14 @@ Run `tests/commands.sh http` to check the [inspector and binary echo command](ex
 The [loopback HTTP server](examples/http-server.dx) reuses the same echo function with one reader per connection.
 Run `tests/commands.sh --native listener` to exercise a 1 MiB HTTP request and reply, premature EOF and an exchange that times out while data is still arriving.
 
+### URL, UUID and hexadecimal codecs
+
+[URL components and query fields](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields) use strict UTF-8 decoding and preserve source offsets on failure.
+The [query command](examples/query.dx) and the HTTP server’s `/query` endpoint share form normalization.
+The [UUID command](examples/uuid.dx) formats UUIDs in canonical or compact form.
+[Hexadecimal encoding](.claude/skills/dx/references/standard-library.md#hexadecimal-bytes) also supplies the compiler’s SHA-256 formatting.
+Run `tests/commands.sh codec` for command examples and `tests/commands.sh --native listener` for the endpoint.
+
 ### Embedded text extension
 
 The [text extension](examples/extension.dx) applies a host-independent edit to a UTF-8 document.
@@ -1436,11 +1444,10 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a pure URL component codec and ordered query fields.
-Split the raw target before decoding so escaped delimiters stay inside their components.
-Distinguish literal plus signs in paths from spaces in form data.
-Test UTF-8 round trips, repeated keys, empty values and precise errors for malformed escapes.
-Use the same query reader from a command and a small HTTP endpoint with an independent client.
+Add pure incremental CRC-32 and Adler-32 checksums as the first step toward compression support.
+Use the same implementations on byte arrays and chunked standard input.
+Compare empty input, published vectors and split buffers with independent implementations.
+Then use the checksums to validate bounded decompression with explicit errors for truncated data and excessive output.
 
 ## Design goals
 

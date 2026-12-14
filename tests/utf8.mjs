@@ -5,6 +5,7 @@ import {join} from 'node:path'
 
 const client = `(import std/result)
 (import std/utf8)
+(import std/url)
 (import std/iter)
 (import std/option)
 (import std/text)
@@ -26,6 +27,11 @@ const client = `(import std/result)
 (fn byte-count [(a byte-array/T)] i32/T (byte-array/length a))
 (fn (error-at T) [(r (result/T T i32/T))] i32/T (match r ((Ok _) -1) ((Err at) at)))
 (fn encode-error [(s text/T)] i32/T (error-at (utf8/encode s)))
+(fn query-error [(s text/T)] i32/T
+  (match (url/read-query s) ((Err (InvalidText at)) at) (_ -1)))
+(fn query-value-error [(s text/T)] i32/T
+  (match (url/write-query (array/literal url/Field (new url/Field "x" s)))
+    ((Err (InvalidValue 0 at)) at) (_ -1)))
 (fn range-error [(b byte-array/T) (start i32/T) (end i32/T)] i32/T (error-at (utf8/decode-range b start end)))
 (fn decode-error [(b byte-array/T)] i32/T (error-at (utf8/decode b)))
 (fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
@@ -112,8 +118,11 @@ export function checkUtf8(compileBoth, work) {
       checkText(String.fromCodePoint(...points))
     }
     for (const [s, at] of [['\ud800',0], ['\udfff',0], ['a\udc00',1], ['🙂\ud800x',2],
-      ['x\ud800\ud800\udfff',1], ['a\ud800\udfff\udfff',3]])
+      ['x\ud800\ud800\udfff',1], ['a\ud800\udfff\udfff',3]]) {
       assert.equal(writer['encode-error'](unchecked(s)), at)
+      assert.equal(reader['query-error'](unchecked('a=1&x=' + s)), 6 + at)
+      assert.equal(writer['query-value-error'](unchecked(s)), at)
+    }
 
     const subrange = toBytes(writer, [255, 194, 162, 255])
     for (const [start, end, expected] of [[1, 3, -1], [1, 2, 1], [2, 3, 2],

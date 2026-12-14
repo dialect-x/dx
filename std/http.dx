@@ -1,5 +1,6 @@
 (import std/array)
 (import std/ascii)
+(import std/hex)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -41,15 +42,13 @@
       33 35 36 37 38 39 42 43 45 46 94 95 96 124 126) (token-end s (+ i 1)))
     (_ i)))
 
-(fn/private hex [(c i32/T)] bool/T
-  (match c
-    ((:or (:range 48 57) (:range 65 70) (:range 97 102)) true)
-    (_ false)))
+(fn/private is-hex [(c i32/T)] bool/T
+  (match (hex/maybe-digit c) ((Some _) true) ((None) false)))
 
 ; Keeps path and query escapes intact for the application.
 (fn/private target-end [(s text/T) (i i32/T)] i32/T
   (match (code s i)
-    (37 (if (and (hex (code s (+ i 1))) (hex (code s (+ i 2))))
+    (37 (if (and (is-hex (code s (+ i 1))) (is-hex (code s (+ i 2))))
       (target-end s (+ i 3)) i))
     ((:or 33 36 (:range 38 59) 61 (:range 63 90) 95 (:range 97 122) 126)
       (target-end s (+ i 1)))

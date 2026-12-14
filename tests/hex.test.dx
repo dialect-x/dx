@@ -1,0 +1,111 @@
+(import std/array)
+(import std/byte-array)
+(import std/hex)
+(import std/text)
+
+(test "hexadecimal encoding preserves leading zeroes and selects the letter case"
+  (let data (byte-array/literal 0 1 171 205 239 127 128)
+    (and
+      (text/= (hex/encode data) "0001abcdef7f80")
+      (text/= (hex/encode data :uppercase true) "0001ABCDEF7F80")
+      (match (hex/decode "0001aBCdeF7F80")
+        ((Ok (:bytes 0 1 171 205 239 127 128)) true) (_ false))
+      (text/= (hex/encode (byte-array/literal)) "")
+      (match (hex/decode "") ((Ok bytes) (= (byte-array/length bytes) 0)) (_ false)))))
+
+(fn/private digit-agrees [(code i32/T)] bool/T
+  (let expected (if (> code 127) -1
+    (let ch (text/from-code-units (array/literal i32/T code) 0 1)
+      (match (text/index-of "0123456789abcdef0123456789ABCDEF" ch)
+        ((Some n) (i32/& n 15)) (_ -1))))
+    (match (hex/maybe-digit code)
+      ((Some value) (= value expected))
+      ((None) (= expected -1)))))
+
+(fn/private digits [(code i32/T)] bool/T
+  (if (= code 65536) true
+    (if (digit-agrees code) (digits (+ code 1)) false)))
+
+(test "hexadecimal digits accept exactly the ASCII alphabet across all UTF-16 units"
+  (and (digits 0)
+    (match (hex/maybe-digit -1) ((None) true) (_ false))
+    (match (hex/maybe-digit 65536) ((None) true) (_ false))))
+
+(fn/private all-bytes [(s text/T)] bool/T
+  (match (hex/decode s)
+    ((Ok data)
+      (and (= (byte-array/length data) 256)
+        (array/all (array/init 256 (lambda [i] i))
+          (lambda [i] (= i (byte-array/get data i))))))
+    (_ false)))
+
+(test "hexadecimal round trips all 256 bytes with both alphabets"
+  (let data (byte-array/of-array (array/init 256 (lambda [i] i)))
+    (and (all-bytes (hex/encode data)) (all-bytes (hex/encode data :uppercase true)))))
+
+(fn/private invalid [(s text/T) (pos i32/T)] bool/T
+  (match (hex/decode s)
+    ((Err (InvalidCharacter at)) (i64/= at (i64/from-i32 pos)))
+    (_ false)))
+
+(test "hexadecimal decoding reports the first bad digit before checking for a missing digit"
+  (and
+    (invalid "0xAB" 1)
+    (invalid "1.2" 1)
+    (invalid "aB:cd" 2)
+    (invalid "ffe " 3)
+    (invalid "\n" 0)
+    (invalid "12🙂?" 2)
+    (invalid "AＦ" 1)
+    (invalid "ffg" 2)
+    (match (hex/decode "ff0") ((Err (UnexpectedEnd (i64/literal "3"))) true) (_ false))))
+
+(fn/private split [(s text/T) (at i32/T)] bool/T
+  (let/* [
+    (d (hex/decoder))
+    (left (hex/decode-chunk d (text/slice s 0 at)))
+    (empty (hex/decode-chunk d ""))
+    (right (hex/decode-chunk d (text/slice s at (text/code-unit-length s))))]
+    (and
+      (match empty ((Ok part) (= (byte-array/length part) 0)) (_ false))
+      (match left
+        ((Ok first)
+          (match right
+            ((Ok last)
+              (and (= (byte-array/length first) (i32/>>> at 1))
+                (text/= (text/format (hex/encode first) (hex/encode last)) s)))
+            (_ false)))
+        (_ false))
+      (match (hex/finish-decode d) ((Ok _) true) (_ false)))))
+
+(test "hexadecimal chunks can split a byte and accept empty intervening input"
+  (let s "90ed8a77ff001dca"
+    (array/all (array/init (+ (text/code-unit-length s) 1) (lambda [i] i))
+      (lambda [i] (split s i)))))
+
+(test "a hexadecimal chunk reports its complete prefix once and preserves the global error"
+  (let d (hex/decoder)
+    (and
+      (match (hex/decode-chunk d "7A0") ((Ok (:bytes 122)) true) (_ false))
+      (match (hex/decode-chunk d "C47f!")
+        ((Err problem)
+          (and
+            (match (get problem prefix) ((:bytes 12 71) true) (_ false))
+            (match (get problem error) ((InvalidCharacter (i64/literal "7")) true) (_ false))))
+        (_ false))
+      (match (hex/decode-chunk d "00")
+        ((Err problem) (= (byte-array/length (get problem prefix)) 0))
+        (_ false))
+      (match (hex/finish-decode d)
+        ((Err (InvalidCharacter (i64/literal "7"))) true) (_ false)))))
+
+(test "hexadecimal finish resets the offset after success and rejects a dangling digit permanently"
+  (let d (hex/decoder)
+    (and
+      (match (hex/decode-chunk d "FF") ((Ok (:bytes 255)) true) (_ false))
+      (match (hex/finish-decode d) ((Ok _) true) (_ false))
+      (match (hex/decode-chunk d "C") ((Ok b) (= (byte-array/length b) 0)) (_ false))
+      (match (hex/finish-decode d) ((Err (UnexpectedEnd (i64/literal "1"))) true) (_ false))
+      (match (hex/decode-chunk d "9")
+        ((Err problem) (match (get problem error) ((UnexpectedEnd (i64/literal "1")) true) (_ false)))
+        (_ false)))))

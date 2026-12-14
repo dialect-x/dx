@@ -1,0 +1,15 @@
+(import std/cli)
+(import std/result)
+(import std/url)
+
+; Normalizes form data while preserving repeated fields and their order.
+(fn normalize [(raw text/T)] (result/T text/T url/Error)
+  (url/write-query (try/result (url/read-query raw))))
+
+; Reads the query string without its leading question mark.
+(fn main [] unit/T
+  (let raw (cli/parse-as "query" "Normalize URL query fields."
+    (cli/required "query" "Form-encoded query string without the initial question mark."))
+    (match (normalize raw)
+      ((Ok output) (cli/println output))
+      ((Err error) (do (cli/eprintln error) (cli/exit 1))))))

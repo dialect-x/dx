@@ -1,0 +1,17 @@
+(import std/cli)
+(import std/hex)
+(import std/uuid)
+
+(fn/private show [(compact bool/T) (input text/T)] unit/T
+  (match (uuid/try-parse input)
+    ((Ok id)
+      (if compact (cli/println (hex/encode (uuid/bytes id))) (cli/println id)))
+    ((Err error) (do (cli/eprintln error) (cli/exit 1)))))
+
+; Prints a UUID in canonical lowercase form with optional hyphen removal.
+(fn main [] unit/T
+  (cli/parse-as "uuid" "Normalize a UUID."
+    (cli/combine
+      (cli/flag "compact" "c" "Print 32 hexadecimal digits without hyphens.")
+      (cli/required "uuid" "A hyphenated UUID.")
+      show)))
