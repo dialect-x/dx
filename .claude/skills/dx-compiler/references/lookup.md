@@ -633,7 +633,11 @@ For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry co
 In `expand`, the result of the outer fold guides the inner empty list.
 In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type.
 Use `body branch sibling-hint learn-siblings collect-arms finish-inputs` on `compiler/body.dx` to trace deferred expressions.
-Retry pending callbacks only while a binder gains a concrete type or a partial guide.
+Use `inference/progress` to retry pending callbacks when a binder gains a concrete type or a partial shape becomes more specific.
+Counting occupied slots alone misses a refinement from `Step A B` to `Step i32/T B`.
+For generic arguments, record concrete bindings before the attempt and the guide revision after it.
+This lets another argument trigger a retry without making an unresolved nested call repeat its own work.
+Test the same alternatives under both an `if` and a generic function that accepts one shared type.
 Test arm permutations in separate functions because a shared enclosing choice can supply evidence that masks an order dependency.
 Include a cycle with no known input to check termination.
 In `named-call`, preserve a partially inferred nominal result when specialization still needs an argument.

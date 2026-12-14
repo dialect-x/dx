@@ -1306,6 +1306,11 @@ For a factory returning `(Step A B)`, a sibling seed can determine `A` before th
 This works even when the factory declares its parameters in the order `B A`.
 The MoonBit checker may need an explicit callback input here.
 
+The standalone checker can also share a partial type across arguments of a generic function.
+For example, `(choose flag (next (lambda [x] x)) (variant Step Seed 42))` works when both alternatives have type `T` and `choose` returns `T`.
+The seed refines the partial `Step` type even though the call cannot yet determine all of `T`.
+Reversing the arguments preserves the inferred types and each call evaluates its arguments in written order.
+
 The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
 The MoonBit checker may need a parameter annotation here.
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
@@ -1336,23 +1341,23 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Carry partial type information between arguments of a generic function.
-The standalone checker currently accepts the following call when the seed comes first.
-It loses the input of `x` in the written order even though replacing `choose` with `if` works.
+Preserve sibling inference when a branch names its result with a local binding.
+The standalone checker accepts the following expression without the inner `let`.
+With that binding it needs an explicit `(x i32/T)` annotation.
 
 ```dx
 (enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn (choose T) [(flag bool/T) (a T) (b T)] T (if flag a b))
 (fn answer [(flag bool/T)] i32/T
-  (let step (choose flag (next (lambda [x] x)) (variant Step Seed 42))
+  (let step (if flag (let g (next (lambda [x] x)) g) (variant Step Seed 42))
     (match step
       ((Seed x) x)
       ((Next f) (f 42)))))
 ```
 
-Test both orders with a named factory and a direct variant.
-Check that a nested call with no seed stops at the first missing input.
+Check both direct variants and factory calls.
+Only pass the result context to an initializer when the tail returns that binding.
+Test shadowing, unrelated initializers and a side effect that must run exactly once.
 
 ## Design goals
 

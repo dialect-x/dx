@@ -228,7 +228,7 @@
     ((Some previous)
       (let state (inference/of-binders (get previous variables))
         (do (inference/collect-result state (get previous type) (variant _ None) (variant _ Some guide))
-          (or (> (inference/bound-count state) 0) (> (inference/guide-count state) 0)))))))
+          (> (inference/progress state) 0))))))
 
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T Branch signature/Error)
@@ -300,10 +300,9 @@
 (fn/private learn-siblings [(state inference/T) (pattern signature/Type) (parts (array/T Branch))]
   (result/T (array/T Branch) signature/Error)
   (let/* [
-    (bound (inference/bound-count state))
-    (guided (inference/guide-count state))
+    (before (inference/progress state))
     (updated (try/result (array/try-map parts (lambda [part] (learn-payload state pattern part)))))]
-    (if (or (> (inference/bound-count state) bound) (> (inference/guide-count state) guided))
+    (if (> (inference/progress state) before)
       (learn-siblings state pattern updated)
       (variant _ Ok updated))))
 
@@ -956,7 +955,7 @@
     (pattern (get first type))
     (state (inference/of-binders (get first variables)))
     (_ (later-receivers scope items (+ i 1) body names hidden state pattern))]
-    (if (and (= (inference/bound-count state) 0) (= (inference/guide-count state) 0)) false
+    (if (= (inference/progress state) 0) false
       (match (generic-argument (get pending scope)
         (match (get pending input) ((:or (Method init _) (Unbound init)) init) ((Lambda input) (get input form))) state pattern)
         ((Ok value) (do (set pending value (variant _ Some value)) true))
@@ -1289,30 +1288,30 @@
 
 (enum/private Operand (Checked Expr) (Deferred) (Waiting i32/T signature/Error))
 
-(fn/private attempt [(before i32/T) (result (result/T Expr signature/Error))]
+(fn/private attempt [(state inference/T) (before i32/T) (result (result/T Expr signature/Error))]
   (result/T Operand signature/Error)
   (match result
     ((Ok value) (variant _ Ok (variant Operand Checked value)))
     ((Err (:as {demand (Invalid)} problem)) (raise problem))
-    ((Err problem) (variant _ Ok (variant Operand Waiting before problem)))))
+    ((Err problem) (variant _ Ok (variant Operand Waiting (+ before (inference/guide-revision state)) problem)))))
 
-(fn/private ready [(item Operand) (bound i32/T)] bool/T
+(fn/private ready [(item Operand) (progress i32/T)] bool/T
   (match item
     ((Deferred) true)
-    ((Waiting n _) (< n bound))
+    ((Waiting n _) (< n progress))
     ((Checked _) false)))
 
 ; Count bindings before each attempt because an unfinished operand can itself supply evidence.
-; Retry unresolved operands only after new evidence.
+; Record partial shapes after checking so a call cannot retry just because it described its own result.
 ; A nested chain of generic calls with no evidence must fail in one pass.
 (fn/private finish-inputs [(state inference/T) (operands (array/T Operand))
   (check (-> i32/T (result/T Expr signature/Error)))] (result/T (array/T Expr) signature/Error)
-  (let bound (inference/bound-count state)
-    (if (array/any operands (lambda [item] (ready item bound)))
+  (let progress (inference/progress state)
+    (if (array/any operands (lambda [item] (ready item progress)))
       (do
         (try/result (array/try-fold operands 0 (lambda [(i i32/T) (item Operand)] (result/T i32/T signature/Error)
-          (do (if (ready item (inference/bound-count state))
-            (array/set operands i (try/result (attempt (inference/bound-count state) (check i)))) ())
+          (do (if (ready item (inference/progress state))
+            (array/set operands i (try/result (attempt state (inference/bound-count state) (check i)))) ())
             (variant _ Ok (+ i 1))))))
         (finish-inputs state operands check))
       (array/try-map operands (lambda [(item Operand)] (result/T Expr signature/Error)
@@ -1373,7 +1372,7 @@
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
       (if (needs-input scope state (form-at i) (type-at i))
         (variant _ Ok (variant Operand Deferred))
-        (attempt (inference/bound-count state) (check-one i)))))))
+        (attempt state (inference/bound-count state) (check-one i)))))))
     ; A receiver can explain why an earlier callback still lacks an input.
     ; Check actual arguments without borrowing the expected result before retrying.
     (_ (match learn

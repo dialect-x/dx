@@ -14,7 +14,7 @@
 ; Infers type arguments for one call.
 ; Tracks one optional type per declaration binder.
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))
-  (guides (array/T (option/T signature/Constructor)))])
+  (guides (array/T (option/T signature/Constructor))) (mut revisions i32/T)])
 
 ; Begins inference from a function.
 ; Allocates empty slots for its type variables.
@@ -25,7 +25,7 @@
 ; Creates independent slots for the supplied binder tokens.
 (fn of-binders [(binders (array/T reader/Form))] T
   (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))
-    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders))))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0))
 
 ; A checked call supplies all type arguments in binder order.
 
@@ -33,7 +33,7 @@
 ; Associates known arguments with their binders in declaration order.
 (fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
   (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))
-    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders))))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0))
 
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1
@@ -49,7 +49,12 @@
 ; Keep incomplete shapes out of the concrete argument slots until the last hole is filled.
 (fn/private guide-slot [(state T) (i i32/T) (outer T) (actual signature/Type)] unit/T
   (match (array/get (get state guides) i)
-    ((None) (array/set (get state guides) i (partial outer actual)))
+    ((None)
+      (match (partial outer actual)
+        ((:as (Some _) guide)
+          (do (array/set (get state guides) i guide)
+            (set state revisions (+ (get state revisions) 1))))
+        (_ ())))
     ((Some prior)
       (let/* [
         (inner (of-binders (get prior variables)))
@@ -57,7 +62,10 @@
         (_ (collect inner type actual (variant _ Some outer)))]
         (match (hint inner type)
           ((Some value) (array/set (get state values) i (variant _ Some value)))
-          (_ (array/set (get state guides) i (partial inner type))))))))
+          (_ (if (> (progress inner) 0)
+            (do (array/set (get state guides) i (partial inner type))
+              (set state revisions (+ (get state revisions) 1)))
+            ())))))))
 
 ; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
 
@@ -94,11 +102,11 @@
   (array/fold (get state values) 0 (lambda [n value]
     (match value ((Some _) (+ n 1)) (_ n)))))
 
-; Detects new information from an incomplete operand.
-; Counts the slots with a known outer shape.
-(fn guide-count [(state T)] i32/T
-  (array/fold (get state guides) 0 (lambda [n guide]
-    (match guide ((Some _) (+ n 1)) (_ n)))))
+; Measures progress across both concrete bindings and partial shapes.
+(fn progress [(state T)] i32/T (+ (bound-count state) (get state revisions)))
+
+; Counts changes to partial type information, including refinements of an existing shape.
+(fn guide-revision [(state T)] i32/T (get state revisions))
 
 ; Inspects the evidence for one type parameter.
 ; @returns its inferred type if an argument has supplied it.
@@ -246,7 +254,7 @@
 (fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] T
   (if (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false))) state
-    (let copy (new T (get state binders) (array/clone (get state values)) (array/clone (get state guides)))
+    (let copy (new T (get state binders) (array/clone (get state values)) (array/clone (get state guides)) (get state revisions))
       (do (collect-result copy result expected guide) copy))))
 
 ; Substitute the written arguments once before ordinary call inference.

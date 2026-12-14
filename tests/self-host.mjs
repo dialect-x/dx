@@ -89,21 +89,32 @@ function checkScripts(command, cwd) {
     assert.equal(result.status, expected, result.stderr)
     return result
   }
-  write('factory.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
+  for (const choice of ['if', 'choose']) {
+    write(`factory-${choice}.dx`, `(enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn (choose T) [(flag bool/T) (a T) (b T)] T (if flag a b))
 (fn first [(flag bool/T)] bool/T
-  (let step (if flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
+  (let step (${choice} flag (next (lambda [x] (> x 0))) (variant Step Seed 42))
     (match step
       ((Seed x) (= x 42))
       ((Next f) (f 1)))))
 (fn last [(flag bool/T)] i32/T
-  (let step (if flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
+  (let step (${choice} flag (variant Step Seed true) (next (lambda [x] (if x 42 0))))
     (match step
       ((Seed x) (if x 1 0))
       ((Next f) (f true)))))
 (test "factories infer inputs in either arm"
   (and (first true) (first false) (= (last true) 1) (= (last false) 42)))`)
-  invoke('test', ['factory.dx'], 0)
+    invoke('test', [`factory-${choice}.dx`], 0)
+  }
+  const pending = '(keep '.repeat(24) + '(next (lambda [x] x))' + ')'.repeat(24)
+  write('pending.dx', `(enum (Step A B) (Next (-> A B)))
+(fn (keep T) [(x T)] T x)
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn (choose T) [(a T) (b T)] T a)
+(fn answer [] i32/T
+  (let step (choose ${pending} (next (lambda [y] y))) 0))`)
+  assert.match(invoke('check', ['pending.dx'], 1).stderr, /cannot infer the type of lambda parameter 'x'/)
   // The callback signature needs a result type while its body must still emit unreachable.
   write('choose.dx', `(import std/cli)
 (fn (invoke A) [(step (-> A A)) (x A)] A

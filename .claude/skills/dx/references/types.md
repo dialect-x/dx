@@ -3981,6 +3981,8 @@ If the callbacks depend on each other without a known input, annotate a paramete
 The standalone checker can also infer the input of `(next (lambda [x] x))` from `(variant Step Seed 42)` in the other arm of an `if`.
 Here `next` takes a function of type `(-> A B)` and returns `(Step A B)`.
 The seed fixes `A` to `i32/T` and the lambda body supplies the same type for `B`.
+This also works with `(choose flag a b)` when a generic function takes both alternatives as the same type `T`.
+Either argument can supply the seed.
 
 An enclosing generic signature can leave some or all inputs unknown.
 In this example, `increment` determines the open input of `twice`.
