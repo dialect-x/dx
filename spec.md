@@ -1437,10 +1437,13 @@ The [text extension](examples/extension.dx) applies a host-independent edit to a
 The [example host](examples/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
 Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
 
-### Checksums and decompression
+### Checksums and compression
 
 The [binary library guide](.claude/skills/dx/references/standard-library.md#checksums-and-compressed-data) covers incremental IEEE CRC-32 and Adler-32, bounded raw DEFLATE and the gzip and zlib wrappers.
-Raw DEFLATE supports stored, fixed and dynamic blocks.
+The raw DEFLATE reader supports stored, fixed and dynamic blocks.
+The writer searches up to eight candidates per position in a 32 KiB window and emits a fixed Huffman block when it beats stored blocks.
+It splits stored blocks at 65,535 bytes.
+The gzip and zlib writers produce deterministic output and include framing in the byte limit.
 Gzip validates optional header checksums, member lengths and CRC-32 across concatenated members.
 Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
 Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
@@ -1452,9 +1455,9 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a pure DEFLATE writer starting with stored blocks and tests around the 65,535-byte block boundary.
-Use the existing checksums for deterministic gzip and zlib wrappers and verify the output with independent decoders.
-Then add fixed Huffman coding with bounded match search and retain stored blocks for incompressible data.
+Add pure Gregorian date validation and conversion to and from signed days since 1970-01-01.
+Exercise leap years, century boundaries and dates before the epoch with independent round trips.
+Then build timestamp parsing and formatting around explicit UTC offsets and use it in a log filter.
 
 ## Design goals
 

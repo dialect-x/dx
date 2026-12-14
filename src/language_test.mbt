@@ -14127,6 +14127,28 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "compression writers need no host imports" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/deflate)
+        #|(import std/gzip)
+        #|(import std/zlib)
+        #|(fn run [(data byte-array/T) (limit i32/T)] i32/T
+        #|  (match (deflate/encode data limit)
+        #|    ((Ok raw) (match (gzip/encode raw limit)
+        #|      ((Ok member) (match (zlib/encode member limit)
+        #|        ((Ok out) (byte-array/length out))
+        #|        (_ -1)))
+        #|      (_ -1)))
+        #|    (_ -1)))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "compression libraries decode and checksum without host access" {
   let wat = @dx.compile_wat(
     @dx.read(

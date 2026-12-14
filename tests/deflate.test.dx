@@ -1,3 +1,5 @@
+(import std/array)
+(import std/byte-array)
 (import std/deflate :as raw)
 (import std/hex)
 
@@ -99,3 +101,77 @@
   (and
     (truncated (bytes "000300fcff616263032200") 0)
     (truncated (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901") 0)))
+
+; A marker and two base-255 digits make every three-byte window unique in these inputs.
+(fn/private distinct-byte [(i i32/T)] i32/T
+  (let pair (i32// i 3)
+    (match (i32/% i 3)
+      (0 255)
+      (1 (i32// pair 255))
+      (_ (i32/% pair 255)))))
+
+(fn/private distinct-output [(data byte-array/T) (i i32/T)] bool/T
+  (if (= i (byte-array/length data)) true
+    (if (= (byte-array/get data i) (distinct-byte i)) (distinct-output data (+ i 1)) false)))
+
+(fn/private stored-size [(size i32/T) (overhead i32/T)] bool/T
+  (let/* [
+    (input (byte-array/of-array (array/init size distinct-byte)))
+    (limit (+ size overhead))]
+    (and
+      (match (raw/encode input (- limit 1)) ((Err (OutputLimit)) true) (_ false))
+      (match (raw/encode input limit)
+        ((Ok packed)
+          (and
+            (= (byte-array/length packed) limit)
+            (if (= overhead 5) (= (byte-array/get packed 0) 1)
+              (and
+                (match packed ((:bytes 0 255 255 0 0 :rest) true) (_ false))
+                (= (byte-array/get packed 65540) 1)))
+            (match (raw/decode packed size)
+              ((Ok data) (and (= (byte-array/length data) size) (distinct-output data 0)))
+              (_ false))))
+        (_ false)))))
+
+(test "DEFLATE writer splits stored blocks only after 65535 bytes"
+  (and
+    (stored-size 65534 5)
+    (stored-size 65535 5)
+    (stored-size 65536 10)
+    (stored-size 131070 10)))
+
+; With 10 framing bits and 9 per literal, 22 literals fit exactly in 26 bytes.
+(test "DEFLATE writer favors stored bytes when fixed encoding ties after padding"
+  (let/* [
+    (short (byte-array/of-array (array/init 22 (lambda [i] (+ 144 i)))))
+    (tie (byte-array/of-array (array/init 23 (lambda [i] (+ 144 i)))))]
+    (and
+      (match (raw/encode short 27)
+        ((Ok packed) (and (= (byte-array/length packed) 26) (= (i32/& (byte-array/get packed 0) 7) 3)))
+        (_ false))
+      (match (raw/encode tie 28) ((Ok (:bytes 1 23 0 232 255 :rest)) true) (_ false)))))
+
+(test "DEFLATE writer validates limits and emits a minimal empty fixed block"
+  (let input (byte-array/literal)
+    (and
+      (match (raw/encode input -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (raw/encode input 0) ((Err (OutputLimit)) true) (_ false))
+      (match (raw/encode input 1) ((Err (OutputLimit)) true) (_ false))
+      (match (raw/encode input 2) ((Ok (:bytes 3 0)) true) (_ false))
+      (match (raw/encode input 2147483647) ((Ok (:bytes 3 0)) true) (_ false)))))
+
+(test "DEFLATE writer uses overlapping matches and respects the exact compressed size"
+  (let input (byte-array/repeat 255 519)
+    (match (raw/encode input 16)
+      ((Ok packed)
+        (let size (byte-array/length packed)
+          (and
+            (= (i32/& (byte-array/get packed 0) 7) 3)
+            (match (raw/encode input (- size 1)) ((Err (OutputLimit)) true) (_ false))
+            (match (raw/encode input size)
+              ((Ok exact)
+                (match (raw/decode exact 519)
+                  ((Ok output) (and (= (byte-array/length output) 519) (repeated output 255 0)))
+                  (_ false)))
+              (_ false)))))
+      (_ false))))

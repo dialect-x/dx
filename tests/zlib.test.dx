@@ -1,5 +1,6 @@
 (import std/byte-array)
 (import std/hex)
+(import std/text)
 (import std/zlib)
 
 (fn/private bytes [(s text/T)] byte-array/T
@@ -39,3 +40,28 @@
     (prefixes (bytes "789c33343236313533b7b00400091e01de") 0)
     (match (zlib/decode (bytes "789c03000000000100") 0) ((Err (TrailingData)) true) (_ false))
     (match (zlib/decode (bytes "789c07") 0) ((Err (Deflate (InvalidBlock))) true) (_ false))))
+
+(test "zlib declares the full window without a dictionary and writes a big-endian Adler-32"
+  (let data (byte-array/repeat 255 300)
+    (match (zlib/encode data 2147483647)
+      ((Ok stream)
+        (let size (byte-array/length stream)
+          (and
+            (match stream ((:bytes 120 1 :rest) true) (_ false))
+            (match (byte-array/read-i32-be stream (- size 4)) ((Some -1190188316) true) (_ false))
+            (match (zlib/encode data size)
+              ((Ok again) (text/= (hex/encode again) (hex/encode stream))) (_ false))
+            (match (zlib/encode data (- size 1)) ((Err (OutputLimit)) true) (_ false))
+            (match (zlib/decode stream 300)
+              ((Ok out) (text/= (hex/encode out) (hex/encode data))) (_ false)))))
+      (_ false))))
+
+(test "zlib reserves space for a complete stream even with empty input"
+  (let data (byte-array/literal)
+    (and
+      (match (zlib/encode data -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (zlib/encode data 5) ((Err (OutputLimit)) true) (_ false))
+      (match (zlib/encode data 6) ((Err (OutputLimit)) true) (_ false))
+      (match (zlib/encode data 11)
+        ((Ok stream) (match (zlib/decode stream 0) ((Ok (:bytes)) true) (_ false)))
+        (_ false)))))

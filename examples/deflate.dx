@@ -1,0 +1,16 @@
+(import compression)
+(import std/deflate)
+(import std/gzip)
+(import std/result)
+(import std/text)
+(import std/zlib)
+
+(fn/private encode [(format text/T) (input byte-array/T) (limit i32/T)] (result/T byte-array/T text/T)
+  (match format
+    ("gzip" (result/map-error (gzip/encode input limit) (lambda [_] "output limit exceeded")))
+    ("zlib" (result/map-error (zlib/encode input limit) (lambda [_] "output limit exceeded")))
+    (_ (result/map-error (deflate/encode input limit) (lambda [_] "output limit exceeded")))))
+
+; Compresses binary standard input into a deterministic stream.
+(fn main [] unit/T
+  (compression/run "deflate" "Compress binary stdin with explicit size limits." encode))

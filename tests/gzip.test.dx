@@ -1,6 +1,7 @@
 (import std/byte-array)
 (import std/gzip)
 (import std/hex)
+(import std/text)
 
 (fn/private bytes [(s text/T)] byte-array/T
   (match (hex/decode s) ((Ok data) data) (_ (trap))))
@@ -62,3 +63,29 @@
         (match (gzip/decode data 0) ((Err (InvalidHeader)) true) (_ false)))
       (do (byte-array/set data 3 0) (byte-array/set data 2 9)
         (match (gzip/decode data 0) ((Err (InvalidHeader)) true) (_ false))))))
+
+(test "gzip writes a deterministic header, little-endian CRC and original length"
+  (let data (byte-array/repeat 255 257)
+    (match (gzip/encode data 2147483647)
+      ((Ok member)
+        (let size (byte-array/length member)
+          (and
+            (match member ((:bytes 31 139 8 0 0 0 0 0 0 255 :rest) true) (_ false))
+            (match (byte-array/read-i32-le member (- size 8)) ((Some -1281902346) true) (_ false))
+            (match (byte-array/read-i32-le member (- size 4)) ((Some 257) true) (_ false))
+            (match (gzip/encode data size)
+              ((Ok again) (text/= (hex/encode again) (hex/encode member))) (_ false))
+            (match (gzip/encode data (- size 1)) ((Err (OutputLimit)) true) (_ false))
+            (match (gzip/decode member 257)
+              ((Ok out) (text/= (hex/encode out) (hex/encode data))) (_ false)))))
+      (_ false))))
+
+(test "gzip reserves space for a complete member even with empty input"
+  (let data (byte-array/literal)
+    (and
+      (match (gzip/encode data -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (gzip/encode data 17) ((Err (OutputLimit)) true) (_ false))
+      (match (gzip/encode data 18) ((Err (OutputLimit)) true) (_ false))
+      (match (gzip/encode data 23)
+        ((Ok member) (match (gzip/decode member 0) ((Ok (:bytes)) true) (_ false)))
+        (_ false)))))

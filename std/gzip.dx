@@ -88,3 +88,20 @@
 (fn decode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
   (if (< limit 0) (raise (variant Error InvalidLimit))
     (members data 0 limit (vector/create))))
+
+; Encodes a single gzip member without a timestamp, filename or platform identifier.
+; @param limit Maximum bytes including the ten-byte header and eight-byte trailer.
+(fn encode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+  (do
+    (if (< limit 0) (raise (variant Error InvalidLimit)) ())
+    (if (< limit 18) (raise (variant Error OutputLimit)) ())
+    (let/* [
+      (body (try/result (deflate/encode data (- limit 18)) :map-error translate))
+      (size (byte-array/length body))
+      (out (byte-array/create (+ size 18)))]
+      (do
+        (byte-array/copy out 0 (byte-array/literal 31 139 8 0 0 0 0 0 0 255) 0 10)
+        (byte-array/copy out 10 body 0 size)
+        (byte-array/write-i32-le out (+ size 10) (crc32/checksum data))
+        (byte-array/write-i32-le out (+ size 14) (byte-array/length data))
+        (variant _ Ok out)))))

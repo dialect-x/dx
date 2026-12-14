@@ -46,3 +46,20 @@
             (if (!= (+ at 4) end) (raise (variant Error TrailingData)) ())
             (if (!= (adler32/checksum out) expected) (raise (variant Error ChecksumMismatch)) ())
             (variant _ Ok out)))))))
+
+; Encodes a zlib stream with a 32 KiB window and no preset dictionary.
+; @param limit Maximum bytes including the two-byte header and four-byte Adler-32.
+(fn encode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+  (do
+    (if (< limit 0) (raise (variant Error InvalidLimit)) ())
+    (if (< limit 6) (raise (variant Error OutputLimit)) ())
+    (let/* [
+      (body (try/result (deflate/encode data (- limit 6)) :map-error translate))
+      (size (byte-array/length body))
+      (out (byte-array/create (+ size 6)))]
+      (do
+        (byte-array/set out 0 120)
+        (byte-array/set out 1 1)
+        (byte-array/copy out 2 body 0 size)
+        (byte-array/write-i32-be out (+ size 2) (adler32/checksum data))
+        (variant _ Ok out)))))

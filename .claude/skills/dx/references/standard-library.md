@@ -1653,6 +1653,21 @@ Use `byte-array/concat chunks :limit n` to join buffers after checking their tot
     (_ false)))
 ```
 
+Use `deflate/encode`, `gzip/encode` or `zlib/encode` with a byte array and a maximum encoded length.
+The limit includes headers and checksums.
+A negative limit yields `InvalidLimit` and insufficient space yields `OutputLimit`.
+The writer chooses between fixed Huffman coding and stored blocks, preferring stored blocks on a tie.
+Gzip emits a single member with no filename and a zero timestamp.
+
+```dx
+(import std/gzip)
+
+(test "a minimal gzip member fits in twenty bytes"
+  (match (gzip/encode (byte-array/literal) 20)
+    ((Ok member) (= (byte-array/length member) 20))
+    (_ false)))
+```
+
 Call `deflate/decode`, `zlib/decode` or `gzip/decode` with compressed bytes and a nonnegative output byte limit.
 Each returns a result containing all decoded bytes or a format-specific error.
 The limit applies to the combined output of all gzip members.

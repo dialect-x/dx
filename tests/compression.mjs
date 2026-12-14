@@ -4,15 +4,20 @@ import {createHash} from 'node:crypto'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {constants, crc32, deflateRawSync, deflateSync, gzipSync} from 'node:zlib'
+import {constants, crc32, deflateRawSync, deflateSync, gunzipSync, gzipSync, inflateRawSync, inflateSync} from 'node:zlib'
 
 const work = mkdtempSync(join(tmpdir(), 'dx-compression-'))
 const empty = Buffer.alloc(0)
 
-function check(name, args, input, expected, error = '') {
+function run(name, args, input, error = '') {
   const {status, stdout, stderr} = spawnSync('wasmtime', [join(work, name + '.wasm'), ...args], {input, timeout: 15000})
   assert.equal(status, error ? 1 : 0, String(stderr))
   assert.equal(String(stderr), error ? error + '\n' : '')
+  return stdout
+}
+
+function check(name, args, input, expected, error = '') {
+  const stdout = run(name, args, input, error)
   assert.ok(stdout.equals(expected), name + ' ' + args.join(' ') + ' output mismatch')
 }
 
@@ -21,7 +26,7 @@ function reject(format, input, error, ...args) {
 }
 
 try {
-  for (const name of ['checksum', 'inflate']) {
+  for (const name of ['checksum', 'inflate', 'deflate']) {
     execFileSync('./dx', ['build', 'examples/' + name + '.dx', '-o', join(work, name + '.wasm')])
   }
 
@@ -39,10 +44,23 @@ try {
       }
       const data = encode(input)
       if (input.length) reject(format, data, 'output limit exceeded', '--limit', String(input.length - 1))
-      reject(format, data, 'compressed input limit exceeded', '--input-limit', String(data.length - 1))
+      reject(format, data, 'input limit exceeded', '--input-limit', String(data.length - 1))
       reject(format, data.subarray(0, -1), 'truncated input')
       reject(format, Buffer.concat([data, Buffer.of(0)]), 'trailing data')
     }
+  }
+
+  const noise = Buffer.concat(Array.from({length: 2049}, (_, i) => createHash('sha256').update(String(i)).digest()))
+  const distant = Buffer.concat([noise.subarray(0, 32768), noise.subarray(0, 32768)])
+  for (const [format, decode] of [['raw', inflateRawSync], ['gzip', gunzipSync], ['zlib', inflateSync]]) {
+    for (const input of [empty, Buffer.from('123456789'), corpus, distant, noise.subarray(0, 65535), noise]) {
+      const encoded = run('deflate', [format], input)
+      assert.ok(decode(encoded).equals(input), format + ' round trip of ' + input.length + ' bytes')
+      if (input === distant || input === corpus) assert.ok(encoded.length < input.length)
+      check('deflate', [format, '--limit', String(encoded.length), '--input-limit', String(input.length)], input, encoded)
+      check('deflate', [format, '--limit', String(encoded.length - 1)], input, empty, 'output limit exceeded')
+    }
+    check('deflate', [format, '--input-limit', '0'], block, empty, 'input limit exceeded')
   }
 
   const members = Array.from({length: 64}, (_, i) => i % 2 ? block : empty)
