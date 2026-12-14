@@ -1181,9 +1181,12 @@ Expression-only recovery also reports this error because it has no table declara
 Match `(CallIndirect type-index table-index)` or `(ReturnCallIndirect type-index table-index)` for table calls.
 Recovery requires a final, parentless singleton function type.
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
+Parameters and results can also reference arrays whose element types preserve identity across modules.
+An array alias used only inside the call stays private.
+Records and arrays that depend on nominal record identity cannot cross this boundary.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Nullability is preserved.
-It evaluates arguments before the slot index.
+Recovery captures Wasm arguments before the slot index to preserve operand evaluation order.
 Zero or one result uses `table/call`.
 Multiple results use `table/call-values` and right-nested pairs in Wasm order, with the last result on top of the operand stack.
 A native tail call forwards the values directly.

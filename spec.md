@@ -350,9 +350,12 @@ For an unspecialized generic function reference, the standalone checker names th
 When `apply` invokes a native reference or a variant constructor, value argument errors identify `apply`.
 When it invokes a named dX function directly, they identify the function.
 
-Immediate pair bindings on `import/values` and `table/call-values` also use native results.
-Right-nested pairs describe any number of results above one.
-The compiler builds only the retained suffix.
+The standalone compiler binds native results from `table/call-values` directly when a pattern names or ignores every slot.
+A right-nested pattern such as `[first [_ last]]` avoids allocating intermediate pairs.
+Keeping a pair as a value still uses the ordinary pair representation.
+The index expression runs before the arguments and the table lookup happens after them.
+Recovery preserves Wasm operand order by capturing arguments before evaluating the index.
+It can recover nullable array references in indirect call signatures when their types keep the same identity across modules.
 [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules.
 [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order.
 [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when every result is ignored.
@@ -1319,25 +1322,20 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend direct result binding to `table/call-values`.
-Preserve index evaluation before argument evaluation and read the table slot only after all arguments have run.
-Check boolean normalization in every slot, mixed widths, ignored values and trapping calls.
-Verify that a table call returning a nullable array and a scalar survives two Wasm recovery passes.
-The reader currently rejects the indexed signature below at `call_indirect`.
-Resolve array aliases before emitting the table call and keep the existing import and cast identity checks.
+Bind fully destructured results from a named `import/values` directly in the standalone compiler.
+The following module recovers once, but the rebuilt function calls an adapter that constructs a nominal pair.
+A second recovery fails with `unsupported call target or signature at index 2`.
 
 ```wat
 (module
-  (type $a (array (mut i32)))
-  (type $f (func (result i32 (ref null $a))))
-  (table (export "slots") 1 funcref)
+  (import "host" "supply" (func $supply (result i32 i64)))
   (func (export "run") (result i32)
-    i32.const 0 call_indirect (type $f)
-    i32.const 0 array.get $a i32.add))
+    call $supply i32.wrap_i64 i32.add))
 ```
 
-To isolate the emitter, replace `(ref null $a)` with `i64` and `i32.const 0 array.get $a` with `i32.wrap_i64`.
-The scalar version recovers once and fails on the generated pair in the second pass.
+Exercise two recovery passes and call each rebuilt export with a host function that returns mixed widths.
+Keep the ordinary adapter available for first-class references and retained pairs.
+Verify boolean normalization, ignored slots, trap propagation and exactly one host call.
 
 ## Design goals
 

@@ -30,6 +30,45 @@ const shared = file('shared.wat', `(module
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, moduleCompiler(root, compiler))
 checkContinuations()
+for (const [result, produce, consume] of [
+  ['i64', 'i64.const 23', 'i32.wrap_i64'],
+  ['(ref null $a)', 'i32.const 23 array.new_fixed $a 1', 'i32.const 0 array.get $a'],
+]) {
+  const types = `(type $a (array (mut i32))) (type $f (func (result i32 ${result})))`
+  const provider = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (func (export "supply") (type $f) i32.const 19 ${produce}))`})
+  const {supply} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+  let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module ${types}
+    (table (export "slots") 1 funcref)
+    (func (export "run") (result i32)
+      i32.const 0 call_indirect (type $f) ${consume} i32.add))`})
+  for (let pass = 0; pass <= (compiler ? 2 : 1); pass++) {
+    if (pass) {
+      writeFileSync(binaryPath, bytes)
+      const recovered = pass === 1 ? reverse() : reverse('slots', 'run')
+      assert.equal(recovered.status, 0, recovered.stderr)
+      if (result !== 'i64') assert.match(recovered.stdout, /\(type\/alias\/private \S+ \(array\/T i32\/T\)\)/)
+      bytes = compileFile('--file', file('table-binding.dx', recovered.stdout))
+      if (compiler) assert.doesNotMatch(execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'}), /struct\.new/)
+    }
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.throws(() => api.run(), WebAssembly.RuntimeError)
+    api.slots.set(0, supply)
+    assert.equal(api.run(), 42)
+  }
+}
+{
+  const bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (type $s (struct (field i32)))
+    (type $f (func (result (ref null $s))))
+    (table 1 funcref)
+    (func (export "run") i32.const 0 call_indirect (type $f) drop))`})
+  assert.ok(WebAssembly.validate(bytes))
+  writeFileSync(binaryPath, bytes)
+  assert.deepEqual(reverse('run'), {
+    status: 1, stdout: '', stderr: 'unsupported call target or signature at index 1\n',
+  })
+}
 if (compiler) {
   // Destructuring a native result vector must not introduce a nominal pair into the next recovery pass.
   const types = `(type $a (array (mut i32)))

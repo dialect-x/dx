@@ -798,6 +798,7 @@
     ((Switch _ count _) count)
     ((Suspend tag _) (array/length (get tag replies)))
     ((Resume call _) (result-arity state call))
+    ((Indirect _ callback _) (native-result-count (get (concrete state callback) args)))
     ((Call callee _)
       (let type (concrete state (get callee type))
         (if (text/= (get type name) "FnRef") (native-result-count (get type args)) 1)))
@@ -823,6 +824,8 @@
           (do (try/result (expression state first false))
             (if (= count 2) (expression state rest false)
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
+        ((Indirect target callback args) :when (and (> count 1) (= count (result-arity state expr)))
+          (indirect state (get expr form) target callback args (get expr type) false :raw true))
         ((Call callee args) :when (and (> count 1) (= count (result-arity state expr)))
           (invoke state (get expr form) callee args false :raw true))
         ((Resume call arms) :when (= count (result-arity state call))
@@ -862,7 +865,7 @@
       (_ (return skip))))
     (_ (match (get subject op)
       ((:or (Block _ _) (Resume _ _) (ResumeThrow _ _) (Switch _ _ _) (Suspend _ _) (Primitive "cont/resume" _)) ())
-      ((Call _ _) :when (> (result-arity state subject) 1) ())
+      ((:or (Call _ _) (Indirect _ _ _)) :when (> (result-arity state subject) 1) ())
       (_ (return skip))))
     (parts ((vector/create pattern/T)))
     (_ (if (result-binders (get arm pattern) parts) () (return skip)))
@@ -1374,7 +1377,7 @@
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
 (fn/private indirect [(state State) (site reader/Form) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
-  (result signature/Type) (tail bool/T)] (result/T unit/T signature/Error)
+  (result signature/Type) (tail bool/T) (raw bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (index (try/result (table-slot state target 0)))
@@ -1398,7 +1401,7 @@
           (slots (get (array/get parts (- (array/length parts) 1)) args))
           (types (try/result (array/try-map slots (lambda [part] (layout state part)))))]
           (do (normalize-results state slots types 0 (- (array/length slots) 1))
-            (pack-results state (concrete state result) (array/length slots))))
+            (if raw (variant _ Ok ()) (pack-results state (concrete state result) (array/length slots)))))
         (variant _ Ok (if (and (! tail) (text/= (get (concrete state result) name) "bool/T"))
           (normalize-boolean out) ()))))))
 

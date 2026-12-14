@@ -965,13 +965,16 @@ Exception references can also pass through `table/call`, with or without `Nullab
 
 A `funcref` table accepts `(table/call callbacks slot [bool/T] unit/T active)` for a zero-result entry and `(table/call-values callbacks slot [bool/T i32/T] (pair/T i32/T i64/T) active 17)` for a two-result entry.
 A mismatch between `bool/T` and `i32/T` in either signature traps at the indirect call.
-dX normalizes boolean fields when constructing a pair.
+dX normalizes each boolean result before binding it or constructing a pair.
 A native tail call through a table forwards all results directly, so a Wasm function installed directly into that table must return 0 or 1 for each boolean field.
 
 Use `(table/call-values callbacks slot [i32/T] (pair/T i32/T i64/T) n)` with `std/pair` to call a table entry that returns two native Wasm values.
 Additional results use the same right-nested layout as `import/values`.
-An immediate `let [first second]` pattern binds the native results without allocating a pair.
-The table index is evaluated before the arguments.
+The standalone compiler binds the native results without allocating a pair when the pattern covers every slot, as in `[first second]` or `[first [_ last]]`.
+A pattern such as `[first rest]` on three results keeps the last two as a pair.
+Ignoring every slot still executes the call and propagates traps.
+dX evaluates the table index before the arguments and reads the entry after them.
+An argument that replaces the entry therefore changes which function runs.
 A tail call in the corresponding native `export/values` entry forwards all results directly with `return_call_indirect`.
 The order and types in the pair annotation must match the Wasm results.
 

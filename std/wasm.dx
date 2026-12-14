@@ -3252,7 +3252,7 @@
     (if (< remaining 0) false (do (set budget left remaining) true))))
 
 ; Nested callbacks use the same canonical declarations and visibility as their enclosing signature.
-(enum/private AggregateUse (Unavailable) (Body DeclarationBindings) (Exposed DeclarationBindings bool/T))
+(enum/private AggregateUse (Unavailable) (Body DeclarationBindings) (TableCall DeclarationBindings) (Exposed DeclarationBindings bool/T))
 
 (fn/private body-aggregates [(ctx Reconstructor)] AggregateUse
   (match (get ctx bindings)
@@ -3260,7 +3260,7 @@
     (_ (variant _ Unavailable))))
 
 ; Siblings share the expansion budget but descend independently from the same depth.
-(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T SignatureBudget)
+(enum/private SignatureScope (Recursive HeapType text/T) (Direct TypeSection AggregateUse SignatureBudget)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -3268,7 +3268,7 @@
   (variant SignatureScope Module types (signature-budget) (variant _ Unavailable)))
 
 (fn/private direct-scope [(bindings DeclarationBindings) (identity bool/T)] SignatureScope
-  (variant SignatureScope Direct bindings identity (signature-budget)))
+  (variant SignatureScope Direct (get (get bindings interface) types) (variant _ Exposed bindings identity) (signature-budget)))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType) (use AggregateUse)]
   (result/T CallSignature ExpressionError)
@@ -3968,11 +3968,13 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedSignature))
     (bindings (match use
-      ((:or (Body b) (Exposed b _)) b)
+      ((:or (Body b) (TableCall b) (Exposed b _)) b)
       ((Unavailable) (return (raise fail)))))
     (layout (try/result (declare-aggregate bindings index (match kind ((Array) true) (_ false)) fail)))]
     (do
       (match use
+        ; The table can hold a function from another module even when the signature is private.
+        ((TableCall _) :when (! (get layout abi-stable)) (return (raise fail)))
         ((Exposed _ identity)
           (if (and identity (! (get layout abi-stable))) (return (raise fail))
             (set (get layout visibility) exposed true)))
@@ -3991,11 +3993,8 @@
         (inner (match scope
           ((Recursive heap label)
             (return (variant _ Ok (variant SlotType Gc (new RefType (get ref nullable) heap) label))))
-          ((Direct bindings require-identity budget)
-            (let/* [
-              (types (get (get bindings interface) types))
-              (use (variant AggregateUse Exposed bindings require-identity))
-              (i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail)))))]
+          ((Direct types use budget)
+            (let i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail))))
               (match (indexed-heap-kind types i)
                 ((Some (Cont)) (return (continuation-slot types i ref budget fail)))
                 ((Some (:as (:or (Struct) (Array)) kind))
@@ -4030,7 +4029,8 @@
       ((Empty) (uniform-results 0 (variant SlotType Word)))
       ((Link ty (Empty)) (uniform-results 1 (try/result (signature-slot ty scope))))
       (_ (let pair-scope (match scope
-        ((Direct bindings _ budget) (variant SignatureScope Direct bindings true budget))
+        ((Direct types (Exposed bindings _) budget)
+          (variant SignatureScope Direct types (variant _ Exposed bindings true) budget))
         (_ scope))
         (match results
           ((Link first (Link last (Empty)))
@@ -5526,7 +5526,10 @@
             (_ (if (data-table-slot entry) (return (variant _ Err failure)) ()))
             (types (try/result (recovery-types ctx failure)))
             (sig (try/result (plain-function-type types target failure)))
-            (shape (try/result (signature-layout sig (module-scope types)) :map-error (lambda [_] failure)))
+            (scope (match (get ctx bindings)
+              ((Some b) (variant SignatureScope Direct types (variant _ TableCall b) (signature-budget)))
+              (_ (module-scope types))))
+            (shape (try/result (signature-layout sig scope) :map-error (lambda [_] failure)))
             (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)
