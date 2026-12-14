@@ -3672,8 +3672,6 @@ function checkSignatures() {
     hashKey('(struct K [(x unit/T)] :derive [e/Eq h/Hash])'),
     hashKey('(enum K (A) (B bool/T unit/T) :derive [e/Eq h/Hash])'),
     hashKey('(struct R [] :derive [e/Eq])\n(struct K [(x R)] :derive [e/Eq h/Hash])'),
-    hashKey(box + '(struct K [(x (Box unit/T))] :derive [e/Eq h/Hash])'),
-    traits + box + '(fn (f T) [(x (Box T))] i32/T (h/of x))',
     hashKey('(struct K [(x text/T)] :derive [e/Eq])'),
     hashKey('(trait Hash (hash [Self] i32/T)) (struct K [(x text/T)] :derive [e/Eq Hash])'),
     traits + '(trait Hash (hash [Self] i32/T))\n(struct K [(x text/T)] :derive [e/Eq h/Hash])\n' +
@@ -3703,6 +3701,18 @@ function checkSignatures() {
     writeFileSync(entry, input)
     const message = query('', 1, standardBody).replace('main.dx', entry)
     assert.throws(() => bootstrap(input), {message}, input)
+  }
+
+  // The self-hosted checker also identifies the field inside the nested box.
+  for (const [input, reason] of [
+    [hashKey(box + '(struct K [(x (Box unit/T))] :derive [e/Eq h/Hash])'),
+      ':4:16: cannot derive implementation for K: field x requires unit/T to implement e/Eq\n' +
+      '  required by e/Eq for (Box unit/T)'],
+    [traits + box + '(fn (f T) [(x (Box T))] i32/T (h/of x))',
+      ":4:32: 'h/of' requires T to implement h/Hash\n  required by h/Hash for (Box T)"],
+  ]) {
+    assert.throws(() => bootstrap(input), {message: entry + reason})
+    assert.equal(query('', 1, standardBody), 'main.dx' + reason + ' (field x)')
   }
 
   // These bootstrap failures do not carry source locations.
