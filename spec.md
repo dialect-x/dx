@@ -1374,15 +1374,17 @@ The checker follows immutable aliases and diagnoses a path to an imported operat
 It tracks known callback arguments through generic helpers, named arguments and recursive calls.
 For example, a bounded caller can use `array/map` with a known text transformation.
 Calling an unresolved callback remains an error.
+For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
+It rejects unresolved and compiler-generated dispatch.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
 ## Next small milestone
 
-Extend [typed effects](#typed-effects) to statically resolved trait methods.
-Start with a concrete receiver and use the same implementation selection as the emitter.
-Check a method that transforms text and one that calls a host import.
-Include the implementation in the diagnostic path and pass known callback arguments to the selected method.
-Keep rejecting unresolved and generated dispatch until its operations are accounted for.
+Apply [host-access bounds](#typed-effects) to an embedded text extension.
+Give the extension a UTF-8 input and return its transformed text through a small Wasm interface.
+Verify the exported entry point and reject unexpected imports before instantiation.
+Exercise invalid input and output lengths, denied host operations and bounded execution in an isolated host.
+Keep host enforcement independent of compiler annotations.
 
 ## Design goals
 

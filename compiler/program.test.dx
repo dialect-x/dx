@@ -877,3 +877,45 @@
       (match (check (text/format helpers "(fn unsafe [] i32/T :effects [] (do (wrap local) (wrap read)))") "")
         ((Err {message "cannot verify :effects []: unsafe -> wrap -> read -> env.read"}) true)
         (_ false)))))
+
+(test "host effects follow concrete trait implementations through their callback slots"
+  (let helpers (text/format
+    "(trait Edit (edit [Self (-> text/T text/T)] text/T)) "
+    "(impl Edit text/T (edit change)) "
+    "(fn change [(s text/T) (f (-> text/T text/T))] text/T (f s)) "
+    "(fn keep [(s text/T)] text/T s) "
+    "(import/fn fetch \"env\" \"read\" [i32/T] i32/T) "
+    "(fn read [(s text/T)] text/T (do (fetch 1) s)) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn safe [(s text/T)] text/T :effects [] (method Edit edit s keep))") ""))
+      (match (check (text/format helpers
+        "(fn bad [(s text/T)] text/T :effects [] (method Edit edit s read))") "")
+        ((Err {message "cannot verify :effects []: bad -> change -> read -> fetch -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn (generic (A Edit)) [(s A)] text/T :effects [] (method Edit edit s keep))") "")
+        ((Err {message "cannot verify :effects []: generic -> trait method edit"}) true)
+        (_ false)))))
+
+(test "host effects reject a concrete trait implementation that calls the host"
+  (match (check (text/format
+    "(trait Read (read [Self] i32/T)) (impl Read i32/T (read load)) "
+    "(import/fn fetch \"env\" \"read\" [i32/T] i32/T) "
+    "(fn load [(x i32/T)] i32/T (fetch x)) "
+    "(fn entry [] i32/T :effects [] (method Read read 1))") "")
+    ((Err {message "cannot verify :effects []: entry -> load -> fetch -> env.read"}) true)
+    (_ false)))
+
+(test "host effects follow the selected trait default and respect an override"
+  (let base (text/format
+    "(trait Read (read [Self] i32/T :default fallback)) "
+    "(import/fn fetch \"host\" \"read\" [] i32/T) "
+    "(fn (fallback A) [(x A)] i32/T (fetch)) "
+    "(fn entry [] i32/T :effects [] (method Read read 1)) ")
+    (and
+      (match (check (text/format base "(impl Read i32/T)") "")
+        ((Err {message "cannot verify :effects []: entry -> fallback -> fetch -> host.read"}) true)
+        (_ false))
+      (result/is-ok (check (text/format base
+        "(fn keep [(x i32/T)] i32/T x) (impl Read i32/T (read keep))") "")))))

@@ -127,6 +127,19 @@ function checkScripts(command, cwd) {
     const failed = invoke(mode, ['forward.dx'], 1)
     assert.match(failed.stderr, /forward\.dx:6:20: cannot verify :effects \[\]: edit -> forward -> invoke -> read -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
   }
+  const transform = `(import std/cli)
+(import std/text)
+(trait Edit (edit [Self] text/T))
+(impl Edit text/T (edit change))
+(fn change [(s text/T)] text/T (text/replace s "a" "b"))
+(fn run [(s text/T)] text/T :effects [] (method Edit edit s))
+(fn main [] unit/T (cli/print (run "abc")))`
+  write('trait-edit.dx', transform)
+  assert.equal(invoke('run', ['trait-edit.dx'], 0).stdout, 'bbc')
+  write('trait-read.dx', transform.replace('(text/replace s "a" "b")',
+    '(match (cli/read-file-text s) ((Ok value) value) (_ ""))'))
+  assert.match(invoke('check', ['trait-read.dx'], 1).stderr,
+    /cannot verify :effects \[\]: run -> change -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
   for (const choice of ['if', 'choose']) {
     write(`factory-${choice}.dx`, `(enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))

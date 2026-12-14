@@ -190,8 +190,29 @@ Each call is checked with its own callback arguments, including calls that forwa
 A helper can accept a function without invoking it.
 An annotation on the helper itself must hold for any caller, so invoking an unrestricted callback parameter there still fails.
 
+For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
+It also tracks callbacks passed as method arguments.
+
+```dx
+(import std/text)
+
+(trait Edit (edit [Self] text/T))
+(impl Edit text/T (edit change))
+
+(fn change [(s text/T)] text/T
+  (text/replace s "a" "b"))
+
+(fn run [(s text/T)] text/T :effects []
+  (method Edit edit s))
+```
+
+Here the compiler checks `change` because the receiver is `text/T`.
+If `change` reads a file, the error path starts with `run -> change`.
+A receiver whose implementation still depends on a type variable remains unresolved.
+Compiler-generated implementations such as derived equality also remain outside the supported set.
+
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
-It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, trait dispatch and continuation transfers.
+It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved or generated trait methods and continuation transfers.
 A callback selected at runtime or retrieved from a data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.

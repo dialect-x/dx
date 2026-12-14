@@ -42,7 +42,7 @@ An agent can review the proposed edit, apply it with `--write` and run `./dx che
 - **Static typing** with type inference, generics and traits in the style of Rust and MoonBit.
   Traits can declare associated types.
 - **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` on functions in the self-hosted compiler.
-  The checker follows known callbacks through helpers such as `array/map` and shows the call path when a check fails.
+  The checker follows known callbacks and concrete trait implementations and shows the call path when a check fails.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
 - **[Structural tools](#finding-and-editing-code)** for looking up types and definitions, previewing patches and repairing missing delimiters.
 - **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.

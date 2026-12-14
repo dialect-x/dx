@@ -42,6 +42,9 @@ Seed the callee’s parameter tokens before following its local aliases.
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.
+For a concrete method receiver, use the same `trait/resolve-method` selection as `emit/method-work`.
+Follow the selected `Direct` implementation and test both a default and an override.
+Generated dispatch can invoke additional methods on fields, so keep it unresolved until those edges are checked.
 Run `node bench/effect.mjs` to compare a cycle with one or all functions annotated and verify invalidation after edits.
 When adding an operation that can call a function implicitly, inspect the target in `effect/observe` as well as visiting its operands.
 Test an unresolved target and an imported target reached through a helper.
