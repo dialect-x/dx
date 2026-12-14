@@ -186,6 +186,10 @@ Use [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 ./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
+For [repeated lookups and previews](.claude/skills/dx/references/commands.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
+Each reply contains matching records or a diagnostic.
+The session notices file edits and reuses unchanged syntax trees.
+
 Add `--write` before the patch to edit one file.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 

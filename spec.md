@@ -1593,9 +1593,12 @@ Repeated calls reuse the same 64 KiB linear memory page and reject larger inputs
 The [enclosing selector](.claude/skills/dx/references/commands.md#structural-editing) returns the nearest matching group for each occurrence in source order.
 It works on declarations, manifest targets and other written forms without resolving symbol identity.
 
-Next, make repeated structural queries faster by sharing the reader and parsed trees in a session.
-Compare repeated lookups with fresh invocations after a source edit, syntax error, repair and file removal.
-Keep the ordinary one-shot path available for scripts and feed the same selectors to both entry points.
+[Selector sessions](.claude/skills/dx/references/commands.md#selector-sessions) reuse the dX reader and unchanged source trees across queries and patch previews.
+The [session checks](tests/select.mjs) compare fresh and resident results across edits, syntax errors, repairs and removals.
+
+Next, make the selector useful from dX programs without scraping command output.
+Start with an importable dX module for queries over written forms and their source spans.
+Reuse the compiler reader and check the same queries against the existing command before switching the implementation.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

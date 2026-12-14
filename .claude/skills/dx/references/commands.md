@@ -1716,7 +1716,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--compiler FILE.wasm] [--json|--forms] [--write] QUERY FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -1759,6 +1759,33 @@ A form can span several lines.
 Pipe arbitrary dX syntax into another selector on `-`.
 For tagged trees with string leaves, use [`sexp/try-read-many`](standard-library.md#s-expression-adapters) to consume the batch in dX.
 Patch previews and `--json` cannot be combined with `--forms`.
+
+### Selector sessions
+
+Start `./dx select --stdio FILE...` for repeated queries over the same paths.
+Send one S-expression per line and read one JSON reply per request.
+For example, this batch finds call sites, shows the enclosing functions and previews a rename.
+
+```sh
+./dx select --stdio compiler std <<'EOF'
+(atom reader/read)
+(enclosing (form fn/private) (atom reader/read))
+(replace (atom reader/read) reader/parse)
+EOF
+```
+
+A successful reply contains `{"ok":true,"matches":[...]}` with the same records as `--json`.
+No matches gives an empty array.
+An error returns `{"ok":false,"diagnostic":"..."}` without partial matches and leaves the session available for the next query.
+Close stdin to exit.
+Use one-shot mode for `--write`, `--forms`, multiline queries or reading source text from `-`.
+
+A session keeps one reader generation.
+It enumerates directories and reads selected sources again on each request.
+Only identical text reuses a parsed tree, so a same-length edit or a repaired file takes effect immediately.
+The cache retains at most 512 paths and 4,194,304 UTF-16 code units of input.
+Larger files still participate without being cached.
+Restart the process to pick up changes to the compiler or reader.
 
 ### Applying a patch
 

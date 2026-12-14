@@ -23,6 +23,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Without a seed the checkout uses MoonBit.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
   Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.
+- For repeated structural lookups and patch previews, send one S-expression per line to [`dx select --stdio`](references/commands.md#selector-sessions).
 - For repeated command edits, use [`dx build --stdio`](references/commands.md#build-sessions) and close stdin when finished.
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
 - Format with `node tools/indent-dx.mjs FILE`.

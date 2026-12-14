@@ -1,6 +1,8 @@
 import {standaloneReader} from '../tools/reader.mjs'
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
+import {createInterface} from 'node:readline'
 import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -25,7 +27,61 @@ function query(...args) {
   assert.equal(count, rows.length)
   return rows
 }
+async function checkSession() {
+  for (const args of [[], ['-'], ['--write', '.']]) {
+    assert.equal(command('select', '--stdio', ...args).status, 2)
+  }
+  const child = spawn(dx, ['select', ...flags, '--stdio', '.'], {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(child, 'close')
+  const replies = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  async function compare(selector) {
+    child.stdin.write(selector + '\n')
+    const next = await replies.next()
+    assert.ok(!next.done, selector)
+    const actual = JSON.parse(next.value)
+    const fresh = command('select', '--json', selector, '.')
+    if (fresh.status === 2) {
+      assert.deepEqual(actual, {ok: false, diagnostic: fresh.stderr.trimEnd()})
+    } else {
+      const matches = fresh.stdout.trimEnd().split('\n').filter(Boolean).map(line => JSON.parse(line))
+      assert.equal(fresh.status, matches.length ? 0 : 1, fresh.stderr)
+      assert.deepEqual(actual, {ok: true, matches})
+    }
+    return actual
+  }
+  const extra = join(dir, 'extra.sexp')
+  try {
+    writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
+    const query = '(enclosing (form fn) (atom read))'
+    assert.equal((await compare(query)).matches[0].name, 'a')
+    await compare('(atom absent)')
+    await compare('(replace (atom read) next)')
+    assert.equal(read(), '(fn a [] i32/T (read 1))')
+    writeFileSync(path, '(fn b [] i32/T (read 2))')
+    assert.equal((await compare(query)).matches[0].name, 'b')
+    writeFileSync(extra, '(broken', {flag: 'wx'})
+    assert.equal((await compare(query)).ok, false)
+    await compare('(atom absent)')
+    writeFileSync(extra, '(fn c [] i32/T (read 3))')
+    assert.equal((await compare(query)).matches.length, 2)
+    rmSync(path)
+    assert.equal((await compare(query)).matches[0].name, 'c')
+    await compare('(invalid)')
+    await compare('(file)')
+    writeFileSync(path, '(field "\\u0061" 1)', {flag: 'wx'})
+    assert.equal((await compare('(form field "a")')).matches.length, 1)
+    rmSync(extra)
+    rmSync(path)
+    await compare(query)
+  } finally {
+    child.stdin.end()
+    const [status] = await closed
+    assert.equal(status, 0)
+  }
+}
+
 try {
+  await checkSession()
   writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)

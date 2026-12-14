@@ -2,6 +2,8 @@ import {takeCompiler} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {rangesOf, standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
+import {once} from 'node:events'
+import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {basename, join} from 'node:path'
 import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs'
@@ -76,6 +78,7 @@ function parse(session, query) {
   }
   const table = parseTable(selector, query)
   if (table) return {table, replacement, file}
+  let required = ''
   const parts = []
   function visit(expr, direct) {
     const [, ...args] = expr.children
@@ -84,9 +87,12 @@ function parse(session, query) {
       args.forEach((arg, i) => visit(arg, i === 0 ? direct : expr.head === 'child'))
     } else if (expr.head === 'form' && args.length <= 2 && (!args.length || args[0].atom !== null) && !args[1]?.group) {
       const [head, name] = args.map(arg => arg.atom)
+      // Only unquoted tokens must occur verbatim in the source.
+      for (const token of [head, name]) if (token?.length > required.length) required = token
       parts.push({direct, match: node => node.group && (head === undefined || node.head === head) &&
         (name === undefined || (name === null ? node.children[1]?.literal === args[1].literal : node.name === name))})
     } else if (expr.head === 'atom' && args.length === 1 && args[0].atom !== null) {
+      if (args[0].atom.length > required.length) required = args[0].atom
       parts.push({direct, match: node => node.atom === args[0].atom})
     } else {
       throw new Error('Invalid selector: ' + query.slice(expr.start, expr.end))
@@ -103,7 +109,7 @@ function parse(session, query) {
     selector = target
   }
   visit(selector, false)
-  return {parts, replacement, file, enclosing}
+  return {parts, replacement, file, enclosing, required}
 }
 
 function fileName(expr) {
@@ -253,13 +259,37 @@ function records(path, source, hits) {
   })
 }
 
+const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms] [--write] QUERY} FILE...'
+
+// Re-read every selected file and compare its complete text before reusing a tree.
+// Limit both the number of paths and the total number of retained source units.
+function cachedTrees(session) {
+  const maxUnits = 4 * 1024 * 1024
+  const entries = new Map()
+  let size = 0
+  function remove(path) {
+    size -= entries.get(path).source.length
+    entries.delete(path)
+  }
+  return (path, source) => {
+    const old = entries.get(path)
+    if (old) remove(path)
+    const roots = old?.source === source ? old.roots : tree(session, path, source)
+    if (source.length <= maxUnits) {
+      entries.set(path, {source, roots})
+      size += source.length
+      while (size > maxUnits || entries.size > 512) remove(entries.keys().next().value)
+    }
+    return roots
+  }
+}
+
 /**
  * Runs a structural query and prints matches or previews edits.
  * Only `--write` applies replacements.
  */
 export function run(args, session, print = console.log) {
   let json = false, forms = false, write = false
-  const usage = 'Usage: dx select [--compiler FILE.wasm] [--json|--forms] [--write] QUERY FILE...'
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
     if (flag === '--json') json = true
@@ -269,14 +299,25 @@ export function run(args, session, print = console.log) {
   }
   const [query, ...paths] = args
   if (!paths.length || (write && paths.length !== 1)) throw new Error(usage)
-  const {parts, table, replacement, file, metadata, enclosing} = parse(session, query)
-  if (forms && (json || replacement !== undefined)) throw new Error('--forms requires a read-only query without --json')
+  if (forms && json) throw new Error('--forms requires a read-only query without --json')
+  return execute(session, query, paths, {forms, write}, (hit, path) => {
+    if (forms) return print(hit)
+    if (json) return print(JSON.stringify(hit))
+    if (hit.line === undefined) return print(hit.path)
+    const suffix = hit.replacement === undefined ? '' : ' => ' + hit.replacement
+    print(`${path}:${hit.line}:${hit.column}: ${hit.text}${suffix}`)
+  })
+}
+
+function execute(session, query, paths, {forms, write, cached}, emit) {
+  const {parts, table, replacement, file, metadata, enclosing, required} = parse(session, query)
+  if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata)) {
     if (metadata) {
-      print(forms ? JSON.stringify(path) : json ? JSON.stringify({path}) : path)
+      emit(forms ? JSON.stringify(path) : {path})
       count++
       continue
     }
@@ -285,10 +326,12 @@ export function run(args, session, print = console.log) {
     const raw = sourceText(path === '-' ? 0 : path)
     const source = adapted ? jsonTree(path, raw, session.compiler) : raw
     const label = adapted ? path + '#sexp' : path
-    const roots = tree(session, label, source)
+    const roots = cached ? cached(label, source) : tree(session, label, source)
+    // Parse even the files we can skip so malformed input always produces a diagnostic.
+    if (required && !source.includes(required)) continue
     const nodes = table ? selectRows(roots, source, table) : select(roots, parts, enclosing)
     if (forms) {
-      for (const {start, end} of nodes) print(source.slice(start, end))
+      for (const {start, end} of nodes) emit(source.slice(start, end))
       count += nodes.length
       continue
     }
@@ -311,12 +354,25 @@ export function run(args, session, print = console.log) {
       if (expected.size) throw new Error('Replacement would merge with adjacent syntax')
       if (write && source !== updated) replaceFile(path, source, updated)
     }
-    for (const hit of hits) {
-      const suffix = replacement === undefined ? '' : ' => ' + replacement
-      print(json ? JSON.stringify(hit) : `${path}:${hit.line}:${hit.column}: ${hit.text}${suffix}`)
-    }
+    for (const hit of hits) emit(hit, path)
   }
   return count
+}
+
+async function serve(session, paths) {
+  if (!paths.length || paths.some(path => path === '-' || path.startsWith('--'))) throw new Error(usage)
+  const cached = cachedTrees(session)
+  for await (const query of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+    let reply
+    try {
+      const matches = []
+      execute(session, query, paths, {cached}, match => matches.push(match))
+      reply = {ok: true, matches}
+    } catch (error) {
+      reply = {ok: false, diagnostic: error.message}
+    }
+    if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
+  }
 }
 
 if (import.meta.main) {
@@ -324,7 +380,8 @@ if (import.meta.main) {
     const args = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
     const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
-    if (!run(args, session)) process.exitCode = 1
+    if (args[0] === '--stdio') await serve(session, args.slice(1))
+    else if (!run(args, session)) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
     process.exitCode = 2
