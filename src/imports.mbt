@@ -301,6 +301,7 @@ fn standard_source(name : String) -> String? {
       "std/clock" => clock_source
       "std/duration" => duration_source
       "std/process" => process_source
+      "std/tcp" => tcp_source
       "std/digraph" => digraph_source
       "std/fold" => fold_source
       "std/lookup" => lookup_source

@@ -1,0 +1,47 @@
+(import std/result)
+
+; Exchanges bytes through the command host using the dedicated buffer.
+(import/fn exchange "dx_tcp_v1" "exchange" [i32/T i32/T i32/T] i32/T)
+
+; Holds one request or reply in a fixed page.
+(memory buffer 1 1)
+; Shares the exchange buffer with the TCP adapter.
+(export "dx_tcp_memory" (memory buffer))
+
+; Describes a rejected or unsuccessful exchange.
+; `Host` carries the operating system error number.
+(enum Error (Denied) (InvalidArgument) (RequestLimit) (ReplyLimit) (Timeout) (Host i32/T))
+
+(fn/private store [(data byte-array/T) (i i32/T)] unit/T
+  (if (= i (byte-array/length data)) ()
+    (do
+      (memory/store-byte buffer i (byte-array/get data i))
+      (store data (+ i 1)))))
+
+(fn/private load [(data byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length data)) data
+    (do
+      (byte-array/set data i (memory/load-byte buffer i))
+      (load data (+ i 1)))))
+
+; Sends one request to a granted port on `127.0.0.1` and reads the reply through EOF.
+; Closes the write side after sending and limits each direction to 65,536 bytes.
+; @param timeout-ms Total time for connecting, sending and receiving in milliseconds from 1 through 30,000.
+(fn exchange-loopback [(port i32/T) (request byte-array/T) (timeout-ms i32/T :default 1000)]
+  (result/T byte-array/T Error)
+  (let size (byte-array/length request)
+    (do
+      (if (or (< port 1) (> port 65535) (< timeout-ms 1) (> timeout-ms 30000))
+        (raise (variant Error InvalidArgument)) ())
+      (if (> size 65536) (raise (variant Error RequestLimit)) ())
+      (store request 0)
+      (let n (exchange port size timeout-ms)
+        (match n
+          (-1 (raise (variant Error Denied)))
+          (-2 (raise (variant Error InvalidArgument)))
+          (-3 (raise (variant Error RequestLimit)))
+          (-4 (raise (variant Error ReplyLimit)))
+          (-5 (raise (variant Error Timeout)))
+          (_ (if (< n 0) (raise (variant Error Host (- -256 n)))
+            (if (> n 65536) (raise (variant Error ReplyLimit))
+              (variant _ Ok (load (byte-array/repeat 0 n) 0))))))))))

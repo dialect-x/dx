@@ -1767,11 +1767,14 @@ async function checkOptimizations() {
 try {
   await checkReferences()
   if (process.argv.includes('--references')) {
-    await checkAliases(program => {
+    const build = program => {
       writeFileSync(source, program)
       execFileSync(dx, ['build', source, '-o', wasm])
       return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
-    })
+    }
+    const empty = '(fn main [] unit/T ())'
+    assert.deepEqual(build('(import std/tcp :as socket) ' + empty), build(empty))
+    await checkAliases(build)
   } else {
     await checkOptimizations()
   }

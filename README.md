@@ -461,6 +461,20 @@ The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
+The [request client](examples/request.dx) sends the same call over TCP and prints the echoed text.
+On Linux x86-64 with the [native build tools](#native-build-tools), run `tests/commands.sh --native tcp` to try both dX commands together on a temporary loopback port.
+
+If your own echo service listens on `127.0.0.1:9000` and reads one JSON-RPC request through EOF, try the following.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello --timeout 1500
+```
+
+The flag grants access to that port and the script argument selects the destination.
+Without the flag the client reports the missing grant before connecting.
+The host allows one exact loopback endpoint and performs no hostname lookup.
+See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
+
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
 A custom encoder can rename or omit fields.
 For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`.

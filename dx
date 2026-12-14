@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
@@ -179,13 +179,14 @@ if [[ $mode == inspect || $prebuilt == 1 ]]; then
   exit
 fi
 allow_clock=0
+tcp_port=0
 grants=()
 programs=()
 wasmtime_env=()
 grant_dir=
 dir_writable=0
 map_flags=()
-while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-connect || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
   if [[ $1 == --source-map ]]; then
     [[ $# -ge 2 ]] || { usage; exit 2; }
     map_flags=(--source-map)
@@ -196,6 +197,16 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
     [[ $# -ge 2 ]] || { usage; exit 2; }
     allow_clock=1
     shift
+    continue
+  fi
+  if [[ $1 == --allow-connect ]]; then
+    if [[ ( $mode != run && $mode != build ) || $# -lt 3 || $tcp_port != 0 ||
+          ! $2 =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
+      echo '--allow-connect requires one 127.0.0.1:PORT with a port from 1 through 65535' >&2
+      exit 2
+    fi
+    tcp_port=${BASH_REMATCH[1]}
+    shift 2
     continue
   fi
   if [[ $1 == --allow-run ]]; then
@@ -254,7 +265,7 @@ case $mode in
       echo 'Module builds support wasm and wat output without source maps.' >&2
       exit 2
     fi
-    if [[ ( $allow_clock == 1 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
+    if [[ ( $allow_clock == 1 || $tcp_port != 0 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
@@ -315,8 +326,9 @@ assemble_run() {
 }
 clock_import='(import "wasi:clocks/monotonic-clock@0.2.0" "now"'
 process_import='(import "dx_process_v1" "run"'
+tcp_import='(import "dx_tcp_v1" "exchange"'
 cached_command() {
-  local key record wat_hash clock process kind missing=
+  local key record wat_hash clock process tcp kind missing=
   command -v jq >/dev/null && command -v sha256sum >/dev/null || return 1
   key=$(printf %s "$entry" | sha256sum) || return 1
   record=${DX_CACHE_DIR:-$repo/_build}/dx-commands-v1/${key%% *}.json
@@ -328,11 +340,11 @@ cached_command() {
     missing=${entry%/*}/dx.lock
   fi
   jq -sj --arg output "$cache_output" --arg entry "$entry" --arg missing "$missing" \
-    --arg clock "$clock_import" --arg process "$process_import" -f "$repo/tools/cached-run.jq" \
+    --arg clock "$clock_import" --arg process "$process_import" --arg tcp "$tcp_import" -f "$repo/tools/cached-run.jq" \
     "$record" > "$work/command.wat" 2> "$work/checksums" || return 1
   # Verify the payload and every source before decoding Wasm or trusting host requirements inferred from WAT.
   {
-    read -r compiler_hash wat_hash clock process kind &&
+    read -r compiler_hash wat_hash clock process tcp kind &&
       (cd -- "$work" && sha256sum --check --strict --status)
   } < "$work/checksums" || return 1
   if [[ $kind == wasm ]]; then
@@ -348,7 +360,7 @@ cached_command() {
       "$work/command.wat" > "$work/plain.wat" || return 1
     mv -- "$work/plain.wat" "$work/command.wat" || return 1
   fi
-  if [[ $mode == run || $format == native ]]; then set_host_flags "$clock" "$process"; fi
+  if [[ $mode == run || $format == native ]]; then set_host_flags "$clock" "$process" "$tcp"; fi
   # Both script hosts consume the same verified binary.
   # The embedded host still validates its supported features and installs fresh grants below.
   if [[ $mode == run ]] && assemble_run; then
@@ -385,12 +397,14 @@ set_host_flags() {
     if (( allow_clock )); then host_flags+=(-DDX_CLOCK); fi
   fi
   if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
+  if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port"); fi
 }
 detect_host_imports() {
-  local clock=false process=false
+  local clock=false process=false tcp=false
   if grep -Fq "$clock_import" "$work/command.wat"; then clock=true; fi
+  if grep -Fq "$tcp_import" "$work/command.wat"; then tcp=true; fi
   if grep -Fq "$process_import" "$work/command.wat"; then process=true; fi
-  set_host_flags "$clock" "$process"
+  set_host_flags "$clock" "$process" "$tcp"
 }
 assemble_command() {
   source "$repo/tools/assemble-command.sh" "$work" "${map_flags[*]}"
@@ -399,8 +413,8 @@ assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
   imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module" "$format" "${map_flags[@]}" "${module_flags[@]}")
-  read -r clock process <<< "$imports"
-  set_host_flags "$clock" "$process"
+  read -r clock process tcp <<< "$imports"
+  set_host_flags "$clock" "$process" "$tcp"
 elif (( ${#module_flags[@]} )); then
   (cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --release -- --file "$entry") > "$work/command.wat"
 elif (( ${#map_flags[@]} == 0 )); then

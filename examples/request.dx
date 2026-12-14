@@ -1,0 +1,50 @@
+(import std/cli)
+(import std/json)
+(import std/jsonrpc :as rpc)
+(import std/result)
+(import std/tcp)
+(import std/text)
+(import std/utf8)
+
+(fn/private encode [(message text/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (request (new rpc/Request {method "echo"
+      params (variant rpc/Params Positional (array/literal json/T (variant json/T String message)))
+      id (variant rpc/Id Number "1")}))
+    (wire (try/result (rpc/write-request request) :map-error (lambda [_] "invalid request")))]
+    (variant _ Ok (try/result (utf8/encode wire) :map-error (lambda [_] "invalid request text")))))
+
+(fn/private decode [(data byte-array/T)] (result/T text/T text/T)
+  (let/* [
+    (wire (try/result (utf8/decode data) :map-error (lambda [_] "invalid UTF-8 reply")))
+    (value (try/result (json/read wire) :map-error (lambda [_] "invalid JSON reply")))
+    (reply (try/result (rpc/read-response value) :map-error (lambda [_] "invalid JSON-RPC reply")))]
+    (match reply
+      ({id (Number "1") outcome (Ok (Array (:array (String message))))} (variant _ Ok message))
+      ({id (Number "1") outcome (Err error)} (raise (get error message)))
+      (_ (raise "unexpected reply ID or result")))))
+
+(fn/private describe [(port i32/T) (error tcp/Error)] text/T
+  (match error
+    ((Denied) (text/format "requires --allow-connect 127.0.0.1:" port))
+    ((InvalidArgument) "invalid port or timeout")
+    ((RequestLimit) "request exceeds 65536 bytes")
+    ((ReplyLimit) "reply exceeds 65536 bytes")
+    ((Timeout) "exchange timed out")
+    ((Host n) (text/format "TCP error " n))))
+
+(fn/private request [(port i32/T) (message text/T) (timeout i32/T)] (result/T text/T text/T)
+  (let data (try/result (encode message))
+    (decode (try/result (tcp/exchange-loopback port data timeout)
+      :map-error (lambda [error] (describe port error))))))
+
+; Calls the echo method once on a loopback JSON-RPC server.
+(fn main [] unit/T
+  (match (cli/parse-as "request" "Send one JSON-RPC echo request to 127.0.0.1."
+    (cli/combine3
+      (cli/required-integer "port" "Server port." :min 1 :max 65535)
+      (cli/required "message" "Text to echo.")
+      (cli/integer-or "timeout" 1000 "t" "MS" :min 1 :max 30000 :help "Total exchange deadline in milliseconds.")
+      request))
+    ((Ok message) (cli/println message))
+    ((Err problem) (do (cli/eprintln problem) (cli/exit 1)))))

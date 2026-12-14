@@ -80,6 +80,13 @@ dev_build(
 )
 
 rule(
+  name: "embed-tcp",
+  command: "moon tool embed --text --name tcp_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-tcp", input: "../std/tcp.dx", output: "tcp_source.mbt")
+
+rule(
   name: "embed-args",
   command: "moon tool embed --text --name args_source -i $input -o $output",
 )

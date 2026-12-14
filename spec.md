@@ -1398,6 +1398,13 @@ For concrete receivers the checker follows directly resolved trait methods, incl
 It rejects unresolved and compiler-generated dispatch.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
+### Loopback TCP client
+
+The Linux x86-64 embedded host supports [one explicitly granted loopback port](.claude/skills/dx/references/commands.md#loopback-tcp) for scripts and native commands.
+The [TCP adapter](std/tcp.dx) exchanges one pair of byte arrays through EOF with a 64 KiB limit per direction and one deadline for the connection.
+The [example client](examples/request.dx) uses the same pure JSON-RPC codec as the [stream responder](examples/jsonrpc.dx).
+Run `tests/commands.sh --native tcp` to exercise both commands, denied ports, timeouts, size checks and socket cleanup.
+
 ### Embedded text extension
 
 The [text extension](examples/extension.dx) applies a host-independent edit to a UTF-8 document.
@@ -1411,10 +1418,10 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Exercise [network grants](#protocols-and-host-access) with a dX client and a local test server.
-Allow one numeric loopback address and port explicitly and deny other destinations before connecting.
-Keep hostname lookup disabled and separate the pure message codec from the host adapter.
-Bound request and reply sizes, test a stalled peer and verify cleanup after success and failure.
+Add a bounded loopback listener with a grant independent of outbound connections.
+Serve the existing JSON-RPC echo method in dX and test it with the [request client](examples/request.dx).
+Keep the handler independent of transport, limit the number and size of requests and bound the time spent waiting for a peer.
+Check denied binds, cleanup and port reuse after errors.
 
 ## Design goals
 
@@ -1585,7 +1592,7 @@ For built core Wasm commands, require explicit grants for each host interface an
 Native bindings have an independent host-controlled registry.
 Inspect and validate the full import set before loading guest-requested libraries or starting a guest.
 The [restricted runner](.claude/skills/dx/references/commands.md#restricted-wasm-commands) implements monotonic clock reads, scalar WASI randomness and SQLite version lookup.
-Next exercise an empty filesystem grant and a read-only directory before adding network access.
+Keep grants for this runner separate from the embedded script host.
 
 Keep protocol rules and data transformations in pure dX modules.
 A parser consumes data and returns values or typed errors.
@@ -1603,7 +1610,8 @@ Avoid baking a transport into a message codec.
 dX commands currently import `wasi_snapshot_preview1` for stream and file I/O.
 WasmGC provides the in-memory representation of dX values.
 The host supplies network operations.
-A future adapter needs an explicit bridge to host services such as [WASI 0.2 hostname lookup](https://github.com/WebAssembly/wasi-sockets/blob/main/wit/ip-name-lookup.wit).
+The current TCP adapter uses a numeric loopback address only.
+Name resolution needs an explicit bridge to host services such as [WASI 0.2 hostname lookup](https://github.com/WebAssembly/wasi-sockets/blob/main/wit/ip-name-lookup.wit).
 Keep lookup and address permissions independent.
 A test that connects to a numeric loopback address should work with lookup disabled.
 
@@ -1620,7 +1628,7 @@ The proposed sequence starts with messages that work over existing streams.
    Have the client adapter supply a fresh unpredictable masking key per frame.
    Keep the HTTP upgrade and TLS transport separate.
 3. **Network host.**
-   Prove one explicitly granted loopback connection and one denied connection.
+   The embedded host checks an explicit destination grant for every loopback exchange.
    Gate hostname resolution independently.
    Test cancellation and cleanup with deterministic host events.
    Keep the WasmGC target and document what the host must provide before promising network portability.

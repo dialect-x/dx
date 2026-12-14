@@ -18,7 +18,7 @@ if length != 1 then error("expected one record") else .[0] end |
 if (.inputs | has($entry)) and ($payload | type == "string")
 then
   (if (.compiler | valid_digest) and (.digest | valid_digest)
-   then [.compiler, .digest, ($payload | contains($clock)), ($payload | contains($process)), .kind]
+   then [.compiler, .digest, ($payload | contains($clock)), ($payload | contains($process)), ($payload | contains($tcp)), .kind]
      | join(" ") + "\n" | stderr | empty
    else error("invalid header") end),
   check("command.wat"; .digest),

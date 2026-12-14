@@ -23,7 +23,7 @@ const tools = [
   'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test-worker.mjs', 'test.mjs',
   'trace-stderr.mjs', 'trap-markers.mjs', 'type.mjs', 'wasm-to-dx.mjs',
   'locate.dx', 'repository.dx', 'search.dx', 'source-map.dx', 'wasm-to-dx.dx',
-  'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h',
+  'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]
 const standard = readdirSync(join(root, 'std'), {withFileTypes: true})

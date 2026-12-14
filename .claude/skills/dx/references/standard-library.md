@@ -2773,6 +2773,24 @@ Keep node records separately when they carry mutable data.
 
 The [import report](../../../../compiler/dependency.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
 
+## TCP
+
+Import [std/tcp](../../../../std/tcp.dx) for one synchronous request and reply on `127.0.0.1`.
+Call `(tcp/exchange-loopback port bytes :timeout-ms 1000)` with a packed byte array.
+The result type is `(result/T byte-array/T tcp/Error)`.
+A successful reply owns its bytes across subsequent calls.
+
+The [host grant](commands.md#loopback-tcp) selects one port.
+The host sends the request, closes the write side and reads until EOF.
+Both directions allow zero through 65,536 bytes.
+The timeout defaults to 1,000 milliseconds and accepts 1 through 30,000.
+One monotonic deadline covers connection establishment, writes and reads, including the final EOF.
+A partial reply is discarded on failure.
+
+Match `Denied`, `InvalidArgument`, `RequestLimit`, `ReplyLimit`, `Timeout` or `(Host n)` for an operating system error number.
+After a timeout the peer may already have handled the request.
+Only retry operations that are safe to repeat.
+
 ## Processes
 
 Use [process/run and process/shell](commands.md#child-processes) for synchronous host commands.

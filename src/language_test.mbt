@@ -14110,6 +14110,23 @@ test "WebSocket close transitions consume a validated peer payload without host 
 }
 
 ///|
+test "TCP exchange uses a dedicated buffer and a single host import" {
+  let forms = @dx.read(
+    (
+      #|(import std/tcp :as socket)
+      #|(fn size [(data byte-array/T)] i32/T
+      #|  (match (socket/exchange-loopback 9000 data)
+      #|    ((Ok reply) (byte-array/length reply))
+      #|    ((Err _) -1)))
+    ),
+  )
+  let wat = @dx.compile_wat(forms)
+  assert_true(wat.contains("(import \"dx_tcp_v1\" \"exchange\""))
+  assert_true(wat.contains("(export \"dx_tcp_memory\""))
+  assert_false(wat.contains("wasi_snapshot_preview1"))
+}
+
+///|
 test "process commands expose only a typed host call and separate argument memory" {
   let forms = @dx.read(
     (

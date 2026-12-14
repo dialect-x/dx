@@ -148,6 +148,8 @@ Replace `--list` with `--timings` to run them.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
 Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
 Check grants on every invocation even when only one compiler supports the cache shortcut under test.
+For a new command host import, update standalone import inspection, fresh WAT detection and the cached WAT header together.
+Verify that a warm run loses the permission after the grant is removed and that the distribution includes the adapter.
 Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
 Check command import elimination with `command=true` or inspect the built command.
 Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
@@ -163,6 +165,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
+| TCP grants, deadlines and descriptor cleanup | `tests/commands.sh --native tcp` |
 | Embedded text extension, fuel and memory limits | `tests/commands.sh --native extension` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |

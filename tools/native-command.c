@@ -9,6 +9,9 @@
 #include "directory.h"
 
 #include "command-engine.h"
+#ifdef DX_TCP_PORT
+#include "tcp-host.h"
+#endif
 #ifdef DX_CLOCK
 #include "clock-host.h"
 #endif
@@ -57,6 +60,9 @@ int main(void) {
 
 #ifdef DX_PROCESS
   link_process(linker);
+#endif
+#ifdef DX_TCP_PORT
+  link_tcp(linker);
 #endif
 #ifdef DX_CLOCK
   wasm_functype_t *clock_type = wasm_functype_new_0_1(wasm_valtype_new_i64());

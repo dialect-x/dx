@@ -1810,6 +1810,40 @@ The reader shared by `select` and `fix`, the source map helper and the Wasm read
 Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
 A build with `--source-map` still regenerates the command and its positions.
 
+### Loopback TCP
+
+The Linux x86-64 embedded command host exposes [one bounded exchange](standard-library.md#tcp) through `std/tcp`.
+The [request client](../../../../examples/request.dx) uses the [JSON-RPC codec](standard-library.md#json-rpc) to call a local echo service.
+It expects a single result array containing the echoed string with numeric request ID 1.
+Each peer sends one message and closes its write side.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
+./dx build --allow-connect 127.0.0.1:9000 examples/request.dx --format native -o request
+./request 9000 hello --timeout 1500
+```
+
+Place the grant before the source name.
+Only one `127.0.0.1:PORT` is accepted, with a decimal port from 1 through 65535 without leading zeros.
+No grant or a different requested port returns `Denied` before socket creation.
+The host does not resolve names or open listeners.
+The grant permits repeated exchanges with any service that occupies that port.
+Native packaging embeds this permission on the recipient’s machine.
+Grant access only to a service the script may use.
+
+Portable builds reject grant flags.
+A separate host must implement the dX core Wasm import `dx_tcp_v1.exchange(i32 port, i32 size, i32 timeout_ms) -> i32`.
+This adapter is specific to dX and operates independently of WASI Preview 1.
+The restricted prebuilt Wasm runner does not supply it.
+
+The host checks the grant, argument limits and exported `dx_tcp_memory` before connecting.
+It sends the first `size` bytes, shuts down writes and reads the response into the same 65,536-byte page.
+The return value is a byte count or a negative error code.
+Codes −1 through −5 mean denied access, invalid argument, oversized request, oversized reply and timeout respectively.
+Other OS failures return `-256 - errno`.
+The host closes the socket before returning on every path.
+Run `tests/commands.sh --native tcp` to exercise both the library and direct host calls.
+
 ### Child processes
 
 Import `std/process`.
