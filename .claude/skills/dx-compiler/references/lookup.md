@@ -252,7 +252,12 @@ A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
 Emitting a function that calls it includes the host import and adapts boolean and unit results.
 For `import/values`, trace `function/import-results` through `signature/pair-results` and `host-call` in `compiler/emit.dx`.
+Use the `link` group for separately compiled providers and consumers.
+Inspect `host-binding` for the native import and `direct-host` for the decision to reuse it.
 The host adapter normalizes booleans before packing results or returning them through the native entry.
+For an unchanged native signature, compare the function itself across re-exports, table entries and references.
+Use `binary/FunctionSlot` to distinguish absolute host indices from local slots that move past the final imports.
+Test an incompatible import without a call site in a plain module and check unused imports separately in a command.
 Check reference identity across re-exports and both reference forms in `tests/command-exports.mjs`.
 Also check their static types because `ref/func` erases the native signature and `ref/values` preserves it.
 

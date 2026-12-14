@@ -1,3 +1,4 @@
+import {checkLink} from './link.mjs'
 import {checkConstants} from './constant.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
 import {checkDepth} from './depth.mjs'
@@ -43,6 +44,7 @@ let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
 const moduleGroups = {
+  link: (work, compile) => checkLink(compile),
   constants: (work, compile) => checkConstants(compile),
   'function-refs': (work, compile) => checkFunctionReferences(compile),
   depth: (work, compile) => checkDepth(compile),

@@ -30,6 +30,7 @@
       (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "link" (variant Area Wasm) "Host function imports, re-exports and recursive signatures")
       (new Row "constants" (variant Area Wasm) "Reference globals and constant table expressions")
       (new Row "function-refs" (variant Area Wasm) "Native function reference signatures and nullability")
       (new Row "depth" (variant Area Wasm) "Nested inference, records and field assignments")

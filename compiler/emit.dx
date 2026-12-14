@@ -1737,14 +1737,16 @@
             (variant _ Ok (restore state)))))
       ; An erased host reference and its typed version share the native adapter.
       ((Native target _) :when (function/imports-values target)
-        (let index (try/result (export-slot (get state plan) target true))
-          (do (vector/push out 210)
-            (variant _ Ok (binary/function-index out index)))))
+        (let slot (try/result (export-slot (get state plan) target true))
+          (variant _ Ok (binary/reference (get (get state plan) heap) out slot))))
       ((Native target types)
         (let/* [
           (plan (get state plan))
-          (base (try/result (callback-index state (get expr type))))
           (parts (get (concrete state (get expr type)) args))
+          (_ (match (try/result (direct-host plan target (vector-result parts)))
+            ((Some index) (return (variant _ Ok (binary/reference (get plan heap) out (variant _ Host index)))))
+            (_ ())))
+          (base (try/result (callback-index state (get expr type))))
           (boundary (iter/any (iter/range 0 (- (array/length parts) 1)) (lambda [i]
             (match (signature/underlying (array/get parts i))
               ({name (:or "bool/T" "unit/T")} true)
@@ -1843,28 +1845,61 @@
               (do (normalize-results state slots types first (- top 1))
                 (load out local)))))))))
 
-; Keep the native results on the stack for re-exports and pack them for ordinary calls.
-(fn/private host-call [(state State) (target symbol/Definition) (params (array/T binary/Value))
-  (output binary/Value) (type signature/Type) (native bool/T :default false)] (result/T unit/T signature/Error)
+(struct/private HostBinding [(index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
+
+; Register the native signature independently of any dX adapter that calls it.
+(fn/private host-binding [(plan Plan) (sig function/T)] (result/T HostBinding signature/Error)
+  (let target (get sig definition)
+    (match (get (get target form) value)
+      ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
+        (let/* [
+          (lower (lambda [(type signature/Type)] (result/T binary/Value signature/Error)
+            (storage/value (get plan types) (signature/underlying type))))
+          (params (try/result (array/try-map (get sig parameters) (lambda [param] (lower (get param type))))))
+          (type (get sig result))
+          (slots (if (function/imports-values target) (try/result (function/import-results type))
+            (if (text/= (get (signature/underlying type) name) "unit/T")
+              (array/literal signature/Type) (array/literal signature/Type type))))
+          (results (try/result (array/try-map slots lower)))
+          (index (binary/import-function (get plan heap) owner name params results))]
+          (variant _ Ok (new HostBinding index slots results))))
+      (_ (trap)))))
+
+; A plain module must link all its declared imports, including unused ones.
+(fn/private retain-host [(plan Plan) (item program/Function)] (result/T unit/T signature/Error)
+  (match (get item body)
+    ((None) (do (try/result (host-binding plan (get item signature))) (variant _ Ok ())))
+    (_ (variant _ Ok ()))))
+
+; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
+(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T)]
+  (result/T (option/T i32/T) signature/Error)
   (match (get (get target form) value)
-    ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
+    ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
       (let/* [
-        (out (get state out))
-        (multiple (function/imports-values target))
-        (void (text/= (get (signature/underlying type) name) "unit/T"))
-        (slots (if multiple (try/result (function/import-results type))
-          (if void (array/literal signature/Type) (array/literal signature/Type type))))
-        (results (if multiple (try/result (array/try-map slots (lambda [slot] (layout state slot))))
-          (if void (array/literal binary/Value) (array/literal binary/Value output))))
-        (index (binary/import-function (get (get state plan) heap) owner name params results))]
-        (do
-          (iter/for-each (iter/range 0 (array/length params)) (lambda [i] (load out i)))
-          (vector/push out 16)
-          (binary/unsigned out index)
-          (normalize-results state slots results 0 (- (array/length slots) 1))
-          (if (and multiple (! native)) (pack-results state type (array/length slots))
-            (variant _ Ok (if void (constant out 0) ()))))))
-    (_ (trap))))
+        (sig (get (try/result (checked plan target 0)) signature))
+        (binding (try/result (host-binding plan sig)))
+        (slots (get binding slots))
+        (boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T")))]
+        (variant _ Ok (if (or (and (! native) (= (array/length slots) 0))
+          (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))
+          (variant _ None) (variant _ Some (get binding index))))))
+    (_ (variant _ Ok (variant _ None)))))
+
+; Keep the native results on the stack for re-exports and pack them for ordinary calls.
+(fn/private host-call [(state State) (sig function/T) (native bool/T :default false)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (binding (try/result (host-binding (get state plan) sig)))
+    (slots (get binding slots))
+    (count (array/length slots))]
+    (do
+      (iter/for-each (iter/range 0 (array/length (get sig parameters))) (lambda [i] (load out i)))
+      (vector/push out 16)
+      (binary/unsigned out (get binding index))
+      (normalize-results state slots (get binding results) 0 (- count 1))
+      (if (and (> count 1) (! native)) (pack-results state (get sig result) count)
+        (variant _ Ok (if (= count 0) (constant out 0) ()))))))
 
 ; Invoke the ordinary body once before exposing its right-nested fields as Wasm results.
 (fn/private unpack-results [(state State) (type signature/Type)] (result/T unit/T signature/Error)
@@ -1922,7 +1957,7 @@
               (_ ()))))))
       (match unpack
         ((Some _) :when (function/imports-values target)
-          (try/result (host-call state target parameters output (get sig result) true)))
+          (try/result (host-call state sig true)))
         ((Some expected)
           ; Specialization can reveal another pair in the final result slot.
           (let/* [
@@ -1939,7 +1974,7 @@
             ((Some body)
               (let test (and exported (function/is-test target))
                 (try/result (expression state (if test (observe (get plan symbols) sig body) body) true))))
-            ((None) (try/result (host-call state target parameters output (get sig result)))))))
+            ((None) (try/result (host-call state sig))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
@@ -2164,11 +2199,14 @@
 ; Binds a Wasm label to a dX function and its result convention.
 (struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
 
-(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T)] (result/T i32/T signature/Error)
+(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T)] (result/T binary/FunctionSlot signature/Error)
   (let/* [
+    (_ (match (try/result (direct-host plan target native))
+      ((Some index) (return (variant _ Ok (variant _ Host index))))
+      (_ ())))
     (instance (new Instance target (array/literal signature/Type) (variant _ None)))
     (queue (get plan queue))]
-    (if (! (or native (function/imports-values target))) (variant _ Ok (enqueue queue (variant _ Entry instance) 0))
+    (if (! (or native (function/imports-values target))) (variant _ Ok (variant _ Local (enqueue queue (variant _ Entry instance) 0)))
       (let/* [
         (sig (get (try/result (checked plan target 0)) signature))
         (source (get target source))
@@ -2184,7 +2222,7 @@
         (index (enqueue queue work 0))]
         (do
           (binary/declare-function (get plan heap) index base)
-          (variant _ Ok index))))))
+          (variant _ Ok (variant _ Local index)))))))
 
 ; Retains the resolved declaration so export validation and lowering use the same target.
 (enum ExternalTarget (Global cell/T) (Table body/Table) (Tag body/Tag))
@@ -2293,6 +2331,9 @@
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan item)))))
+    (_ (match mode
+      ((Plain) (try/result (array/try-for-each (get checked-graph functions) (lambda [item] (retain-host plan item)))))
+      (_ ())))
     ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))

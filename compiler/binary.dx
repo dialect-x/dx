@@ -6,6 +6,7 @@
 (import std/leb128)
 (import std/map)
 (import std/option)
+(import std/set)
 (import std/text)
 (import std/utf8)
 (import std/vector)
@@ -76,22 +77,43 @@
 
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
-(struct/opaque Heap [(tags (vector/T i32/T)) (tag-imports (vector/T TagImport)) (snapshots (vector/T Snapshot)) (tables (vector/T Table)) (imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [
+  (tags (vector/T i32/T))
+  (tag-imports (vector/T TagImport))
+  (snapshots (vector/T Snapshot))
+  (tables (vector/T Table))
+  (imports (vector/T Import))
+  (mut grouped i32/T)
+  (referenced-imports (set/T i32/T))
+  (callbacks (map/T i32/T i32/T))
+  (indices (map/T text/T i32/T))
+  (entries (vector/T (array/T i32/T)))])
 
 ; Starts a new module.
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) 0 (map/create) (map/create) (vector/create)))
+  (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
+    0 (set/create) (map/create) (map/create) (vector/create)))
 
 (fn/private intern-import [(items (vector/T Import)) (item Import) (i i32/T)] i32/T
   (match (vector/maybe-get items i)
     ((None) (do (vector/push items item) i))
     ((Some previous) (if (equal/same item previous) i (intern-import items item (+ i 1))))))
 
-; Binds a reachable host function.
+; Registers a host function in the Wasm import section.
 ; @returns the shared import index for this module name, field and signature.
 (fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] i32/T
   (intern-import (get heap imports) (new Import owner name params results) 0))
+
+; Distinguishes absolute host indices from local slots awaiting the final import count.
+(enum FunctionSlot (Host i32/T) (Local i32/T))
+
+; Writes a function reference and declares imported targets for Wasm validation.
+(fn reference [(heap Heap) (out (vector/T i32/T)) (slot FunctionSlot)] unit/T
+  (do (vector/push out 210)
+    (match slot
+      ((Host index) (do (set/insert (get heap referenced-imports) index) (unsigned out index)))
+      ((Local index) (function-index out index)))))
 
 ; Encodes a text reference.
 ; Reserves or reuses the packed 16-bit array type and returns its index.
@@ -518,7 +540,7 @@
           (do (unsigned data 3)
             (vector/push data 0)
             (unsigned data (vector/length declared))
-            (vector/fold declared () (lambda [_ i] (unsigned data (+ base i))))) ())
+            (vector/fold declared () (lambda [_ i] (unsigned data i)))) ())
         ; Two imported tables can alias the same host table, so preserve segment order across targets.
         (array/for-each active (lambda [segment]
           (do (unsigned data 6)
@@ -776,11 +798,11 @@
 ; Builds a standalone Wasm module.
 ; A command wraps the final selected function in a nullary WASI entry.
 ; @param function-names Debug labels for defined bodies in emission order.
-; @param indices-by-name Local function slots in export order, defaulting to consecutive slots.
+; @param indices-by-name Host or local function slots in export order, defaulting to consecutive slots.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
-  (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
+  (command bool/T :default false) (indices-by-name (array/T FunctionSlot) :default (array/literal _))
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
   (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
   (active (array/T Elements) :default (array/literal _))
@@ -816,25 +838,33 @@
     (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
     (slot (lambda [(i i32/T)] i32/T
-      (if (= (array/length indices-by-name) 0) i (array/get indices-by-name i))))
+      (if (= (array/length indices-by-name) 0) (+ base i)
+        (match (array/get indices-by-name i)
+          ((Host index) index)
+          ((Local index) (+ base index))))))
     (wrapper (if initialize (+ count 1) count))
     (total (if command (+ wrapper 1) wrapper))]
     (do
       (if (or (and command (< last 0))
         (if (= (array/length indices-by-name) 0) (> (array/length names) first-reader)
           (or (!= (array/length indices-by-name) (array/length names))
-            (array/any indices-by-name (lambda [i] (or (< i 0) (>= i first-reader))))))) (trap) ())
+            (array/any indices-by-name (lambda [item]
+              (match item
+                ((Host i) (or (< i 0) (>= i base)))
+                ((Local i) (or (< i 0) (>= i first-reader))))))))) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
       ; The launcher reads the leading function imports when Node lacks a Wasm proposal.
       (unsigned imports import-count)
-      (vector/fold (get heap imports) () (lambda [_ item]
-        (do (label imports (get item owner))
+      (vector/fold (get heap imports) 0 (lambda [i item]
+        (do (if (set/contains (get heap referenced-imports) i) (vector/push declared i) ())
+          (label imports (get item owner))
           (label imports (get item name))
           (vector/push imports 0)
           (unsigned imports (type-index indices entries
-            (function-type (get item parameters) (get item results)))))))
+            (function-type (get item parameters) (get item results))))
+          (+ i 1))))
       (iter/for-each (iter/range 0 imported) (lambda [i]
         (match (array/get slots i)
           ((Imported owner name type mutable)
@@ -860,7 +890,7 @@
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
-          ((Some code) (do (unsigned functions code) (vector/push declared i)))
+          ((Some code) (do (unsigned functions code) (vector/push declared (+ base i))))
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
@@ -890,7 +920,7 @@
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
           (vector/push exports 0)
-          (unsigned exports (+ base (if (and command (= i last)) wrapper (apply slot i)))))))
+          (unsigned exports (if (and command (= i last)) (+ base wrapper) (apply slot i))))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (vector/fold (get (array/get memories i) names) () (lambda [_ name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
@@ -916,7 +946,7 @@
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command
         (let body ((vector/create i32/T))
-          (do (vector/push body 0) (vector/push body 16) (unsigned body (+ base (apply slot last)))
+          (do (vector/push body 0) (vector/push body 16) (unsigned body (apply slot last))
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
       (hint-section out hints)

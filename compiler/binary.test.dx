@@ -60,13 +60,14 @@
     (heap (binary/heap))
     (_ (binary/import-function heap "host" "f" (array/literal binary/Value) (array/literal binary/Value (variant _ I32))))
     (items (array/repeat (scalar 0 0 (array/literal i32/T 65 0)) 2))
-    (names (array/literal text/T "a" "b" "run" "_start"))
+    (names (array/literal text/T "a" "host" "b" "run" "_start"))
     (bytes (binary/module names items heap (array/literal binary/Global (variant _ Literal "hi"))
-      (array/literal binary/Memory) true (array/literal i32/T 0 0 1 1)))]
+      (array/literal binary/Memory) true (array/literal binary/FunctionSlot
+        (variant _ Local 0) (variant _ Host 0) (variant _ Local 0) (variant _ Local 1) (variant _ Local 1))))]
     (match (wasm/exports bytes)
       ((Ok exports)
         (equal/same (array/map (array/of-list exports) (lambda [item] (get item index)))
-          (array/literal i32/T 1 1 2 4)))
+          (array/literal i32/T 1 0 1 2 4)))
       (_ false))))
 
 ; Compare complete modules with wasm-tools parse output for these functions.

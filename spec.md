@@ -903,7 +903,13 @@ The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/r
 A captured continuation accepts the tag replies and retains the original computation's native result signature.
 Only empty payloads can serve as switch tags.
 
-The standalone compiler's `module` query emits a plain Wasm module with public functions and explicit exports.
+The standalone compiler's `module` query exports public monomorphic functions in the entry namespace by default.
+Use explicit exports to expose functions from dependencies under stable host names.
+[Linking tests](tests/link.mjs) check imported functions against separately compiled providers.
+Plain modules retain declared host functions even when no call reaches them.
+Command builds omit unused host functions.
+When the native signature needs no conversion, re-exports and function references preserve the imported function's identity.
+A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
 
@@ -990,11 +996,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Check the public interface of plain modules when no entry function calls a declared host import.
-Exercise compatible and incompatible native function signatures at instantiation, including a recursive reference type.
-Check that re-exporting an imported multi-result function with `export/values` preserves its identity.
-Keep command builds free of unused host functions.
-Use explicit re-exports to test a host calling through an imported namespace and verify the resulting export names.
+Run the shared runtime suite with the standalone compiler.
+Keep exact assembler and binary layout assertions separate from observable runtime behavior.
+Check that the expanded run covers all the shared focused groups.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
