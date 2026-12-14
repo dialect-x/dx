@@ -337,6 +337,10 @@ The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit match
 The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language.md#pattern-loops) to a loop with a match and an implicit break.
 The [loop tests](tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
 
+The self-hosted [type and definition queries](.claude/skills/dx/references/commands.md#querying-types) cover native tags, tables and globals at declarations, uses and export targets.
+Signatures preserve payload and reply order, unsigned table limits and global mutability.
+The [editor tests](tests/editor.mjs) change imported signatures without changing the client and compare fresh and resident replies.
+
 An [irrefutable alias](.claude/skills/dx/references/language.md#bindings-and-conditionals) binds a whole value alongside the parts selected by its pattern.
 The self-hosted compiler accepts `(:as pattern name)` in local bindings and parameter lists.
 The [call tests](tests/call.mjs) check identity, closure capture and single evaluation.
@@ -1191,10 +1195,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Show native tag signatures in `dx type` and editor queries at declarations and references.
-Include parameter types and zero, one or several replies using the same notation as tag declarations.
-Keep imported names relative to the querying namespace and preserve definition links.
-Compare fresh and resident queries before and after a payload edit.
+Extend native type and definition queries to linear memories at declarations, memory instructions, active data segments and exports.
+Show address width, page limits, sharing and custom page size.
+Keep large memory64 limits exact and preserve the distinction between a memory and a data segment with the same spelling.
+Check fresh and resident queries after changing an imported memory.
 
 ## Design goals
 

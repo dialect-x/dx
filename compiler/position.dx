@@ -1,5 +1,6 @@
 (import body)
 (import function)
+(import global :as cell)
 (import default)
 (import pattern)
 (import program)
@@ -252,6 +253,20 @@
 
 (fn/private declaration [(q Query) (form reader/Form)] (result/T unit/T signature/Error)
   (match (get form value)
+    ; Export targets are normally resolved after the editor's program check.
+    ((Group 40 (:array {value (Symbol "export")} {value (Text _)}
+      {value (Group 40 (:array {value (Symbol kind)} token))})) :when (hit q token)
+      (let/* [
+        (index (get q index))
+        (owner (get q owner))
+        (file (get q source))]
+        (do
+          (match kind
+            ("tag" (do (try/result (body/resolve-tag index owner file token)) ()))
+            ("table" (do (try/result (body/resolve-table index owner file token)) ()))
+            ("global" (do (try/result (cell/lookup index owner file token)) ()))
+            (_ ()))
+          (variant _ Ok ()))))
     ((Group 40 (:as (:array {value (Symbol "impl")} (:as {value (Symbol name)} head) receiver :rest) parts))
       (let/* [
         (_ (follow q head (variant _ Trait)))

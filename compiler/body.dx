@@ -2176,7 +2176,16 @@
       ((Local (None)) :when (reference/nullable type)
         (variant TableOrigin Local (new Expr form type (variant _ Primitive "ref/null" (array/literal Expr)))))
       (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
-    (variant _ Ok (new Table item type min max origin))))
+    (do
+      (match (symbol/cursor-at index source token false)
+        ((Some cursor)
+          (let upper (match max
+            ((Some n) (text/format " " (i64/from-i32-unsigned n)))
+            ((None) ""))
+            (set cursor answer (text/format "(table " (signature/render-in index owner type)
+              " " (i64/from-i32-unsigned min) upper ")"))))
+        (_ ()))
+      (variant _ Ok (new Table item type min max origin)))))
 
 ; Keeps the dispatch signature separate from the table's storage type.
 (fn/private table-signature [(scope Scope) (form reader/Form) (type signature/Type)
@@ -3148,6 +3157,18 @@
       ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid tag value type")))
       (_ (variant _ Ok type)))))
 
+; Render only the selected tag and qualify its types from the caller’s namespace.
+(fn/private tag-signature [(index symbol/T) (owner text/T) (payload (array/T signature/Type))
+  (replies (array/T signature/Type))] text/T
+  (let/* [
+    (slots (lambda [(types (array/T signature/Type))]
+      (text/format "[" (text/join (array/map types (lambda [type] (signature/render-in index owner type))) " ") "]")))
+    (output (match replies
+      ((:array) "")
+      ((:array reply) (text/format " " (signature/render-in index owner reply)))
+      (_ (text/format " " (slots replies)))))]
+    (text/format "(tag " (slots payload) output ")")))
+
 ; Resolves a tag and checks its payload and reply types in the declaring namespace.
 (fn resolve-tag [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
   (result/T Tag signature/Error)
@@ -3177,7 +3198,11 @@
           ((Group 91 _) (raise (signature/error ctx reply "expected at least two reply types in brackets")))
           (_ (array/literal signature/Type (try/result (tag-type ctx reply)))))))
       (_ (raise (signature/error ctx (get item form) "expected at most one reply annotation")))))]
-    (do (symbol/refer index source token (get item source) (get item token))
+    (do
+      (symbol/refer index source token (get item source) (get item token))
+      (match (symbol/cursor-at index source token false)
+        ((Some cursor) (set cursor answer (tag-signature index owner payload replies)))
+        (_ ()))
       (variant _ Ok (new Tag item payload replies)))))
 
 (fn/private exception-tag [(scope Scope) (token reader/Form)] (result/T Tag signature/Error)

@@ -22,7 +22,9 @@
 
 (test "table and segment operands navigate to distinct declarations with the same name"
   (let code "(table cells funcref 1)\n(passive-elements cells [])\n(fn init [(n i32/T)] unit/T\n  (table/init cells cells n 0 0))\n(fn discard [] unit/T (elements/drop cells))"
-    (and (at code 4 15 "sample.dx:1:8")
+    (and (at code 1 8 "(table funcref 1)" false)
+      (at code 4 15 "(table funcref 1)" false)
+      (at code 4 15 "sample.dx:1:8")
       (at code 4 21 "sample.dx:2:19")
       (at code 4 27 "sample.dx:3:12")
       (at code 5 38 "sample.dx:2:19"))))
@@ -122,6 +124,22 @@
   (let code "(fn f [] unit/T\n  (while :x true\n    (while :x true\n      (while true (if true (continue :x) (break))))))"
     (and (at code 4 36 "sample.dx:3:12")
       (at code 4 42 "sample.dx:4:8"))))
+
+(test "table bounds render as unsigned and global queries retain mutability"
+  (let code "(import/table slots \"host\" \"slots\" funcref 2147483648 4294967295)\n(global (mut n) i32/T 0)\n(fn run [] unit/T (global/set n (table/size slots)))"
+    (and (at code 1 15 "(table funcref 2147483648 4294967295)" false)
+      (at code 3 45 "(table funcref 2147483648 4294967295)" false)
+      (at code 2 14 "(global (mut i32/T))" false)
+      (at code 3 31 "(global (mut i32/T))" false)
+      (at code 3 31 "sample.dx:2:14"))))
+
+(test "tag signatures distinguish empty payloads and single or multiple replies"
+  (let code "(tag stop [])\n(tag ask [i32/T] i64/T)\n(import/tag many \"host\" \"event\" [i64/T i32/T] [i32/T i64/T])\n(export \"many\" (tag many))"
+    (and (at code 1 6 "(tag [])" false)
+      (at code 2 6 "(tag [i32/T] i64/T)" false)
+      (at code 3 13 "(tag [i64/T i32/T] [i32/T i64/T])" false)
+      (at code 4 21 "(tag [i64/T i32/T] [i32/T i64/T])" false)
+      (at code 4 21 "sample.dx:3:13"))))
 
 (test "successive handlers resolve equal names to their own payload bindings"
   (let code "(tag a [i32/T])\n(tag b [i32/T])\n(fn f [] i32/T\n  (try 0\n    (catch a [x] x)\n    (catch/ref b [x e] x)\n    (catch/all 0)))"

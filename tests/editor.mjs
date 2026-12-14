@@ -77,6 +77,38 @@ try {
   writeFileSync(dep, '\n(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
+  writeFileSync(file, `(import dep :as d)
+(fn run [] i32/T (try 1 (catch d/bad [_] 0)))
+(export "request" (tag d/ask))`)
+  for (const name of ['Row', 'Entry']) {
+    writeFileSync(dep, `(struct ${name} [(value i32/T)])
+(tag bad [${name}])
+(import/tag ask "host" "ask" [(array/T ${name})] [i32/T ${name}])`)
+    await compare(true)
+    assert.deepEqual(await request('type 2 33'), {ok: true, type: `(tag [d/${name}])`})
+    assert.deepEqual(await request('definition 2 33'), {ok: true, definition: 'dep.dx:2:6'})
+    assert.deepEqual(await request('type 3 25'), {ok: true, type: `(tag [(array/T d/${name})] [i32/T d/${name}])`})
+    assert.deepEqual(await request('definition 3 25'), {ok: true, definition: 'dep.dx:3:13'})
+  }
+  writeFileSync(file, `(import dep :as d)
+(fn run [] i32/T (+ (global/get d/slots) (table/size d/slots)))
+(export "count" (global d/slots))
+(export "items" (table d/slots))`)
+  for (const mutable of [false, true]) {
+    const max = mutable ? ' 12' : ''
+    writeFileSync(dep, `(import/global ${mutable ? '(mut slots)' : 'slots'} "host" "n" i32/T)
+(table slots funcref 2${max})`)
+    await compare(true)
+    for (const site of ['2 33', '3 25']) {
+      const type = mutable ? '(global (mut i32/T))' : '(global i32/T)'
+      assert.deepEqual(await request('type ' + site), {ok: true, type})
+      assert.deepEqual(await request('definition ' + site), {ok: true, definition: mutable ? 'dep.dx:1:21' : 'dep.dx:1:16'})
+    }
+    for (const site of ['2 54', '4 24']) {
+      assert.deepEqual(await request('type ' + site), {ok: true, type: `(table funcref 2${max})`})
+      assert.deepEqual(await request('definition ' + site), {ok: true, definition: 'dep.dx:2:8'})
+    }
+  }
   writeFileSync(file, '(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn run [] i32/T (value))')
   await compare(true)
   for (const column of [22, 29]) {
@@ -98,6 +130,10 @@ try {
     (catch/ref bad [(:as {n value} row) caught]
       (if (= value 0) (rethrow caught) (get row n)))))`)
   await compare(true)
+  for (const site of ['2 6', '4 15', '5 16']) {
+    assert.deepEqual(await request('type ' + site), {ok: true, type: '(tag [Row])'})
+    assert.deepEqual(await request('definition ' + site), {ok: true, definition: 'app.dx:2:6'})
+  }
   assert.deepEqual(await request('definition 4 19'), {ok: true, definition: 'app.dx:3:11'})
   assert.deepEqual(await request('type 5 36'), {ok: true, type: 'Row'})
   assert.deepEqual(await request('type 5 41'), {ok: true, type: 'exception'})
@@ -110,6 +146,10 @@ try {
   (cont/resume (cont/new (ref/func work))
     (:on ask [n rest] (cont/resume rest n))))`)
   await compare(true)
+  for (const site of ['1 6', '2 33', '5 10']) {
+    assert.deepEqual(await request('type ' + site), {ok: true, type: '(tag [i32/T] i32/T)'})
+    assert.deepEqual(await request('definition ' + site), {ok: true, definition: 'app.dx:1:6'})
+  }
   assert.deepEqual(await request('type 5 15'), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('type 5 17'), {ok: true, type: '(cont/T i32/T i32/T)'})
   assert.deepEqual(await request('definition 5 36'), {ok: true, definition: 'app.dx:5:17'})

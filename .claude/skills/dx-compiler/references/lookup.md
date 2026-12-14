@@ -130,6 +130,9 @@ The launcher resolves the returned path against the source directory or the chec
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
 Keep the cursor on a query-specific copy of the index.
+For native declarations, check `symbol/cursor-at` before rendering a signature and use `signature/render-in` with the querying owner.
+The editor pass ends before export lowering, so exercise the export target separately in `position/declaration`.
+Use `tests/editor.mjs` to verify that a dependency edit updates both the signature and the definition location.
 Record inferred annotations with `signature/report` at each written slot before substitution can reorder or erase holes.
 For local projections, report the specialized callee before replacing its call and report the binding after all uses have been checked.
 Run `node tests/check-session.mjs --callbacks` and `tests/commands.sh --compiler dx.wasm launcher` to exercise the same body and import edits.

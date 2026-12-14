@@ -555,6 +555,20 @@ For example, try the two commands below with a current standalone build.
 # (-> (array/T E) Acc (-> Acc E Acc) Acc)
 ```
 
+For a native tag, table or global, place the cursor on its declared name, a use or its target inside an export.
+The self-hosted compiler shows the signature without the name, initializer or host import strings.
+Imported types use the names visible in the current namespace.
+Use `dx definition` at the same position to follow the declaration.
+
+| Declaration | Result of `dx type` |
+|---|---|
+| `(tag stop [])` | `(tag [])` |
+| `(tag ask [i32/T] i64/T)` | `(tag [i32/T] i64/T)` |
+| `(tag ask [i32/T] [i32/T i64/T])` | `(tag [i32/T] [i32/T i64/T])` |
+| `(table entries funcref 1 4)` | `(table funcref 1 4)` |
+| `(global (mut count) i32/T 0)` | `(global (mut i32/T))` |
+| `(import/global limit "env" "limit" i32/T)` | `(global i32/T)` |
+
 Place the cursor on a written `_` in a private result, local binding, lambda annotation or array literal to inspect the inferred type.
 Use the MoonBit compiler for complete diagnostics.
 
