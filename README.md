@@ -144,6 +144,18 @@ Numeric and text equality report both.
 Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
 See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument.test.dx).
 
+## Generating a module reference
+
+Run the [manual generator](pkg/README.md#generating-an-api-page) on a dX source file to create a self-contained HTML document.
+
+```sh
+./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html
+```
+
+Open `comment.html` in a browser to read the module overview, navigate public signatures and follow documentation warnings.
+The generator reads [documentation comments](.claude/skills/dx/references/language.md#documentation-comments) and displays fenced examples without executing them.
+Run `./dx test std/comment.dx` separately to check its examples.
+
 ## Finding and editing code
 
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.

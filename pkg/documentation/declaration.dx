@@ -1,0 +1,60 @@
+; @module
+; Collects the public surface of a dX module directly from its source.
+;
+; Signatures retain source spellings and omit function bodies and opaque layouts.
+
+(import location)
+(import std/array)
+(import std/comment)
+(import std/text)
+(import std/vector)
+
+; Describes one public declaration with one-based source and documentation lines.
+; The UTF-16 offset distinguishes declarations sharing the same line.
+(struct T [(name text/T) (signature text/T) (offset i32/T) (line i32/T)
+  (markdown text/T) (doc-line i32/T) (tail text/T)])
+
+(fn/private value [(s text/T) (field comment/Field)] text/T
+  (text/slice s (get field start) (get field end)))
+
+(fn/private symbol [(s text/T) (field comment/Field)] text/T
+  (let at (get field start)
+    (if (!= (text/code-unit-at s at) 40) (value s field)
+      (match (array/maybe-get (comment/fields s at) 0)
+        ((Some first) (value s first))
+        (_ "")))))
+
+(fn/private visible [(kind text/T) (size i32/T)] i32/T
+  (match kind
+    ("fn" (if (>= size 4) (- size 1) 0))
+    ((:or "struct/opaque" "enum/opaque") 2)
+    ((:or "struct" "enum" "type/alias" "trait" "trait/view" "import/fn") size)
+    (_ 0)))
+
+(fn/private collect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T T))] unit/T
+  (let/* [
+    (at (get form start))
+    (fields (comment/fields s at))]
+    (if (< (array/length fields) 2) ()
+      (let count (visible (value s (array/get fields 0)) (array/length fields))
+        (if (= count 0) ()
+          (let/* [
+            (name (symbol s (array/get fields 1)))
+            (items (array/init count (lambda [i] (value s (array/get fields i)))))
+            (signature (text/format "(" (text/join items " ") ")"))
+            (leading (get form leading))
+            (markdown (match leading ((Some b) (get b markdown)) (_ "")))
+            (doc-line (+ 1 (location/offset cursor (match leading ((Some b) (get b start)) (_ at)))))
+            (line (+ 1 (location/offset cursor at)))
+            (tail (match (get form tail) ((Some b) (get b markdown)) (_ "")))]
+            (vector/push out (new T name signature at line markdown doc-line tail))))))))
+
+; Lists public functions, host imports, data types, aliases and traits in source order.
+; Reads complete top-level forms without type checking or following imports.
+(fn entries [(source text/T)] (array/T T)
+  (let/* [
+    (cursor (location/create source))
+    (out ((vector/create T)))]
+    (do
+      (array/for-each (comment/declarations source) (lambda [form] (collect source cursor form out)))
+      (array/of-vector out))))

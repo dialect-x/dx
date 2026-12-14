@@ -2,8 +2,12 @@
 
 Expose this directory as a local library with `(depend doc (path "../documentation"))` in a sibling project's `dx.lib`.
 Import `doc/markdown` to separate top-level backtick and tilde fences from prose.
-Use `doc/tag` to inspect a dX module or declaration.
+Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract public signatures.
 
+- `declaration/entries` extracts public top-level functions, host function imports, data types, aliases and traits from a dX module.
+  Each entry retains the UTF-16 offset, one-based declaration and comment lines, leading Markdown and tail text.
+  Function signatures omit the body and opaque types show only their kind and name.
+  The reader uses source syntax and does not perform a visibility or type check.
 - `markdown/parts` returns prose lines and fenced regions in order.
   A fence records its first info word and the lines of its delimiters.
   An unfinished fence has no closing line.
@@ -17,6 +21,24 @@ Use `doc/tag` to inspect a dX module or declaration.
 Line numbers start at one.
 CR, LF and CRLF each count as one line ending.
 The reader handles top-level fences with up to three leading spaces.
-It leaves inline formatting and nested Markdown containers uninterpreted.
+It leaves nested containers, emphasis, links, backslash escapes and HTML uninterpreted.
+
+## Markdown blocks
+
+Use `markdown/blocks` to read a guide or the Markdown body of a comment.
+Each block carries its one-based opening line relative to that input.
+
+- `Paragraph` holds inline content from consecutive prose lines.
+  Blank lines separate paragraphs and soft line breaks become spaces.
+- `Heading` carries an ATX level from one to six and inline content.
+  Use up to three spaces before the opening hashes and whitespace before an optional closing run.
+- `Pre` carries the language and literal code without the fence markers.
+  It removes up to the opening fence's indentation from each body line, normalizes line endings to LF and preserves a missing final newline in unfinished fences.
+
+Inline content is an array of `Plain` and `Code` spans.
+Backtick runs of the same length delimit a code span, so a longer run can quote a shorter one.
+Unmatched runs remain plain text.
+A span with a space at both ends loses one space at each end unless all its contents are spaces.
+Escape both text and code when generating HTML.
 
 Run `dx test .` with the dX launcher on your path.

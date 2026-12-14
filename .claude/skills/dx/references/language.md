@@ -2,16 +2,17 @@
 
 Use the [live spec](../../../../spec.md) for the current milestone.
 dX source uses S-expressions and the `.dx` extension.
-For a file, run `moon run src/cmd/dx -- --file path/to/main.dx`.
-Add `--root DIR` to resolve imports from another directory.
-The resolver in [imports.mbt](../../../../src/imports.mbt) calls the host loader once per reachable user module.
-To compile an expression from the repository root, run `moon run src/cmd/dx -- '(+ 40 2)'`.
+Check a file with `./dx check FILE` or run a command with `./dx run FILE`.
+See [local libraries](#local-libraries) for resolving imports across projects.
 
 Indent dX source with two spaces per level.
 Put each continued child form one level deeper than its parent’s line.
 Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
 
 ## Documentation comments
+
+Preview a reference page with `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html`.
+The [generator](../../../../pkg/README.md#generating-an-api-page) displays public signatures and escapes text and code.
 
 Start a module overview with exactly `; @module` on the first line.
 Follow it with a summary of the module's purpose and any shared conventions or examples.

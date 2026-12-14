@@ -1,0 +1,24 @@
+; @module
+; Tracks line numbers across CR, LF and CRLF source text.
+
+; Tracks the current line while visiting a module in source order.
+(struct/opaque T [(source text/T) (mut at i32/T) (mut row i32/T)])
+
+(fn/private row-at [(s text/T) (cursor T) (end i32/T)] i32/T
+  (let i (get cursor at)
+    (if (>= i end) (get cursor row)
+      (let unit (text/code-unit-at s i)
+        (do
+          (if (or (= unit 13) (and (= unit 10) (or (= i 0) (!= (text/code-unit-at s (- i 1)) 13))))
+            (set cursor row (+ (get cursor row) 1)) ())
+          (set cursor at (+ i 1))
+          (row-at s cursor end))))))
+
+; Starts at the beginning of the source.
+(fn create [(source text/T)] T (new T source 0 0))
+
+; Counts line endings before a UTF-16 offset visited in nondecreasing order.
+(fn offset [(cursor T) (end i32/T)] i32/T
+  (let source (get cursor source)
+    (if (or (< end (get cursor at)) (> end (text/code-unit-length source))) (trap)
+      (row-at source cursor end))))

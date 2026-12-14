@@ -1,0 +1,3 @@
+(library "manual"
+  (depend doc (path "documentation"))
+  (depend html (path "html")))

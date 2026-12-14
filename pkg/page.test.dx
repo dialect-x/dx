@@ -1,0 +1,38 @@
+(import page)
+(import std/text)
+
+(test "a complete document escapes the title, prose, code and public signature"
+  (let/* [
+    (source (text/format "; @module\r\n; # Overview\r; Reads `a < b` & writes.\n;\n"
+      "; @example\n; ```dx\n; </code><script>alert(1)</script>\n; @param raw\n; ```\n\n"
+      "; Compares the inputs.\n; @param n A number.\n; @returns `true` on success.\n"
+      "(fn < [(n i32/T)] bool/T (private-body n))\n"
+      "(fn/private private-body [(n i32/T)] bool/T false)"))
+    (html (page/render "</title><script>" source))]
+    (and (text/starts-with html "<!doctype html>")
+      (text/contains html "<title>&lt;/title&gt;&lt;script&gt;</title>")
+      (text/contains html "<h2>Overview</h2>")
+      (text/contains html "<p>Reads <code>a &lt; b</code> &amp; writes.</p>")
+      (text/contains html "&lt;/code&gt;&lt;script&gt;alert(1)&lt;/script&gt;\n@param raw")
+      (text/contains html "<h2>&lt;</h2>")
+      (text/contains html "Parameter · n A number.")
+      (text/contains html "Returns · <code>true</code> on success.")
+      (! (text/contains html "private-body"))
+      (! (text/contains html "<script>"))
+      (! (text/contains html "Documentation issues")))))
+
+(test "diagnostic links use original source lines and unique anchors even for adjacent declarations"
+  (let html (page/render "types" "(struct A []) (struct B []) ; Note.\r\n; Unfinished\r; ~~~dx\n; code\n(fn f [] unit/T ())")
+    (and (text/contains html "href=\"#decl-0\">Line 1 · Missing documentation for A")
+      (text/contains html "id=\"decl-0\"")
+      (text/contains html "id=\"decl-14\"")
+      (text/contains html "Line 3 · Unclosed code fence")
+      (text/contains html "Note.")
+      (! (text/contains html "Missing documentation for B")))))
+
+(test "empty and private modules produce an overview without a declaration index"
+  (let html (page/render "empty" "; @module\n; Summary.\n\n(struct/private Hidden [])")
+    (and (text/contains html "Summary.")
+      (text/contains html "No public declarations.")
+      (! (text/contains html "Hidden"))
+      (! (text/contains html "<nav>")))))

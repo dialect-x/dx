@@ -1,11 +1,12 @@
 ; @module
-; Separates prose lines from fenced code in Markdown source.
+; Reads paragraphs, headings and fenced code from Markdown source.
 ;
 ; Line numbers start at one and count CRLF as a single line ending.
 
 (import std/array)
 (import std/ascii)
 (import std/bool)
+(import std/map)
 (import std/option)
 (import std/text)
 (import std/vector)
@@ -72,10 +73,157 @@
               (vector/push out (variant _ Prose next line))
               (scan lines next 0 active out)))))))))
 
+(fn/private read-parts [(lines (array/T text/T))] (array/T Part)
+  (let out ((vector/create Part))
+    (do
+      (scan lines 0 0 (variant _ None) out)
+      (array/of-vector out))))
+
 ; Splits top-level backtick and tilde fences from the surrounding prose.
 ; An unclosed fence consumes the remaining lines and has no closing line.
 (fn parts [(source text/T)] (array/T Part)
-  (let out ((vector/create Part))
+  (read-parts (text/lines source)))
+
+; Distinguishes ordinary text from the literal contents of an inline code span.
+(enum Inline (Plain text/T) (Code text/T))
+
+; Associates each block with its one-based opening line.
+; Headings carry a level from one to six and code blocks carry a language and literal body.
+(enum Block
+  (Paragraph i32/T (array/T Inline))
+  (Heading i32/T i32/T (array/T Inline))
+  (Pre i32/T text/T text/T))
+
+; Link equal-width runs once so unmatched openers cannot repeatedly scan the rest of the paragraph.
+(fn/private link-ticks [(s text/T) (at i32/T) (previous (map/T i32/T i32/T)) (links (array/T i32/T))] unit/T
+  (if (= at (text/code-unit-length s)) ()
+    (if (!= (text/code-unit-at s at) 96) (link-ticks s (+ at 1) previous links)
+      (let/* [
+        (end (run s at 96))
+        (width (- end at))]
+        (do
+          (match (map/get previous width)
+            ((Some earlier) (array/set links earlier at))
+            (_ ()))
+          (map/put previous width at)
+          (link-ticks s end previous links))))))
+
+(fn/private plain [(out (vector/T Inline)) (s text/T) (first i32/T) (end i32/T)] unit/T
+  (if (= first end) ()
+    (vector/push out (variant _ Plain (text/slice s first end)))))
+
+(fn/private code [(s text/T) (first i32/T) (end i32/T)] text/T
+  (if (and (= (text/code-unit-at s first) 32) (= (text/code-unit-at s (- end 1)) 32)
+    (< (run s first 32) end))
+    (text/slice s (+ first 1) (- end 1))
+    (text/slice s first end)))
+
+(fn/private spans [(out (vector/T Inline)) (s text/T) (links (array/T i32/T))
+  (first i32/T) (at i32/T)] unit/T
+  (if (= at (array/length links)) (plain out s first at)
+    (let close (array/get links at)
+      (if (= close -1) (spans out s links first (+ at 1))
+        (let/* [
+          (body (run s at 96))
+          (after (+ close (- body at)))]
+          (do
+            (plain out s first at)
+            (vector/push out (variant _ Code (code s body close)))
+            (spans out s links after after)))))))
+
+(fn/private inline [(s text/T)] (array/T Inline)
+  (if (text/= s "") (array/literal Inline)
+    (if (! (text/contains s "`")) (array/literal Inline (variant _ Plain s))
+      (let/* [
+        (links (array/repeat -1 (text/code-unit-length s)))
+        (out ((vector/create Inline)))]
+        (do
+          (link-ticks s 0 (map/create) links)
+          (spans out s links 0 0)
+          (array/of-vector out))))))
+
+(fn/private trim-end [(s text/T) (end i32/T)] i32/T
+  (if (and (> end 0) (ascii/is-whitespace (text/code-unit-at s (- end 1))))
+    (trim-end s (- end 1)) end))
+
+(fn/private trailing-hashes [(s text/T) (end i32/T)] i32/T
+  (if (and (> end 0) (= (text/code-unit-at s (- end 1)) 35))
+    (trailing-hashes s (- end 1)) end))
+
+(fn/private heading-body [(s text/T) (after i32/T)] text/T
+  (let/* [
+    (first (boundary s after true))
+    (last (trim-end s (text/code-unit-length s)))
+    (hashes (trailing-hashes s last))
+    (end (if (and (>= hashes first) (ascii/is-whitespace (text/code-unit-at s (- hashes 1))))
+      (trim-end s hashes) last))]
+    (if (>= first end) "" (text/slice s first end))))
+
+(fn/private heading-level [(s text/T)] i32/T
+  (let/* [
+    (indent (run s 0 32))
+    (after (run s indent 35))
+    (level (- after indent))]
+    (if (and (<= indent 3) (<= level 6)
+      (or (= after (text/code-unit-length s)) (ascii/is-whitespace (text/code-unit-at s after))))
+      level 0)))
+
+(fn/private literal [(lines (array/T text/T)) (i i32/T) (end i32/T)
+  (indent i32/T) (terminated bool/T) (out text/Builder)] text/T
+  (if (= i end) (text/of-builder out)
+    (let/* [
+      (line (array/get lines i))
+      (spaces (run line 0 32))
+      (cut (if (< spaces indent) spaces indent))]
+      (do
+        (text/append out (text/slice line cut (text/code-unit-length line)))
+        (if (or (< (+ i 1) end) terminated) (text/append out "\n") ())
+        (literal lines (+ i 1) end indent terminated out)))))
+
+(struct/private Pending [(mut first i32/T) (mut body text/Builder)])
+
+(fn/private flush [(pending Pending) (out (vector/T Block))] unit/T
+  (if (= (get pending first) 0) ()
     (do
-      (scan (text/lines source) 0 0 (variant _ None) out)
+      (vector/push out (variant _ Paragraph (get pending first) (inline (text/of-builder (get pending body)))))
+      (set pending first 0)
+      (set pending body (text/builder)))))
+
+(fn/private prose [(pending Pending) (out (vector/T Block)) (number i32/T) (line text/T)] unit/T
+  (let level (heading-level line)
+    (if (> level 0)
+      (let body (heading-body line (+ level (run line 0 32)))
+        (do
+          (flush pending out)
+          (vector/push out (variant _ Heading number level (inline body)))))
+      (let first (boundary line 0 true)
+        (if (= first (text/code-unit-length line)) (flush pending out)
+          (do
+            (if (= (get pending first) 0)
+              (set pending first number)
+              (text/append (get pending body) " "))
+            (text/append (get pending body) (text/slice line first (trim-end line (text/code-unit-length line))))))))))
+
+; Groups prose into paragraphs and ATX headings and preserves fenced code with LF line endings.
+; Soft line breaks become spaces and equal-width backtick runs delimit inline code.
+(fn blocks [(source text/T)] (array/T Block)
+  (let/* [
+    (lines (text/lines source))
+    (out ((vector/create Block)))
+    (pending (new Pending 0 (text/builder)))
+    (terminated (or (text/ends-with source "\n") (text/ends-with source "\r")))]
+    (do
+      (array/for-each (read-parts lines)
+        (lambda [part]
+          (match part
+            ((Prose number line) (prose pending out number line))
+            ((Fence open close lang)
+              (let/* [
+                (indent (run (array/get lines (- open 1)) 0 32))
+                (end (match close ((Some number) (- number 1)) (_ (array/length lines))))
+                (newline (match close ((Some _) true) (_ terminated)))]
+                (do
+                  (flush pending out)
+                  (vector/push out (variant _ Pre open lang (literal lines open end indent newline (text/builder))))))))))
+      (flush pending out)
       (array/of-vector out))))

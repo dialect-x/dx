@@ -1551,13 +1551,18 @@ Keep rendering pure and allow a future interactive host to supply events and eff
 The [documentation package](pkg/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
 Use `tests/commands.sh doc-test` to check those positions against the test runner.
 
+Run `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](pkg/README.md#generating-an-api-page).
+The command consumes the documentation and HTML libraries through a [local manifest](pkg/dx.lib).
+It renders paragraphs, headings, inline code and fenced examples and links diagnostics to the affected sections.
+Use `./dx test pkg tests/comment.test.dx` to check field ranges, signature extraction, Markdown and rendering.
+Defer browser state, messages and update loops until a page needs interaction.
+
 ## Next small milestone
 
-Extend the Markdown reader with paragraphs, headings and inline code for guides and extracted prose.
-Render a module overview and its declarations into one static HTML page.
-Test escaped source examples, mixed line endings and diagnostic links before expanding the supported syntax.
-Keep source positions for diagnostics and render supported nodes through typed HTML views.
-Defer browser state, messages and update loops until a page needs interaction.
+Extend the resident build session to export Wasm modules for library and plugin development.
+Check that `dx build --module --stdio` agrees byte for byte with one-shot module builds after source and dependency edits.
+Preserve the last good output across errors and verify that fixing an input restores the session.
+Measure warmed module edits separately from startup and compare their costs with command edits.
 
 ## Design goals
 

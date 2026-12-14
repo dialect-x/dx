@@ -1,0 +1,14 @@
+; @module
+; Generates a standalone API page from a dX module on standard input.
+
+(import std/argument)
+(import std/cli)
+(import page)
+
+; Reads a module title and renders the source supplied on standard input.
+(fn main [] unit/T
+  (let args (cli/parse "manual" "Render dX source from stdin as an HTML reference page."
+    (array/literal _ (argument/required "module" "Module name, for example std/text.")))
+    (match (cli/read-stdin-text)
+      ((Ok source) (cli/println (page/render (argument/expect-value args "module") source)))
+      ((Err _) (do (cli/eprintln "manual: cannot read UTF-8 source from stdin") (cli/exit 1))))))

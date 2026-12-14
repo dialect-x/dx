@@ -1,20 +1,25 @@
 ; @module
-; Builds static HTML fragments from escaped text and a small set of documentation elements.
+; Builds static HTML fragments and standalone documentation pages from escaped text.
 ;
 ; Values contain no browser events or host handles.
 
 (import std/array)
 (import std/text)
+(import std/url)
 
 ; Holds a rendered fragment whose text has already been escaped.
 (struct/opaque T [(markup text/T)])
 
 ; Selects an element for document structure or inline formatting.
-(enum Tag (Article) (Heading) (Subheading) (Paragraph) (Pre) (Code) (Strong) (Em) (List) (Item))
+(enum Tag (Article) (Section) (Nav) (Aside) (Heading) (Subheading) (Paragraph)
+  (Pre) (Code) (Strong) (Em) (Small) (List) (Item))
 
 (fn/private name [(tag Tag)] text/T
   (match tag
     ((Article) "article")
+    ((Section) "section")
+    ((Nav) "nav")
+    ((Aside) "aside")
     ((Heading) "h1")
     ((Subheading) "h2")
     ((Paragraph) "p")
@@ -22,6 +27,7 @@
     ((Code) "code")
     ((Strong) "strong")
     ((Em) "em")
+    ((Small) "small")
     ((List) "ul")
     ((Item) "li")))
 
@@ -29,12 +35,67 @@
 (fn text [(value text/T)] T
   (new T (text/replace (text/replace (text/replace value "&" "&amp;") "<" "&lt;") ">" "&gt;")))
 
+(fn/private wrap [(label text/T) (children (array/T T))] T
+  (let body (text/join (array/map children (lambda [child] (get child markup))) "")
+    (new T (text/format "<" label ">" body "</" label ">"))))
+
 ; Wraps children in order and snapshots their contents.
 (fn element [(tag Tag) (children (array/T T))] T
-  (let/* [
-    (label (name tag))
-    (body (text/join (array/map children (lambda [child] (get child markup))) ""))]
-    (new T (text/format "<" label ">" body "</" label ">"))))
+  (wrap (name tag) children))
+
+; Creates a heading with its level clamped to the HTML range from 1 through 6.
+(fn heading [(level i32/T) (children (array/T T))] T
+  (let depth (if (< level 1) 1 (if (> level 6) 6 level))
+    (wrap (text/format "h" depth) children)))
+
+; Colons cannot occur in the encoded input and stay literal during fragment navigation.
+(fn/private token [(id text/T)] text/T
+  (if (text/= id "") ":"
+    (match (url/encode-component id)
+      ((Ok value) (text/replace value "%" ":"))
+      ((Err _) "::"))))
+
+; Wraps a block in a div that can be targeted by a local link.
+(fn anchor [(id text/T) (child T)] T
+  (new T (text/format "<div id=\"" (token id) "\">" (get child markup) "</div>")))
+
+; Links to an anchor with the same identifier in the current document.
+(fn link [(id text/T) (child T)] T
+  (new T (text/format "<a href=\"#" (token id) "\">" (get child markup) "</a>")))
 
 ; Returns the fragment for an HTML element's content position.
 (fn render [(value T)] text/T (get value markup))
+
+(fn/private stylesheet [] text/T
+  (text/join (array/literal _
+    ":root{color-scheme:light dark;--paper:#fafbf8;--ink:#192d32;--muted:#485f64;--rule:#cedbd8;--accent:#036957;--tint:#ddf2eb;--block:#162c33;--syntax:#e3f8f2}"
+    "@media(prefers-color-scheme:dark){:root{--paper:#102026;--ink:#e4efed;--muted:#a5bebe;--rule:#345158;--accent:#71e3c1;--tint:#1c3839;--block:#09191f}}"
+    "*{box-sizing:border-box}"
+    "body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.65 system-ui,sans-serif;overflow-wrap:anywhere}"
+    "main{max-width:56rem;padding:clamp(1rem,5vw,3rem);margin:auto}"
+    "h1,h2,h3,h4,h5,h6{line-height:1.25;letter-spacing:-.025em;margin:1.5em 0 .6em}"
+    "h1{font-size:clamp(2rem,6vw,3.5rem);margin-top:.4em}"
+    "h2{font-size:1.55rem}h3{font-size:1.25rem}h4,h5,h6{font-size:1rem}"
+    "article{border-top:.25rem solid var(--accent);padding-top:1rem}"
+    "section{border-top:1px solid var(--rule);margin-top:2rem;padding-top:1.5rem}"
+    "section>:first-child{margin-top:0}"
+    "p,li{max-width:72ch}small{color:var(--muted);font-size:.875rem}"
+    "nav,nav ul{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem 1rem}"
+    "nav{margin:1.5rem 0}nav ul{padding:0;margin:0;list-style:none}"
+    "a{color:var(--accent);text-underline-offset:.2em}"
+    "a:hover{text-decoration-thickness:.15em}a:focus-visible{outline:2px solid;outline-offset:.2em}"
+    "[id]{scroll-margin-top:1.5rem}:target{outline:2px solid var(--accent);outline-offset:.4rem;border-radius:.25rem}"
+    "aside{padding:.75rem 1rem;border-left:.2rem solid var(--accent);background:var(--tint)}"
+    "code{font:.92em/1.5 ui-monospace,monospace;background:var(--tint);padding:.1em .3em;border-radius:.25em}"
+    "pre{background:var(--block);color:var(--syntax);overflow:auto;padding:1rem 1.25rem;border-radius:.5rem;tab-size:2}"
+    "pre code{background:none;padding:0}pre a{color:inherit}"
+    "@media(max-width:42rem){pre{white-space:pre-wrap;padding:1rem}}"
+    "@media print{body,pre{background:white;color:black}pre{white-space:pre-wrap}section{break-inside:avoid}}")
+    "\n"))
+
+; Produces a self-contained HTML document with an escaped title and a main landmark.
+(fn document [(title text/T) (body T)] text/T
+  (text/format "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    "<title>" (render (text title)) "</title><style>" (stylesheet) "</style></head>"
+    "<body><main>" (render body) "</main></body></html>"))

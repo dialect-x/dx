@@ -1,0 +1,45 @@
+(import markdown)
+
+(test "paragraphs and headings keep their opening line across mixed line endings"
+  (match (markdown/blocks "\r\n  One \r two\n# Title\r\n\t \rLast\n")
+    ((:array (Paragraph 2 (:array (Plain "One two")))
+      (Heading 4 1 (:array (Plain "Title")))
+      (Paragraph 6 (:array (Plain "Last")))) true)
+    (_ false)))
+
+(test "ATX headings accept up to six hashes with an optional closing run"
+  (match (markdown/blocks "   ######\t`x`! ### \n#\n## ##\n### abc#\n####### x\n#bad\n    # deep")
+    ((:array (Heading 1 6 (:array (Code "x") (Plain "!")))
+      (Heading 2 1 (:array))
+      (Heading 3 2 (:array))
+      (Heading 4 3 (:array (Plain "abc#")))
+      (Paragraph 5 (:array (Plain "####### x #bad # deep")))) true)
+    (_ false)))
+
+(test "unmatched backticks remain plain and equal-width runs can enclose shorter ones"
+  (match (markdown/blocks "Unmatched ``` then `` a ` b `` and `🍋`!")
+    ((:array (Paragraph 1 (:array (Plain "Unmatched ``` then ") (Code "a ` b")
+      (Plain " and ") (Code "🍋") (Plain "!")))) true)
+    (_ false)))
+
+(test "inline code keeps all-space contents and trims only one paired padding space"
+  (match (markdown/blocks "`  ` `  a  ` ` b`\n`x\ry`")
+    ((:array (Paragraph 1 (:array (Code "  ") (Plain " ") (Code " a ") (Plain " ")
+      (Code " b") (Plain " ") (Code "x y")))) true)
+    (_ false)))
+
+(test "fenced code preserves literal Markdown and strips at most the opening indent"
+  (match (markdown/blocks "Before\r  ~~~dx sample\r\n # title\n    `a`\n\n  ~~~~\rAfter")
+    ((:array (Paragraph 1 (:array (Plain "Before")))
+      (Pre 2 "dx" "# title\n  `a`\n\n")
+      (Paragraph 7 (:array (Plain "After")))) true)
+    (_ false)))
+
+(test "empty code blocks and unfinished fences retain their final newline policy"
+  (and (match (markdown/blocks "```\n```\n```dx\n  abc")
+    ((:array (Pre 1 "" "") (Pre 3 "dx" "  abc")) true)
+    (_ false))
+    (match (markdown/blocks "~~~\r\nend\r")
+      ((:array (Pre 1 "" "end\n")) true)
+      (_ false))
+    (= (array/length (markdown/blocks " \t\r\n\n")) 0)))

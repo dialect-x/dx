@@ -1803,6 +1803,10 @@ The optional `leading` and `tail` blocks start on the first semicolon and exclud
 The scanner skips quoted delimiters and comments inside forms and stops at malformed top-level input.
 Use the compiler to validate syntax.
 
+Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.
+Each field spans a single atom, quoted string or nested group.
+The source reader skips separators and comments and returns an empty array for a mismatched group or invalid opening offset.
+
 Pass the opening semicolon's offset to `comment/maybe-replace-block`.
 It preserves the exact surrounding text, reuses indentation and keeps each existing line separator.
 An unrelated offset or multiline tail replacement returns `None`.

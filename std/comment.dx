@@ -212,3 +212,38 @@
         (_ (match (get form tail)
           ((Some block) :when (= start (get block start)) (replace-block source block true markdown))
           (_ (variant _ None))))))))
+
+; Locates one direct child of a form using a half-open range of UTF-16 offsets.
+(struct Field [(start i32/T) (end i32/T)])
+
+(fn/private atom-end [(s text/T) (i i32/T)] i32/T
+  (match (unit-at s i)
+    ((:or -1 10 13 34 40 41 44 59 91 93 123 125) i)
+    (_ (if (= i (skip-space s i)) (atom-end s (+ i 1)) i))))
+
+(fn/private field-end [(s text/T) (i i32/T)] i32/T
+  (match (unit-at s i)
+    ((:or 40 91 123) (form-end s i (list/empty)))
+    (34 (quoted-end s (+ i 1)))
+    (_ (atom-end s i))))
+
+(fn/private read-fields [(s text/T) (at i32/T) (close i32/T) (out (vector/T Field))] (array/T Field)
+  (let i (skip-space s at)
+    (match (unit-at s i)
+      ((:or 10 13 44) (read-fields s (+ i 1) close out))
+      (59 (read-fields s (line-end s i) close out))
+      (_ :when (= (unit-at s i) close) (array/of-vector out))
+      (_ (let end (field-end s i)
+        (if (<= end i) (array/literal _)
+          (do
+            (vector/push out (new Field i end))
+            (read-fields s end close out))))))))
+
+; Lists the fields of a group at its opening delimiter, skipping comments and separators.
+; Nested groups and quoted strings each occupy one field.
+; Returns an empty array for an invalid opening offset or unbalanced group.
+(fn fields [(source text/T) (at i32/T)] (array/T Field)
+  (if (i32/greater-equal-unsigned at (text/code-unit-length source)) (array/literal _)
+    (let close (match (unit-at source at) (40 41) (91 93) (123 125) (_ -1))
+      (if (= close -1) (array/literal _)
+        (read-fields source (+ at 1) close (vector/create))))))

@@ -159,6 +159,20 @@ try {
       ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
   assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)
 
+  // Exercise the packaged command through stdin without granting access to a source directory.
+  const manual = input => spawnSync(join(repo, 'dx'), ['run', join(repo, 'pkg/manual.dx'), 'sample'], {
+    cwd, input, encoding: 'utf8',
+  })
+  const page = manual(overview)
+  assert.equal(page.status, 0, page.stderr)
+  assert.match(page.stdout, /<title>sample<\/title>/)
+  assert.match(page.stdout, /<h2>twice<\/h2>/)
+  assert.doesNotMatch(page.stdout, /detached|\(\+ x x\)/)
+  const invalidInput = manual(Buffer.from([0xff]))
+  assert.equal(invalidInput.status, 1)
+  assert.equal(invalidInput.stdout, '')
+  assert.match(invalidInput.stderr, /cannot read UTF-8/)
+
   const guides = join(repo, '.claude/skills/dx/references')
   const docs = run(0, join(repo, 'README.md'),
     ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))

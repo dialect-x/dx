@@ -14,5 +14,25 @@ Run `./dx test pkg` from the repository root.
 To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language.md#local-libraries).
 Pass their shared parent to `--workspace` when using a standalone compiler.
 
-- [HTML](html) builds static fragments for documentation.
+- [HTML](html) builds escaped fragments, local links and standalone documents.
 - [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.
+
+## Generating an API page
+
+The project at the root of `pkg/` consumes both libraries through its own [manifest](dx.lib).
+The [page renderer](page.dx) takes a title and a source string.
+The [command](manual.dx) supplies its title argument and standard input.
+
+```sh
+./dx run pkg/manual.dx std/argument < std/argument.dx > argument.html
+```
+
+The output is one HTML document with inline styles, no scripts and no external assets.
+A navigation index links to declarations in source order.
+Warnings for missing summaries and unclosed code fences show the original source line and link to the relevant section.
+Targets use UTF-16 offsets to distinguish declarations on the same line and may change when the source changes.
+
+Use a checked dX module as input.
+This command reads the source directly and stops at an unbalanced form.
+It does not resolve imports, infer omitted types, expand inline namespaces or run code.
+Use `./dx check FILE` for language diagnostics and `node tools/check-docs.mjs` to check the repository's summaries and tags.

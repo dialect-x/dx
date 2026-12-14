@@ -1,0 +1,114 @@
+; @module
+; Renders a single dX module as a standalone HTML reference.
+;
+; All inputs are plain text and links point to sections of the same page.
+
+(import doc/declaration)
+(import doc/markdown)
+(import doc/tag)
+(import html/view)
+(import std/array)
+(import std/comment)
+(import std/text)
+(import std/vector)
+
+(fn/private wrap [(kind view/Tag) (child view/T)] view/T
+  (view/element kind (array/literal _ child)))
+
+(fn/private code [(s text/T)] view/T
+  (wrap (variant _ Code) (view/text s)))
+
+(fn/private inline [(span markdown/Inline)] view/T
+  (match span
+    ((Plain value) (view/text value))
+    ((Code value) (code value))))
+
+(fn/private render-block [(block markdown/Block) (depth i32/T)] view/T
+  (match block
+    ((Heading _ level body) (view/heading (+ level depth) (array/map body inline)))
+    ((Paragraph _ body) (view/element (variant _ Paragraph) (array/map body inline)))
+    ((Pre _ _ body) (wrap (variant _ Pre) (code body)))))
+
+; Keep tags in literal examples untouched and separate tag descriptions from prose.
+(fn/private prose [(body text/T)] text/T
+  (let tags (tag/collect body)
+    (if (= (array/length tags) 0) body
+      (let lines (text/split (text/replace (text/replace body "\r\n" "\n") "\r" "\n") "\n")
+        (do
+          (array/for-each tags
+            (lambda [item]
+              (let/* [
+                (i (- (get item line) 1))
+                (description (get item value))
+                (line (match (get item name)
+                  ("param" (text/format "Parameter · " description))
+                  ("returns" (text/format "Returns · " description))
+                  ("example" (text/format "# Example " description))
+                  (_ (array/get lines i))))]
+                (array/set lines i (text/format "\n" line "\n")))))
+          (text/join lines "\n"))))))
+
+(fn/private add-docs [(out (vector/T view/T)) (body text/T) (depth i32/T)] unit/T
+  (array/for-each (markdown/blocks (prose body))
+    (lambda [block] (vector/push out (render-block block depth)))))
+
+(fn/private id [(entry declaration/T)] text/T
+  (text/format "decl-" (get entry offset)))
+
+(fn/private warning [(issues (vector/T view/T)) (target text/T) (line i32/T) (message text/T)] unit/T
+  (vector/push issues (wrap (variant _ Item)
+    (view/link target (view/text (text/format "Line " line " · " message))))))
+
+(fn/private inspect [(issues (vector/T view/T)) (target text/T) (line i32/T) (body text/T)] unit/T
+  (array/for-each (markdown/parts body)
+    (lambda [part]
+      (match part
+        ((Fence open (None) _) (warning issues target (+ line (- open 1)) "Unclosed code fence"))
+        (_ ())))))
+
+(fn/private section [(entry declaration/T) (issues (vector/T view/T))] view/T
+  (let/* [
+    (out ((vector/create view/T)))
+    (target (id entry))
+    (line (get entry line))
+    (body (get entry markdown))
+    (tail (get entry tail))]
+    (do
+      (if (and (text/= body "") (text/= tail ""))
+        (warning issues target line (text/format "Missing documentation for " (get entry name))) ())
+      (inspect issues target (get entry doc-line) body)
+      (inspect issues target line tail)
+      (vector/push out (view/heading 2 (array/literal _ (view/text (get entry name)))))
+      (vector/push out (wrap (variant _ Small) (view/link target (view/text (text/format "Line " line)))))
+      (vector/push out (wrap (variant _ Pre) (code (get entry signature))))
+      (add-docs out body 2)
+      (add-docs out tail 2)
+      (view/anchor target (view/element (variant _ Section) (array/of-vector out))))))
+
+(fn/private navigation [(entries (array/T declaration/T))] view/T
+  (view/element (variant _ Nav)
+    (array/map entries (lambda [entry] (view/link (id entry) (view/text (get entry name)))))))
+
+; Builds an API page from the module title and dX source without executing any examples.
+; Diagnostics refer to one-based lines of the supplied source.
+(fn render [(title text/T) (source text/T)] text/T
+  (let/* [
+    (entries (declaration/entries source))
+    (out ((vector/create view/T)))
+    (issues ((vector/create view/T)))
+    (intro (match (comment/maybe-header source) ((Some header) (get header markdown)) (_ "")))
+    (_ (inspect issues "overview" 2 intro))
+    (sections (array/map entries (lambda [entry] (section entry issues))))]
+    (do
+      (vector/push out (wrap (variant _ Small) (view/text "dX / Module reference")))
+      (vector/push out (view/anchor "overview" (view/heading 1 (array/literal _ (view/text title)))))
+      (add-docs out intro 1)
+      (if (= (vector/length issues) 0) ()
+        (vector/push out (view/element (variant _ Aside)
+          (array/literal _ (wrap (variant _ Strong) (view/text "Documentation issues"))
+            (view/element (variant _ List) (array/of-vector issues))))))
+      (if (= (array/length entries) 0)
+        (vector/push out (wrap (variant _ Paragraph) (view/text "No public declarations.")))
+        (vector/push out (navigation entries)))
+      (array/for-each sections (lambda [item] (vector/push out item)))
+      (view/document title (view/element (variant _ Article) (array/of-vector out))))))

@@ -1,5 +1,6 @@
 (import view)
 (import std/array)
+(import std/text)
 
 (test "source examples stay text when nested inside markup"
   (let/* [
@@ -15,3 +16,46 @@
     (do
       (array/set children 0 (view/text "changed"))
       (text/= (view/render p) "<p>ab</p>"))))
+
+(test "heading levels clamp and leave nested markup intact"
+  (let children (array/literal _ (view/element (variant _ Code) (array/literal _ (view/text "<"))))
+    (and
+      (text/= (view/render (view/heading -2 children)) "<h1><code>&lt;</code></h1>")
+      (text/= (view/render (view/heading 4 children)) "<h4><code>&lt;</code></h4>")
+      (text/= (view/render (view/heading 99 children)) "<h6><code>&lt;</code></h6>"))))
+
+(test "navigation and document landmarks preserve local fragments"
+  (let/* [
+    (ref (view/link "decl-40" (view/text "API")))
+    (nav (view/element (variant _ Nav) (array/literal _ ref)))
+    (line (view/link "L12" (view/text "Line 12")))
+    (small (view/element (variant _ Small) (array/literal _ line)))
+    (note (view/element (variant _ Aside) (array/literal _ small)))
+    (section (view/element (variant _ Section) (array/literal _ note)))
+    (article (view/element (variant _ Article) (array/literal _ nav (view/anchor "decl-40" section))))]
+    (text/= (view/render article)
+      (text/format "<article><nav><a href=\"#decl-40\">API</a></nav>"
+        "<div id=\"decl-40\"><section><aside><small><a href=\"#L12\">Line 12</a></small></aside></section></div></article>"))))
+
+(test "untrusted identifiers stay local and cannot open an attribute or change the target"
+  (let/* [
+    (label (view/text "x&y"))
+    (id "a\"<bad> 🍋&")
+    (ref (view/link id label))]
+    (and
+      (text/= (view/render ref) "<a href=\"#a:22:3Cbad:3E:20:F0:9F:8D:8B:26\">x&amp;y</a>")
+      (text/= (view/render (view/anchor id label)) "<div id=\"a:22:3Cbad:3E:20:F0:9F:8D:8B:26\">x&amp;y</div>")
+      (text/= (view/render (view/link "javascript:x" label)) "<a href=\"#javascript:3Ax\">x&amp;y</a>")
+      (text/= (view/render (view/link "%20" label)) "<a href=\"#:2520\">x&amp;y</a>")
+      (text/= (view/render (view/link ":20" label)) "<a href=\"#:3A20\">x&amp;y</a>")
+      (text/= (view/render (view/link "" label)) "<a href=\"#:\">x&amp;y</a>"))))
+
+(test "a complete document escapes title markup and preserves its body"
+  (let page (view/document "</title><script>&" (view/heading 1 (array/literal _ (view/text "A & B"))))
+    (and
+      (text/starts-with page "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+      (text/contains page "<title>&lt;/title&gt;&lt;script&gt;&amp;</title>")
+      (text/contains page "<meta name=\"viewport\"")
+      (! (text/contains page "<script"))
+      (! (text/contains page "<link"))
+      (text/ends-with page "<body><main><h1>A &amp; B</h1></main></body></html>"))))

@@ -103,6 +103,7 @@ See [protocols and host access](../../../spec.md#protocols-and-host-access).
 | HTTP services | [URLs](references/standard-library.md#url-components-and-query-fields), [HTTP requests](references/standard-library.md#http-requests) and [TCP](references/standard-library.md#tcp) |
 | Resolving runtime offsets with `./dx locate OFFSET... < FILE.wasm.map` | [Looking up a backtrace](references/commands.md#looking-up-a-backtrace) |
 | Writing custom sections, reading a Wasm binary or recovering dX source for an export | [Wasm binary reader](references/wasm-reader.md) |
+| Reading documentation comments and generating an HTML reference | [Source ranges](references/standard-library.md#module-comments) and [manual generator](../../../pkg/README.md#generating-an-api-page) |
 | Syntax, imports, namespaces and control flow | [Language](references/language.md) |
 | Common idioms, iteration, CLI composition and test patterns | [Writing programs](references/patterns.md) |
 | Running scripts, host grants, packaging and source editing | [Commands](references/commands.md) |

@@ -71,3 +71,21 @@
     (match (comment/maybe-replace-block "(x) ;Old" 4 "A\rB") ((None) true) (_ false))
     (match (comment/maybe-replace-block "(x \";\")" 4 "New") ((None) true) (_ false))
     (match (comment/maybe-replace-block "; Note\n\n(x)" 0 "New") ((None) true) (_ false))))
+
+(test "declaration fields retain nested groups and skip comments between fields"
+  (let/* [
+    (s "🍋(fn (apply T), ; )\r\n [(x T)] T \"; )\")")
+    (fields (comment/fields s 2))]
+    (and (= (array/length fields) 5)
+      (let f (array/get fields 1)
+        (and (text/= (text/slice s (get f start) (get f end)) "(apply T)")
+          (= (array/length (comment/fields s (get f start))) 2)))
+      (let f (array/get fields 4)
+        (text/= (text/slice s (get f start) (get f end)) "\"; )\"")))))
+
+(test "field lookup rejects unbalanced groups and out-of-bounds offsets"
+  (and (= (array/length (comment/fields "(a [b)" 0)) 0)
+    (= (array/length (comment/fields "(a \"b)" 0)) 0)
+    (= (array/length (comment/fields "(a)" -1)) 0)
+    (= (array/length (comment/fields "(a)" 1)) 0)
+    (= (array/length (comment/fields "(a)" 3)) 0)))
