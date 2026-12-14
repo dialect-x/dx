@@ -18,8 +18,11 @@ Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution 
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
 Check selection with MoonBit present and absent, including a caller with its own `lib/dx.wasm`.
-Run `tests/commands.sh --compiler lib/dx.wasm local-compiler launcher` to check both source and distribution selection.
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
 In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
+Keep one-shot checks, builds and runs in the same Node process as compiler selection.
+Check output and source-map aliases against the rebuilt compiler once its path is known.
+Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../bench/README.md#structured-text-and-dependency-edits) to measure edit latency.
 Clearing `_build` keeps the seed intact.
 The command and self-hosting suites clear the inherited selection and set `DX_MOONBIT=1` for reference runs.
 

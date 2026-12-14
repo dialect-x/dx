@@ -196,8 +196,8 @@ export function printWat(binary, output) {
   }
 }
 
-if (import.meta.main) {
-  const [, , compiler, workspace, entry, output, format, option] = process.argv
+/** Checks or builds one entry with the already selected compiler. */
+export function runStandalone(compiler, workspace, entry, output, format, option) {
   let layout
   try {
     layout = sourceLayout(entry, workspace)
@@ -227,3 +227,5 @@ if (import.meta.main) {
     process.exitCode = 1
   }
 }
+
+if (import.meta.main) runStandalone(...process.argv.slice(2))

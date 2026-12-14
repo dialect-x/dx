@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -47,7 +47,13 @@ exec "$ENGINE" "$@"`)
   writeFileSync(entry, program, {flag: 'wx'})
   writeFileSync(dependency, '(import std/fixture) (fn get [] text/T (fixture/read))', {flag: 'wx'})
   writeFileSync(standard, '(fn read [] text/T "first")', {flag: 'wx'})
+  // Selecting the checkout compiler and using it should require one Node startup.
+  const launches = join(work, 'launches')
+  env.NODE = process.execPath
+  env.LAUNCHES = launches
+  shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
   check(1, /^first\n$/)
+  assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   check(42, /reference/, {DX_MOONBIT: '1'})
   check(0, /^$/, {DX_MOONBIT: '1', DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
@@ -60,6 +66,20 @@ exec "$ENGINE" "$@"`)
     const result = spawnSync(dx, ['build', 'app.dx', '-o', output], {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, 2, result.stderr)
     assert.match(result.stderr, /Invalid output path/)
+  }
+  const mapped = join(app, 'mapped.wasm')
+  linkSync(initial, mapped + '.map')
+  const alias = spawnSync(dx, ['build', '--source-map', 'app.dx', '-o', mapped], {cwd: app, env, encoding: 'utf8'})
+  assert.equal(alias.status, 2, alias.stderr)
+  assert.match(alias.stderr, /Invalid output path/)
+  assert.deepEqual(readFileSync(initial), original)
+  rmSync(mapped + '.map')
+  for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1']]) {
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /first/)
+    assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   }
   writeFileSync(initial, 'damaged')
   check(1, /^first\n$/, hit)

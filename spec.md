@@ -1559,10 +1559,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Measure a realistic library workload that parses structured text and traverses the result.
-Separate module startup, warmed execution and rebuild time after a dependency edit.
-Check the result against known output and include malformed input and non-ASCII text.
-Use the measurements to choose between improving collection operations and reducing compiler startup time.
+The [payment benchmark](bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
+One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
+
+Start [named application targets](#1-named-targets-and-typed-data) with one local command in `dx.lib`.
+Resolve it once for checking, building and running through the self-hosted compiler.
+Check byte parity with a direct file build and matching behavior after an entry or manifest edit.
+Reject unknown names, duplicate targets and paths outside the workspace with source locations.
+Keep loose scripts working and defer component targets until the command path is proven.
 
 ## Design goals
 
@@ -1817,7 +1821,7 @@ Revisit priorities when a real workload changes the tradeoffs.
 
 ### Applications, interfaces and runtime selection
 
-This roadmap follows the [next small milestone](#next-small-milestone).
+The [next small milestone](#next-small-milestone) starts this roadmap.
 The syntax below is a proposal.
 Keep the compiler focused on WasmGC and share artifacts across compatible hosts.
 An application should describe what it needs without naming a particular execution engine.

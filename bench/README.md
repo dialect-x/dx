@@ -1103,6 +1103,28 @@ The samples were collected in separate runs on Linux.
 The small differences do not establish a reliable end-to-end speedup.
 The [cache tests](../tests/command-cache.mjs) verify that supported cold and warm builds work with the assembler disabled, that a dependency edit can switch to fallback WAT and back and that a failed assembly preserves the existing output.
 
+## Structured text and dependency edits
+
+Run `node bench/payment.mjs` with the self-hosted compiler and a warm compiler cache.
+The [payment module](payment.dx) reads 512 payments from 22,861 bytes of UTF-8 JSON.
+It decodes typed records and totals qualifying payments for Zürich while skipping unpaid items and other cities.
+The driver computes the expected answer independently and checks invalid UTF-8, truncated JSON, a type error and an out-of-bounds length.
+
+Each revision changes the [minimum](payment-rule.dx) in a temporary copy of an imported file.
+The driver alternates build order and compares every output byte before running it.
+Build medians cover seven edits after two warmups.
+The first resident build is reported separately and includes process launch.
+Every revision starts a fresh Node process for execution.
+Startup measures Wasm compilation and instantiation from memory.
+The first call includes the initial execution of the decoder.
+Warm results use the median of the last eleven calls per revision.
+Each call copies bytes from linear memory, decodes UTF-8, parses JSON and traverses the batch.
+
+On one logical CPU of an i9-9980HK with Node 26.15.0, sharing the host process with compiler selection reduced median fresh builds from 229.7 ms to 196.7 ms.
+Resident builds took 69.1 ms and 69.3 ms respectively.
+The resulting 13,140-byte module took 0.39 ms to instantiate including compilation and 0.97 ms per warm call.
+These are local observations and carry no timing threshold.
+
 ## Build sessions
 
 Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands.md#build-sessions).

@@ -1,0 +1,38 @@
+(import payment-rule)
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/utf8)
+
+; Holds one batch as UTF-8 supplied by the host.
+(memory buffer 1 1)
+; Shares the input page with the benchmark driver.
+(export "memory" (memory buffer))
+
+(struct/private Payment [(paid bool/T) (cents i32/T) (city text/T)] :derive [json/Decode])
+(struct/private Batch [(payments (array/T Payment))] :derive [json/Decode])
+
+(fn/private read [(data byte-array/T) (i i32/T)] unit/T
+  (if (= i (byte-array/length data)) ()
+    (do
+      (byte-array/set data i (memory/load-byte buffer i))
+      (read data (+ i 1)))))
+
+; Totals qualifying payments from Zürich.
+; @returns cents for the benchmark batch or a negative input error code.
+(fn total [(length i32/T)] i32/T
+  (if (or (< length 0) (> length 65536)) -1
+    (let data (byte-array/repeat 0 length)
+      (do
+        (read data 0)
+        (match (utf8/decode data)
+          ((Err _) -2)
+          ((Ok source)
+            (match ((json/read-as Batch) source)
+              ((Err (Syntax _)) -3)
+              ((Err (Decode _)) -4)
+              ((Ok batch)
+                (array/fold (get batch payments) 0 (lambda [sum item]
+                  (let cents (get item cents)
+                    (if (and (get item paid) (>= cents (payment-rule/minimum)) (text/= (get item city) "Zürich"))
+                      (+ sum cents) sum))))))))))))

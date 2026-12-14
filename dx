@@ -51,7 +51,11 @@ case $mode in
       # A distribution already contains the final command and only the editing parser.
       if [[ -f $repo/tools/bootstrap.mjs ]]; then
         local_seed=$repo/lib/dx.wasm
-        compiler=$(node "$repo/tools/local-compiler.mjs")
+        # One-shot checks and builds select the compiler inside the host process.
+        case $mode in
+          check|build|run|locate) compiler=$local_seed ;;
+          *) compiler=$(node "$repo/tools/local-compiler.mjs") ;;
+        esac
       else
         compiler=$repo/lib/dx.wasm
       fi
@@ -166,6 +170,9 @@ if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
   shift
   [[ $# -gt 0 && $1 != --* ]] || { usage; exit 2; }
 fi
+if (( stdio )) && [[ -n $local_seed ]]; then
+  standalone=$(node "$repo/tools/local-compiler.mjs")
+fi
 if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
 if [[ $mode == inspect || $prebuilt == 1 ]]; then
@@ -234,20 +241,23 @@ done
 entry=$1
 shift
 case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
+runner=("$repo/tools/standalone.mjs" "$standalone")
+if [[ -n $local_seed ]]; then runner=("$repo/tools/local-compiler.mjs" --invoke); fi
 if [[ $mode == check ]]; then
   if [[ -n $standalone && $stdio == 1 ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
-  if [[ -n $standalone ]]; then exec node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry"; fi
+  if [[ -n $local_seed ]]; then runner+=(""); fi
+  if [[ -n $standalone ]]; then exec node "${runner[@]}" "$workspace" "$entry"; fi
   cd "$repo"
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
   exec moon run src/cmd/dx --target wasm-gc --release -- --check-file "$entry" >&2
 fi
 format=wasm
+output=
 case $mode in
   run) ;;
   build)
-    output=
     while [[ $# -gt 0 ]]; do
       if [[ $1 == --source-map ]]; then map_flags=(--source-map); shift; continue; fi
       [[ $# -ge 2 || ${1-} == test ]] || { usage; exit 2; }
@@ -414,7 +424,8 @@ assemble_command() {
 assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
-  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module" "$format" "${map_flags[@]}" "${module_flags[@]}")
+  if [[ -n $local_seed ]]; then runner+=("$output"); fi
+  imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" "${map_flags[@]}" "${module_flags[@]}")
   read -r clock process tcp <<< "$imports"
   set_host_flags "$clock" "$process" "$tcp"
 elif (( ${#module_flags[@]} )); then

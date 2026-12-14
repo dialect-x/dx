@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
-import {commandBytes} from './standalone.mjs'
+import {commandBytes, runStandalone} from './standalone.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
 export function localCompiler() {
@@ -33,11 +33,31 @@ export function localCompiler() {
   return path
 }
 
+// The shell has already checked the entry and seed.
+// The rebuilt compiler path is only known here.
+function invoke(compiler, destination, args) {
+  if (destination) {
+    const selected = statSync(compiler, {bigint: true})
+    const paths = args.includes('--source-map') ? [destination, destination + '.map'] : [destination]
+    for (const path of paths) {
+      const file = statSync(path, {bigint: true, throwIfNoEntry: false})
+      if (file && file.dev === selected.dev && file.ino === selected.ino) {
+        console.error('Invalid output path: ' + path)
+        process.exitCode = 2
+        return
+      }
+    }
+  }
+  runStandalone(compiler, ...args)
+}
+
 if (import.meta.main) {
   try {
     const compiler = localCompiler()
     if (!compiler) throw new Error('Missing local seed')
-    console.log(compiler)
+    const [mode, destination, ...args] = process.argv.slice(2)
+    if (mode === '--invoke') invoke(compiler, destination, args)
+    else console.log(compiler)
   } catch (error) {
     console.error('Could not rebuild the dX compiler with lib/dx.wasm.\n' + error.message)
     process.exitCode = 1
