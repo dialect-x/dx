@@ -3,6 +3,13 @@
 (import std/iter)
 (import std/option)
 
+; Checks both inclusive bounds.
+; @param high Omit the upper bound with `None`.
+; @example
+; ```dx
+; (test "includes the upper bound"
+;   (within (f64/literal 3) (f64/literal 1) (variant _ Some (f64/literal 3))))
+; ```
 (fn/private within [(value f64/T) (low f64/T) (high (option/T f64/T))] bool/T
   (and (f64/>= value low)
     (match high ((None) true) ((Some limit) (f64/<= value limit)))))

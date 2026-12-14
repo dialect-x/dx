@@ -740,6 +740,27 @@ A cache hit checks the compiler, entry file, transitive file imports and saved r
 Every selected test executes again.
 See [runner checks](../../../../tests/dx-test.mjs).
 
+### Testing source examples
+
+Run `./dx test examples/in-range.dx` to exercise the [inclusive bound example](../../../../examples/in-range.dx).
+Place `@example` on its own line immediately before a fenced dX test in the documentation of a top-level declaration.
+
+````text
+; Doubles an integer.
+; @example
+; ```dx
+; (test "double" (= (twice 21) 42))
+; ```
+(fn twice [(x i32/T)] i32/T (+ x x))
+````
+
+All marked examples share the file’s imports, private declarations and ordinary tests.
+Use distinct test names in that file.
+`--list` and failures report the original source coordinates.
+Unmarked fences, detached comments and tail comments stay inert.
+Ordinary builds ignore the examples.
+Pass a module explicitly because directory discovery visits only `*.test.dx` files.
+
 ### Testing Markdown
 
 Run `./dx test README.md` to check the introductory example.

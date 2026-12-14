@@ -1,6 +1,7 @@
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
+import {exampleSource} from './documentation.mjs'
 import {codeBlocks} from './markdown.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
@@ -122,7 +123,8 @@ let failed = 0
 let errors = 0
 function* entries(file) {
   if (!/\.md$/i.test(file)) {
-    yield undefined
+    const source = file.endsWith('.dx') ? exampleSource(readFile(file)) : undefined
+    yield source === undefined ? undefined : {index: 0, source}
     return
   }
   const source = readFile(file)

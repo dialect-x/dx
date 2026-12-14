@@ -49,6 +49,7 @@ Inside a fenced Markdown example, lines beginning with `@param` or `@returns` be
 Keep side effects in prose.
 The [documentation checker](../../../../tools/check-docs.mjs) checks top-level declarations in maintained modules.
 The reader ignores comments during compilation.
+Use [`@example`](commands.md#testing-source-examples) for a fenced example that should run during testing.
 
 ## Reader
 

@@ -62,8 +62,8 @@ const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
-function cache(index) {
-  const key = createHash('sha256').update(entry + '\0' + index).digest('hex')
+function cache(index, path = entry) {
+  const key = createHash('sha256').update(path + '\0' + index).digest('hex')
   return join(repo, '_build', 'dx-tests-v1', key + '.json')
 }
 function run(status, ...args) {
@@ -113,12 +113,32 @@ try {
   const fmt = spawnSync(join(repo, 'dx'), ['fmt', file], {cwd})
   assert.equal(fmt.status, 0, String(fmt.stderr))
   assert.equal(readFileSync(entry, 'utf8'), example.replace('true)', '  true)'))
+  const module = 'guide/example.dx'
+  const path = join(cwd, module)
+  const annotated = [
+    '; @example', '; ```dx', '; (test "detached" false)', '; ```', '',
+    '; Doubles a number.',
+    '; ```dx', '; (test "unmarked" false)', '; ```',
+    '; @example', '; ~~~dx', '; (test "double" (= (twice 21) 42))', '; ~~~',
+    '; @example', '; ```dx', '; (test "zero" (= (twice 0) 0))', '; ```',
+    '(fn twice [(x i32/T)] i32/T (+ x x))',
+    '(test "ordinary" true)',
+  ].join('\r\n')
+  writeFileSync(path, annotated, {flag: 'wx'})
+  assert.equal(run(0, '--list', module).stdout,
+    module + ':12:18 double\n' + module + ':16:16 zero\n' + module + ':19:18 ordinary\n')
+  assert.match(run(0, module).stdout, /3 passed/)
+  writeFileSync(path, annotated.replace('21)', '22)'))
+  assert.match(run(1, module).stderr, /example.dx:12:18: FAIL double/)
+  assert.match(run(0, '--filter', 'zero', module).stdout, /1 passed/)
+
   const guides = join(repo, '.claude/skills/dx/references')
   const docs = run(0, join(repo, 'README.md'),
     ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))
   assert.match(docs.stdout, /README\.md · /)
   assert.match(docs.stdout, /standard-library\.md · /)
 } finally {
+  rmSync(cache(0, join(cwd, 'guide/example.dx')), {force: true})
   for (const index of [1, 2, 3]) rmSync(cache(index), {force: true})
   rmSync(cwd, {recursive: true, force: true})
 }

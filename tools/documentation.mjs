@@ -1,4 +1,4 @@
-import {proseLines} from './markdown.mjs'
+import {codeBlocks, proseLines} from './markdown.mjs'
 
 // Keep Markdown intact and leave type information in the declaration.
 /** Collect leading documentation and same-line tail notes on top-level forms. */
@@ -29,7 +29,7 @@ export function declarations(source) {
       const index = depth ? counts[depth - 1]++ : 0
       if ('([{'.includes(value)) {
         if (!depth) {
-          current = {row, markdown: leading.join('\n').trim(), tail: ''}
+          current = {row, leading, markdown: leading.join('\n').trim(), tail: ''}
           leading = []
         }
         counts.push(0)
@@ -66,4 +66,24 @@ export function problem({markdown, tail, parameters: declared}) {
       parameters.add(name)
     }
   }
+}
+
+/** Exposes marked examples in the module scope while retaining source coordinates. */
+export function exampleSource(source) {
+  if (!source.includes('@example')) return
+  let lines
+  for (const {row, leading} of declarations(source)) {
+    if (!leading.includes('@example')) continue
+    const markdown = leading.join('\n')
+    for (const block of codeBlocks(markdown)) {
+      if (block.language !== 'dx' || leading[block.line - 2] !== '@example') continue
+      lines ??= source.split(/\r\n|[\r\n]/)
+      const start = row - leading.length + block.line
+      const count = markdown.slice(block.start, block.end).split('\n').length - 1
+      for (let i = start; i < start + count; i++) {
+        lines[i] = lines[i].replace(';', ' ')
+      }
+    }
+  }
+  return lines?.join('\n')
 }

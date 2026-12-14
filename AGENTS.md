@@ -84,6 +84,7 @@ See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#co
 Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.
 Run `./dx test FILE.md` explicitly after editing documentation examples with named tests.
+Run `./dx test FILE.dx` after editing an `@example` fence in a module.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 
 Create new files with exclusive writes (for example, Python `open(path, "x")` or Bash `set -C` before redirecting).

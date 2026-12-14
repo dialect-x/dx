@@ -49,7 +49,7 @@ try {
   env.DX_COMPILER = compiler
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
-  run('./dx', 'test', 'README.md', ...docs)
+  run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
   run('./dx', 'build', '--source-map', 'examples/hello.dx', '-o', join(work, 'hello.wasm'))
   const greeting = execFileSync('wasmtime', [join(work, 'hello.wasm'), 'bootstrap'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'bootstrap\n')
