@@ -25,6 +25,12 @@
   (let prepared (try/result (prepare entry loader standard ""))
     (pipeline/plain-module (get prepared graph) (get prepared index))))
 
+; Builds a WASI command without executing it or granting it host access.
+(fn build-command [(entry text/T) (loader source/Loader) (standard bool/T :default false)]
+  (result/T byte-array/T text/T)
+  (let prepared (try/result (prepare entry loader standard ""))
+    (pipeline/command (get prepared graph) (get prepared index))))
+
 ; Begins a compilation request.
 ; Creates an empty table of source files.
 (fn files [] (map/T text/T text/T) (map/create))

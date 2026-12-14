@@ -291,6 +291,11 @@ Use the rebuilt command to emit the in-memory seed so that a successful rebuild 
 Build the [host interface](../../../../compiler/adapter.dx) with `./dx build --module compiler/adapter.dx -o FILE.wasm`.
 Its public functions define the Wasm interface used by [the JavaScript binding](../../../../tools/in-memory.mjs).
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
+Use `compiler.snapshot(files)` for repeated builds from fixed sources.
+The snapshot exposes `compile(entry, names)` for selected exports, `compile(entry)` for plain modules and `buildCommand(entry)` for WASI commands.
+Use `node tools/bootstrap.mjs --module NEXT.wasm FILE.wasm` to rebuild the adapter or omit `--module` for the command.
+With an in-memory seed, run Node by absolute path with an empty `PATH` to verify neither build invokes external tools.
+Compare bytes with an independent build and execute the command with real arguments.
 Keep shared compilation logic in [pipeline.dx](../../../../compiler/pipeline.dx) and CLI dependencies in `lookup.dx`.
 Plain modules retain declared function imports from the source graph even if no exported function calls them.
 Check `WebAssembly.Module.imports` on the actual plain module because selecting individual functions with `emit` can hide an unwanted dependency.

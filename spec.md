@@ -1159,10 +1159,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Build a WASI command directly from an in-memory source snapshot.
-Use the same entry validation, reachability rules and command wrapper as `./dx build`.
-Compare the command bytes, execute a script with arguments and check that invalid entry points leave the next build usable.
-Keep host permissions outside the compiler.
+Expose source checking without code generation through the in-memory compiler.
+Share declaration, export and test validation with `./dx check`.
+Compare diagnostics on unused functions, invalid exports, test bodies and deleted imports.
+Keep a fixed snapshot usable after an independent check fails.
+Follow with type and definition queries for editor hosts.
 
 ## Design goals
 
@@ -1355,7 +1356,7 @@ The dX compiler can rebuild its [standalone command and in-memory compiler](comp
 The launcher and host tools serve both the self-hosted compiler and the MoonBit reference.
 Keep compiler sources compatible with the supported seed until a replacement passes the transition criteria below.
 
-A fresh checkout needs one compatible standalone WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
+A fresh checkout needs one compatible WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
@@ -1395,7 +1396,11 @@ Automatic seed downloads check `dx.wasm.sha256` before execution.
 The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
-The in-memory compiler module has a different entry point and cannot serve as this seed.
+The [bootstrap tool](tools/bootstrap.mjs) also accepts a trusted local in-memory module that exports `compile-module` and `build-command` with no imports.
+It builds the WASI command by default or the import-free adapter with `--module`.
+An in-memory seed needs only Node.js for either output.
+A command seed runs under Wasmtime with a temporary copy of the dX sources.
+The launcher uses the command format at `lib/dx.wasm`.
 
 Run `tests/commands.sh self-host` from the repository root.
 The [test](tests/self-host.mjs) uses MoonBit to build a seed that compiles the dX compiler from source in Wasmtime.
@@ -1408,12 +1413,16 @@ The [host interface](compiler/adapter.dx) and the CLI share [source preparation 
 The [JavaScript binding](tools/in-memory.mjs) accepts source snapshots and returns Wasm bytes or a diagnostic.
 Omitting the names uses the same module exports as `./dx build --module`.
 Passing a nonempty list selects those functions in order and retains their dependencies.
+The compiler and each fixed snapshot expose `compile` for modules and `buildCommand` for WASI commands.
+The latter uses the same entry validation, reachable functions and `_start` wrapper as a file build.
 The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
+The clean bootstrap compares command bytes and executes the result with an argument supplied by the runtime.
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
 A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation using the declared module interface.
 The second generation repeats the build by selecting the same exported functions by name.
 All three modules must be byte-identical and have no host imports.
+The final module builds `compiler/lookup.dx` from memory and must reproduce the standalone command that emitted the first module.
 The final generation must observe edits and deletions at the same path, report errors at the same locations as the MoonBit reference compiler and compile a valid program again.
 
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).

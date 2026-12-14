@@ -1,6 +1,8 @@
 /**
  * Instantiates the dX compiler with source files supplied by its host.
  * Omit the export names when compiling to use the source module’s own exports.
+ * Call buildCommand to emit a WASI command without instantiating the program.
+ * A snapshot keeps the same operations with its source files fixed at creation.
  * @param {WebAssembly.Module} module Built from compiler/adapter.dx.
  * @param {Record<string, string>} [standardLibrary] Library sources keyed by std/...dx paths.
  * @returns A compiler that returns {bytes} on success or {error} for a source diagnostic.
@@ -34,11 +36,7 @@ export function createCompiler(module, standardLibrary) {
     return host.compile(path, loader, names, standard)
   }
 
-  function run(path, name, files, standard) {
-    const loader = host.loader(files, standard ? library : empty)
-    const result = name === undefined
-      ? host['compile-module'](pack(path), loader, Number(standard))
-      : select(pack(path), name, loader, Number(standard))
+  function output(result) {
     const error = unpack(host.message(result))
     if (error) return {error}
     const data = host.bytes(result)
@@ -50,7 +48,17 @@ export function createCompiler(module, standardLibrary) {
   // Retain a single copy of the source text for repeated requests against a fixed graph.
   function snapshot(sources) {
     const files = table(sources)
-    return (path, names, standard = standardLibrary !== undefined) => run(path, names, files, standard)
+    const loader = standard => host.loader(files, standard ? library : empty)
+    return {
+      compile(path, names, standard = standardLibrary !== undefined) {
+        return output(names === undefined
+          ? host['compile-module'](pack(path), loader(standard), Number(standard))
+          : select(pack(path), names, loader(standard), Number(standard)))
+      },
+      buildCommand(path, standard = standardLibrary !== undefined) {
+        return output(host['build-command'](pack(path), loader(standard), Number(standard)))
+      },
+    }
   }
 
   return {
@@ -58,7 +66,10 @@ export function createCompiler(module, standardLibrary) {
     unpack,
     snapshot,
     compile(sources, path, names, standard) {
-      return snapshot(sources)(path, names, standard)
+      return snapshot(sources).compile(path, names, standard)
+    },
+    buildCommand(sources, path, standard) {
+      return snapshot(sources).buildCommand(path, standard)
     },
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync} from 'node:fs'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -73,7 +73,33 @@ try {
   console.log(`Built ${examples.length} examples without MoonBit`)
   const adapter = join(work, 'adapter.wasm')
   run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
-  execFileSync(process.execPath, ['tests/in-memory.mjs', adapter], {cwd, env: {PATH: ''}, stdio: 'inherit'})
+  const standaloneSeed = join(work, 'standalone-seed.wasm')
+  run('node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
+  assert.ok(readFileSync(standaloneSeed).equals(readFileSync(adapter)), 'Bootstrap and launcher modules differ')
+  const fromMemory = join(work, 'from-memory.wasm')
+  const isolated = {cwd, env: {PATH: ''}, stdio: 'inherit'}
+  function reject(args, diagnostic) {
+    const result = spawnSync(process.execPath, ['tools/bootstrap.mjs', ...args], {cwd, env: isolated.env, encoding: 'utf8'})
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, diagnostic)
+  }
+  reject([adapter, 'missing.wasm'], /Output already exists/)
+  const empty = join(work, 'empty.wasm')
+  writeFileSync(empty, Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), {flag: 'wx'})
+  reject([fromMemory, empty], /Expected a dX command or an import-free in-memory compiler seed/)
+  assert.equal(existsSync(fromMemory), false)
+  const next = join(work, 'next-adapter.wasm')
+  execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', next, adapter], isolated)
+  assert.ok(readFileSync(next).equals(readFileSync(adapter)), 'In-memory compiler did not reproduce its own module')
+  execFileSync(process.execPath, ['tools/bootstrap.mjs', fromMemory, next], isolated)
+  assert.ok(readFileSync(fromMemory).equals(readFileSync(compiler)), 'In-memory seed changed the compiler command')
+  const memoryCommand = join(work, 'memory.wasm')
+  execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
+  const reference = join(work, 'hello.wasm')
+  run('./dx', 'build', 'examples/hello.dx', '-o', reference)
+  assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
+  const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
+  assert.equal(greeting, 'in memory 🙂\n')
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')

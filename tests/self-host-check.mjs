@@ -8,6 +8,10 @@ const rebuilt = rebuild({
   sources,
   standardLibrary,
 })
+// The last import-free generation must also reproduce the command that built its seed.
+const cli = rebuilt.compiler.buildCommand('compiler/lookup.dx')
+assert.ifError(cli.error)
+assert.ok(readFileSync(process.argv[2]).equals(cli.bytes), 'In-memory and standalone compiler commands differ')
 const path = 'example.dx'
 const source = `(import std/array)
 (fn answer [(x i32/T)] i32/T

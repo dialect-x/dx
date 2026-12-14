@@ -381,7 +381,7 @@ try {
   const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
   writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
-  execFileSync(process.execPath, [check], {cwd, env: {PATH: ''}, stdio: 'inherit'})
+  execFileSync(process.execPath, [check, command], {cwd, env: {PATH: ''}, stdio: 'inherit'})
   function buildTool(path, name) {
     const bytes = execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', path, 'build'])
     writeFileSync(join(cwd, name), bytes, {flag: 'wx'})

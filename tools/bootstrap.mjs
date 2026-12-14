@@ -1,37 +1,72 @@
 import {execFileSync} from 'node:child_process'
-import {cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {cpSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {parseArgs} from 'node:util'
+import {moduleSnapshot} from './check-source.mjs'
+import {createCompiler} from './in-memory.mjs'
 import {latestSeed} from './seed.mjs'
 
-const [output, seed] = process.argv.slice(2)
-if (!output || output === '--help' || process.argv.length > 4) {
-  console.error('Usage: node tools/bootstrap.mjs OUTPUT.wasm [SEED.wasm]')
-  process.exit(output === '--help' ? 0 : 2)
+const {values: {module: adapter, help}, positionals} = parseArgs({
+  allowPositionals: true, options: {module: {type: 'boolean'}, help: {type: 'boolean'}},
+})
+const [output, seed] = positionals
+if (help || !output || seed === '' || positionals.length > 2) {
+  console.error('Usage: node tools/bootstrap.mjs [--module] OUTPUT.wasm [SEED.wasm]')
+  process.exit(help ? 0 : 2)
 }
 
-const bytes = seed ? readFileSync(seed) : await latestSeed()
-const work = mkdtempSync(join(tmpdir(), 'dx bootstrap '))
-try {
-  // Limit the seed's WASI file access to a temporary copy of the dX sources.
-  const cwd = join(work, 'source')
-  for (const dir of ['compiler', 'std']) {
-    cpSync(dir, join(cwd, dir), {
-      recursive: true,
-      filter: path => statSync(path).isDirectory() || path.endsWith('.dx'),
-    })
-  }
-  const compiler = join(work, 'seed.wasm')
-  writeFileSync(compiler, bytes, {flag: 'wx'})
-  const result = execFileSync('wasmtime', [
-    '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-    '--dir', '.', compiler, '--std', '--entry', 'compiler/lookup.dx', 'build',
-  ], {cwd, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']})
-  const exports = WebAssembly.Module.exports(new WebAssembly.Module(result))
-  if (!exports.some(item => item.name === '_start' && item.kind === 'function')) {
-    throw new Error('Expected a WASI compiler command')
-  }
-  writeFileSync(output, result, {flag: 'wx'})
-} finally {
-  rmSync(work, {recursive: true, force: true})
+const entry = adapter ? 'compiler/adapter.dx' : 'compiler/lookup.dx'
+
+function hasFunction(module, name) {
+  return WebAssembly.Module.exports(module).some(item => item.kind === 'function' && item.name === name)
 }
+
+function isAdapter(module) {
+  return WebAssembly.Module.imports(module).length === 0 &&
+    hasFunction(module, 'build-command') && hasFunction(module, 'compile-module')
+}
+
+function fromCommand(bytes) {
+  const work = mkdtempSync(join(tmpdir(), 'dx bootstrap '))
+  try {
+    // Limit the seed's WASI file access to a temporary copy of the dX sources.
+    const cwd = join(work, 'source')
+    for (const dir of ['compiler', 'std']) {
+      cpSync(dir, join(cwd, dir), {
+        recursive: true,
+        filter: path => statSync(path).isDirectory() || path.endsWith('.dx'),
+      })
+    }
+    const compiler = join(work, 'seed.wasm')
+    writeFileSync(compiler, bytes, {flag: 'wx'})
+    return execFileSync('wasmtime', [
+      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+      '--dir', '.', compiler, '--std', '--entry', entry, adapter ? 'module' : 'build',
+    ], {cwd, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']})
+  } finally {
+    rmSync(work, {recursive: true, force: true})
+  }
+}
+
+function bootstrap(bytes) {
+  const module = new WebAssembly.Module(bytes)
+  if (hasFunction(module, '_start')) return fromCommand(bytes)
+  if (!isAdapter(module)) {
+    throw new Error('Expected a dX command or an import-free in-memory compiler seed')
+  }
+  const host = createCompiler(module, moduleSnapshot('std'))
+  const sources = host.snapshot(moduleSnapshot('compiler'))
+  const result = adapter ? sources.compile(entry) : sources.buildCommand(entry)
+  if (result.error) throw new Error(result.error)
+  return result.bytes
+}
+
+// Fail before downloading a seed or rebuilding, then create exclusively in case the path changes.
+if (lstatSync(output, {throwIfNoEntry: false})) throw new Error('Output already exists: ' + output)
+const result = bootstrap(seed ? readFileSync(seed) : await latestSeed())
+const compiled = new WebAssembly.Module(result)
+if (adapter ? !isAdapter(compiled) : !hasFunction(compiled, '_start')) {
+  throw new Error(adapter ? 'Expected an import-free compiler module' : 'Expected a WASI compiler command')
+}
+writeFileSync(output, result, {flag: 'wx'})

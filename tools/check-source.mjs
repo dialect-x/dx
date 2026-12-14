@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import {getSystemErrorMessage} from 'node:util'
 
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
@@ -40,4 +40,12 @@ export function readFile(path) {
   } catch {
     throw new SourceError(path + ': invalid UTF-8')
   }
+}
+
+/** Reads the dX modules under a source directory for an in-memory compiler. */
+export function moduleSnapshot(dir) {
+  const files = readdirSync(dir, {recursive: true, withFileTypes: true})
+    .filter(file => file.isFile() && isModuleFile(file.name))
+    .map(file => file.parentPath + '/' + file.name)
+  return Object.fromEntries(files.map(path => [path, readFile(path)]))
 }

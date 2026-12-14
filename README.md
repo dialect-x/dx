@@ -445,6 +445,7 @@ The bootstrap builds a compiler command that rebuilds itself byte for byte in Wa
 The rebuilt command then emits a single WasmGC module containing the compiler and its in-memory host interface.
 The test supplies that module with a snapshot of the compiler and standard library sources.
 A fresh Node process with an empty `PATH` rebuilds the compiler twice from these files and checks that each generation produces identical WasmGC bytes.
+The final in-memory generation rebuilds the original WASI command byte for byte.
 The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
 The test uses the rebuilt compiler to build the JSON command used by `./dx select` and the scanner used by `./dx search`.
 It runs the JSON command in Wasmtime with WASI input and output and compares both tools with their production counterparts.
@@ -476,11 +477,16 @@ const {instance} = await WebAssembly.instantiate(bytes)
 console.log(instance.exports.double(21))
 ```
 
-Omit the third argument to `compiler.compile(files, 'math.dx')` to build the same interface as `./dx build --module math.dx`.
+Use `compiler.compile(files, 'math.dx')` to build the same interface as `./dx build --module math.dx`.
 For selected functions the [JavaScript adapter](tools/in-memory.mjs) accepts one name or a nonempty ordered array of names.
 Pass a second argument to `createCompiler` to supply the standard library as a source object keyed by paths such as `std/array.dx`.
-Use `compiler.snapshot(files)` to keep a fixed copy and call the returned function with an entry path and export names.
-Call `compiler.compile` again with updated files to see edits.
+Use `compiler.buildCommand(files, 'app.dx')` for a WASI command with a `main` function.
+The compiler returns bytes without running the command or granting it access to any host resources.
+The runtime supplies the command’s arguments, imports and permissions.
+
+For repeated builds, `const project = compiler.snapshot(files)` keeps a fixed copy of the sources.
+Call `project.compile('math.dx', 'double')` or `project.buildCommand('app.dx')` to build from that copy.
+Create a new snapshot or pass updated files directly to the compiler to see edits.
 Source errors return a diagnostic in `error`.
 A successful call returns the Wasm binary in `bytes` as a `Uint8Array`.
 The compiled program can have its own host imports.
@@ -489,7 +495,7 @@ The compiled program can have its own host imports.
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.
 Run these commands from the repository root with Bash, Node.js and Wasmtime available.
-Install a trusted seed that supports `build-inputs` in the launcher’s own checkout.
+Build the launcher’s local compiler from a trusted seed.
 
 ```sh
 unset DX_COMPILER DX_MOONBIT
@@ -499,6 +505,20 @@ node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
 ```
 
 The bootstrap command creates a new file and refuses to overwrite an existing compiler.
+A local seed can be a WASI compiler command or a compatible [in-memory compiler](#compile-dx-in-memory).
+The bootstrap tool recognizes the format from the Wasm interface.
+A WASI seed runs in Wasmtime.
+An in-memory seed needs only Node.js with WasmGC for the bootstrap step.
+
+To rebuild both artifacts using only Node.js, start with a trusted in-memory seed and choose fresh output paths.
+
+```sh
+node tools/bootstrap.mjs --module next-adapter.wasm /path/to/adapter.wasm
+node tools/bootstrap.mjs next-command.wasm next-adapter.wasm
+```
+
+Install only a command with `build-inputs` support at `lib/dx.wasm` and keep the adapter for JavaScript hosts.
+The launcher still uses Wasmtime for standalone compilation and script execution.
 On first use, `./dx` compiles `compiler/lookup.dx` with that seed even if MoonBit is installed.
 Later invocations reuse the build until the seed or an input changes, including imported standard library sources.
 A failed rebuild reports the error and stops.
