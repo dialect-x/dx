@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 
 function check(name, args, output, error = '', input = '') {
-  const result = spawnSync('./dx', ['run', 'examples/' + name + '.dx', ...args], {input, encoding: 'utf8', timeout: 30000})
+  const result = spawnSync('./dx', ['run', 'app/' + name + '.dx', ...args], {input, encoding: 'utf8', timeout: 30000})
   assert.equal(result.status, error ? 1 : 0, result.stderr)
   assert.equal(result.stdout, output)
   assert.equal(result.stderr, error)

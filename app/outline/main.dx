@@ -1,0 +1,17 @@
+; @module
+; Lists public declarations in source order with their line numbers.
+
+(import doc/declaration)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Prints a tab-separated outline of the dX module on standard input.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "outline" "List public dX declarations from stdin." (cli/empty))
+    (match (cli/read-stdin-text)
+      ((Ok source)
+        (array/for-each (declaration/entries source)
+          (lambda [item] (cli/println (text/format (get item line) "\t" (get item name))))))
+      ((Err _) (do (cli/eprintln "outline: cannot read UTF-8 source from stdin") (cli/exit 1))))))

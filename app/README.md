@@ -1,0 +1,19 @@
+# Applications
+
+Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
+Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
+
+## Outline
+
+The [outline command](outline/main.dx) lists the line number and name of each public declaration in a dX source file.
+It imports the [documentation package](../pkg/documentation) through its [manifest](outline/dx.lib).
+With a self-hosted compiler, start at the repository root.
+
+```sh
+cd app/outline
+../../dx check --workspace ../.. --target outline
+../../dx run --workspace ../.. --target outline < ../../std/comment.dx
+```
+
+The compiler needs the shared workspace to follow the package dependency.
+The running command only reads standard input.

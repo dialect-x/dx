@@ -25,7 +25,7 @@ no_sqlite() {
     exit 1
   fi
 }
-"$dx" build "$repo/examples/capability.dx" -o both.wasm
+"$dx" build "$repo/app/capability.dx" -o both.wasm
 echo '(module (func (export "_start")))' | wasm-tools parse - -o pure.wasm
 expect 0 inspect pure.wasm
 DX_COMPILER="$work/missing.wasm" expect 0 run --allow-ffi sqlite3 pure.wasm

@@ -19,8 +19,8 @@ check_greet() {
   [[ $status == 2 && ! -s out ]]
   grep -Fxq "greet: invalid --language 'es', expected one of en, fr" err
 }
-check_greet "$repo/dx" run "$repo/examples/greet.dx"
-"$repo/dx" build "$repo/examples/greet.dx" -o greet.wasm
+check_greet "$repo/dx" run "$repo/app/greet.dx"
+"$repo/dx" build "$repo/app/greet.dx" -o greet.wasm
 check_greet wasmtime run greet.wasm
 
 cat > translate.dx <<'DX'
@@ -89,6 +89,6 @@ check_measure() {
   [[ $status == 2 && ! -s out ]]
   grep -Fxq "measure: invalid --unit 'unknown', expected one of bytes, utf16" err
 }
-check_measure "$repo/dx" run "$repo/examples/measure.dx"
-"$repo/dx" build "$repo/examples/measure.dx" -o measure.wasm
+check_measure "$repo/dx" run "$repo/app/measure.dx"
+"$repo/dx" build "$repo/app/measure.dx" -o measure.wasm
 check_measure wasmtime run measure.wasm

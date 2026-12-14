@@ -148,7 +148,7 @@ assert.equal(instantiate(compiler.buildCommand(script, entry))._start(), undefin
 
 if (process.argv[3]) {
   const standard = moduleSnapshot('std')
-  const hello = 'examples/hello.dx'
+  const hello = 'app/hello.dx'
   const result = createCompiler(module, standard).buildCommand({[hello]: readFileSync(hello, 'utf8')}, hello)
   assert.ifError(result.error)
   writeFileSync(process.argv[3], result.bytes, {flag: 'wx'})

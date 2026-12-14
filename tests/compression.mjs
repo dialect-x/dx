@@ -27,7 +27,7 @@ function reject(format, input, error, ...args) {
 
 try {
   for (const name of ['checksum', 'inflate', 'deflate']) {
-    execFileSync('./dx', ['build', 'examples/' + name + '.dx', '-o', join(work, name + '.wasm')])
+    execFileSync('./dx', ['build', 'app/' + name + '.dx', '-o', join(work, name + '.wasm')])
   }
 
   const block = Buffer.concat(Array.from({length: 16}, (_, i) => createHash('sha256').update(String(i)).digest()))

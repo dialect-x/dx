@@ -23,7 +23,7 @@ function invoke(file, input, failure) {
 
 try {
   execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror', '-I' + join(sdk, 'include'),
-    'examples/extension-host.c', join(sdk, 'lib/libwasmtime.so'), '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
+    'app/extension-host.c', join(sdk, 'lib/libwasmtime.so'), '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
   const env = {...process.env}
   delete env.DX_MOONBIT
   if (!env.DX_COMPILER && !existsSync('lib/dx.wasm')) {
@@ -32,7 +32,7 @@ try {
     env.DX_COMPILER = seed
   }
   const build = source => execFileSync('./dx', ['build', '--module', source, '-o', guest], {env})
-  build('examples/extension.dx')
+  build('app/extension.dx')
   for (const input of ['', '🙂->a\0->β', 'x'.repeat(page), '->'.repeat(21845) + '!']) {
     assert.deepEqual(invoke(guest, input), Buffer.from(input.replaceAll('->', '→')))
   }

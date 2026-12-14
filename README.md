@@ -16,7 +16,7 @@ Parentheses make the structure explicit, so a reader can find the boundaries of 
 That makes it easy to build small domain-specific languages like the selector below.
 The same selector can query [typed tables](#typed-tables-and-reports) without running the program.
 
-Here’s [hello.dx](examples/hello.dx), a complete command that destructures its argument array.
+Here’s [hello.dx](app/hello.dx), a complete command that destructures its argument array.
 
 ```dx
 (import std/cli)
@@ -31,11 +31,11 @@ Here’s [hello.dx](examples/hello.dx), a complete command that destructures its
 To send the greeting to stderr, preview a change scoped to `main`.
 
 ```sh
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
 The selector skips comments and strings.
-An agent can review the proposed edit, apply it with `--write` and run `./dx check examples/hello.dx` to catch type errors.
+An agent can review the proposed edit, apply it with `--write` and run `./dx check app/hello.dx` to catch type errors.
 
 ## What works today
 
@@ -63,11 +63,11 @@ Tested on Linux with MoonBit 0.1.20261207, Node.js 26, Wasmtime 48 and wasm-tool
 
 ```sh
 moon check
-./dx run examples/hello.dx "Hello, dX!"
+./dx run app/hello.dx "Hello, dX!"
 ./dx test README.md
 ```
 
-The [hello script](examples/hello.dx) prints its first argument.
+The [hello script](app/hello.dx) prints its first argument.
 Try [building a command](#running-scripts), [writing tests](#writing-tests) or [exploring the compiler](#compiler-usage).
 
 To see how a single expression compiles, run the compiler directly.
@@ -99,7 +99,7 @@ The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
 With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands.md#named-commands) in `dx.lib`.
-For example, put this manifest beside a copy of [hello.dx](examples/hello.dx).
+For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
 
 ```lisp
 (library "demo"
@@ -180,8 +180,8 @@ Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx
 Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to find calls and preview changes without matching comments or string contents.
 
 ```sh
-./dx select '(inside (form fn main) (form cli/println))' examples/hello.dx
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
+./dx select '(inside (form fn main) (form cli/println))' app/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
 Add `--write` before the patch to edit one file.
@@ -241,7 +241,7 @@ See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for fi
 
 ## Running scripts
 
-The [hello script](examples/hello.dx) prints its first argument and has a greeting for the no-argument case.
+The [hello script](app/hello.dx) prints its first argument and has a greeting for the no-argument case.
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.
 Use `export` or `export/values` to expose additional Wasm entry points.
@@ -252,10 +252,10 @@ A module needs no `main` and adds no command wrapper.
 See the [embedded text extension](#embed-a-text-extension) and the [module round trip](#building-a-wasm-module).
 
 ```sh
-./dx fmt --check examples/hello.dx
-./dx check examples/hello.dx
-./dx run examples/hello.dx "hello 🙂"
-./dx build examples/hello.dx -o hello.wasm
+./dx fmt --check app/hello.dx
+./dx check app/hello.dx
+./dx run app/hello.dx "hello 🙂"
+./dx build app/hello.dx -o hello.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 ```
 
@@ -268,7 +268,7 @@ An empty `(fn main [] unit/T ())` compiles to 55 bytes.
 The MoonBit bootstrap uses a Wasm assembler for host imports such as those in the hello script.
 The standalone compiler emits these commands directly.
 
-For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.
+For repeated edits, keep `./dx build --stdio app/hello.dx -o hello.wasm` running.
 For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
 Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
@@ -299,8 +299,8 @@ The process exits on EOF.
 
 | What to distribute | Build command | What the recipient needs |
 | --- | --- | --- |
-| One module across CPU architectures | `./dx build examples/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
-| One executable for Linux x86-64 | `./dx build examples/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
+| One module across CPU architectures | `./dx build app/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
+| One executable for Linux x86-64 | `./dx build app/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
 
 Build and run use MoonBit and Node.js.
 Both reuse generated WAT from `_build/dx-commands-v1/` when the compiler, entry file and transitive file imports match by content.
@@ -354,31 +354,31 @@ Use `--` to treat subsequent words as positional arguments.
 For example, `./dx run hello.dx -- -h` greets someone named `-h`.
 
 For a list of positional integers, use `(cli/rest-integers "byte" :min 0 :max 255 :required true)`.
-The [UTF-8 decoder](examples/utf8-decode.dx) receives the checked values as an array.
-Try `./dx run examples/utf8-decode.dx 72 105 33` to print `Hi!`.
+The [UTF-8 decoder](app/utf8-decode.dx) receives the checked values as an array.
+Try `./dx run app/utf8-decode.dx 72 105 33` to print `Hi!`.
 
-The [repeat command](examples/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`.
+The [repeat command](app/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`.
 The handler gets an `i32/T`.
 Try the script, then package the same source with its generated help.
 
 ```sh
-./dx run examples/repeat.dx -n2 hello
-./dx build examples/repeat.dx -o repeat.wasm
+./dx run app/repeat.dx -n2 hello
+./dx build app/repeat.dx -o repeat.wasm
 wasmtime run repeat.wasm --help
 ```
 
-The [measure command](examples/measure.dx) requires a choice of units.
-Run `./dx run examples/measure.dx -h` to see the available spellings.
-Try `./dx run examples/measure.dx -ubytes '🍐'` for 4 or `./dx run examples/measure.dx --unit=utf16 '🍐'` for 2.
+The [measure command](app/measure.dx) requires a choice of units.
+Run `./dx run app/measure.dx -h` to see the available spellings.
+Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx --unit=utf16 '🍐'` for 2.
 
 A single declaration can collect several values.
-The [CSV column filter](examples/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
+The [CSV column filter](app/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
 The handler receives an `(array/T i32/T)` with the column indices in command-line order.
 
-The [multilingual greeting](examples/greet.dx) accepts typed language choices.
-Try `./dx run examples/greet.dx -l -Lfr`.
+The [multilingual greeting](app/greet.dx) accepts typed language choices.
+Try `./dx run app/greet.dx -l -Lfr`.
 
-Try `./dx run examples/greet.dx --version` to print `greet 1.0` and exit.
+Try `./dx run app/greet.dx --version` to print `greet 1.0` and exit.
 For [subcommands](.claude/skills/dx/references/commands.md#subcommands), use `cli/run` with a handler per command.
 Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`.
 See [declaring a CLI](.claude/skills/dx/references/commands.md#declaring-a-cli).
@@ -387,7 +387,7 @@ Use [argument labels and defaults](.claude/skills/dx/references/language.md#para
 For example, `(argument/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
 Add `:help "Worker count."` to describe it.
 Read the validated integer with `(argument/expect-number opts "jobs")`.
-See [capture](examples/capture.dx) for a complete command.
+See [capture](app/capture.dx) for a complete command.
 For text, `(argument/option "format" "f" :fallback "csv")` includes the default in generated help.
 Read it with `(argument/expect-value opts "format")` and check `(argument/has opts "format")` for an explicit override.
 
@@ -395,48 +395,48 @@ To require a named option, declare `(argument/option "output" "o" "FILE" :requir
 Generated usage includes `--output <FILE>`.
 After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 
-The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr.
-On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx --max 250ms /bin/echo hello`.
+The [timing example](app/time.dx) measures a child process and writes the elapsed duration to stderr.
+On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
 The optional limit checks elapsed time after the child exits and preserves child failures.
 See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
 
-The [capture example](examples/capture.dx) combines a checked integer option with a child command.
-On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf examples/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
+The [capture example](app/capture.dx) combines a checked integer option with a child command.
+On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 
-The [shell example](examples/shell.dx) uses a fixed command with positional arguments.
-Try `./dx run --allow-run /bin/sh examples/shell.dx 'hello world'` with the Linux x86-64 embedding SDK.
+The [shell example](app/shell.dx) uses a fixed command with positional arguments.
+Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'` with the Linux x86-64 embedding SDK.
 Prefer `process/run` with an exact executable and argument array for ordinary tools.
 **Granting a shell permits arbitrary commands as the host user.**
 Child processes have host access beyond the script's directory grants.
 See [process grants](.claude/skills/dx/references/commands.md#child-processes).
 
 On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
-The [cat script](examples/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
-Try `./dx run --read-dir . examples/cat.dx README.md`.
+The [cat script](app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
+Try `./dx run --read-dir . app/cat.dx README.md`.
 Source execution with this grant uses the same embedded Wasmtime host and build prerequisites as native packaging.
 For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
 A relative grant resolves from the working directory at launch.
 Use `--write-dir ./outputs` to grant read and write access there.
 A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
 
-The [replace command](examples/replace.dx) previews literal edits on stdout.
+The [replace command](app/replace.dx) previews literal edits on stdout.
 To apply the edit, grant write access to the smallest trusted directory and pass `--write`.
 
 ```sh
-./dx run --read-dir ./notes examples/replace.dx draft.txt old new
-./dx run --write-dir ./notes examples/replace.dx --write draft.txt old new
+./dx run --read-dir ./notes app/replace.dx draft.txt old new
+./dx run --write-dir ./notes app/replace.dx --write draft.txt old new
 ```
 
 The command rejects a final symlink and skips unchanged files.
 A changed file is replaced by renaming a fully written sibling with new permissions.
 Use a private directory without competing writers and review the [replacement guarantees](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) before editing sensitive files.
 
-Try `./dx run --read-dir . examples/list-directory.dx std` to list the standard library.
-The [listing command](examples/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
+Try `./dx run --read-dir . app/list-directory.dx std` to list the standard library.
+The [listing command](app/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
 See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).
 
-Run `./dx run --read-dir ./std examples/file-summary.dx` to count regular files by extension.
-The [report](examples/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
+Run `./dx run --read-dir ./std app/file-summary.dx` to count regular files by extension.
+The [report](app/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
 A blank extension groups files such as `README` and `.env`.
 
 For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
@@ -445,22 +445,22 @@ Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
 The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
 
-To select the highest [semantic version](.claude/skills/dx/references/standard-library.md#semantic-versions) from a stream, pass one version per line to [latest](examples/latest.dx).
+To select the highest [semantic version](.claude/skills/dx/references/standard-library.md#semantic-versions) from a stream, pass one version per line to [latest](app/latest.dx).
 
 ```sh
-printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run examples/latest.dx
+printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run app/latest.dx
 ```
 
 This prints `1.2.0+linux`.
 Build metadata does not affect precedence, so the first version wins a tie.
 Empty input or a malformed line exits with status 1 without printing a winner.
 
-The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
-Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`.
-Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`.
-The [UTF-8 length script](examples/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
+The [copy script](app/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
+Try `printf 'Hello 🙂\n' | ./dx run app/copy.dx`.
+Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output app/copy.dx saved.bin < input.bin`.
+The [UTF-8 length script](app/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
 
-The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks.
+The [Base64 command](app/base64.dx) encodes binary stdin without line breaks.
 Use `-d` to decode canonical padded Base64.
 Decoding rejects whitespace, including a trailing newline.
 By default, `-d` checks all input before writing bytes.
@@ -468,54 +468,54 @@ For bounded memory, use `-d --stream`.
 This writes each complete group as it becomes available, so a later error can leave partial output.
 
 ```sh
-printf 'hello' | ./dx run examples/base64.dx
+printf 'hello' | ./dx run app/base64.dx
 # aGVsbG8=
-printf 'aGVsbG8=' | ./dx run examples/base64.dx -d
+printf 'aGVsbG8=' | ./dx run app/base64.dx -d
 # hello
 ```
 
-The [checksum command](examples/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
-The [deflate command](examples/deflate.dx) writes deterministic gzip, zlib or raw DEFLATE streams.
-The [inflate command](examples/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
+The [checksum command](app/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
+The [deflate command](app/deflate.dx) writes deterministic gzip, zlib or raw DEFLATE streams.
+The [inflate command](app/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
 Both compression commands buffer their input and output.
 The input and output limits default to 16 MiB and can be set independently up to 64 MiB.
 
 ```sh
-printf '123456789' | ./dx run examples/checksum.dx crc32
+printf '123456789' | ./dx run app/checksum.dx crc32
 # cbf43926
-printf 'hello' | ./dx run examples/deflate.dx gzip | ./dx run examples/inflate.dx gzip --limit 5
+printf 'hello' | ./dx run app/deflate.dx gzip | ./dx run app/inflate.dx gzip --limit 5
 # hello
 ```
 
-The [CSV writer](examples/csv-row.dx) turns its arguments into one row.
-The [column filter](examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
+The [CSV writer](app/csv-row.dx) turns its arguments into one row.
+The [column filter](app/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
 Indices start at zero.
 Repeat a column to include it twice.
 A missing field becomes `null` and an empty field stays `""`.
 
 ```sh
-./dx run examples/csv-row.dx apple "red, green" | ./dx run examples/csv-columns.dx -c1 -c0 -c1 -c3
+./dx run app/csv-row.dx apple "red, green" | ./dx run app/csv-columns.dx -c1 -c0 -c1 -c3
 # ["red, green","apple","red, green",null]
 ```
 
-The [JSON-RPC echo command](examples/jsonrpc.dx) reads one message per line.
+The [JSON-RPC echo command](app/jsonrpc.dx) reads one message per line.
 The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc) can also handle complete messages from other transports.
 
 ```sh
-printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
+printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run app/jsonrpc.dx
 ```
 
-The [echo server](examples/serve.dx) handles the same messages over TCP.
+The [echo server](app/serve.dx) handles the same messages over TCP.
 On Linux x86-64 with the [native build tools](#native-build-tools), start it in one terminal.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 app/serve.dx 9000 --timeout 30000
 ```
 
-When the server prints `listening on 127.0.0.1:9000`, run the [client](examples/request.dx) in a second terminal.
+When the server prints `listening on 127.0.0.1:9000`, run the [client](app/request.dx) in a second terminal.
 
 ```sh
-./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
+./dx run --allow-connect 127.0.0.1:9000 app/request.dx 9000 hello
 ```
 
 The client prints `hello` and the server exits after one request.
@@ -524,12 +524,12 @@ The flags before the source name grant separate permissions to listen and connec
 The port after the source name tells the application which endpoint to use.
 See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
 
-The [HTTP server](examples/http-server.dx) echoes a binary request body as soon as the declared number of bytes arrives.
-It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](examples/http.dx).
+The [HTTP server](app/http-server.dx) echoes a binary request body as soon as the declared number of bytes arrives.
+It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](app/http.dx).
 Start the server and run the second command in another terminal after the readiness message.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 examples/http-server.dx 9000 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 app/http-server.dx 9000 --timeout 30000
 curl --http1.1 --data-binary 'hello' http://127.0.0.1:9000/echo
 ```
 
@@ -537,11 +537,11 @@ The server returns `hello` and closes the connection.
 This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
 It returns 417 for requests with an Expect field.
 
-The `/query` endpoint and the [query command](examples/query.dx) share the same [form codec](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields).
+The `/query` endpoint and the [query command](app/query.dx) share the same [form codec](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields).
 Repeated keys keep their input order.
 
 ```sh
-./dx run examples/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
+./dx run app/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
 # tag=dX&tag=a%2Bb&title=one+two&empty=
 ```
 
@@ -552,38 +552,38 @@ Syntax errors carry an offset.
 Decoding errors preserve the field and array path.
 
 After decoding, [typed validation](.claude/skills/dx/references/standard-library.md#typed-validation) checks application rules.
-The [configuration command](examples/check-config.dx) rejects port zero and reports `$["servers"][0]["port"]: expected a port from 1 through 65535`.
+The [configuration command](app/check-config.dx) rejects port zero and reports `$["servers"][0]["port"]: expected a port from 1 through 65535`.
 
 ```sh
-printf '%s\n' '{"servers":[{"host":"localhost","port":0}]}' | ./dx run examples/check-config.dx
+printf '%s\n' '{"servers":[{"host":"localhost","port":0}]}' | ./dx run app/check-config.dx
 ```
 
-The [JSON Lines totals command](examples/json-total.dx) checks each payment and adds up the paid amounts in cents.
+The [JSON Lines totals command](app/json-total.dx) checks each payment and adds up the paid amounts in cents.
 
 ```sh
-printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run examples/json-total.dx
+printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run app/json-total.dx
 ```
 
 The first line prints `125`.
 The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
 
-The [log filter](examples/log-filter.dx) compares instants across UTC offsets.
+The [log filter](app/log-filter.dx) compares instants across UTC offsets.
 It includes `--since`, excludes `--before` and keeps input order.
 Use `--utc` to normalize the leading timestamp while preserving the message.
 
 ```sh
 printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 second' |
-  ./dx run examples/log-filter.dx --utc --since 2026-10-25T01:00:00Z
+  ./dx run app/log-filter.dx --utc --since 2026-10-25T01:00:00Z
 # 2026-10-25T01:30:00Z second
 ```
 
-The [zone converter](examples/zone.dx) takes a single binary zone file on stdin.
+The [zone converter](app/zone.dx) takes a single binary zone file on stdin.
 These two instants are an hour apart even though both clocks read 02:30 in Zurich.
 Use an installed TZif file or fetch the [pinned IANA data](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
 
 ```sh
 zones=$(node tools/tzdata.mjs)
-./dx run examples/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
+./dx run app/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
 # 2026-10-25T02:30:00+02:00
 # 2026-10-25T02:30:00+01:00
 ```
@@ -593,26 +593,26 @@ It reports an error if the local time was skipped or occurred twice.
 Choose `earlier` or `later` to resolve those cases explicitly.
 
 ```sh
-./dx run examples/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+./dx run app/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
 # 2026-10-25T01:30:00Z
 ```
 
-Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx).
-Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
+Select a field from a stream of JSON objects with the [JSON Lines filter](app/json-field.dx).
+Use `./dx run app/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
 Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh
-printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run examples/json-field.dx id
+printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run app/json-field.dx id
 ```
 
 This prints `42` and `null` on separate lines.
 Missing fields are skipped.
 For duplicate keys the first match wins.
 
-To write a CSV table, give the [JSON Lines to CSV filter](examples/json-csv.dx) the keys in column order.
+To write a CSV table, give the [JSON Lines to CSV filter](app/json-csv.dx) the keys in column order.
 
 ```sh
-printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run examples/json-csv.dx name id
+printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run app/json-csv.dx name id
 ```
 
 ```csv
@@ -626,28 +626,28 @@ Both `null` and an empty string produce an empty cell.
 A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
 Rows already written remain in the output.
 
-The [rolling median](examples/median.dx) keeps a queue for arrival order and a [persistent ordered bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) for rank queries.
+The [rolling median](app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) for rank queries.
 It reads one signed integer per line and prints the lower median after each full window, counting duplicates.
 
 ```sh
-printf '%s\n' 7 1 7 3 2 | ./dx run examples/median.dx 3
+printf '%s\n' 7 1 7 3 2 | ./dx run app/median.dx 3
 # 7
 # 3
 # 3
 ```
 
-For line-oriented input, the [number-lines script](examples/number-lines.dx) uses `cli/fold-stdin-lines`.
-Try `printf 'first\r\nsecond' | ./dx run examples/number-lines.dx`.
+For line-oriented input, the [number-lines script](app/number-lines.dx) uses `cli/fold-stdin-lines`.
+Try `printf 'first\r\nsecond' | ./dx run app/number-lines.dx`.
 It numbers both lines, including the unterminated final line.
-To read a file, run `./dx run --read-dir . examples/number-lines.dx README.md`.
+To read a file, run `./dx run --read-dir . app/number-lines.dx README.md`.
 
-To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run examples/read-integers.dx`.
+To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run app/read-integers.dx`.
 The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
 A column counts Unicode scalar values.
 
 ### Native build tools
 
-On Linux x86-64, `./dx build examples/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
+On Linux x86-64, `./dx build app/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
 Run `./hello "hello 🙂"` on a compatible Linux system.
 Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
 Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
@@ -659,8 +659,8 @@ Run `tests/commands.sh` to check the source and portable commands, or `tests/com
 
 ## Embed a text extension
 
-The [dX extension](examples/extension.dx) turns `->` into `→` in a UTF-8 document.
-The [example host](examples/extension-host.c) passes the document through one fixed page of Wasm memory.
+The [dX extension](app/extension.dx) turns `->` into `→` in a UTF-8 document.
+The [example host](app/extension-host.c) passes the document through one fixed page of Wasm memory.
 The extension receives no file handles, network access or other host imports.
 
 Try it with the standalone compiler and the [native build tools](#native-build-tools) on Linux.
@@ -671,8 +671,8 @@ Try it with the standalone compiler and the [native build tools](#native-build-t
   scratch=$(mktemp -d)
   trap 'rm -rf -- "$scratch"' EXIT
   sdk=${WASMTIME_C_API:-$HOME/.local/share/dx/wasmtime-v48.0.11}
-  ./dx build --module examples/extension.dx -o "$scratch/edit.wasm"
-  cc -O2 -I"$sdk/include" examples/extension-host.c "$sdk/lib/libwasmtime.so" \
+  ./dx build --module app/extension.dx -o "$scratch/edit.wasm"
+  cc -O2 -I"$sdk/include" app/extension-host.c "$sdk/lib/libwasmtime.so" \
     -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
   printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
 )
@@ -768,7 +768,7 @@ Build the launcher’s local compiler from a trusted seed.
 unset DX_COMPILER DX_MOONBIT
 mkdir -p lib
 node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
-./dx run examples/hello.dx "Hello from dX!"
+./dx run app/hello.dx "Hello from dX!"
 ```
 
 The bootstrap command creates a new file and refuses to overwrite an existing compiler.
@@ -798,13 +798,13 @@ To use a fixed compiler directly and skip local rebuilds, select it for the curr
 work=$(mktemp -d)
 node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
 export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
-./dx search 'fn main' examples/hello.dx
-./dx select '(form fn main)' examples/hello.dx
-./dx check examples/hello.dx
-printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.dx
-./dx type examples/hello.dx 5 5
-./dx definition examples/hello.dx 6 6
-./dx run examples/hello.dx "Hello from dX!"
+./dx search 'fn main' app/hello.dx
+./dx select '(form fn main)' app/hello.dx
+./dx check app/hello.dx
+printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio app/hello.dx
+./dx type app/hello.dx 5 5
+./dx definition app/hello.dx 6 6
+./dx run app/hello.dx "Hello from dX!"
 ./dx test
 ```
 
@@ -816,12 +816,12 @@ This also requires the [native build tools](#native-build-tools), wasm-tools, Py
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid selection fails without falling back to MoonBit.
-To inspect the generated module as text, run `./dx build examples/hello.dx --format wat`.
+To inspect the generated module as text, run `./dx build app/hello.dx --format wat`.
 Standalone WAT output requires `wasm-tools` on your path.
 Standalone builds and runs support `--source-map` without MoonBit or a WAT assembler.
 Run `unset DX_COMPILER DX_MOONBIT` to restore automatic selection.
 A checkout without a seed uses MoonBit.
-With `DX_COMPILER` unset, use `DX_MOONBIT=1 ./dx check examples/hello.dx` to run the reference compiler even with a seed installed.
+With `DX_COMPILER` unset, use `DX_MOONBIT=1 ./dx check app/hello.dx` to run the reference compiler even with a seed installed.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 
@@ -830,7 +830,7 @@ work=$(mktemp -d)
 unset DX_COMPILER
 DX_MOONBIT=1 ./dx build compiler/lookup.dx -o "$work/seed.wasm"
 node tools/bootstrap.mjs "$work/dx.wasm" "$work/seed.wasm"
-./dx build --compiler "$work/dx.wasm" examples/measure.dx -o "$work/measure.wasm"
+./dx build --compiler "$work/dx.wasm" app/measure.dx -o "$work/measure.wasm"
 wasmtime "$work/measure.wasm" --unit bytes '🙂'
 ```
 
@@ -871,7 +871,7 @@ You can move the whole directory and add it to your shell’s search path.
 node tools/distribute.mjs lib/dx.wasm "$HOME/dx-tools"
 export PATH="$HOME/dx-tools:$PATH"
 unset DX_COMPILER
-dx run examples/hello.dx "Hello from the bundle!"
+dx run app/hello.dx "Hello from the bundle!"
 ```
 
 The bundle uses its own `lib/dx.wasm` even on a machine with MoonBit installed.

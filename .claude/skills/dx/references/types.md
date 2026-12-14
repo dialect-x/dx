@@ -667,7 +667,7 @@ For a range with computed bounds, use [`array/slice`](standard-library.md#arrays
 
 The checker combines length and element coverage.
 These two arms cover every length, so a trailing wildcard would be unreachable.
-The [hello command](../../../../examples/hello.dx) uses the same pattern.
+The [hello command](../../../../app/hello.dx) uses the same pattern.
 
 ```dx
 (fn/private (first-or A) [(items (array/T A)) (fallback A)] A
@@ -708,7 +708,7 @@ For example, `(Some (:array x))` extracts the only item in a present array.
 Use `(:as (:array x) xs)` to keep the array itself.
 A guard can mutate an array.
 A successful guard keeps the bindings it saw, while a failed guard lets later arms inspect the updated elements.
-See [copy](../../../../examples/copy.dx) and [cat](../../../../examples/cat.dx) for command argument handling.
+See [copy](../../../../app/copy.dx) and [cat](../../../../app/cat.dx) for command argument handling.
 
 ### Byte patterns
 

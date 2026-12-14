@@ -12,8 +12,8 @@ function invoke(file, status, ...args) {
 }
 const report = (...args) => invoke('tools/test-report.dx', 0, ...args)
 const failure = (...args) => invoke('tools/test-report.dx', 2, ...args)
-assert.equal(invoke('examples/greet.dx', 0, '--version'), 'greet 1.0\n')
-assert.match(invoke('examples/greet.dx', 2, '-V'), /unknown option '-V'/)
+assert.equal(invoke('app/greet.dx', 0, '--version'), 'greet 1.0\n')
+assert.match(invoke('app/greet.dx', 2, '-V'), /unknown option '-V'/)
 assert.equal(report('--version'), 'test-report 0.1.0\n')
 assert.equal(report('show', '--version'), 'test-report 0.1.0\n')
 assert.equal(report('list', '-V'), 'test-report 0.1.0\n')
@@ -73,4 +73,4 @@ assert.equal(failure('list', '--fomrat=names'), "test-report list: unknown optio
 assert.match(failure('list', '--filtr'), /Did you mean '--filter'\?/)
 assert.doesNotMatch(failure('show', '--filtr'), /Did you mean/)
 assert.doesNotMatch(failure('--filtr', 'list'), /Did you mean/)
-assert.match(invoke('examples/greet.dx', 2, '--hlep'), /Did you mean '--help'\?/)
+assert.match(invoke('app/greet.dx', 2, '--hlep'), /Did you mean '--help'\?/)

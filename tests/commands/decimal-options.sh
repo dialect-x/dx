@@ -5,7 +5,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
-source_file="$repo/examples/in-range.dx"
+source_file="$repo/app/in-range.dx"
 check_range() {
   local status=0
   "$@" -h > help
@@ -64,7 +64,7 @@ DX
 # The decimal parser's rounding path uses f64.div.
 # Integer-only commands should not retain that path through the shared argument scanner.
 "$repo/dx" build repeated.dx --format wat -o decimal.wat
-"$repo/dx" build "$repo/examples/repeat.dx" --format wat -o integer.wat
+"$repo/dx" build "$repo/app/repeat.dx" --format wat -o integer.wat
 grep -Fq f64.div decimal.wat
 if grep -Fq f64.div integer.wat; then
   echo "integer command retained the decimal parser" >&2
@@ -85,7 +85,7 @@ check_scale() {
   [[ $status == 2 && ! -s out ]]
   grep -Fxq "scale: invalid --factor '1e400', expected a finite decimal" err
 }
-scale_source="$repo/examples/scale.dx"
+scale_source="$repo/app/scale.dx"
 check_scale "$repo/dx" run "$scale_source"
 "$repo/dx" build "$scale_source" -o scale.wasm
 check_scale wasmtime run scale.wasm

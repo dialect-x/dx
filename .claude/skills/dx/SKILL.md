@@ -5,7 +5,7 @@ description: Write, test, run and debug dX programs, scripts and standard-librar
 
 # Writing dX
 
-Start with the source being changed and one similar use in `std/`, `examples/` or `tests/`.
+Start with the source being changed and one similar use in `std/`, `app/` or `tests/`.
 Choose one reference below and search its headings for the relevant operation.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
@@ -16,7 +16,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 ## Short feedback loop
 
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
-  See [hello.dx](../../../examples/hello.dx).
+  See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
 - With a trusted [seed](../../../README.md#bootstrap-the-standalone-compiler) at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.

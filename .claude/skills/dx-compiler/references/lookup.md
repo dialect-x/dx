@@ -9,7 +9,7 @@ See [migration checks](migration.md) for comparisons with the bootstrap.
 See [compiler usage](../../../../README.md#compiler-usage) to bootstrap the standalone command.
 When starting from an older seed after changing code generation, use the first build to compile the checkout twice in succession.
 Compare the second and third builds byte for byte because the older seed emitted the first build.
-For the ordinary launcher, use `./dx build --compiler FILE.wasm examples/hello.dx` or `./dx run --compiler FILE.wasm examples/hello.dx`.
+For the ordinary launcher, use `./dx build --compiler FILE.wasm app/hello.dx` or `./dx run --compiler FILE.wasm app/hello.dx`.
 The launcher uses `tools/standalone.mjs` to supply the entry directory or explicit library workspace on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
@@ -127,7 +127,7 @@ Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source loc
 Run `node tests/type-query.mjs --compiler dx.wasm --cross` to compare those answers with the bootstrap compiler.
 For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
 An unrelated project directory named `std` must remain local.
-Compare `./dx definition --compiler dx.wasm examples/hello.dx 6 6` with the same command without the compiler flag.
+Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
 

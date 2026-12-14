@@ -13,7 +13,7 @@ printf '%s\n' .hidden empty/ escape@ link@ many/ λ🙂 > expected
 touch "grant dir/many/"{001..420}"-λ🙂"
 printf '%s\n' {001..420}"-λ🙂" > many
 
-source_file="$repo/examples/list-directory.dx"
+source_file="$repo/app/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm
 check_directory() {
   "$@" > out
@@ -32,7 +32,7 @@ check_directory wasmtime run --dir 'grant dir::.' list.wasm
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]]
 grep -Fxq 'Cannot list directory: .' err
-summary="$repo/examples/file-summary.dx"
+summary="$repo/app/file-summary.dx"
 "$repo/dx" test "$summary"
 "$repo/dx" build "$summary" -o summary.wasm
 mkdir -p report/sub report/empty

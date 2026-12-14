@@ -15,7 +15,7 @@ function check(width, input, output, error = '') {
 }
 
 try {
-  execFileSync('./dx', ['build', 'examples/median.dx', '-o', wasm])
+  execFileSync('./dx', ['build', 'app/median.dx', '-o', wasm])
   const values = Array.from({length: 768}, (_, i) => BigInt((i * i + 7 * i) % 97 - 48))
   values.splice(3, 0, -(1n << 63n), (1n << 63n) - 1n)
   for (const width of [1, 2, 3, 32, 127, values.length, values.length + 1]) {

@@ -26,7 +26,7 @@ function recurringZone() {
 
 try {
   for (const name of ['log-filter', 'zone']) {
-    execFileSync('./dx', ['build', 'examples/' + name + '.dx', '-o', join(work, name + '.wasm')])
+    execFileSync('./dx', ['build', 'app/' + name + '.dx', '-o', join(work, name + '.wasm')])
   }
   const times = [
     '0000-02-29T00:00:00Z', '1900-03-01T00:00:00+00:01', '1969-12-31T23:59:59.999999999Z',

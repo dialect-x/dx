@@ -618,7 +618,7 @@ try {
   }
   const checked = new Set()
   function buildExample(name) {
-    const path = `examples/${name}.dx`
+    const path = `app/${name}.dx`
     buildTool(path, name + '.wasm')
     assert.ok(WebAssembly.validate(readFileSync(join(cwd, name + '.wasm'))), path)
     checked.add(name)
@@ -673,7 +673,7 @@ try {
   }
   function exampleModule(name) {
     const output = join(cwd, name + '.wasm')
-    execFileSync('./dx', ['build', '--compiler', command, '--module', 'examples/' + name + '.dx', '-o', output])
+    execFileSync('./dx', ['build', '--compiler', command, '--module', 'app/' + name + '.dx', '-o', output])
     checked.add(name)
     return new WebAssembly.Module(readFileSync(output))
   }
@@ -690,7 +690,7 @@ try {
   assert.equal(Buffer.from(data.slice(0, transform(4))).toString(), 'a→b')
   if (destination) {
     exampleModule('compression')
-    for (const file of readdirSync('examples')) {
+    for (const file of readdirSync('app')) {
       if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
     }
     // An imported standard module checks only reachable bodies.

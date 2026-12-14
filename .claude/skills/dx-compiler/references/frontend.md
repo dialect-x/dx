@@ -122,7 +122,7 @@ It exercises real builds on an isolated copy, including failed builds, edits, re
 Compare visible compiler wait with serial execution via `node bench/search.mjs --profile`.
 
 Use [structural selectors](../../dx/references/commands.md#structural-editing) for scoped edits.
-Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx`.
+Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx`.
 Inspect scope and shadowing before adding `--write`.
 For malformed files, preview `./dx fix FILE` and check the proposed boundaries.
 Run `node tests/select.mjs` for selector or repair changes.

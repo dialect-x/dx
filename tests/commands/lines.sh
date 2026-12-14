@@ -10,7 +10,7 @@ check_lines() {
   "$@" < line-input > out
   cmp expected-lines out
 }
-integer_script="$repo/examples/read-integers.dx"
+integer_script="$repo/app/read-integers.dx"
 printf ' 0012\t-7\r\n9007199254740993' | "$repo/dx" run "$integer_script" > out
 printf '12\n-7\n9007199254740993\n' > expected-integers
 cmp expected-integers out
@@ -24,8 +24,8 @@ check_integer_error() {
 check_integer_error '8 nope 9' 1 3 nope
 check_integer_error $'\r\n8\r\n\n9223372036854775808' 4 1 9223372036854775808
 check_integer_error $'8\n \t  🙂x 9' 2 5 🙂x
-check_lines "$repo/dx" run "$repo/examples/number-lines.dx"
-"$repo/dx" build "$repo/examples/number-lines.dx" -o lines.wasm
+check_lines "$repo/dx" run "$repo/app/number-lines.dx"
+"$repo/dx" build "$repo/app/number-lines.dx" -o lines.wasm
 lines=(wasmtime run -W gc=y,function-references=y,tail-call=y lines.wasm)
 check_lines "${lines[@]}"
 "${lines[@]}" -h > short
@@ -40,11 +40,11 @@ status=0
 [[ $status == 2 && ! -s out ]]
 grep -Fq "invalid start 'bad'" err
 if [[ ${1-} == --native ]]; then
-  "$repo/dx" build "$repo/examples/number-lines.dx" --format native -o lines-command
+  "$repo/dx" build "$repo/app/number-lines.dx" --format native -o lines-command
   check_lines env -i PATH=/nonexistent ./lines-command
-  "$repo/dx" run --read-dir . "$repo/examples/number-lines.dx" line-input > out
+  "$repo/dx" run --read-dir . "$repo/app/number-lines.dx" line-input > out
   cmp expected-lines out
-  "$repo/dx" build --read-dir . "$repo/examples/number-lines.dx" --format native -o lines-from-file
+  "$repo/dx" build --read-dir . "$repo/app/number-lines.dx" --format native -o lines-from-file
   env -i PATH=/nonexistent ./lines-from-file line-input > out
   cmp expected-lines out
 fi

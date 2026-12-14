@@ -227,7 +227,7 @@ The checker benchmark validates the complete diagnostic against the one-shot com
 Its `valid_edit` and `invalid_edit` fields separate the two workloads.
 The first request includes startup with the current compiler build state.
 
-Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `examples/json-total.dx`.
+Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `app/json-total.dx`.
 The entry includes derived decoders and calls a generic fold.
 A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean.
 The default workload edits a leaf in a chain of 64 modules.
@@ -309,8 +309,8 @@ This keeps validation reachable without adding a handler or output formatting.
 | `rest-integers` | 37,465 | 36,657 | 808 |
 | `duration` | 40,675 | 38,211 | 2,464 |
 | `decimal` | 42,410 | 39,973 | 2,437 |
-| `examples/repeat.dx` | 41,597 | 40,696 | 901 |
-| `examples/utf8-decode.dx` | 37,895 | 37,086 | 809 |
+| `app/repeat.dx` | 41,597 | 40,696 | 901 |
+| `app/utf8-decode.dx` | 37,895 | 37,086 | 809 |
 
 Run `tests/commands.sh option-reachability` to check which commands include the signed integer and duration parsers.
 To remeasure, use the [same fixtures](../tests/commands/option-reachability.sh) with `./dx build FILE.dx -o FILE.wasm` and count bytes with `wc -c FILE.wasm`.
@@ -481,7 +481,7 @@ Omitting generated debug names saved another 216 bytes.
 Emitting anonymous sequences directly and omitting discarded unit values reduced the code section from 1,348 to 1,202 bytes, with the same 20 defined functions.
 The greeting went from 38 result blocks to zero.
 The external dead code removal pass now saves one byte.
-The [example script](../examples/hello.dx) also reads command arguments and measured 3,923 bytes.
+The [example script](../app/hello.dx) also reads command arguments and measured 3,923 bytes.
 
 ## Warm command launches
 
@@ -765,8 +765,8 @@ The order alternated between rounds.
 
 | Invocation | Recompile tool | Reuse tool |
 | --- | ---: | ---: |
-| `search -l cli/println examples/greet.dx` | 493.4 | 55.2 |
-| `select '(form fn main)' examples/hello.dx` | 447.3 | 92.9 |
+| `search -l cli/println app/greet.dx` | 493.4 | 55.2 |
+| `select '(form fn main)' app/hello.dx` | 447.3 | 92.9 |
 
 The stage breakdown below uses the MoonBit compiler.
 
@@ -952,7 +952,7 @@ The previous build was `bb0ac89`.
 
 At this stage each case contributed a WasmGC subtype.
 The comparison itself uses two field reads and one integer equality at every size.
-The [greeting command](../examples/greet.dx) shrank from 41,926 to 41,860 bytes.
+The [greeting command](../app/greet.dx) shrank from 41,926 to 41,860 bytes.
 Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.
 
 ## Derived enum hashing and ordering

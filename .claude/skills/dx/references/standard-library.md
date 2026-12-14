@@ -375,7 +375,7 @@ Lookup, updates, rank, zero-based selection and half-open range counts take loga
 `bag/entries` lists item and count pairs.
 Both return fresh arrays in ascending order.
 `rb-tree/is-valid` checks the ordering, balancing and cached sizes in one traversal.
-See the [sliding window example](../../../../examples/median.dx) for a queue and bag updated together.
+See the [sliding window example](../../../../app/median.dx) for a queue and bag updated together.
 
 ## Sorted array snapshots
 
@@ -469,7 +469,7 @@ The diff owns both iterators, so consuming either source independently can skip 
 Use `uuid/try-parse` for exactly 8-4-4-4-12 hexadecimal digits separated by hyphens.
 It accepts uppercase and lowercase input and preserves all 128 bits.
 Display produces lowercase canonical text.
-The [UUID command](../../../../examples/uuid.dx) shows how to print a compact identifier with `hex/encode`.
+The [UUID command](../../../../app/uuid.dx) shows how to print a compact identifier with `hex/encode`.
 UUIDs support equality, hashing and unsigned network-byte ordering.
 
 ```dx
@@ -520,7 +520,7 @@ Use the displayed text for exact identity when builds matter.
 Each error carries a zero-based UTF-16 offset.
 `ExpectedNumber`, `ExpectedDot` and `ExpectedIdentifier` point where a required part was missing.
 `LeadingZero` points at the start of the number and `UnexpectedCharacter` at the unconsumed character.
-Use `text/of` on the error for a diagnostic as in [latest](../../../../examples/latest.dx).
+Use `text/of` on the error for a diagnostic as in [latest](../../../../app/latest.dx).
 
 ## Dates and instants
 
@@ -571,9 +571,9 @@ An empty footer leaves the last offset in effect.
 `tz-rule/try-parse` accepts fixed offsets and paired month, week and weekday rules with wall-clock transition times.
 Julian rules, implicit transition dates and time basis suffixes are unsupported.
 
-The [zone command](../../../../examples/zone.dx) uses `cli/read-stdin-bytes` with a 1 MiB limit.
+The [zone command](../../../../app/zone.dx) uses `cli/read-stdin-bytes` with a 1 MiB limit.
 The helper distinguishes `InputLimit` from `Io` and never returns a partial buffer on failure.
-The [log filter](../../../../examples/log-filter.dx) processes one line at a time.
+The [log filter](../../../../app/log-filter.dx) processes one line at a time.
 It stops at malformed input and leaves previously printed lines on stdout.
 
 ### Local and zoned date-times
@@ -670,7 +670,7 @@ Use `(clock/between start end)` for the signed difference between two readings f
 Equal readings are valid.
 The origin has no calendar meaning.
 Pass a duration to pure logic so tests can supply it without a host clock.
-See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../examples/time.dx).
+See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../app/time.dx).
 
 ## Reproducible random values
 
@@ -1510,7 +1510,7 @@ For a callback returning `(result/T unit/T E)`, use `iter/try-for-each`.
 It returns `Ok ()` on exhaustion (including an empty cursor) or the first callback error.
 The failing item is consumed.
 Later items remain available from the cursor.
-See the [integer-reading script](../../../../examples/read-integers.dx) for an example using a record as the error type.
+See the [integer-reading script](../../../../app/read-integers.dx) for an example using a record as the error type.
 
 Use `(iter/enumerate source)` for an iterator of `(pair/T i32/T Item)`.
 The first item pulled through this iterator gets index zero, even if the source has already yielded items.
@@ -1684,7 +1684,7 @@ Editing the returned array or mutating the table after the call leaves the other
 
 Use `(map/entries table)` for a snapshot of key and value pairs sorted by ascending key.
 Only keys need `order/Ord`.
-The [file summary example](../../../../examples/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
+The [file summary example](../../../../app/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
 
 Use `(map/entries-unsorted table)` for a fresh `(array/T (pair/T K V))` containing each key and its current value.
 Enumeration visits each entry once and requires no ordering.
@@ -1907,7 +1907,7 @@ Joining the split fields with the original separator reconstructs the input.
 Use `(text/replace source search replacement)` to substitute nonoverlapping literal matches from left to right.
 An empty search returns the original text and an empty replacement deletes each match.
 For example, `(text/replace "aaaaa" "aa" "x")` returns `"xxa"`.
-See the [file editing command](../../../../examples/replace.dx) for preview and write modes.
+See the [file editing command](../../../../app/replace.dx) for preview and write modes.
 
 Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains` and `text/index-of`.
 Each takes the source followed by the search text.
@@ -1925,7 +1925,7 @@ There is no implicit separator or newline.
 `(text/format)` returns empty text.
 This is a variadic call form.
 Use `text/of` as a unary callback.
-The [integer reader](../../../../examples/read-integers.dx) uses formatting for its error messages.
+The [integer reader](../../../../app/read-integers.dx) uses formatting for its error messages.
 
 Use `(text/of value)` for display text.
 Both integer widths use signed decimal.
@@ -2060,7 +2060,7 @@ Ordinary `(array/T i32/T)` and `byte-array/T` have separate source and heap type
 
 `(byte-array/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
 Later mutations of either input or output are independent.
-For checked input, the [UTF-8 decoder](../../../../examples/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
+For checked input, the [UTF-8 decoder](../../../../app/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
 
 `byte-array/create` zero-fills the buffer.
 `byte-array/maybe-get` returns `None` for an invalid index.
@@ -2240,7 +2240,7 @@ Create a new decoder after a failure.
       (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
 ```
 
-See the [stdin command](../../../../examples/base64.dx).
+See the [stdin command](../../../../app/base64.dx).
 Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
 
 ### Wasm source map segments
@@ -2583,7 +2583,7 @@ The writer quotes fields containing comma, double quote, CR or LF and doubles ea
 A zero-field row produces empty text.
 A single empty field produces two quote characters.
 Append LF or CRLF to delimit each record, including a zero-field row.
-See [csv-row.dx](../../../../examples/csv-row.dx).
+See [csv-row.dx](../../../../app/csv-row.dx).
 
 `(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`.
 Each input chunk must be valid Unicode text.
@@ -2594,7 +2594,7 @@ Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Ro
 Match `(Syntax at)` for an invalid record at a UTF-16 offset or `(Input error)` for the original source failure.
 A source error discards the unfinished row and stops the cursor.
 A clean EOF completes a final unquoted field.
-See [csv-columns.dx](../../../../examples/csv-columns.dx).
+See [csv-columns.dx](../../../../app/csv-columns.dx).
 
 The first pull starts reading.
 The cursor retains unused text from the current chunk and accepts empty chunks.
@@ -2617,7 +2617,7 @@ Use `(json/quote value)` from `std/json` to encode text as a complete JSON strin
 Ordinary Unicode text stays readable.
 Quotes, backslashes and U+0000 through U+001F are escaped.
 An isolated surrogate from a Wasm host becomes a lowercase four-digit Unicode escape.
-[Example script](../../../../examples/quote-args.dx)
+[Example script](../../../../app/quote-args.dx)
 
 `(json/read-string source)` returns `(result/T text/T i32/T)`.
 Surrounding space, tab, CR and LF are allowed.
@@ -2649,7 +2649,7 @@ The first matching decoded key wins.
 Matching is case-sensitive.
 A member with JSON null yields `Some` containing `Null`.
 A missing key or a non-object yields `None`.
-The [JSON Lines example](../../../../examples/json-field.dx) writes matching values one per line and stops at the first malformed input record.
+The [JSON Lines example](../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
 
 Read a member with `(get member key)` and `(get member value)`.
 Keys follow the same escape and surrogate rules as string values.
@@ -2740,7 +2740,7 @@ The result is `(result/T Type json/ReadError)`.
   The reader checks the entire document before running the decoder.
 - `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
 
-Use `text/of` to display either error or match them separately as in [the payments command](../../../../examples/json-total.dx).
+Use `text/of` to display either error or match them separately as in [the payments command](../../../../app/json-total.dx).
 
 For a custom decoder use `(json/read-with source decoder)` on one document or `(json/try-lines chunks decoder)` on a stream such as `(cli/stdin-chunks)`.
 The iterator accepts LF, CR and CRLF across chunks and reads a final unterminated line.
@@ -2752,7 +2752,7 @@ Line numbers start at one.
 `(json/decode-fields keys decoder)` requires an object and applies the decoder to each requested field in order.
 It preserves repeated selections, uses the first occurrence of each key and passes explicit nulls to the decoder.
 Missing keys fail even with a nullable decoder.
-See the [streaming CSV example](../../../../examples/json-csv.dx).
+See the [streaming CSV example](../../../../app/json-csv.dx).
 
 ```dx
 (import std/array)
@@ -3009,14 +3009,14 @@ Integer diagnostics quote the original token so an invalid spelling remains visi
     (_ false)))
 ```
 
-The [JSON Lines totals command](../../../../examples/json-total.dx) adds the one-based line number.
+The [JSON Lines totals command](../../../../app/json-total.dx) adds the one-based line number.
 Syntax errors carry a one-based UTF-16 column instead of a path.
 The command stops on the first failure and preserves output from earlier lines.
 
 ## Typed validation
 
 Use `std/validation` to check application rules on typed inputs from any source.
-The [configuration command](../../../../examples/check-config.dx) uses [JSON decoding](#typed-json-decoding) for structure and validation for acceptable hosts and ports.
+The [configuration command](../../../../app/check-config.dx) uses [JSON decoding](#typed-json-decoding) for structure and validation for acceptable hosts and ports.
 
 ```dx
 (import std/validation :as v)
@@ -3068,7 +3068,7 @@ For example, `json/of` can encode an array of requests for a batch.
 Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/specification) client and server library.
 The [implementation](../../../../std/jsonrpc.dx) has no host dependencies.
 Give `rpc/handle` one complete message as text and a handler.
-The [echo command](../../../../examples/jsonrpc.dx) handles the transport separately using one message per line.
+The [echo command](../../../../app/jsonrpc.dx) handles the transport separately using one message per line.
 
 ```lisp
 (import std/json)
@@ -3492,7 +3492,7 @@ Malformed escapes and invalid UTF-8 return errors with zero-based offsets in the
     (_ false)))
 ```
 
-The [query command](../../../../examples/query.dx) and the [server’s /query endpoint](../../../../examples/http-server.dx) use the same normalization function.
+The [query command](../../../../app/query.dx) and the [server’s /query endpoint](../../../../app/http-server.dx) use the same normalization function.
 
 ## HTTP requests
 
@@ -3528,14 +3528,14 @@ A single decimal Content-Length bounds the binary body to 1 MiB.
 An absent length means zero.
 The reader rejects all Transfer-Encoding fields, duplicate lengths and comma-separated lengths.
 
-Try the [first-request inspector](../../../../examples/http.dx) with a binary-safe input pipe.
+Try the [first-request inspector](../../../../app/http.dx) with a binary-safe input pipe.
 
 ```sh
-printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx
+printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run app/http.dx
 ```
 
 It prints `POST /upload 3 bytes` as soon as the third byte arrives.
-The [loopback HTTP server](../../../../examples/http-server.dx) feeds the same reader from [TCP chunks](#reading-a-request-in-chunks).
+The [loopback HTTP server](../../../../app/http-server.dx) feeds the same reader from [TCP chunks](#reading-a-request-in-chunks).
 
 ## HTTP responses
 
@@ -3570,10 +3570,10 @@ Field names must be nonempty HTTP tokens and values can contain printable ASCII 
 `InvalidField` identifies the first malformed field by zero-based index.
 `ReservedField` identifies a caller-supplied Content-Length, Transfer-Encoding, Connection, Keep-Alive, Proxy-Connection, Trailer or Upgrade field regardless of case.
 
-Run the [stream example](../../../../examples/http.dx) with `--echo` to send the first request body back as binary data.
+Run the [stream example](../../../../app/http.dx) with `--echo` to send the first request body back as binary data.
 
 ```sh
-printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx --echo
+printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run app/http.dx --echo
 ```
 
 ## TCP
@@ -3600,7 +3600,7 @@ Call `(tcp/serve-loopback port handler :count 2 :timeout-ms 5000)` to serve two 
 The handler receives a fresh `byte-array/T` and returns `(result/T byte-array/T E)`.
 It can return an empty array for a notification.
 The optional `:ready` callback takes no arguments and runs once after the listener opens.
-See the [JSON-RPC server](../../../../examples/serve.dx) for a complete example.
+See the [JSON-RPC server](../../../../app/serve.dx) for a complete example.
 
 The default count is one and the maximum is 1,024 per invocation.
 Each accept gets its own timeout and each accepted exchange gets a fresh budget covering the read, handler and reply.
@@ -3617,7 +3617,7 @@ Only one listener can be active per command instance.
 
 Call `(tcp/serve-chunks-loopback port init step)` for a protocol that can identify a complete request before EOF.
 The same `:ready`, `:count` and `:timeout-ms` options and `tcp/ServeError` result apply.
-The [HTTP server](../../../../examples/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
+The [HTTP server](../../../../app/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
 
 The callback type `(tcp/Step S E)` takes the state and a fresh byte array and returns `(result/T (option/T byte-array/T) E)`.
 Chunk boundaries have no protocol meaning.

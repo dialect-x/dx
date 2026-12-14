@@ -37,7 +37,7 @@ function check(dir) {
   }
 }
 
-for (const folder of ['std', 'pkg', 'compiler', 'tools', 'examples', 'bench']) {
+for (const folder of ['std', 'pkg', 'compiler', 'tools', 'app', 'bench']) {
   check(new URL('../' + folder + '/', import.meta.url))
 }
 if (!process.exitCode) console.log(checked + ' documented dX declarations')

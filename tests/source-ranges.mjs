@@ -139,7 +139,7 @@ try {
     assert.equal(result.stderr, '<stdin>:' + diagnostic + '\n')
   }
 
-  const folders = ['compiler', 'std', 'tools', 'examples', 'tests', 'tests/fixtures']
+  const folders = ['compiler', 'std', 'tools', 'app', 'tests', 'tests/fixtures']
   if (!seed) folders.push('bench')
   for (const folder of folders) {
     const files = readdirSync(folder).filter(file => file.endsWith('.dx')).sort()

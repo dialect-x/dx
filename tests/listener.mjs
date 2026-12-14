@@ -13,9 +13,9 @@ import {promisify} from 'node:util'
 const work = mkdtempSync(join(tmpdir(), 'dx listener '))
 const run = promisify(execFile)
 const host = '127.0.0.1'
-const server = 'examples/serve.dx'
-const httpServer = 'examples/http-server.dx'
-const client = 'examples/request.dx'
+const server = 'app/serve.dx'
+const httpServer = 'app/http-server.dx'
+const client = 'app/request.dx'
 const active = new Set()
 
 async function check(program, args, status = 0, output = '', error = '') {

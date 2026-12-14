@@ -4,7 +4,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-"$repo/dx" run "$repo/examples/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
+"$repo/dx" run "$repo/app/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
 node --input-type=module - <<'JS'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -13,7 +13,7 @@ assert.deepEqual(lines.map(line => JSON.parse(line)), ['', 'a"b', 'one\ntwo', '�
 JS
 
 printf '%s\n' ',"a,b","a""b","🙂' 'end",' > expected-csv
-"$repo/dx" run "$repo/examples/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
+"$repo/dx" run "$repo/app/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
 cmp expected-csv out
 # Split a multibyte scalar inside a quoted field at the 4096-byte read boundary.
 printf '%4092s,"🙂\r\n""ok"""\r\nx,\nmissing' '' > csv-input
@@ -51,7 +51,7 @@ check_csv_columns() {
   printf '["ok"]\n' | cmp - out
   printf 'invalid UTF-8 at byte 10\n' | cmp - err
 }
-csv_script="$repo/examples/csv-columns.dx"
+csv_script="$repo/app/csv-columns.dx"
 check_csv_columns "$repo/dx" run "$csv_script"
 "$repo/dx" build "$csv_script" -o csv-columns.wasm
 check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
@@ -69,9 +69,9 @@ cat > rpc-expected <<'RPC'
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
 {"jsonrpc":"2.0","id":"ok","result":[]}
 RPC
-"$repo/dx" run "$repo/examples/jsonrpc.dx" < rpc-input > out
+"$repo/dx" run "$repo/app/jsonrpc.dx" < rpc-input > out
 cmp rpc-expected out
-"$repo/dx" build "$repo/examples/jsonrpc.dx" -o rpc.wasm
+"$repo/dx" build "$repo/app/jsonrpc.dx" -o rpc.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y rpc.wasm < rpc-input > out
 cmp rpc-expected out
 
@@ -94,7 +94,7 @@ check_json_field() {
   printf 'false\n' | cmp - out
   printf 'line 2, column 7: invalid JSON\n' | cmp - err
 }
-json_script="$repo/examples/json-field.dx"
+json_script="$repo/app/json-field.dx"
 check_json_field "$repo/dx" run "$json_script"
 "$repo/dx" build "$json_script" -o json-field.wasm
 check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
@@ -134,7 +134,7 @@ check_json_csv() {
   printf 'x\nfalse\n' | cmp - out
   printf 'line 2: invalid UTF-8 at byte 12\n' | cmp - err
 }
-projection="$repo/examples/json-csv.dx"
+projection="$repo/app/json-csv.dx"
 check_json_csv "$repo/dx" run "$projection"
 "$repo/dx" build "$projection" -o json-csv.wasm
 check_json_csv wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm
@@ -177,7 +177,7 @@ check_json_total() {
   [[ $status == 1 && ! -s out ]]
   printf '%s\n' 'line 1, $["payments"][0]["cents"]: missing field' | cmp - err
 }
-total_script="$repo/examples/json-total.dx"
+total_script="$repo/app/json-total.dx"
 check_json_total "$repo/dx" run "$total_script"
 "$repo/dx" build "$total_script" -o json-total.wasm
 check_json_total wasmtime run -W gc=y,function-references=y,tail-call=y json-total.wasm
@@ -226,7 +226,7 @@ check_base64() {
   [[ $status == 1 && ! -s out ]]
   printf 'invalid Base64 padding at 4\n' | cmp - err
 }
-base64_script="$repo/examples/base64.dx"
+base64_script="$repo/app/base64.dx"
 check_base64 "$repo/dx" run "$base64_script"
 "$repo/dx" build "$base64_script" -o base64.wasm
 check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm
@@ -251,7 +251,7 @@ check_latest() {
   [[ $status == 1 && ! -s out ]]
   printf 'invalid UTF-8 at byte 6\n' | cmp - err
 }
-latest_script="$repo/examples/latest.dx"
+latest_script="$repo/app/latest.dx"
 check_latest "$repo/dx" run "$latest_script"
 "$repo/dx" build "$latest_script" -o latest.wasm
 check_latest wasmtime run -W gc=y,function-references=y,tail-call=y latest.wasm

@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 
 async function inspect(input, end, status, expected, ...args) {
-  const child = spawn('./dx', ['run', 'examples/http.dx', ...args], {timeout: 30000})
+  const child = spawn('./dx', ['run', 'app/http.dx', ...args], {timeout: 30000})
   const closed = once(child, 'close')
   const output = []
   let errors = ''

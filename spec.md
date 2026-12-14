@@ -249,9 +249,9 @@ The JSON writer rejects nonfinite tokens.
 Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json-decode.test.dx tests/json-encode.test.dx`.
 
 [Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required, defaulted and repeated finite `f64/T` values.
-The [scale command](examples/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help.
+The [scale command](app/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help.
 Explicit argument counts exclude defaults.
-The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
+The [in-range command](app/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
 Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions.
@@ -260,12 +260,12 @@ Structural errors preserve the field names and array indices leading to the prob
 
 `((json/read-as Type) source)` combines parsing and typed decoding.
 Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` with a nested error.
-The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`.
+The [JSON Lines totals command](app/json-total.dx) displays typed decoding errors through `text/Display`.
 It distinguishes syntax positions from paths through parsed values and reports the input line.
 
 `json/read-with` applies a supplied decoder to a complete document.
 `json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
-The [JSON Lines to CSV filter](examples/json-csv.dx) uses `json/decode-fields` to select required keys in order.
+The [JSON Lines to CSV filter](app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
 It writes null as an empty cell and reports missing or non-scalar fields by line and path.
 
 [Static trait methods](.claude/skills/dx/references/types.md#static-trait-methods) use `:static` after the result type.
@@ -409,9 +409,9 @@ The self-hosted compiler accepts `(:array first :rest tail)` and `(:bytes tag :r
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
 Bare `:rest` and `:rest _` ignore the same suffix without allocating.
 For computed bounds, `array/slice` and `byte-array/slice` return an optional copy of a half-open range.
-The [hello script](examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
+The [hello script](app/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
 The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards.
-The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
+The [copy command](app/copy.dx) handles zero, one and excess arguments this way.
 
 [Checked type patterns](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) test runtime identity before inspecting the contents of an erased reference.
 In `(:is events/Count {valid true value n})`, an invalid count remains available to later arms, as do references of other types.
@@ -789,10 +789,10 @@ In a default, `dx type` shows the declared enum type at `_` and the constructor 
 
 [Enum values](.claude/skills/dx/references/standard-library.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums.
 `((enum/values Unit))` returns a fresh array in declaration order.
-The [measure command](examples/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
+The [measure command](app/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
 
 [Defaulted choices](.claude/skills/dx/references/commands.md#typed-choices) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`.
-[Greet](examples/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
+[Greet](app/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
 [Array filtering](.claude/skills/dx/references/standard-library.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
 
 [Derived equality for payload-free enums](bench/README.md#derived-enum-equality) compares two case tags directly.
@@ -826,7 +826,7 @@ Each evaluation still creates a fresh mutable buffer.
 Command builds can fold constant signed and unsigned reads without retaining the segment.
 
 [Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding and strict decoding in one call or incrementally.
-The [command](examples/base64.dx) encodes stdin without a newline.
+The [command](app/base64.dx) encodes stdin without a newline.
 Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends.
 Base64 errors carry an absolute UTF-16 offset of type `i64/T`.
 Use `finish-encode` and `finish-decode` for the two stream directions.
@@ -843,7 +843,7 @@ This distinction survives alias expansion.
 
 [Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads.
 `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`.
-The [timing command](examples/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
+The [timing command](app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
 [Named and positional durations](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and repeated values without importing a clock.
 Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
 
@@ -1375,7 +1375,7 @@ This includes chained aliases and a generic function specialized by a local type
 When the program also reads the function value, the emitter keeps the binding so reference comparisons and escaping callbacks retain their identity.
 Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the binaries and execute both versions.
 
-The [file summary command](examples/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
+The [file summary command](app/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
 It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
 The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
 
@@ -1385,9 +1385,9 @@ The [file finder](tools/find-files.dx) accepts `--glob` alongside suffix filters
 
 [Semantic versions](.claude/skills/dx/references/standard-library.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
-The [latest command](examples/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
+The [latest command](app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
 
-The [replace command](examples/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
+The [replace command](app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
 It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.
 `cli/replace-file` creates a sibling exclusively, closes it after writing and renames it over the destination.
 The [file access guide](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
@@ -1411,7 +1411,7 @@ The [TCP adapter](std/tcp.dx) transfers chunks of up to 64 KiB without exposing 
 The EOF-delimited client and server limit each message to 64 KiB.
 The [chunked input API](.claude/skills/dx/references/standard-library.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
-The [server](examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [stream responder’s handler](examples/jsonrpc.dx).
+The [server](app/serve.dx) accepts a bounded number of requests in sequence and reuses the [stream responder’s handler](app/jsonrpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
@@ -1425,22 +1425,22 @@ The server rejects Expect with a final 417 response before waiting for a request
 The [response writer](.claude/skills/dx/references/standard-library.md#http-responses) encodes one final reply with a calculated length and connection close.
 It checks the supplied fields, suppresses payloads for HEAD and rejects content for 204, 205 and 304.
 Run `./dx test tests/http.test.dx` for split points, framing and limits.
-Run `tests/commands.sh http` to check the [inspector and binary echo command](examples/http.dx) with an open input pipe.
-The [loopback HTTP server](examples/http-server.dx) reuses the same echo function with one reader per connection.
+Run `tests/commands.sh http` to check the [inspector and binary echo command](app/http.dx) with an open input pipe.
+The [loopback HTTP server](app/http-server.dx) reuses the same echo function with one reader per connection.
 Run `tests/commands.sh --native listener` to exercise a 1 MiB HTTP request and reply, premature EOF and an exchange that times out while data is still arriving.
 
 ### URL, UUID and hexadecimal codecs
 
 [URL components and query fields](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields) use strict UTF-8 decoding and preserve source offsets on failure.
-The [query command](examples/query.dx) and the HTTP server’s `/query` endpoint share form normalization.
-The [UUID command](examples/uuid.dx) formats UUIDs in canonical or compact form.
+The [query command](app/query.dx) and the HTTP server’s `/query` endpoint share form normalization.
+The [UUID command](app/uuid.dx) formats UUIDs in canonical or compact form.
 [Hexadecimal encoding](.claude/skills/dx/references/standard-library.md#hexadecimal-bytes) also supplies the compiler’s SHA-256 formatting.
 Run `tests/commands.sh codec` for command examples and `tests/commands.sh --native listener` for the endpoint.
 
 ### Embedded text extension
 
-The [text extension](examples/extension.dx) applies a host-independent edit to a UTF-8 document.
-The [example host](examples/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
+The [text extension](app/extension.dx) applies a host-independent edit to a UTF-8 document.
+The [example host](app/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
 Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
 
 ### Checksums and compression
@@ -1458,7 +1458,7 @@ Run `tests/commands.sh compression` to compare generated streams, check limits a
 
 The [calendar guide](.claude/skills/dx/references/standard-library.md#dates-and-instants) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
 Calendar days and instants are distinct types.
-The [log filter](examples/log-filter.dx) compares instants across offsets and the [zone command](examples/zone.dx) renders them with supplied zone rules.
+The [log filter](app/log-filter.dx) compares instants across offsets and the [zone command](app/zone.dx) renders them with supplied zone rules.
 Local date-times carry no offset.
 [Zoned values](.claude/skills/dx/references/standard-library.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
 A skipped or repeated time requires an explicit choice of earlier or later for successful conversion.
@@ -1468,7 +1468,7 @@ Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.c
 ### Persistent ordered collections
 
 The [ordered index and bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) share unchanged subtrees and cache occurrence counts.
-The [median command](examples/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
+The [median command](app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
 Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
 
 ### Sparse spans and sorted streams
@@ -1511,7 +1511,7 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 
 [Validation rules](.claude/skills/dx/references/standard-library.md#typed-validation) support predicate checks and typed results with field and index paths.
 Failed alternatives share a limit on retained issues while a later alternative can still succeed.
-Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](examples/check-config.dx).
+Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](app/check-config.dx).
 
 ### Reproducible array sampling
 
@@ -1567,10 +1567,10 @@ Use `--target NAME` in place of the source file for one-shot checks, builds and 
 The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
 Keep loose scripts and direct file builds working.
 
-Move [runnable examples](examples) to `app/` and migrate tests, bootstrap inventories and guides together.
-Exercise named commands in a small application library with an imported package.
-Keep the shared script collection independent of a manifest until all its consumers can read target declarations.
-Then add target discovery for tools before starting component targets.
+The [application directory](app) contains loose commands and a [named command](app/outline/dx.lib) that imports a sibling package.
+Expose declared commands to tools through dependency inspection before starting component targets.
+Check that both report formats preserve the same target names and paths.
+Keep discovery independent of loading or running the command source.
 
 ## Design goals
 
@@ -2038,9 +2038,9 @@ The standalone compiler also builds the JSON command with `_start` and [find-fil
 The directory check exercises suffix filtering, nested paths and hidden files.
 The rebuilt command compiles [the test catalog](tools/test-report.dx) from its actual source graph.
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
-The rebuilt [measure](examples/measure.dx) and [greet](examples/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
-The rebuilt [scale](examples/scale.dx), [in-range](examples/in-range.dx) and [json-total](examples/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
-The [time command](examples/time.dx) runs against deterministic clock and process hosts to check both sides of the time limit.
+The rebuilt [measure](app/measure.dx) and [greet](app/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
+The rebuilt [scale](app/scale.dx), [in-range](app/in-range.dx) and [json-total](app/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
+The [time command](app/time.dx) runs against deterministic clock and process hosts to check both sides of the time limit.
 The release check compiles every example command with the same rebuilt compiler and validates its WasmGC output.
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.

@@ -26,15 +26,15 @@ export DX_GRANTED=visible DX_HIDDEN=secret
 [[ $(./child /bin/echo arg arg) == denied ]]
 [[ $(./child /bin/../bin/sh -c 'exit 9') == denied ]]
 [[ $(./child "$work/missing" a b) == 258 ]]
-if "$repo/dx" run "$repo/examples/shell.dx" arg 2>err; then exit 1; fi
+if "$repo/dx" run "$repo/app/shell.dx" arg 2>err; then exit 1; fi
 grep -Fxq 'requires --allow-run /bin/sh' err
-[[ $("$repo/dx" run --allow-run /bin/sh "$repo/examples/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]]
+[[ $("$repo/dx" run --allow-run /bin/sh "$repo/app/shell.dx" '$(false)' 'a b') == $'$(false)\na b' ]]
 if "$repo/dx" run --allow-run sh child.dx 2>err; then exit 1; fi
 grep -q 'absolute executable path' err
 if "$repo/dx" build --allow-run /bin/sh child.dx 2>err; then exit 1; fi
 grep -q 'Configure grants' err
 
-"$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/examples/capture.dx" --format native -o capture
+"$repo/dx" build --allow-run /bin/sh --allow-run /usr/bin/printf "$repo/app/capture.dx" --format native -o capture
 ./capture --help >help
 ./capture -h | cmp help -
 ./capture -- /usr/bin/printf default >out

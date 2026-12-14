@@ -8,7 +8,7 @@ import {parseArgs} from 'node:util'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const workloads = [
-  {name: 'single', args: ['-l', 'cli/println', 'examples/greet.dx']},
+  {name: 'single', args: ['-l', 'cli/println', 'app/greet.dx']},
   {name: 'repository', args: ['-l', '(fn']},
 ]
 const {values} = parseArgs({options: {profile: {type: 'boolean'}, compiler: {type: 'string'}}})

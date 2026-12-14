@@ -28,15 +28,15 @@ function verify() {
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
   const files = ['dx', 'LICENSE', 'AUTHORS.md', 'README.md']
-  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'examples', 'tests', ...(includeNative ? ['verify', 'bench'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench'] : []), guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (path === 'pkg' && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
+        (['pkg', 'app'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (includeNative && (path === 'tools' || path === 'examples') && /\.(c|h)$/.test(file)) ||
+        (includeNative && (path === 'tools' || path === 'app') && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
   }
@@ -77,12 +77,12 @@ function verify() {
   console.log('Compiler reproduced byte for byte without MoonBit')
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
-  const examples = readdirSync(join(cwd, 'examples'), {recursive: true})
+  const examples = readdirSync(join(cwd, 'app'))
     .filter(name => name.endsWith('.dx')).sort()
   for (const [index, name] of examples.entries()) {
     const output = join(work, 'example-' + index + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx'].includes(name) ? ['--module'] : []
-    run('./dx', 'build', ...flags, join('examples', name), '-o', output)
+    run('./dx', 'build', ...flags, join('app', name), '-o', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
       assert.equal(greeting, 'bootstrap\n')
@@ -90,6 +90,11 @@ function verify() {
   }
   assert.ok(examples.includes('hello.dx'))
   console.log(`Built ${examples.length} examples without MoonBit`)
+  const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
+    cwd: join(cwd, 'app/outline'), env, encoding: 'utf8',
+    input: '(fn/private hidden [] i32/T 0)\n(fn size [] i32/T 1)',
+  })
+  assert.equal(outline, '2\tsize\n')
   const adapter = join(work, 'adapter.wasm')
   run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
   const standaloneSeed = join(work, 'standalone-seed.wasm')
@@ -116,13 +121,13 @@ function verify() {
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
   run('node', 'tests/editor.mjs', adapter, compiler)
   const reference = join(work, 'hello.wasm')
-  run('./dx', 'build', 'examples/hello.dx', '-o', reference)
+  run('./dx', 'build', 'app/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
-  run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx', 'std/comment.dx')
+  run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
   if (native) checkNative(compiler)
 
   function checkNative(compiler) {

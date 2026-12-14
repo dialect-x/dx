@@ -35,7 +35,7 @@ try {
   console.log({platform: platform(), arch: arch(), cpu: cpus()[0].model, node: process.version,
     wasmtime: version('wasmtime'), ...(standalone ? {standalone} : {moon: version('moon')}), samples})
   const cases = [
-    ['hello', 'examples/hello.dx', ['hello'], 'hello\n'],
+    ['hello', 'app/hello.dx', ['hello'], 'hello\n'],
     ['completion', 'tools/test-report.dx', ['--dx-complete', 'list', 'pro'], 'protocols\0']
   ]
   const tasks = values['runs-only'] ? [] : [['node', () => run(process.execPath, '-e', ''), '']]
@@ -86,8 +86,8 @@ try {
     mkdirSync(dir)
     writeFileSync(join(dir, 'hello'), '', {flag: 'wx'})
     for (const [name, args] of [
-      ['directory', ['--read-dir', dir, 'examples/list-directory.dx']],
-      ['process', ['--allow-run', '/bin/echo', 'examples/capture.dx', '/bin/echo', 'hello']],
+      ['directory', ['--read-dir', dir, 'app/list-directory.dx']],
+      ['process', ['--allow-run', '/bin/echo', 'app/capture.dx', '/bin/echo', 'hello']],
     ]) {
       tasks.push([name + ' full', () => run('./dx', 'run', ...args), 'hello\n'])
       if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', ...args), 'hello\n'])

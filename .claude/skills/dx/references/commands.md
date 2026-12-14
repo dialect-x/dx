@@ -1,8 +1,8 @@
 # Running and distributing scripts
 
 To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
-For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
-For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check examples/hello.dx`.
+For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
+For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
 The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER DX_MOONBIT` to restore the default.
 The [standalone distribution](../../../../README.md#use-dx-outside-the-checkout) defaults to its bundled compiler.
@@ -509,13 +509,13 @@ The launcher compiles the small host into a temporary directory per invocation.
 A pure module with a `() -> ()` export named `_start` needs no grants.
 
 ```sh
-./dx build examples/capability.dx -o demo.wasm
+./dx build app/capability.dx -o demo.wasm
 ./dx inspect demo.wasm  # reports both denials and exits 1
 ./dx inspect --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ./dx run --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ```
 
-The [example](../../../../examples/capability.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
+The [example](../../../../app/capability.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
 Success is silent.
 The registry also supports the monotonic clock.
 
@@ -558,12 +558,12 @@ A reachable read without the grant fails before execution.
 Unused clock functions and [pure durations](standard-library.md#durations-and-monotonic-time) need no grant.
 
 ```sh
-./dx run --allow-clock --allow-run /bin/echo examples/time.dx /bin/echo hello
-./dx build --allow-clock --allow-run /bin/echo examples/time.dx --format native -o timed
+./dx run --allow-clock --allow-run /bin/echo app/time.dx /bin/echo hello
+./dx build --allow-clock --allow-run /bin/echo app/time.dx --format native -o timed
 ./timed --max 250ms /bin/echo hello
 ```
 
-The [example](../../../../examples/time.dx) forwards the child's output and reports the exact elapsed duration on stderr.
+The [example](../../../../app/time.dx) forwards the child's output and reports the exact elapsed duration on stderr.
 The process grant is independent of the clock grant.
 The optional `--max` or `-m` checks elapsed time after the child finishes.
 It never interrupts the child.
@@ -585,7 +585,7 @@ Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
 
-With a trusted standalone compiler, try `./dx type --compiler dx.wasm examples/hello.dx 5 5` and `./dx definition --compiler dx.wasm examples/hello.dx 6 6`.
+With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
 On a method call, the standalone compiler follows the requested trait separately from the method’s declaring trait.
@@ -841,7 +841,7 @@ See [runner checks](../../../../tests/dx-test.mjs).
 
 ### Testing source examples
 
-Run `./dx test examples/in-range.dx` to exercise the [inclusive bound example](../../../../examples/in-range.dx).
+Run `./dx test app/in-range.dx` to exercise the [inclusive bound example](../../../../app/in-range.dx).
 Place `@example` on its own line immediately before a fenced dX test in the module header or documentation of a top-level declaration.
 
 ````text
@@ -965,7 +965,7 @@ Its result becomes the combined parser's result, so you can nest combinations to
 | `(cli/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |
 | `(cli/optional-or "root" ".")` | A positional `text/T` with a fallback of `"."` |
 | `cli/option`, `cli/optional` | `(option/T text/T)` |
-| `(cli/duration "max" "m")` | `(option/T duration/T)`, as in [time](../../../../examples/time.dx) |
+| `(cli/duration "max" "m")` | `(option/T duration/T)`, as in [time](../../../../app/time.dx) |
 | `(cli/required-duration-option "wait" "w")` | A required `duration/T` |
 | `(cli/duration-or "delay" (duration/of-milliseconds 50))` | A `duration/T` with a default of 50 ms |
 | `(cli/durations "sample" "s")` | An `(array/T duration/T)` in input order |
@@ -974,22 +974,22 @@ Its result becomes the combined parser's result, so you can nest combinations to
 | `(cli/optional-duration-or "step" (duration/of-milliseconds 50))` | A positional `duration/T` with a default of 50 ms |
 | `(cli/rest-durations "samples")` | An `(array/T duration/T)` of trailing positional values in input order |
 | `(cli/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
-| `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../examples/in-range.dx) |
-| `(cli/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../examples/scale.dx) |
+| `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../app/in-range.dx) |
+| `(cli/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../app/scale.dx) |
 | `(cli/decimals "limit" "l" :required true)` | An `(array/T f64/T)` of one or more values in input order |
 | `(cli/integer "lines" "n" :min 0)` | `(option/T i32/T)` with `None` for omission and `Some 0` for `-n0` |
-| `(cli/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../examples/csv-columns.dx) |
+| `(cli/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../app/csv-columns.dx) |
 | `(cli/integer-or "jobs" 4 "j" :min 1)` | `i32/T` with a fallback of 4 |
-| `(cli/required-integer-option "count" "n" :min 1)` | `i32/T` from a required named option, as in [repeat](../../../../examples/repeat.dx) |
+| `(cli/required-integer-option "count" "n" :min 1)` | `i32/T` from a required named option, as in [repeat](../../../../app/repeat.dx) |
 | `cli/optional-integer` | `(option/T i32/T)` from a positional, preserving omission |
-| `(cli/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../examples/number-lines.dx) |
+| `(cli/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../app/number-lines.dx) |
 | `cli/required-integer` | `i32/T` from a required positional |
 | `cli/rest` | `(array/T text/T)` |
 | `(cli/required-decimal "x")` | A required positional `f64/T` |
 | `(cli/optional-decimal "y")` | A positional `(option/T f64/T)` |
 | `(cli/optional-decimal-or "y" (f64/literal 0.5))` | A positional `f64/T` with a default of 0.5 |
 | `(cli/rest-decimals "samples")` | An `(array/T f64/T)` of trailing positional values |
-| `(cli/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../examples/utf8-decode.dx) |
+| `(cli/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../app/utf8-decode.dx) |
 
 Use `cli/rest`, `cli/rest-choices`, `cli/rest-durations`, `cli/rest-decimals` or `cli/rest-integers` for the last positional declaration.
 Each accepts zero or more values by default.
@@ -1004,7 +1004,7 @@ The `argument` parser validates the entire command before running any handler.
 Help, completion and usage errors exit before decoding.
 Try `./dx run compiler/dependency.dx --help`.
 For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`.
-See [greet](../../../../examples/greet.dx).
+See [greet](../../../../app/greet.dx).
 
 For an optional positional argument, use `cli/optional` when the handler needs to distinguish omission.
 Use `cli/optional-or` to pass a concrete default and show it in generated help.
@@ -1052,13 +1052,13 @@ For a command without custom arguments, `(cli/parse "ping" "Check readiness.")` 
     (cli/println (if (argument/has opts "loud") "HELLO" "Hello"))))
 ```
 
-Try the typed equivalent in [greet](../../../../examples/greet.dx) with `./dx run examples/greet.dx --help` or `./dx run examples/greet.dx -l`.
+Try the typed equivalent in [greet](../../../../app/greet.dx) with `./dx run app/greet.dx --help` or `./dx run app/greet.dx -l`.
 Both `-h` and `--help` print usage to stdout and exit 0.
 Invalid arguments print a diagnostic to stderr and exit 2.
 On success you get an `argument/T`.
 Look up values by the declared name without dashes.
 
-A misspelling such as `./dx run examples/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
+A misspelling such as `./dx run app/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
 
 ```text
 greet: unknown option '--luod'
@@ -1132,7 +1132,7 @@ Negative values work as separate arguments and attached to a short or long optio
 For example, the following command prints `-1.20` and `.125` on separate lines.
 
 ```sh
-printf '%s\n' -2 -1.20 .125 5e2 | ./dx run examples/in-range.dx --min -1.2 --max=1.25e-1
+printf '%s\n' -2 -1.20 .125 5e2 | ./dx run app/in-range.dx --min -1.2 --max=1.25e-1
 ```
 
 Use `decimal-or` for a named option or `optional-decimal-or` for a positional argument with a finite binary64 default.
@@ -1143,8 +1143,8 @@ When omitted, the argument has zero occurrences and both `argument/decimal-value
 The separate declaration lets commands that only read decimals omit the float formatter.
 
 ```sh
-./dx run examples/scale.dx -v3 -v-0 --value=1e-1
-./dx run examples/scale.dx --factor=-1.5 -v4
+./dx run app/scale.dx -v3 -v-0 --value=1e-1
+./dx run app/scale.dx --factor=-1.5 -v4
 ```
 
 Use `argument/required-integer` for a positional number with no fallback.
@@ -1180,7 +1180,7 @@ It traps if the value is absent.
 Use `argument/value` when omission is possible.
 See [test-report](../../../../tools/test-report.dx) for a filter that defaults to the empty substring.
 
-The [greeting example](../../../../examples/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments.
+The [greeting example](../../../../app/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments.
 The version must be nonempty.
 Use `:help` to override the generated description.
 Without this declaration you can use `version` as an ordinary option name.
@@ -1205,7 +1205,7 @@ These functions perform no I/O.
 ## Typed choices
 
 Use `cli/required-choice-option` when the caller must choose explicitly.
-In [measure](../../../../examples/measure.dx), the handler receives a `Unit` enum.
+In [measure](../../../../app/measure.dx), the handler receives a `Unit` enum.
 The [derived values](standard-library.md#enumerating-cases) supply every case in declaration order.
 The spelling function supplies the words used in help, parsing and completion.
 Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
@@ -1220,7 +1220,7 @@ Omitting `--unit` or passing an unknown spelling exits with status 2 before the 
 ```
 
 For a named option with a typed default, use `cli/choice-or`.
-The [greeting example](../../../../examples/greet.dx) passes a `Language` enum to its handler.
+The [greeting example](../../../../app/greet.dx) passes a `Language` enum to its handler.
 
 ```dx
 (import std/enum)
@@ -1534,7 +1534,7 @@ Use `(cli/replace-file path bytes)` to stage a complete buffer in a trusted writ
 It returns `(result/T unit/T cli/ReplaceError)`.
 It creates `path.dx-stage` exclusively and writes all bytes before closing and renaming that sibling over `path`.
 The rename can create a missing destination or replace an existing directory entry, including a final symlink.
-The [replace example](../../../../examples/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
+The [replace example](../../../../app/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
 
 - `Create` reports a staging open failure and leaves any existing sibling untouched.
 - `Save` reports a write or close failure, preferring the write error when both fail.
@@ -1617,9 +1617,9 @@ The open requests a directory without following its final symlink.
 The descriptor closes after reading, including on failure.
 A read error takes precedence over a close error.
 
-The [example](../../../../examples/list-directory.dx) sorts by name for display.
-On Linux x86-64 run it from the repository root with `./dx run --read-dir . examples/list-directory.dx std`.
-For a portable module, build with `./dx build examples/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
+The [example](../../../../app/list-directory.dx) sorts by name for display.
+On Linux x86-64 run it from the repository root with `./dx run --read-dir . app/list-directory.dx std`.
+For a portable module, build with `./dx build app/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
 
 `(directory/decode-page data capacity cookie)` is pure.
 Supply the bytes actually read, the requested capacity and the starting cookie (initially zero).
@@ -1683,7 +1683,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 Run `./dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
-With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' examples/hello.dx` builds the reader once for the query, inputs and patch validation.
+With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
 Use `./dx fix --compiler dx.wasm FILE` for a repair preview without MoonBit.
 Queries are data.
@@ -1713,7 +1713,7 @@ Exit codes are 0 for matches, 1 for none and 2 for errors.
 ### Applying a patch
 
 ```sh
-./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
 `(replace SELECTOR FORM)` previews a literal substitution for every match.
@@ -1837,13 +1837,13 @@ A build with `--source-map` still regenerates the command and its positions.
 ### Loopback TCP
 
 The Linux x86-64 embedded command host supports [bounded TCP exchanges](standard-library.md#tcp) through `std/tcp`.
-The [server](../../../../examples/serve.dx) and [client](../../../../examples/request.dx) use the [JSON-RPC codec](standard-library.md#json-rpc).
+The [server](../../../../app/serve.dx) and [client](../../../../app/request.dx) use the [JSON-RPC codec](standard-library.md#json-rpc).
 Each peer sends one document and closes its write side.
 Start the server in one terminal and run the client in another after the readiness message.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
-./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
+./dx run --allow-listen 127.0.0.1:9000 app/serve.dx 9000 --timeout 30000
+./dx run --allow-connect 127.0.0.1:9000 app/request.dx 9000 hello
 ```
 
 Place grants before the source name.
@@ -1857,8 +1857,8 @@ A listener accepts local clients without authenticating them.
 Native packaging embeds the grants on the recipient’s machine.
 
 ```sh
-./dx build --allow-listen 127.0.0.1:9000 examples/serve.dx --format native -o server
-./dx build --allow-connect 127.0.0.1:9000 examples/request.dx --format native -o request
+./dx build --allow-listen 127.0.0.1:9000 app/serve.dx --format native -o server
+./dx build --allow-connect 127.0.0.1:9000 app/request.dx --format native -o request
 ```
 
 Portable builds reject embedded grants.
@@ -1910,7 +1910,7 @@ Errors include `Denied`, `InvalidArgument`, `TooLarge` and `(Host errno)`.
 
 `process/shell` invokes `/bin/sh -c SCRIPT dx ARG...`.
 Supply data through positional parameters such as `"$1"` or `"$@"` and keep it out of the script string.
-See [shell.dx](../../../../examples/shell.dx).
+See [shell.dx](../../../../app/shell.dx).
 Empty arguments are preserved.
 Embedded NUL characters and malformed text are rejected.
 The adapter caps the full argument vector at 4,096 strings and 1 MiB of UTF-8 including terminators.
@@ -1946,4 +1946,4 @@ A descendant holding stdout open can delay completion.
 
 The host takes limit -1 for inherited stdout.
 For capture it reuses argument memory for a little-endian four-byte length followed by the payload.
-See [capture.dx](../../../../examples/capture.dx) for a complete command.
+See [capture.dx](../../../../app/capture.dx) for a complete command.

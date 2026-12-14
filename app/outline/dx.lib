@@ -1,0 +1,3 @@
+(library "outline"
+  (depend doc (path "../../pkg/documentation"))
+  (target outline (command "main.dx")))
