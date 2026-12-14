@@ -25,7 +25,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -39,6 +39,7 @@
     ((Mapped) "mapped-build")
     ((Plain) "module")
     ((Tests) "tests")
+    ((TestList) "test-list")
     ((Deps) "deps")
     ((DepsJson) "deps-json")
     ((FetchPlan) "fetch-plan")
@@ -51,7 +52,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -292,14 +293,14 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (Session) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
+    (all (match query ((:or (Check) (Session) (Build) (Mapped) (Plain) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
       (if (= (array/length names) 0) (raise "expected at least one name") ())))
-    (_ (if (and (get request block) (or (match query ((Tests) false) (_ true))
+    (_ (if (and (get request block) (or (match query ((:or (Tests) (TestList)) false) (_ true))
       (match (get request entry) ((None) true) (_ false))))
-      (raise "--test-block requires --entry and tests") ()))
+      (raise "--test-block requires --entry and tests or test-list") ()))
     (_ (match query
       ((:or (FetchPlan) (CheckLock))
         (let/* [
@@ -345,6 +346,13 @@
           (_ (try/result (explicit-exports input index false)))
           (_ (try/result (test-case/check input index) :map-error signature/format-error))]
           (variant _ Ok (variant _ Lines (array/map (get checked functions) describe)))))
+      ((TestList)
+        (let/* [
+          (tests (try/result (suite/list input index) :map-error signature/format-error))
+          (rows (array/map tests (lambda [test]
+            (let body (get test body)
+              (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end) "]")))))]
+          (variant _ Ok (variant _ Lines (array/literal text/T (text/format "[" (text/join rows ",") "]"))))))
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (plain-module input index)))))
@@ -425,6 +433,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Mapped) (variant _ Plain) (variant _ Tests) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, build, module, tests or deps. Give public functions for emit.")
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Mapped) (variant _ Plain) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check, build, module, tests, test-list or deps. Give public functions for emit.")
       run)))

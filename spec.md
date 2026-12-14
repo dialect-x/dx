@@ -648,7 +648,9 @@ Use `./dx test --jobs 1` for a serial comparison.
 Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](README.md#bootstrap-the-standalone-compiler).
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
-The standalone compiler recompiles each file or example and resolves standard library sources from the launcher’s checkout.
+The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
+For `--list` it returns test names and source ranges without generating Wasm.
+The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.

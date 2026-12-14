@@ -660,7 +660,10 @@ Use `--` before a path starting with a dash.
 ```
 
 For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
-This mode compiles complete files even for `--list` and bypasses the compilation cache.
+This mode bypasses the compilation cache.
+With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
+Rebuild the local compiler from this checkout if an older seed lacks the `test-list` query.
+A type error in an unselected test still prevents listing that file.
 Pass Markdown files explicitly to exercise their named tests.
 Both compilers report the operands of failed primitive numeric and text equalities and support the `equal/same` diagnostics below.
 

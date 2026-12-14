@@ -176,6 +176,9 @@ function checkSuites(command, cwd) {
 (test "false 🙂" false)
 (test "replay" [n]
   (! (= n 2)))`.replaceAll('\n', '\r\n'), {flag: 'wx'})
+  compare(['--list', '--jobs', '1', 'suite.dx'], 0, cwd)
+  writeFileSync(join(cwd, 'list-invalid.dx'), '(test "wanted" true)\n(test "other" 42)', {flag: 'wx'})
+  compare(['--list', '--filter', 'wanted', 'list-invalid.dx'], 1, cwd)
   compare(['--cases', '4', 'suite.dx'], 1, cwd)
   compare(['--filter', 'fresh', 'suite.dx'], 0, cwd)
   compare(['--seed', '2', '--cases', '1', '--filter', 'replay', 'suite.dx'], 1, cwd)

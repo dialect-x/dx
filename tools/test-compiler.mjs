@@ -42,23 +42,27 @@ function save(path, suite) {
   }
 }
 
-// The compiler records UTF-16 expression ranges in function export order.
-// Report columns in Unicode scalars and treat CRLF as a single line break.
-function standaloneSuite({compiler, workspace}, {file, block, entry}) {
-  const source = block?.source ?? readFile(file)
-  const bytes = compileStandalone(compiler, entry, 'tests', {block, layout: sourceLayout(entry, workspace)})
-  const module = new WebAssembly.Module(bytes)
+function exportedTests(module) {
   const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
   const sections = WebAssembly.Module.customSections(module, 'dx.tests')
   if (sections.length !== 1 || sections[0].byteLength !== exports.length * 8) {
     throw new Error('Invalid dx.tests section')
   }
   const ranges = new DataView(sections[0])
+  return exports.map(({name}, i) => [name, ranges.getUint32(i * 8, true), ranges.getUint32(i * 8 + 4, true)])
+}
+
+// Both queries use half-open UTF-16 ranges in declaration order.
+// Report columns in Unicode scalars and treat CRLF as a single line break.
+function standaloneSuite({compiler, workspace}, {file, block, entry, list}) {
+  const source = block?.source ?? readFile(file)
+  const bytes = compileStandalone(compiler, entry, list ? 'test-list' : 'tests', {block, layout: sourceLayout(entry, workspace)})
+  const module = list ? null : new WebAssembly.Module(bytes)
+  const rows = list ? JSON.parse(decoder.decode(bytes)) : exportedTests(module)
   let offset = 0, line = 1, column = 1
-  const tests = exports.map(({name}, i) => {
-    const start = ranges.getUint32(i * 8, true)
-    const end = ranges.getUint32(i * 8 + 4, true)
-    if (start < offset || end <= start || end > source.length) throw new Error('Invalid test range')
+  const tests = rows.map(([name, start, end]) => {
+    if (!name.startsWith('dx.test:') || !Number.isInteger(start) || !Number.isInteger(end) ||
+        start < offset || end <= start || end > source.length) throw new Error('Invalid test range')
     while (offset < start) {
       const point = source.codePointAt(offset)
       if (point === 13 || point === 10) {
@@ -169,7 +173,7 @@ export async function* compileTests(entries, list, jobs, standalone) {
         const entry = resolve(file)
         // Standalone test modules do not report the dependency hashes needed by the cache.
         if (standalone) {
-          item.entry = entry
+          Object.assign(item, {entry, list})
           queue.push(item)
           continue
         }

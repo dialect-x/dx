@@ -19,6 +19,15 @@
           (+ at 8))))
       data)))
 
+; Checks the module and each entry-file test without lowering any Wasm instructions.
+(fn list [(input source/Program) (index symbol/T)] (result/T (array/T test-case/T) signature/Error)
+  (let tests (try/result (test-case/declarations input))
+    (do (try/result (program/check input index))
+      (try/result (array/try-for-each tests (lambda [(test test-case/T)] (result/T unit/T signature/Error)
+        (do (try/result (program/check-definition index (get test target)))
+          (variant _ Ok ())))))
+      (variant _ Ok tests))))
+
 ; Builds the tests declared in the entry file.
 ; Exports boolean checks with their original source ranges and optional i32 seeds.
 (fn compile [(input source/Program) (index symbol/T)] (result/T byte-array/T signature/Error)

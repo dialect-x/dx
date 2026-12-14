@@ -166,6 +166,9 @@ Keep future source suites in that comparison automatically by naming them `*.tes
 A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
+Use `test-list` in place of `tests` for checked JSON rows of export name, start and end.
+Both queries report half-open UTF-16 ranges and accept `--test-block`.
+Keep the listing path independent of Wasm emission and compare names and positions against the production runner.
 Keep test declaration parsing in `test-case.dx` so position queries can check test bodies without importing the emitter.
 Run `./dx test compiler/position.test.dx` to verify seed references and helper calls.
 Follow `suite/compile` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
