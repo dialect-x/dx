@@ -1,5 +1,6 @@
 (import binary)
 (import body)
+(import demand)
 (import function)
 (import global :as cell)
 (import layout :as storage)
@@ -43,7 +44,7 @@
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
-  (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
+  (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T reader/Form)))])
 
 ; A negative depth returns from the current function.
@@ -405,11 +406,27 @@
               (try/result (logical (nested state) args (+ i 1) both tail)))
             (variant _ Ok (vector/push out 11))))))))
 
+; Integer division, remainder, non-saturating truncations and non-null assertions can trap.
+(fn/private can-trap [(code i32/T)] bool/T
+  (match code
+    ((:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177) 212) true)
+    (_ false)))
+
+; Discard only the operation itself.
+; Its operands still run left to right and can trap or exit.
+(fn/private total [(name text/T)] bool/T
+  (match name
+    ((:or "array/literal" "byte-array/literal") true)
+    (_ (match (opcode name)
+      ((Some code) (! (can-trap code)))
+      (_ false)))))
+
 (enum/private LocalStep
   (Evaluate body/Expr bool/T)
   (Bind (array/T body/Binding) i32/T body/Expr bool/T)
   (Save body/Binding)
   (Sequence (array/T body/Expr) i32/T bool/T)
+  (Discard (array/T body/Expr) i32/T)
   (Drop))
 
 ; Store a local only after its initializer completes.
@@ -417,9 +434,15 @@
 (fn/private local-steps [(state State) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
   (match pending
     ((Empty) (variant _ Ok false))
-    ; Dropping a callback can omit its body after evaluating its construction effects.
-    ((Link (Evaluate {op (:or (Lambda _ _) (Function _ _))} _) (Link (Drop) rest))
+    ((Link (Evaluate {op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+      (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))} _) (Link (Drop) rest))
       (local-steps state rest))
+    ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
+      (local-steps state (list/prepend (variant _ Discard args 0) rest)))
+    ((Link (Discard args i) rest)
+      (if (= i (array/length args)) (local-steps state rest)
+        (local-steps state (list/prepend (variant _ Evaluate (array/get args i) false)
+          (list/prepend (variant _ Drop) (list/prepend (variant _ Discard args (+ i 1)) rest))))))
     ((Link (Evaluate expr tail) rest)
       (match (get expr op)
         ((Let bindings body)
@@ -430,9 +453,13 @@
     ((Link (Bind bindings i body tail) rest)
       (if (= i (array/length bindings))
         (local-steps state (list/prepend (variant _ Evaluate body tail) rest))
-        (let binding (array/get bindings i)
+        (let/* [
+          (binding (array/get bindings i))
+          (after (match (get state live)
+            ((Some live) :when (! (demand/reads live (get binding token))) (variant LocalStep Drop))
+            (_ (variant LocalStep Save binding))))]
           (local-steps state (list/prepend (variant _ Evaluate (get binding value) false)
-            (list/prepend (variant _ Save binding)
+            (list/prepend after
               (list/prepend (variant _ Bind bindings (+ i 1) body tail) rest)))))))
     ((Link (Save binding) rest)
       (let index (try/result (store state (get (get binding value) type)))
@@ -1044,7 +1071,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (vector/create) (vector/create) (list/empty)))
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty)))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -1464,13 +1491,11 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-; Integer division, remainder and non-saturating float truncations can trap.
 (fn/private scalar-code [(state State) (form reader/Form) (code i32/T)] unit/T
   (let out (get state out)
-    (match code
-      ((:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177))
-        (do (mark state out form) (vector/push out code) (restore state)))
-      (_ (vector/push out code)))))
+    (if (can-trap code)
+      (do (mark state out form) (vector/push out code) (restore state))
+      (vector/push out code))))
 
 (enum/private ScalarStep (Read body/Expr) (Write reader/Form i32/T))
 
@@ -1608,7 +1633,10 @@
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
       ((:or (Let _ _) (Do _) (Interrupted _ _))
-        (return (local-steps state (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
+        (let scope (match (get state live)
+          ((Some _) state)
+          (_ (with state {live (variant _ Some (demand/analyze expr total))})))
+          (return (local-steps scope (list/prepend (variant LocalStep Evaluate expr tail) (list/empty))))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arms) (catch-arms state (get expr type) body arms tail))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
@@ -2049,7 +2077,7 @@
 
 (fn/private initial-state [(plan Plan) (origin Instance) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
-  (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters
+  (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
     (vector/create) (vector/create) (list/empty)))
 
 (fn/private lower [(plan Plan)

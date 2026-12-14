@@ -918,6 +918,11 @@ Use explicit exports to expose functions from dependencies under stable host nam
 [Linking tests](tests/link.mjs) check imported functions against separately compiled providers.
 Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
+Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
+The standalone compiler follows references to the original declaration through shadowing and nested closures.
+It can omit a discarded scalar operation or literal array while still evaluating operands in order.
+Integer division, checked float truncation and non-null assertions can still trap even when no one reads the result.
+
 Both compilers emit retained host imports in dependency order and preserve declaration order within each namespace.
 A shared dependency contributes its imports once.
 Two declarations that request the same host field perform separate lookups, even when the signatures match.
@@ -1020,10 +1025,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Discard unused values in standalone commands when their evaluation is free of effects and traps.
-Start with unused function references, callback literals and arrays of callbacks from [command reachability](tests/command-reachability.mjs).
-Follow aliases by declaration identity and check shadowing and closure captures.
-Compare the emitted bytes with an empty command and verify the event order when an initializer calls the host or traps.
+Fold constant integer comparisons and UTF-16 text operations in standalone commands.
+Use the [command reachability tests](tests/command-reachability.mjs) to compare the complete module with literal results.
+Skip guards on impossible text patterns while preserving runtime guard order, captures, side effects and out-of-range traps.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

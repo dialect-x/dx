@@ -1,5 +1,6 @@
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
+import {checkDiscard} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
@@ -666,6 +667,26 @@ function checkIndirect(compile) {
   assert.equal(api.predicate(-2), 1)
 }
 
+async function residentBuilds(check) {
+  const compiler = standaloneSession(selected[1], entry)
+  let first = true
+  try {
+    await check(async program => {
+      writeFileSync(entry, program)
+      const reply = await compiler.build()
+      assert.equal(reply.ok, true, reply.diagnostic)
+      const bytes = Buffer.from(reply.wasm, 'base64')
+      if (first) {
+        assert.deepEqual(bytes, build(selected, 'cold.wasm'))
+        first = false
+      }
+      return bytes
+    })
+  } finally {
+    compiler.close()
+  }
+}
+
 const checks = new Map([
   ['memory', checkMemory],
   ['atomic-memory', checkAtomics],
@@ -682,25 +703,8 @@ const checks = new Map([
   ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
-  ['known-branches', async () => {
-    const compiler = standaloneSession(selected[1], entry)
-    let first = true
-    try {
-      await checkKnownBranches(async program => {
-        writeFileSync(entry, program)
-        const reply = await compiler.build()
-        assert.equal(reply.ok, true, reply.diagnostic)
-        const bytes = Buffer.from(reply.wasm, 'base64')
-        if (first) {
-          assert.deepEqual(bytes, build(selected, 'known.wasm'))
-          first = false
-        }
-        return bytes
-      })
-    } finally {
-      compiler.close()
-    }
-  }],
+  ['known-branches', () => residentBuilds(checkKnownBranches)],
+  ['discard', () => residentBuilds(checkDiscard)],
   ['order', () => {
     for (const args of [[], selected]) {
       checkImportOrder(source => {

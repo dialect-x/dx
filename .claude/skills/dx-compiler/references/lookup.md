@@ -649,6 +649,11 @@ For deep bindings, trace `descend-value` and `finish-values` in `compiler/body.d
 Keep the initializer’s scope on its pending frame and propagate partial type evidence only from result positions.
 Follow `local-steps` in `compiler/emit.dx` for evaluation order and `visit` in `compiler/position.dx` for cursor lookup.
 
+For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
+Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
+Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
+Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-reachability` for byte comparisons and effect traces.
+
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
