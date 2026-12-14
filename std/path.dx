@@ -20,6 +20,22 @@
     (if (= end 0) (variant option/T None)
       (variant option/T Some (text/slice path (component-start path end) end)))))
 
+(fn/private last-dot [(path text/T) (at i32/T)] i32/T
+  (if (<= at 0) -1
+    (match (text/code-unit-at path at)
+      (47 -1)
+      (46 (if (= (text/code-unit-at path (- at 1)) 47) -1 at))
+      (_ (last-dot path (- at 1))))))
+
+; Extracts the final extension without its separating dot.
+; @returns None for a missing suffix, a trailing dot or a leading dot alone.
+(fn extension [(path text/T)] (option/T text/T)
+  (let/* [
+    (end (trim-slashes path (text/code-unit-length path)))
+    (dot (last-dot path (- end 1)))]
+    (if (or (< dot 0) (= (+ dot 1) end)) (variant _ None)
+      (variant _ Some (text/slice path (+ dot 1) end)))))
+
 ; Finds the directory containing a path.
 ; @returns the root for a top-level absolute path and a dot for a bare name.
 (fn parent [(path text/T)] text/T

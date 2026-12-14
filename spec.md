@@ -1345,28 +1345,21 @@ This includes chained aliases and a generic function specialized by a local type
 When the program also reads the function value, the emitter keeps the binding so reference comparisons and escaping callbacks retain their identity.
 Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the binaries and execute both versions.
 
+The [file summary command](examples/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
+It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
+The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
+
 ## Next small milestone
 
-Combine an incomplete local annotation with a sibling’s type when the branch returns that local.
-The standalone checker infers `x` as `i32/T` when the binder is just `g` but loses the input type with `(g (Step _ _))`.
-
-```dx
-(enum (Step A B) (Seed A) (Next (-> A B)))
-(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn answer [(flag bool/T)] i32/T
-  (let step (if flag (let (g (Step _ _)) (next (lambda [x] x)) g) (variant Step Seed 42))
-    (match step
-      ((Seed x) x)
-      ((Next f) (f 42)))))
-```
-
-Use the sibling to fill only open slots and keep explicit arguments authoritative.
-Check both branch orders, a reordered alias and a conflict with a written type.
-Preserve the source location of each unresolved hole.
+Continue the [standard library milestone](#delivery-order) with a streaming data filter.
+Read newline-delimited JSON, select named fields and write CSV without retaining earlier records.
+Use the existing JSON decoder, UTF-8 stream reader and CSV writer.
+Report the line and field for malformed input, distinguish missing and null values and test records split across input chunks.
+Use generated cases to check that the CSV reader recovers the fields written by the filter.
 
 ## Design goals
 
-Prioritize [self-hosting](#self-hosting), language functionality and the standard library needed by working dX programs.
+Prioritize the standard library and programs that use it while maintaining [self-hosting](#self-hosting).
 Keep fast tests and guard against regressions.
 Defer dedicated optimization projects until after self-hosting unless a measured bottleneck blocks development or a bootstrap check.
 
@@ -1386,6 +1379,94 @@ Let hosts limit what plugins and AI-generated scripts can access and bound the r
 Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout.
 Develop the self-hosted compiler under conformance tests and keep the bootstrap usable for independent comparisons.
 Use the [compiler coverage milestones](#milestones) to identify gaps.
+
+### Delivery order
+
+1. **Everyday tools and libraries.**
+   Build the directory report, a streaming CSV and JSON filter and a command that updates files safely.
+   Use these programs to identify missing operations in paths, collections, streams, text and structured errors.
+   Keep I/O adapters thin and test the same pure logic with in-memory data.
+   Each addition needs a documented contract, edge cases, a working caller and a check on the standalone compiler.
+2. **Embedded extensions and typed effects.**
+   Give a plugin one input document and a bounded host interface.
+   Check its declared effects and exercise denied access, cancellation and resource limits in the host.
+3. **Services.**
+   Use the same protocol logic over streams and a local network transport.
+   Exercise deadlines, backpressure, cancellation, partial messages and cleanup after a peer disconnects.
+4. **Larger applications.**
+   Replay the same game simulation on two WasmGC hosts and compare state at each tick.
+   Use an extension to test the host boundary under an interactive workload.
+
+Keep language work focused on problems exposed by these programs, compiler correctness and bootstrap reliability.
+Measure feedback time and binary size at each milestone.
+Advance verification alongside the code it covers.
+
+### Standard library policy
+
+Prefer a comprehensive standard library for widely useful, reusable functionality.
+Use recurring tasks, established APIs and package demand to find gaps.
+Check whether a popular dependency solves a general problem, supplies a framework convention or works around a missing runtime feature.
+Keep vendor integrations and application-specific policy outside the core library.
+
+Prioritize stream processing, path matching, structured decoding errors and version comparison.
+Follow with time and identifiers, compression and bounded concurrency as programs need them.
+Build pure operations independently of host adapters so a caller can use a parser or matcher without acquiring I/O capabilities.
+
+Tree shaking should keep unused functions, data and host imports out of the binary.
+Compare a small module with and without the new imports and measure checking time separately.
+Avoid eager initialization that would make an unrelated feature observable.
+
+Before a stable release, improve an API when the new contract is clearer.
+Migrate the library, compiler, examples, tests and documentation together and remove superseded names.
+For changes that cross many projects, consider a structural rewrite with a preview and a type check.
+
+### Typed effects
+
+Typed errors and runtime host grants already cover parts of the problem.
+General effect checking is planned.
+Start by inferring the host operations reachable through named calls, including recursive call groups.
+Reject a declared host-independent function that can read a file or call the clock, with a diagnostic tracing the call path.
+Require explicit effect information for foreign calls or treat them as unknown.
+
+Extend function types with effect sets and allow a variable for effects supplied by a callback.
+For example, mapping a host-independent function should add no host access while mapping a function that reads a file should propagate that requirement.
+Check higher-order calls, trait dispatch and imported signatures across library boundaries.
+Keep the syntax open until those cases work together.
+
+An effect describes what a program might do.
+The host still controls which resources it may use and enforces limits at runtime.
+Distinguish absence of host access from stronger claims about mutation, traps, termination and determinism.
+
+### Formal verification
+
+Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
+Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
+For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
+For effects, start with a small model of calls and show that an accepted host-independent entry point cannot reach a host import under the stated assumptions.
+
+Prefer checks over the actual dX definitions or emitted Wasm.
+Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.
+Document the trusted assumptions, include a failing mutation and replay counterexamples where practical.
+Track which guarantees cover the standalone compiler separately from proofs about the bootstrap or a model.
+
+### Open inference case
+
+Combine an incomplete local annotation with a sibling’s type when the branch returns that local.
+The standalone checker infers `x` as `i32/T` when the binder is just `g` but loses the input type with `(g (Step _ _))`.
+
+```dx
+(enum (Step A B) (Seed A) (Next (-> A B)))
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn answer [(flag bool/T)] i32/T
+  (let step (if flag (let (g (Step _ _)) (next (lambda [x] x)) g) (variant Step Seed 42))
+    (match step
+      ((Seed x) x)
+      ((Next f) (f 42)))))
+```
+
+Use the sibling to fill only open slots and keep explicit arguments authoritative.
+Check both branch orders, a reordered alias and a conflict with a written type.
+Preserve the source location of each unresolved hole.
 
 ### Priorities for everyday use
 

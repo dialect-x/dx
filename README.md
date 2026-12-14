@@ -390,6 +390,10 @@ Try `./dx run --read-dir . examples/list-directory.dx std` to list the standard 
 The [listing command](examples/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
 See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).
 
+Run `./dx run --read-dir ./std examples/file-summary.dx` to count regular files by extension.
+The [report](examples/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
+A blank extension groups files such as `README` and `.env`.
+
 For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
 Add `--first` to stop after the first matching file.
 The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.

@@ -1,0 +1,20 @@
+(import std/map)
+(import std/array)
+(import std/text)
+
+(test "ordered entries snapshot the latest values in key order"
+  (let table ((map/create text/T i32/T))
+    (do
+      (map/put table "b" 1)
+      (map/put table "a" 2)
+      (map/put table "b" 3)
+      (let before (map/entries table)
+        (do
+          (map/remove table "b")
+          (map/put table "a" 4)
+          (and
+            (match before ((:array ["a" 2] ["b" 3]) true) (_ false))
+            (match (map/entries table) ((:array ["a" 4]) true) (_ false))))))))
+
+(test "an empty map has no ordered entries"
+  (= (array/length (map/entries ((map/create i32/T text/T)))) 0))

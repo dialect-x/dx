@@ -165,3 +165,11 @@
 (fn (keys (K order/Ord) V) [(table (T K V))] (array/T K)
   (let out (keys-unsorted table)
     (do (array/sort out) out)))
+
+; Snapshots entries in ascending key order.
+; @returns a fresh array of key and value pairs without comparing values.
+(fn (entries (K order/Ord) V) [(table (T K V))] (array/T (pair/T K V))
+  (let out (entries-unsorted table)
+    (do
+      (array/sort-with out (lambda [[a _] [b _]] (order/compare a b)))
+      out)))

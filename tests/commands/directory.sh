@@ -32,6 +32,20 @@ check_directory wasmtime run --dir 'grant dir::.' list.wasm
 if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]]
 grep -Fxq 'Cannot list directory: .' err
+summary="$repo/examples/file-summary.dx"
+"$repo/dx" test "$summary"
+"$repo/dx" build "$summary" -o summary.wasm
+mkdir -p report/sub report/empty
+touch report/.env report/.settings.json report/sub/archive.tar.gz report/sub/🙂.json 'report/with.a,b'
+ln -s sub report/link
+wasmtime run --dir report::. summary.wasm > summary.csv
+printf '%s\n' extension,count ,1 '"a,b",1' gz,1 json,2 | cmp - summary.csv
+wasmtime run --dir report::. summary.wasm empty > summary.csv
+printf '%s\n' extension,count | cmp - summary.csv
+if wasmtime run summary.wasm > summary.csv 2> summary.err; then exit 1; fi
+[[ ! -s summary.csv ]]
+grep -Fxq 'Cannot list directory: .' summary.err
+
 if [[ ${1-} == --native ]]; then
   (
     # Two fresh hosts should reuse one module while granting different roots.

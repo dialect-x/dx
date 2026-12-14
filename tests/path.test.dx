@@ -1,0 +1,15 @@
+(import std/path)
+(import std/option)
+(import std/text)
+
+(test "an extension belongs to the final component and preserves case"
+  (and (text/= (option/value-or (path/extension "dir.name/data.tar.GZ///") "") "GZ")
+    (text/= (option/value-or (path/extension ".config.json") "") "json")
+    (text/= (option/value-or (path/extension "δ/🙂.λ") "") "λ")))
+
+(fn/private absent [(name text/T)] bool/T
+  (match (path/extension name) ((None) true) (_ false)))
+
+(test "a leading dot alone or an empty suffix supplies no extension"
+  (and (absent "") (absent "///") (absent ".") (absent "..")
+    (absent "log.") (absent "a.b/child/") (absent ".env") (absent "dir/.env/")))

@@ -1232,9 +1232,13 @@ Overwriting a value keeps one key.
 Removing a key excludes it from later snapshots.
 Editing the returned array or mutating the table after the call leaves the other independent.
 
+Use `(map/entries table)` for a snapshot of key and value pairs sorted by ascending key.
+Only keys need `order/Ord`.
+The [file summary example](../../../../examples/file-summary.dx) destructures each pair to produce CSV rows without looking up the values again.
+
 Use `(map/entries-unsorted table)` for a fresh `(array/T (pair/T K V))` containing each key and its current value.
 Enumeration visits each entry once and requires no ordering.
-A later insert, replacement, or removal leaves the returned array and pairs intact.
+A later insert, replacement or removal leaves the returned array and pairs intact.
 When a stored value is a mutable object, the pair holds the same object.
 
 Import `std/set` for a mutable `(set/T Item)`.
@@ -1921,6 +1925,10 @@ Only `normalize` interprets `.` and `..`.
 | `(path/join base child)` | An absolute child replaces the base. An empty operand returns the other operand. Otherwise, append the child with a slash if the base needs one. |
 | `(path/parent path)` | Skip trailing separators and remove the last component and its preceding separators. A single relative component or empty path yields `"."`. A root or immediate child of root yields `"/"`. |
 | `(path/file-name path)` | Return `Some` of the final component after skipping trailing separators. An empty path or a string of slashes yields `None`. |
+| `(path/extension path)` | Return the suffix after the final dot of the last component, excluding the dot. A leading dot alone or an empty suffix yields `None`. |
+
+For example, `archive.tar.gz` has extension `gz`, `.env` has no extension and `.env.local` has extension `local`.
+The operation preserves case and ignores dots in parent directories.
 
 For example, `(path/parent "src//lib/λ.dx/")` yields `"src//lib"` and `(path/join "src" "../lib")` yields `"src/../lib"`.
 

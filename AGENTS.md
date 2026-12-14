@@ -52,6 +52,9 @@ Follow the [self-hosting plan](spec.md#self-hosting) and the [compiler skill](.c
 With a trusted `lib/dx.wasm`, leave `DX_COMPILER` and `DX_MOONBIT` unset to test local compiler edits.
 An explicit compiler path skips the rebuild.
 Keep the standard library in dX under `std/`.
+Follow the [standard library policy](spec.md#standard-library-policy) when adding or revising APIs.
+Prefer clear contracts over pre-release compatibility aliases and migrate callers in the same change.
+Measure tree shaking on a standalone dX build because the reference compiler can retain unused library code.
 Run `tests/run-wasm.sh` for executable WasmGC checks.
 Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root.
 Keep the generated package interface in sync with public API changes.

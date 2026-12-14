@@ -214,8 +214,12 @@ try {
   const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
-  write('original.dx', '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n')
+  const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
+  write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
+  write('unused.dx', '(import std/map)\n(import std/path)\n' + originalSource)
+  invoke(['build', '--module', 'unused.dx', '-o', 'unused.wasm'], {selected: ''})
+  assert.deepEqual(readFileSync(join(app, 'unused.wasm')), readFileSync(join(app, 'answer.wasm')))
   const originalModule = new WebAssembly.Module(readFileSync(join(app, 'answer.wasm')))
   assert.equal(new WebAssembly.Instance(originalModule).exports.answer(), 42)
   assert.match(invoke(['recover', '--help']), /^Usage: dx recover /)
