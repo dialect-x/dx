@@ -1,7 +1,7 @@
 import {checkImportEdits} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
@@ -100,10 +100,11 @@ try {
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
-  write('answer.test.dx', '(import answer)\n(test "answer" (= (answer/get) 42))\n')
+  write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
   invoke(['check', 'main.dx'])
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
+  assert.ok(!existsSync(join(checkout, '_build')))
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
@@ -157,6 +158,30 @@ try {
   invoke(['build', 'page-clock.dx'])
   assert.match(invoke(['run', 'page-clock.dx'], {status: 1}), /requires --allow-clock/)
   assert.match(invoke(['test']), /1 passed, 0 failed/)
+  // A warm run needs no compiler process, but it must check the compiler and every source.
+  const engine = join(bin, 'wasmtime')
+  const wasmtime = realpathSync(engine)
+  rmSync(engine)
+  assert.match(invoke(['test']), /1 passed, 0 failed/)
+  assert.match(invoke(['test', '--list']), /answer\.test\.dx:3:/)
+  assert.match(invoke(['test'], {selected: join(app, 'dx.wasm'), status: 1}), /wasmtime/)
+  symlinkSync(wasmtime, engine)
+  const standard = join(checkout, 'std/bool.dx')
+  const original = readFileSync(standard)
+  writeFileSync(standard, original + '\n(')
+  assert.match(invoke(['test'], {status: 1}), /bool\.dx/)
+  writeFileSync(standard, original)
+  write('dx.lib', 'invalid')
+  assert.match(invoke(['test'], {status: 1}), /dx\.lib/)
+  rmSync(join(app, 'dx.lib'))
+  const dependency = join(app, 'answer.dx')
+  const outside = join(work, 'outside.dx')
+  cpSync(dependency, outside, {errorOnExist: true, force: false})
+  rmSync(dependency)
+  symlinkSync(outside, dependency)
+  assert.match(invoke(['test'], {status: 1}), /answer\.dx/)
+  rmSync(dependency)
+  cpSync(outside, dependency, {errorOnExist: true, force: false})
   assert.equal(invoke(['type', 'main.dx', '3', '34']), '(-> i32/T)\n')
   assert.equal(invoke(['definition', 'main.dx', '3', '34']), join(app, 'answer.dx') + ':1:5\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx']), 'main.dx\n')
@@ -213,7 +238,7 @@ try {
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
-  assert.ok(!existsSync(join(checkout, '_build')))
+  assert.deepEqual(readdirSync(join(checkout, '_build')), ['dx-tests-v1'])
   console.log('Ordinary dX commands passed with DX_COMPILER and no MoonBit toolchain')
 } finally {
   rmSync(work, {force: true, recursive: true})

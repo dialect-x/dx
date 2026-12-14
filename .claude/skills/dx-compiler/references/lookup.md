@@ -169,7 +169,11 @@ Keep future source suites in that comparison automatically by naming them `*.tes
 A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
-Use `test-list` in place of `tests` for checked JSON rows of export name, start and end.
+Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start and end.
+Its `inputs` field and the test module's `dx.inputs` custom section contain pairs of source paths and SHA-256 digests.
+Hash the text used for compilation before view expansion so an edit during compilation cannot label old code with a new digest.
+Run `tests/commands.sh --compiler FILE.wasm dx-test doc-test` for cache reuse, edits and replay.
+Run `node tests/launcher.mjs --compiler FILE.wasm` for a warm run without Wasmtime and changes to compiler selection, standard sources and workspace grants.
 Both queries report half-open UTF-16 ranges and accept `--test-block`.
 Keep the listing path independent of Wasm emission and compare names and positions against the production runner.
 Keep test declaration parsing in `test-case.dx` so position queries can check test bodies without importing the emitter.

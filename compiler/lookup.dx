@@ -1,4 +1,5 @@
 (import body)
+(import binary)
 (import emit)
 (import function)
 (import global :as cell)
@@ -22,7 +23,9 @@
 (import std/json)
 (import std/result)
 (import std/set)
+(import std/sha256)
 (import std/text)
+(import std/utf8)
 (import std/vector)
 
 (enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
@@ -288,6 +291,19 @@
     (index (get prepared index))]
     (emit-entry input index (get input entry) names)))
 
+; Hash the exact source snapshots checked by the compiler before expanding views.
+; Inline namespaces share their enclosing file.
+(fn/private test-inputs [(graph source/Program)] (result/T text/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (units (array/filter (get graph units) (lambda [item] (set/insert seen (get (get item source) path)))))
+    (rows (try/result (array/try-map units (lambda [(item source/Unit)] (result/T text/T text/T)
+      (let/* [
+        (file (get item source))
+        (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid test source")))]
+        (variant _ Ok (text/format "[" (json/quote (get file path)) ",\"" (sha256/hex bytes) "\"]")))))))]
+    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
@@ -323,8 +339,8 @@
           (report (library/report libraries (match query ((DepsJson) true) (_ false))))]
           (return (variant _ Ok (variant _ Lines (array/literal text/T report))))))
       (_ ())))
-    (input (try/result (program request)))
-    (prepared (try/result (prepare input query (if all "" (array/get names 0)))))
+    (original (try/result (program request)))
+    (prepared (try/result (prepare original query (if all "" (array/get names 0)))))
     (input (get prepared graph))
     (index (get prepared index))
     (start (option/value-or owner (get input entry)))]
@@ -352,9 +368,14 @@
           (rows (array/map tests (lambda [test]
             (let body (get test body)
               (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end) "]")))))]
-          (variant _ Ok (variant _ Lines (array/literal text/T (text/format "[" (text/join rows ",") "]"))))))
+          (variant _ Ok (variant _ Lines (array/literal text/T
+            (text/format "{\"tests\":[" (text/join rows ",") "],\"inputs\":" (try/result (test-inputs original)) "}"))))))
       ((Tests)
-        (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
+        (let/* [
+          (bytes (try/result (suite/compile input index) :map-error signature/format-error))
+          (inputs (try/result (utf8/encode (try/result (test-inputs original)))
+            :map-error (lambda [_] "invalid test input metadata")))]
+          (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (plain-module input index)))))
       ((Mapped)
         (let/* [

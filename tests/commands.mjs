@@ -22,7 +22,7 @@ if (standalone) {
   }
   process.env.DX_COMPILER = resolve(values.compiler)
 } else {
-  for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'signatures', 'self-host', 'command-runner']) {
+  for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
@@ -32,6 +32,7 @@ if (standalone) {
   groups.set('completion', ['bash', 'tests/completion.bash'])
   for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
+for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
   groups.set('process-host', ['bash', 'tests/process-host.sh'])

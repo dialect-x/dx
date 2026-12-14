@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx tests '))
 function cache(file) {
-  const key = createHash('sha256').update(join(cwd, file)).digest('hex')
+  const key = createHash('sha256').update((process.env.DX_COMPILER ? 'standalone\0' : '') + join(cwd, file)).digest('hex')
   return join(launcher, '..', '_build', 'dx-tests-v1', key + '.json')
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)

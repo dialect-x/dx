@@ -666,6 +666,11 @@ Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone 
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
 The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
+For loose files it caches compiled suites and checked listings separately from the default compiler.
+The compiler hashes each source snapshot before returning the suite.
+The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
+Each Markdown block has its own record keyed by document path and block number.
+Projects with a `dx.lib` currently bypass this cache.
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
@@ -1033,9 +1038,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Reuse compiled standalone test suites across invocations while executing every selected test again.
-Verify the compiler and all input bytes before reuse, including imported sources and Markdown examples.
-Recompile when dependency information is incomplete.
+Track manifests, lockfiles and every verified provider file when caching standalone library tests.
+Exercise changes to workspace grants, missing lockfiles and unimported snapshot files.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

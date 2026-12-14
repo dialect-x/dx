@@ -660,14 +660,15 @@ Use `--` before a path starting with a dash.
 ```
 
 For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
-This mode bypasses the compilation cache.
+This mode caches loose files and Markdown blocks separately from the default compiler.
+Projects with `dx.lib` recompile on each run.
 With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
-Rebuild the local compiler from this checkout if an older seed lacks the `test-list` query.
+Rebuild the local compiler from this checkout if an older seed lacks test input metadata.
 A type error in an unselected test still prevents listing that file.
 Pass Markdown files explicitly to exercise their named tests.
 Both compilers report the operands of failed primitive numeric and text equalities and support the `equal/same` diagnostics below.
 
-The default runner compiles uncached files and Markdown blocks in parallel.
+Both compilers can compile uncached files and Markdown blocks in parallel.
 The default limit is four workers or the available CPU count, whichever is lower.
 Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.
