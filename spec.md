@@ -517,6 +517,8 @@ The command binary stays identical when the import is unused.
 [Grouping](tests/group.test.dx) evaluates the key once per item and requires only the key to implement `hash/Hash`.
 `fold/group-by` preserves traversal order in a fresh vector per key.
 `fold/count-by` keeps an `i32/T` count per key without storing the items.
+`fold/try-group-by` and `fold/try-count-by` return the complete map on success or the first key error.
+The failing item is consumed and later items remain available.
 
 [Shared searches](tests/fold.test.dx) use `fold/TryFold` for `fold/any`, `fold/all`, `fold/find`, `fold/find-index` and `fold/find-map`.
 Queues preserve arrival order and remain available for another traversal.
@@ -1233,10 +1235,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `fold/try-group-by` and `fold/try-count-by` for fallible key extraction.
-Return the first projection error and leave a single-use cursor positioned after the offending item.
-Share the accumulation logic with the infallible forms.
-Test empty input, successful results, error identity and the unconsumed tail.
+Read WebAssembly `producers` metadata through `std/wasm`.
+Expose field names and their ordered name and version pairs without conflating producers with the same name in different fields.
+Check absent sections, empty versions, repeated sections, malformed UTF-8 and truncated lengths.
+Compare a real encoded fixture with an independent reader.
 
 ## Design goals
 

@@ -6,6 +6,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/result)
 (import std/vector)
 
 (struct Key [(id i32/T)] :derive [equal/Eq])
@@ -61,3 +62,54 @@
       (fold/all rows (lambda [row] (= (get row visits) 1)))
       (fold/all (iter/range 0 20) (lambda [id]
         (= (option/value-or (map/get counts (new Key id)) 0) (if (< id 10) 2 1)))))))
+
+(fn checked [(row Row)] (result/T Key Row)
+  (let k (project row)
+    (if (< (get row id) 0) (raise row) (variant _ Ok k))))
+
+(test "empty fallible summaries return empty maps without projecting"
+  (and
+    (match (fold/try-group-by ((list/empty Row)) checked)
+      ((Ok groups) (= (map/size groups) 0)) (_ false))
+    (match (fold/try-count-by (array/literal Row) checked)
+      ((Ok counts) (= (map/size counts) 0)) (_ false))))
+
+(test "fallible summaries preserve order and counts for colliding keys"
+  (let/* [
+    (a (new Row 1 0))
+    (b (new Row 2 0))
+    (c (new Row 1 0))
+    (rows (array/literal _ a b c))]
+    (and
+      (match (fold/try-group-by rows checked)
+        ((Ok groups)
+          (and (= (map/size groups) 2)
+            (match (map/get groups (new Key 1))
+              ((Some items)
+                (match (array/of-vector items)
+                  ((:array x y) (and (ref/same x a) (ref/same y c))) (_ false)))
+              (_ false))))
+        (_ false))
+      (match (fold/try-count-by (iter/of-array rows) checked)
+        ((Ok counts)
+          (and (= (option/value-or (map/get counts (new Key 1)) 0) 2)
+            (= (option/value-or (map/get counts (new Key 2)) 0) 1)))
+        (_ false))
+      (fold/all rows (lambda [row] (= (get row visits) 2))))))
+
+(test "both summaries return the first error and leave the tail unvisited"
+  (let/* [
+    (good (new Row 1 0))
+    (bad (new Row -1 0))
+    (later (new Row -2 0))
+    (rows (array/literal _ good bad later))
+    (xs (iter/of-array rows))
+    (ys (iter/of-array rows))]
+    (and
+      (match (fold/try-group-by xs checked) ((Err e) (ref/same e bad)) (_ false))
+      (match (iter/next xs) ((Some row) (ref/same row later)) (_ false))
+      (match (fold/try-count-by ys checked) ((Err e) (ref/same e bad)) (_ false))
+      (match (iter/next ys) ((Some row) (ref/same row later)) (_ false))
+      (= (get good visits) 2)
+      (= (get bad visits) 2)
+      (= (get later visits) 0))))

@@ -633,6 +633,25 @@ Counts use `i32/T` and require storage proportional to the number of distinct ke
         (_ false)))))
 ```
 
+Use `fold/try-group-by` or `fold/try-count-by` on a `fold/TryFold` collection when the key function returns a result.
+Success returns the complete map, including an empty map for empty input.
+The first error replaces the whole summary.
+An iterator has consumed the failing item and leaves later items available.
+
+```dx
+(import std/fold)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(test "stop counting at an invalid status"
+  (let codes (iter/of-array (array/literal _ 200 404 -1 201))
+    (match (fold/try-count-by codes (lambda [code]
+      (if (< code 0) (raise code) (variant _ Ok (< code 400)))))
+      ((Err -1) (match (iter/next codes) ((Some 201) true) (_ false)))
+      (_ false))))
+```
+
 A pair visits `first` and then `second` directly.
 The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits.
 A fallible fold skips the second visit if the first fails.

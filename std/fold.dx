@@ -81,18 +81,22 @@
 (fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
 
+(fn/private (add-item (K hash/Hash) A) [(groups (map/T K (vector/T A))) (k K) (item A)] unit/T
+  (match (map/get groups k)
+    ((Some items) (vector/push items item))
+    ((None)
+      (let items ((vector/create A))
+        (do (vector/push items item) (map/put groups k items))))))
+
+(fn/private (increment (K hash/Hash)) [(counts (map/T K i32/T)) (k K)] unit/T
+  (map/put counts k (+ (option/value-or (map/get counts k) 0) 1)))
+
 ; Groups items in fresh vectors, preserving traversal order within each key.
 (fn (group-by A (T (Foldable (Item A))) (K hash/Hash))
   [(xs T) (key (-> A K))] (map/T K (vector/T A))
   (let groups ((map/create K (vector/T A)))
     (do
-      (for-each xs (lambda [item]
-        (let k (key item)
-          (match (map/get groups k)
-            ((Some items) (vector/push items item))
-            ((None)
-              (let items ((vector/create A))
-                (do (vector/push items item) (map/put groups k items))))))))
+      (for-each xs (lambda [item] (add-item groups (key item) item)))
       groups)))
 
 ; Counts items by key without storing group members.
@@ -100,11 +104,7 @@
   [(xs T) (key (-> A K))] (map/T K i32/T)
   (let counts ((map/create K i32/T))
     (do
-      (for-each xs (lambda [item]
-        (let/* [
-          (k (key item))
-          (n (option/value-or (map/get counts k) 0))]
-          (map/put counts k (+ n 1)))))
+      (for-each xs (lambda [item] (increment counts (key item))))
       counts)))
 
 ; Supports early failure during traversal.
@@ -145,6 +145,24 @@
 (fn (try-for-each A (T (TryFold (Item A))) E)
   [(xs T) (visit (-> A (result/T unit/T E)))] (result/T unit/T E)
   (try-left xs () (lambda [_ item] (visit item))))
+
+; Groups items in traversal order and stops at the first key error.
+(fn (try-group-by A (T (TryFold (Item A))) (K hash/Hash) E)
+  [(xs T) (key (-> A (result/T K E)))] (result/T (map/T K (vector/T A)) E)
+  (let groups ((map/create K (vector/T A)))
+    (do
+      (try/result (try-for-each xs (lambda [(item A)] (result/T unit/T E)
+        (variant _ Ok (add-item groups (try/result (key item)) item)))))
+      (variant _ Ok groups))))
+
+; Counts items without retaining group members and stops at the first key error.
+(fn (try-count-by A (T (TryFold (Item A))) (K hash/Hash) E)
+  [(xs T) (key (-> A (result/T K E)))] (result/T (map/T K i32/T) E)
+  (let counts ((map/create K i32/T))
+    (do
+      (try/result (try-for-each xs (lambda [(item A)] (result/T unit/T E)
+        (variant _ Ok (increment counts (try/result (key item)))))))
+      (variant _ Ok counts))))
 
 ; Folds a collection of results.
 ; Stops at the first error from an item or the combining step.
