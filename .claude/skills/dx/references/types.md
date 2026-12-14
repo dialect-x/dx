@@ -3065,23 +3065,26 @@ The name after `:type` declares the opaque packed type.
 Use `T` for a module’s principal type.
 The name after `:pack` and each method label declare public functions in that module.
 
-```lisp
-(trait/object Score :type T :pack pack (score [Self] i32/T))
-```
+A client can pack different receiver types into one array.
+The integer contributes twice its value and the counter reflects changes made after packing.
 
-A client can supply implementations and collect different receivers in one array.
+```dx
+(namespace scoring
+  ; Computes a score for a packed receiver.
+  (trait/object Score :type T :pack pack (score [Self] i32/T)))
 
-```lisp
-(import app/scoring :as s)
-(struct Counter [(mut n i32/T)])
+(struct/private Counter [(mut n i32/T)])
 (fn/private current [(c Counter)] i32/T (get c n))
-(impl s/Score Counter (score current))
+(impl scoring/Score Counter (score current))
 (fn/private twice [(n i32/T)] i32/T (* 2 n))
-(impl s/Score i32/T (score twice))
+(impl scoring/Score i32/T (score twice))
 
-(fn total [] i32/T
-  (let items (array/literal s/T (s/pack 11) (s/pack (new Counter 20)))
-    (+ (s/score (array/get items 0)) (s/score (array/get items 1)))))
+(test "packed scores retain the original receiver"
+  (let/* [
+    (counter (new Counter 0))
+    (items (array/literal scoring/T (scoring/pack 11) (scoring/pack counter)))]
+    (do (set counter n 20)
+      (= (+ (scoring/score (array/get items 0)) (scoring/score (array/get items 1))) 42))))
 ```
 
 For a counter with read and update operations, declare both signatures together.
