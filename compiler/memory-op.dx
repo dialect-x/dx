@@ -1,21 +1,75 @@
 (import std/option)
 (import std/text)
 
+; Distinguishes opcode spaces and operations with special operands.
+(enum Kind (Scalar) (Indexed) (Simd) (Atomic) (Wait))
+
 ; Describes a memory instruction and its dynamic operands.
 ; A nonzero lane count requires a trailing literal index.
-(struct T [(code i32/T) (type text/T) (natural i32/T) (count i32/T) (store bool/T) (lanes i32/T)])
+(struct T [(kind Kind) (code i32/T) (type text/T) (natural i32/T) (count i32/T) (store bool/T) (lanes i32/T)])
 
 (fn/private scalar [(code i32/T) (type text/T) (natural i32/T) (count i32/T)] (option/T T)
-  (variant _ Some (new T code type natural count (= count 2) 0)))
+  (variant _ Some (new T (variant _ Scalar) code type natural count (= count 2) 0)))
 
 (fn/private simd [(code i32/T) (natural i32/T) (store bool/T :default false) (lanes i32/T :default 0)]
   (option/T T)
-  (variant _ Some (new T code "v128/T" natural (if (or store (> lanes 0)) 2 1) store lanes)))
+  (variant _ Some (new T (variant _ Simd) code "v128/T" natural (if (or store (> lanes 0)) 2 1) store lanes)))
+
+(fn/private atomic [(code i32/T) (type text/T) (natural i32/T) (count i32/T)
+  (store bool/T :default false)] (option/T T)
+  (variant _ Some (new T (variant _ Atomic) code type natural count store 0)))
+
+; Every read-modify-write group uses the same seven storage widths in Wasm opcode order.
+(fn/private update [(base i32/T) (shape text/T) (count i32/T)] (option/T T)
+  (match shape
+    ("i32" (atomic base "i32/T" 2 count))
+    ("i64" (atomic (+ base 1) "i64/T" 3 count))
+    ("u8-as-i32" (atomic (+ base 2) "i32/T" 0 count))
+    ("u16-as-i32" (atomic (+ base 3) "i32/T" 1 count))
+    ("u8-as-i64" (atomic (+ base 4) "i64/T" 0 count))
+    ("u16-as-i64" (atomic (+ base 5) "i64/T" 1 count))
+    ("u32-as-i64" (atomic (+ base 6) "i64/T" 2 count))
+    (_ (variant _ None))))
+
+(fn/private atomic-operation [(name text/T)] (option/T T)
+  (match name
+    ("notify" (atomic 0 "i32/T" 2 2))
+    ("wait-i32" (variant _ Some (new T (variant _ Wait) 1 "i32/T" 2 3 false 0)))
+    ("wait-i64" (variant _ Some (new T (variant _ Wait) 2 "i64/T" 3 3 false 0)))
+    ("load-i32" (atomic 16 "i32/T" 2 1))
+    ("load-i64" (atomic 17 "i64/T" 3 1))
+    ("load-byte" (atomic 18 "i32/T" 0 1))
+    ("load-u16" (atomic 19 "i32/T" 1 1))
+    ("load-u8-as-i64" (atomic 20 "i64/T" 0 1))
+    ("load-u16-as-i64" (atomic 21 "i64/T" 1 1))
+    ("load-u32-as-i64" (atomic 22 "i64/T" 2 1))
+    ("store-i32" (atomic 23 "i32/T" 2 2 true))
+    ("store-i64" (atomic 24 "i64/T" 3 2 true))
+    ("store-byte" (atomic 25 "i32/T" 0 2 true))
+    ("store-i16" (atomic 26 "i32/T" 1 2 true))
+    ("store-i64-as-i8" (atomic 27 "i64/T" 0 2 true))
+    ("store-i64-as-i16" (atomic 28 "i64/T" 1 2 true))
+    ("store-i64-as-i32" (atomic 29 "i64/T" 2 2 true))
+    (_ :when (text/starts-with name "compare-exchange-")
+      (update 72 (text/slice name 17 (text/code-unit-length name)) 3))
+    (_ (match (text/split-once name "-")
+      ((Some {first op second shape})
+        (match op
+          ("add" (update 30 shape 2))
+          ("sub" (update 37 shape 2))
+          ("and" (update 44 shape 2))
+          ("or" (update 51 shape 2))
+          ("xor" (update 58 shape 2))
+          ("exchange" (update 65 shape 2))
+          (_ (variant _ None))))
+      (_ (variant _ None))))))
 
 ; Looks up memory operations without reserving unrelated names in the same namespace.
 (fn maybe-find [(name text/T)] (option/T T)
   (if (! (text/starts-with name "memory/")) (variant _ None)
     (match name
+      (_ :when (text/starts-with name "memory/atomic-")
+        (atomic-operation (text/slice name 14 (text/code-unit-length name))))
       ("memory/load-i32" (scalar 40 "i32/T" 2 1))
       ("memory/load-i64" (scalar 41 "i64/T" 3 1))
       ("memory/load-f32" (scalar 42 "f32/T" 2 1))
@@ -39,8 +93,8 @@
       ("memory/store-i64-as-i8" (scalar 60 "i64/T" 0 2))
       ("memory/store-i64-as-i16" (scalar 61 "i64/T" 1 2))
       ("memory/store-i64-as-i32" (scalar 62 "i64/T" 2 2))
-      ("memory/size" (scalar 63 "i32/T" 0 0))
-      ("memory/grow" (scalar 64 "i32/T" 0 1))
+      ("memory/size" (variant _ Some (new T (variant _ Indexed) 63 "i32/T" 0 0 false 0)))
+      ("memory/grow" (variant _ Some (new T (variant _ Indexed) 64 "i32/T" 0 1 false 0)))
       ("memory/load-v128" (simd 0 4))
       ("memory/load8x8-signed" (simd 1 3))
       ("memory/load8x8-unsigned" (simd 2 3))

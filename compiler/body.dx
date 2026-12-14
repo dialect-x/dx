@@ -1729,7 +1729,16 @@
       ("memory/init" (variant memory/Bulk Init target (try/result (memory-name scope (array/get items 2) true))))
       ("memory/copy" (variant memory/Bulk Copy target (try/result (memory-name scope (array/get items 2)))))
       (_ (variant memory/Bulk Fill target))))
-    (args (try/result (arguments scope items (+ 1 names) name count (lambda [_] (builtin scope form "i32/T")))))]
+    (destination (if drop "i32/T" (try/result (memory/address-type (get scope index) target))))
+    (source (match op
+      ((Copy _ item) (try/result (memory/address-type (get scope index) item)))
+      (_ "i32/T")))
+    (length (match op
+      ((Fill _) destination)
+      ((Copy _ _) :when (text/= source "i64/T") destination)
+      (_ "i32/T")))
+    (args (try/result (arguments scope items (+ 1 names) name count (lambda [i]
+      (builtin scope form (match i (0 destination) (1 source) (_ length)))))))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op Bulk op args) args))))
 
 (fn/private lane-index [(scope Scope) (token reader/Form) (limit i32/T)] (result/T i32/T signature/Error)
@@ -1751,11 +1760,20 @@
     (_ (if (< start 2) (try/result (check-count scope items 1 name (+ 1 arity))) ()))
     (memory (try/result (memory-name scope (array/get items 1))))
     (lane (if (> limit 0) (try/result (lane-index scope (array/get items (+ start count)) limit)) 0))
-    (op (try/result (memory/instruction (get scope source) items operation start lane)))
+    (address (try/result (memory/address-type (get scope index) memory)))
+    (op (try/result (memory/instruction (get scope index) (get scope owner) (get scope source)
+      (text/= address "i64/T") items operation start lane)))
     (type (get operation type))
+    (wait (match (get operation kind) ((Wait) true) (_ false)))
     (args (try/result (arguments scope items start name count (lambda [i]
-      (builtin scope form (if (= i 0) "i32/T" type))) :trailing trailing)))
-    (output (builtin scope form (if (get operation store) "unit/T" type)))]
+      (builtin scope form (match i
+        (0 address)
+        (2 :when wait "i64/T")
+        (_ type)))) :trailing trailing)))
+    (output (builtin scope form (match (get operation kind)
+      ((Indexed) address)
+      ((Wait) "i32/T")
+      (_ (if (get operation store) "unit/T" type)))))]
     (variant _ Ok (strict-operation form output (variant Op Memory memory op args) args))))
 
 (fn/private numeric-element [(scope Scope) (token reader/Form) (element signature/Type)]
@@ -2715,6 +2733,7 @@
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ((:or "i64/literal" "f32/literal" "f64/literal" "v128/literal") (wide-literal scope form items name))
+      ("atomic/fence" (primitive scope form items name 0 "unit/T" "unit/T"))
       ("i64/add128" (wide-arithmetic scope form items written 19 4))
       ("i64/sub128" (wide-arithmetic scope form items written 20 4))
       ("i64/mul-wide" (wide-arithmetic scope form items written 21 2))

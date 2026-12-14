@@ -116,6 +116,26 @@ try {
   assert.deepEqual(readFileSync(join(app, 'wide-session.wasm')), readFileSync(join(app, 'wide.wasm')))
   write('wide-clock.dx', '(import std/clock)\n' + wide.replace('() (trap)', '(do (clock/now) ()) (trap)'))
   assert.match(invoke(['run', 'wide-clock.dx'], {status: 1}), /requires --allow-clock/)
+  write('pages.dx', `(memory heap i32/T 1 2 :page-size 1)
+(fn main [] unit/T
+  (do
+    (if (= 1 (memory/grow heap 1)) () (trap))
+    (memory/store-byte heap 1 42)
+    (if (= 42 (memory/load-byte heap 1)) () (trap))))`)
+  assert.equal(invoke(['run', 'pages.dx']), '')
+  write('large.dx', `(import std/i64 :as word)
+(memory heap word/T 1 2 :shared)
+(fn main [] unit/T
+  (let address (word/literal "0")
+    (do
+      (memory/atomic-store-i32 heap address 42)
+      (if (= 42 (memory/atomic-load-i32 heap address)) () (trap)))))`)
+  assert.equal(invoke(['run', 'large.dx']), '')
+  write('page-clock.dx', `(import std/clock)
+(import/memory heap "env" "bytes" 1 2 :page-size 1)
+(fn main [] unit/T (do (clock/now) ()))`)
+  invoke(['build', 'page-clock.dx'])
+  assert.match(invoke(['run', 'page-clock.dx'], {status: 1}), /requires --allow-clock/)
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   assert.equal(invoke(['type', 'main.dx', '3', '34']), '(-> i32/T)\n')
   assert.equal(invoke(['definition', 'main.dx', '3', '34']), join(app, 'answer.dx') + ':1:5\n')

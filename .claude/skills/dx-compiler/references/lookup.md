@@ -265,7 +265,7 @@ Keep the identifier token from the generic header or mutable binder for diagnost
 When adding an instruction, check its reserved spelling in `compiler/name.dx` and test both a supported shape and a nearby unimplemented shape.
 Test symbolic operators through a public namespace as well as directly in the entry file.
 An invalid character in an entry name can hide a missing check on the qualified name of an operator.
-The scalar and vector memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
+The scalar, vector and atomic memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
 
 Use `name/primitive` for built-in types without arguments.
 Check other built-in names at declaration time too.
@@ -380,7 +380,7 @@ Run `./dx test compiler/program.test.dx` for rejection cases.
 Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results across both compilers.
 Keep vectors inside Wasm and return scalar lanes to JavaScript.
 Inspect both 64-bit halves for operations that change lane width and use integer bitmasks for comparisons.
-Use `checkVectorMemory` for Wasm32 vector loads and stores.
+Use `checkVectorMemory` for Wasm32 vector loads and stores and `checkMemory64` for 64-bit addressing.
 A lane load takes the same dynamic operands as a lane store and produces a new vector.
 Use the explicit store flag for the result type and emit the lane index after the memory immediates.
 
@@ -393,7 +393,13 @@ To inspect the scanner with just one callback, run the following command.
 ```
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
-Keep opcode, value type, natural alignment exponent and operand count together in `memory-op/maybe-find`.
+Keep the opcode space, value type, natural alignment exponent and operand count together in `memory-op/maybe-find`.
+Atomic opcodes overlap scalar memory opcodes, so use the instruction kind when checking options and results.
+Run `node tests/command-exports.mjs --compiler FILE.wasm atomic-memory` for worker waits, packed updates and host comparisons at both address widths.
+Use `memory/address-type` to resolve address aliases in the declaring namespace.
+Keep full unsigned page limits and offsets as i64 words until `binary/unsigned64` encodes them.
+The standalone emitter assigns local memory indices by first use.
+When comparing raw memory sections, arrange first use in declaration order or compare by exported identity.
 Use `node tests/signatures.mjs --numeric` to check numeric conversions and the encoded alignment on a second memory since valid alignment hints can produce identical runtime results.
 Before using a new primitive in compiler source, build a seed that can emit it and verify the seed with a fresh rebuild.
 
@@ -620,7 +626,8 @@ The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`
 The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value.
 Trace `literal-prefix` for delayed elements and `literal-items` for the final expressions in source order.
 Use `./dx test --compiler FILE.wasm tests/array_literals.test.dx tests/contextual_variants.test.dx tests/partial_calls.test.dx` for complementary constructors, early exits and delayed calls.
-Nested holes in an array literal’s own element annotation and copies that widen reference types still require the bootstrap.
+Use `signature/open-type` for nested holes in literal annotations.
+`reference/can-copy` checks widening of individual elements while the mutable arrays remain invariant.
 
 Field reads such as `(get box value)` resolve through record aliases and generic applications.
 An opaque record allows field access only inside its defining namespace.
@@ -758,5 +765,5 @@ Keep test validation out of ordinary builds and imported files.
 Run `./dx test FILE` for execution results.
 
 This query covers a subset of dX.
-Vector defaults and inference from later uses of a local function still require the bootstrap checker.
+Use `compiler/program.test.dx` for vector defaults and the tests for delayed calls when checking inference from later uses of a local function.
 Use `./dx check FILE` to validate the whole program.

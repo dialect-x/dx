@@ -35,6 +35,10 @@
 (fn/private append [(out (vector/T i32/T)) (data byte-array/T)] unit/T
   (iter/for-each (iter/of-byte-array data) (lambda [b] (vector/push out b))))
 
+; Encodes an unsigned memory limit or offset from its 64-bit representation.
+(fn unsigned64 [(out (vector/T i32/T)) (value i64/T)] unit/T
+  (append out (leb128/encode-u64 value)))
+
 ; Encodes a full-width i64.const operand.
 ; Appends its canonical signed LEB128 representation.
 (fn signed64 [(out (vector/T i32/T)) (value i64/T)] unit/T
@@ -652,16 +656,24 @@
 ; Associates a host label with a slot in the selected index space.
 (struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
 
-; Identifies the provider of a Wasm32 memory.
+; Identifies the provider of a linear memory.
 (enum MemoryOrigin (Local) (Host text/T text/T))
 
-; Stores page limits and export names for a reachable Wasm32 memory.
-(struct Memory [(origin MemoryOrigin) (minimum i32/T) (maximum (option/T i32/T)) (names (vector/T text/T))])
+; Stores page limits and export names for a reachable linear memory.
+(struct Memory [(origin MemoryOrigin) (wide bool/T) (minimum i64/T) (maximum (option/T i64/T))
+  (shared bool/T) (page-exponent i32/T) (names (vector/T text/T))])
 
 (fn/private memory-type [(out (vector/T i32/T)) (item Memory)] unit/T
-  (match (get item maximum)
-    ((None) (do (vector/push out 0) (unsigned out (get item minimum))))
-    ((Some limit) (do (vector/push out 1) (unsigned out (get item minimum)) (unsigned out limit)))))
+  (let/* [
+    (power (get item page-exponent))
+    (bounded (match (get item maximum) ((Some _) 1) (_ 0)))
+    (flags (+ (+ bounded (if (get item shared) 2 0))
+      (+ (if (get item wide) 4 0) (if (>= power 0) 8 0))))]
+    (do
+      (vector/push out flags)
+      (unsigned64 out (get item minimum))
+      (match (get item maximum) ((Some limit) (unsigned64 out limit)) (_ ()))
+      (if (>= power 0) (unsigned out power) ()))))
 
 (fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory)) (first i32/T)] unit/T
   (let payload ((vector/create i32/T))
@@ -723,6 +735,7 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
+      ; The launcher reads the leading function imports when Node lacks a Wasm proposal.
       (unsigned imports import-count)
       (vector/fold (get heap imports) () (lambda [_ item]
         (do (label imports (get item owner))

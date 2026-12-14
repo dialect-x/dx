@@ -1012,7 +1012,7 @@ The default page size is 64 KiB, with up to 65,536 pages.
 A module can use several memories.
 Import package memories and passive data segments under the same source qualifier as other members.
 `(memory/size heap)` returns its current size in pages as an i32.
-The [MoonBit implementation](../../../../src/memory.mbt) checks and lowers declarations and operations.
+Both compilers accept explicit `i32/T` and `i64/T` address types.
 
 Use `:page-size 1` for one-byte pages or `:page-size 65536` for explicit 64 KiB pages on a declaration or import.
 For example, `(memory heap 1 2 :page-size 1)` has one addressable byte before growth and two after growing by one page.
@@ -1030,13 +1030,12 @@ Supply a JavaScript `WebAssembly.Memory` as `env.bytes` when instantiating.
 Its current size must meet the minimum.
 If the import specifies a maximum, the supplied memory needs a maximum no larger than that bound.
 Re-exporting `heap` returns the same object.
-Both compilers support unshared Wasm32 imports and re-exports through a namespace alias.
+Both compilers support memory imports and re-exports through a namespace alias.
 
 Use `(data heap 16 [0 127 255])` for initial bytes.
 The declaration may precede `heap`.
 The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals.
 Both compilers accept byte values and UTF-8 text in active and passive segments, including mixed lists such as `[0 "é" 255]`.
-Use the default compiler for packed runs.
 Use binary `+`, `-` or `*` for offsets such as `(+ (* (global/get index) 4) 8)`.
 Wasm wraps each operation to 32 bits before checking the final range.
 A bare literal offset must be nonnegative.
@@ -1122,7 +1121,7 @@ Use the imported module’s alias for a segment declared in another file.
 For numeric storage, use `(array/from-data Element segment byte-offset count)` or `(array/init-data segment target destination-index byte-offset count)`.
 The source offset counts bytes while the destination index and count measure elements.
 For example, `(array/from-data i32/T seed 1 2)` reads bytes 1 through 8 as two little-endian integers.
-The standalone compiler accepts i32, i64, f32 and f64 elements and aliases of these types.
+The standalone compiler accepts i32, i64, f32, f64 and v128 elements and aliases of these types.
 An out-of-bounds copy traps before changing any element.
 Dropping the segment makes its source length zero for both memory and array operations in that instance.
 Existing arrays keep their contents.
@@ -1164,6 +1163,9 @@ Declare shared memory with `(memory heap 1 2 :shared)` or import it with `(impor
 Both require a maximum page count.
 Memory64 accepts the same marker, as in `(memory heap i64/T 1 2 :shared)`.
 Each instance importing the same host memory observes the same cells.
+`dx run` enables shared memory.
+When invoking Wasmtime directly use `-W threads=y,shared-memory=y`.
+Add `custom-page-sizes=y` to the same flag when a memory declares an explicit page size.
 
 Atomic memory operations take optional `:offset` and `:align` immediates after the memory name in either order.
 Offset rules match scalar accesses.

@@ -29,13 +29,32 @@
     (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
       (new T segments (vector/create) (vector/create) seen))))
 
-(fn/private pages [(item symbol/Definition) (form reader/Form)] (result/T i32/T signature/Error)
-  (match (get form value)
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
-        ((Some value) :when (and (>= value 0) (<= value 65536)) (variant _ Ok value))
-        (_ (raise (signature/problem (get item source) form "invalid memory page count")))))
-    (_ (raise (signature/problem (get item source) form "invalid memory page count")))))
+(struct/private Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
+
+; Numeric literals are exact up to 2^53 - 1.
+; An i64 literal supplies all 64 bits, including words with the sign bit set.
+(fn/private immediate [(context Address) (form reader/Form)] (result/T i64/T signature/Error)
+  (let/* [
+    (wide (get context wide))
+    (file (get context file))]
+    (match (get form value)
+      ((Number _ n) :when (and (f64/>= n (f64/literal 0.0)) (f64/= n (f64/truncate n))
+        (f64/< n (if wide (f64/literal 9007199254740992.0) (f64/literal 4294967296.0))))
+        (variant _ Ok (i64/truncate-f64 n)))
+      ((Group 40 (:array {value (Symbol name)} arg)) :when wide
+        (match (symbol/scalar (get context symbols) (get context owner) name)
+          ((Some "i64/literal") (match (reader/maybe-i64 arg)
+            ((Some bits) (variant _ Ok bits))
+            (_ (raise (signature/problem file arg "expected a signed decimal i64 literal")))))
+          (_ (raise (signature/problem file form "expected an i64 literal")))))
+      (_ (raise (signature/problem file form "invalid memory immediate"))))))
+
+(fn/private pages [(context Address) (form reader/Form) (exponent i32/T)] (result/T i64/T signature/Error)
+  (let limit (try/result (immediate context form))
+    (if (or (= exponent 0)
+      (i64/less-equal-unsigned limit (if (get context wide) (i64/literal "281474976710656") (i64/literal "65536"))))
+      (variant _ Ok limit)
+      (raise (signature/problem (get context file) form "invalid memory page count")))))
 
 (fn/private exports [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T)]
   (result/T (vector/T text/T) signature/Error)
@@ -52,34 +71,72 @@
             (_ (variant _ Ok ()))))))
       (variant _ Ok names))))
 
-(fn/private limits [(item symbol/Definition) (minimum reader/Form) (maximum (option/T reader/Form))
-  (origin binary/MemoryOrigin)] (result/T binary/Memory signature/Error)
-  (let/* [
-    (low (try/result (pages item minimum)))
-    (high (match maximum
-      ((None) (variant option/T None))
-      ((Some limit)
-        (let n (try/result (pages item limit))
-          (if (< n low) (raise (signature/problem (get item source) limit "memory maximum below minimum"))
-            (variant option/T Some n))))))]
-    (variant _ Ok (new binary/Memory origin low high (vector/create)))))
+; An omitted page size and an explicit 64 KiB page size have different encodings.
+(fn/private limits [(context Address) (items (array/T reader/Form)) (start i32/T) (end i32/T)
+  (origin binary/MemoryOrigin) (shared bool/T) (exponent i32/T)] (result/T binary/Memory signature/Error)
+  (if (<= end start) (raise (signature/problem (get context file) (array/get items 0) "expected memory limits"))
+    (let/* [
+      (last (array/get items (- end 1)))
+      (size (if (> (- end start) 1)
+        (match (get (array/get items (- end 2)) value) ((Keyword "page-size") true) (_ false)) false))]
+      (match (get last value)
+        ((Keyword "shared") :when (! shared)
+          (limits context items start (- end 1) origin true exponent))
+        ((Number _ n) :when (and size (< exponent 0))
+          (let power (match (reader/maybe-i32 n)
+            ((Some 1) 0)
+            ((Some 65536) 16)
+            (_ (raise (signature/problem (get context file) last "expected a page size of 1 or 65536"))))
+            (limits context items start (- end 2) origin shared power)))
+        (_
+          (let/* [
+            (low (try/result (pages context (array/get items start) exponent)))
+            (high (match (- end start)
+              (1 :when (! shared) (variant option/T None))
+              (1 (raise (signature/problem (get context file) last "shared memory requires a maximum")))
+              (2 (let n (try/result (pages context last exponent))
+                (if (i64/less-unsigned n low) (raise (signature/problem (get context file) last "memory maximum below minimum"))
+                  (variant option/T Some n))))
+              (_ (raise (signature/problem (get context file) last "invalid memory limits or options")))))]
+            (variant _ Ok (new binary/Memory origin (get context wide) low high shared exponent (vector/create)))))))))
+
+(fn/private explicit-type [(symbols symbol/T) (item symbol/Definition) (items (array/T reader/Form)) (at i32/T)]
+  (result/T (option/T text/T) signature/Error)
+  (match (array/maybe-get items at)
+    ((Some {value (Symbol name)})
+      (match (symbol/scalar symbols (get item owner) name)
+        ((Some (:as (:or "i32/T" "i64/T") type)) (variant _ Ok (variant _ Some type)))
+        (_ (raise (signature/problem (get item source) (array/get items at) "expected i32/T or i64/T memory address type")))))
+    (_ (variant _ Ok (variant _ None)))))
+
+; Resolves a memory's address type in the namespace that declared it.
+(fn address-type [(symbols symbol/T) (item symbol/Definition)] (result/T text/T signature/Error)
+  (match (get (get item form) value)
+    ((Group 40 (:as (:array {value (Symbol tag)} :rest) items))
+      (let at (if (text/= tag "memory") 2 4)
+        (variant _ Ok (option/value-or (try/result (explicit-type symbols item items at)) "i32/T"))))
+    (_ (raise (signature/problem (get item source) (get item form) "invalid memory declaration")))))
 
 ; Validates a memory declaration before assigning its index.
-(fn declaration [(item symbol/Definition)] (result/T binary/Memory signature/Error)
-  (match (get (get item form) value)
-    ((Group 40 (:array {value (Symbol "memory")} _ low))
-      (limits item low (variant _ None) (variant _ Local)))
-    ((Group 40 (:array {value (Symbol "memory")} _ low high))
-      (limits item low (variant _ Some high) (variant _ Local)))
-    ((Group 40 (:array {value (Symbol "import/memory")} _ {value (Text owner)} {value (Text field)} low))
-      (limits item low (variant _ None) (variant _ Host owner field)))
-    ((Group 40 (:array {value (Symbol "import/memory")} _ {value (Text owner)} {value (Text field)} low high))
-      (limits item low (variant _ Some high) (variant _ Host owner field)))
-    (_ (raise (signature/problem (get item source) (get item form) "unsupported memory declaration")))))
+(fn declaration [(symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
+  (let/* [
+    (file (get item source))
+    (form (get item form))
+    (items (match (get form value) ((Group 40 items) items) (_ (trap))))
+    (origin (match items
+      ((:array {value (Symbol "memory")} _ :rest) (variant binary/MemoryOrigin Local))
+      ((:array {value (Symbol "import/memory")} _ {value (Text owner)} {value (Text field)} :rest)
+        (variant _ Host owner field))
+      (_ (raise (signature/problem file form "unsupported memory declaration")))))
+    (at (match origin ((Local) 2) (_ 4)))
+    (type (try/result (explicit-type symbols item items at)))
+    (context (new Address symbols (get item owner) file (match type ((Some "i64/T") true) (_ false))))
+    (start (match type ((Some _) (+ at 1)) (_ at)))]
+    (limits context items start (array/length items) origin false -1)))
 
 (fn/private layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
   (let/* [
-    (memory (try/result (declaration item)))
+    (memory (try/result (declaration symbols item)))
     (name (match (get (get item token) value) ((Symbol name) name) (_ (trap))))
     (names (try/result (exports state symbols item name)))]
     (variant _ Ok (with memory {names names}))))
@@ -94,8 +151,8 @@
         (vector/push (get state definitions) item)
         (variant _ Ok i)))))
 
-; Represents a Wasm32 constant expression evaluated at instantiation.
-(enum Offset (Constant i32/T) (Read cell/T) (Binary i32/T Offset Offset))
+; Represents an integer constant expression evaluated at instantiation.
+(enum Offset (Constant i32/T) (Wide i64/T) (Read cell/T) (Binary i32/T Offset Offset))
 
 ; Describes a declared data segment in source order.
 (enum Segment (Active (option/T reader/Form) symbol/Definition Offset byte-array/T) (Passive reader/Form byte-array/T))
@@ -109,23 +166,44 @@
         (variant _ Ok value))
       (_ (raise (signature/problem file form "invalid Wasm32 offset"))))))
 
-; Checks a Wasm32 data or element offset in the namespace containing the segment.
-(fn offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T :default false)]
+(fn/private constant-offset [(ctx Address) (form reader/Form) (nested bool/T)] (result/T Offset signature/Error)
+  (let/* [
+    (file (get ctx file))
+    (wide (get ctx wide))
+    (type (if wide "i64/T" "i32/T"))
+    (symbols (get ctx symbols))
+    (owner (get ctx owner))]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "as")} {value (Symbol label)} inner))
+        :when (match (symbol/scalar symbols owner label) ((Some name) (text/= name type)) (_ false))
+        (constant-offset ctx inner nested))
+      ((Number _ n) :when (! wide) (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested)))))
+      ((Group 40 (:array {value (Symbol "global/get")} token))
+        (let target (try/result (cell/lookup symbols owner file token))
+          (match (signature/underlying (get target type))
+            ({head (Builtin) name name} :when (and (text/= name type) (! (get target mutable)))
+              (variant _ Ok (variant _ Read target)))
+            (_ (raise (signature/problem file token (text/format "expected an immutable " type " offset")))))))
+      ((Group 40 (:array {value (Symbol _)} _)) :when wide
+        (variant _ Ok (variant _ Wide (try/result (immediate ctx form)))))
+      ((Group 40 (:array {value (Symbol written)} left right))
+        (let code (match (symbol/scalar symbols owner written)
+          ((Some (:or "+" "i32/+")) :when (! wide) 106)
+          ((Some (:or "-" "i32/-")) :when (! wide) 107)
+          ((Some (:or "*" "i32/*")) :when (! wide) 108)
+          ((Some (:or "i64/+" "i64/add")) :when wide 124)
+          ((Some (:or "i64/-" "i64/sub")) :when wide 125)
+          ((Some (:or "i64/*" "i64/mul")) :when wide 126)
+          (_ (raise (signature/problem file form "invalid offset operation"))))
+          (variant _ Ok (variant _ Binary code
+            (try/result (constant-offset ctx left true))
+            (try/result (constant-offset ctx right true))))))
+      (_ (raise (signature/problem file form (text/format "expected a constant " type " offset")))))))
+
+; Checks a data or element offset in the namespace containing the segment.
+(fn offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (wide bool/T :default false)]
   (result/T Offset signature/Error)
-  (match (get form value)
-    ((Group 40 (:array {value (Symbol "as")} {value (Symbol "i32/T")} inner))
-      (offset symbols owner file inner nested))
-    ((Number _ n) (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested)))))
-    ((Group 40 (:array {value (Symbol "global/get")} token))
-      (let target (try/result (cell/lookup symbols owner file token))
-        (match (signature/underlying (get target type))
-          ({head (Builtin) name "i32/T"} :when (! (get target mutable)) (variant _ Ok (variant _ Read target)))
-          (_ (raise (signature/problem file token "expected an immutable i32/T offset"))))))
-    ((Group 40 (:array {value (Symbol (:as (:or "+" "-" "*" "i32/+" "i32/-" "i32/*") op))} left right))
-      (variant _ Ok (variant _ Binary (match op ((:or "+" "i32/+") 106) ((:or "-" "i32/-") 107) (_ 108))
-        (try/result (offset symbols owner file left true))
-        (try/result (offset symbols owner file right true)))))
-    (_ (raise (signature/problem file form "expected a constant Wasm32 offset")))))
+  (constant-offset (new Address symbols owner file wide) form false))
 
 (fn/private integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
   (result/T i64/T signature/Error)
@@ -256,7 +334,8 @@
       (_ (raise (signature/problem file target "expected a memory name")))))
     (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
       :map-error (lambda [_] (signature/problem file target (text/format "unknown memory " name)))))
-    (base (try/result (offset symbols owner file address)))]
+    (width (try/result (address-type symbols item)))
+    (base (try/result (offset symbols owner file address (text/= width "i64/T"))))]
     (do (symbol/refer symbols file target (get item source) (get item token))
       (variant _ Ok (variant _ Active token item base (try/result (contents file items)))))))
 
@@ -333,38 +412,37 @@
         (_ (variant _ Ok ()))))))
 
 ; Describes a checked instruction with its encoded alignment and unsigned offset bits.
-(struct Access [(operation memory-op/T) (alignment i32/T) (offset i32/T) (lane i32/T)])
+(struct Access [(operation memory-op/T) (alignment i32/T) (offset i64/T) (lane i32/T)])
 
 (fn/private indexed [(op memory-op/T)] bool/T
-  (or (= (get op code) 63) (= (get op code) 64)))
+  (match (get op kind) ((Indexed) true) (_ false)))
 
-(fn/private options [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
-  (alignment i32/T) (base i32/T) (has-offset bool/T) (lane i32/T)] (result/T Access signature/Error)
+(fn/private options [(ctx Address) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
+  (alignment i32/T) (base i64/T) (has-offset bool/T) (lane i32/T)] (result/T Access signature/Error)
   (if (>= at end)
     (variant _ Ok (new Access op (if (< alignment 0) (get op natural) alignment) base lane))
     (let/* [
       (key (array/get items at))
       (_ (if (or (indexed op) (>= (+ at 1) end))
-        (raise (signature/problem file key "unexpected memory option")) ()))
-      (value (array/get items (+ at 1)))
-      (n (match (get value value)
-        ((Number _ n) n)
-        (_ (raise (signature/problem file value "expected a numeric memory immediate")))))]
+        (raise (signature/problem (get ctx file) key "unexpected memory option")) ()))
+      (value (array/get items (+ at 1)))]
       (match (get key value)
         ((Keyword "offset") :when (! has-offset)
-          (options file items op (+ at 2) end alignment (try/result (address-bits file value n false)) true lane))
+          (options ctx items op (+ at 2) end alignment (try/result (immediate ctx value)) true lane))
         ((Keyword "align") :when (< alignment 0)
-          (let exponent (match (reader/maybe-i32 n)
+          (let exponent (match (match (get value value) ((Number _ n) (reader/maybe-i32 n)) (_ (variant option/T None)))
             ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) ((Some 16) 4) (_ -1))
-            (if (or (< exponent 0) (> exponent (get op natural)))
-              (raise (signature/problem file value "invalid memory alignment"))
-              (options file items op (+ at 2) end exponent base has-offset lane))))
-        (_ (raise (signature/problem file key "unknown or duplicate memory option")))))))
+            (if (or (< exponent 0) (> exponent (get op natural))
+              (match (get op kind) ((:or (Atomic) (Wait)) (!= exponent (get op natural))) (_ false)))
+              (raise (signature/problem (get ctx file) value "invalid memory alignment"))
+              (options ctx items op (+ at 2) end exponent base has-offset lane))))
+        (_ (raise (signature/problem (get ctx file) key "unknown or duplicate memory option")))))))
 
 ; Checks static options between the memory name and the first operand.
-(fn instruction [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (end i32/T) (lane i32/T)]
+(fn instruction [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)
+  (items (array/T reader/Form)) (op memory-op/T) (end i32/T) (lane i32/T)]
   (result/T Access signature/Error)
-  (options file items op 2 end -1 0 false lane))
+  (options (new Address symbols owner file wide) items op 2 end -1 (i64/literal "0") false lane))
 
 ; Emits the memory index and immediates after the operands and produces unit after a store.
 (fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
@@ -374,13 +452,15 @@
     (instruction (get op operation))
     (code (get instruction code))
     (alignment (get op alignment))]
-    (do (if (text/= (get instruction type) "v128/T")
-      (do (vector/push out 253) (binary/unsigned out code))
-      (vector/push out code))
+    (do
+      (match (get instruction kind)
+        ((Simd) (do (vector/push out 253) (binary/unsigned out code)))
+        ((:or (Atomic) (Wait)) (do (vector/push out 254) (binary/unsigned out code)))
+        (_ (vector/push out code)))
       (if (indexed instruction) (binary/unsigned out index)
         (do (if (= index 0) (vector/push out alignment)
           (do (vector/push out (+ 64 alignment)) (binary/unsigned out index)))
-          (binary/unsigned out (get op offset))
+          (binary/unsigned64 out (get op offset))
           (if (> (get instruction lanes) 0) (vector/push out (get op lane)) ())
           (if (get instruction store) (do (vector/push out 65) (vector/push out 0)) ())))
       (variant _ Ok ()))))

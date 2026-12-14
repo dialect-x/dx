@@ -1368,6 +1368,9 @@
       ((Bulk op args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out)))
+      ((Primitive "atomic/fence" _)
+        (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
+          (variant _ Ok (constant out 0))))
       ((WideArithmetic code args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (vector/push out 252)
@@ -1884,6 +1887,7 @@
   (let out (get state out)
     (match expr
       ((Constant n) (variant _ Ok (constant out n)))
+      ((Wide n) (do (vector/push out 66) (variant _ Ok (binary/signed64 out n))))
       ((Read target)
         (do (vector/push out 35)
           (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))

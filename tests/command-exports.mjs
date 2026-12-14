@@ -1,3 +1,4 @@
+import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkDataRuns} from './data-runs.mjs'
@@ -179,6 +180,20 @@ function memoryBinaries(input, names) {
   writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
   memoryIndex++
   return [build([], `reference-data-${memoryIndex}.wasm`), build(selected, `data-${memoryIndex}.wasm`)]
+}
+
+async function checkAtomics() {
+  function compile(input, modules = new Map()) {
+    for (const [name, contents] of modules) {
+      const path = join(cwd, name + '.dx')
+      mkdirSync(dirname(path), {recursive: true})
+      writeFileSync(path, contents, {flag: 'wx'})
+    }
+    const exports = Array.from(input.matchAll(/^\(fn ([^ ]+) /gm), ([, name]) => `(export "${name}" ${name})`)
+    writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports.join('\n')}`)
+    return build(selected, `atomic-${++memoryIndex}.wasm`)
+  }
+  for (const width of ['i32', 'i64']) await checkAtomicMemory(compile, width)
 }
 
 function checkData() {
@@ -645,6 +660,7 @@ function checkIndirect(compile) {
 
 const checks = new Map([
   ['memory', checkMemory],
+  ['atomic-memory', checkAtomics],
   ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
   ['data', checkData],
   ['data-runs', () => checkDataRuns(input => {
@@ -680,7 +696,7 @@ try {
   for (const name of groups.length ? new Set(groups) : checks.keys()) {
     const check = checks.get(name)
     if (!check) throw new Error(`Unknown group ${name}. Choose from ${[...checks.keys()].join(', ')}`)
-    check()
+    await check()
   }
 } finally {
   rmSync(cwd, {recursive: true, force: true})

@@ -151,7 +151,7 @@
                 ((Group 40 (:array {value (Symbol (:as (:or "memory" "import/memory") kind))} {value (Symbol name)} :rest))
                   (let item (try/result (symbol/lookup index owner (variant _ Memory) name)
                     :map-error (lambda [_] (signature/problem (get unit source) form "unknown memory")))
-                    (do (try/result (memory/declaration item))
+                    (do (try/result (memory/declaration index item))
                       (variant _ Ok (if (text/= kind "import/memory")
                         (vector/push imports (variant _ Memory item)) ())))))
                 ((Group 40 (:array {value (Symbol (:or "memory" "import/memory"))} :rest))

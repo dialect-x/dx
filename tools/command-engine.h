@@ -33,6 +33,11 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
 static wasm_engine_t *command_engine(void) {
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_wasm_gc_set(config, true);
+  wasmtime_config_wasm_memory64_set(config, true);
+#ifdef WASMTIME_FEATURE_THREADS
+  wasmtime_config_wasm_threads_set(config, true);
+  wasmtime_config_shared_memory_set(config, true);
+#endif
   wasmtime_config_wasm_custom_page_sizes_set(config, true);
   wasmtime_config_wasm_wide_arithmetic_set(config, true);
   wasmtime_config_wasm_function_references_set(config, true);

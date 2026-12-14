@@ -80,15 +80,6 @@
       (match shape ("i8x16" true) (_ false)))
     (_ false)))
 
-(fn/private atomic-update [(op text/T)] bool/T
-  (match (text/split-once op "-")
-    ((Some {first (:or "add" "sub" "and" "or" "xor" "exchange") second shape})
-      (match shape
-        ((:or "i32" "i64" "u8-as-i32" "u16-as-i32" "u8-as-i64" "u16-as-i64" "u32-as-i64") true)
-        (_ false)))
-    ((Some {first "compare" second tail}) :when (text/starts-with tail "exchange-") (atomic-update tail))
-    (_ false)))
-
 (fn/private reserved [(name text/T)] bool/T
   (match name
     ((:or "-" "and" "apply" "as" "block" "break" "catch" "continue" "data" "do" "elements" "enum" "export" "fn"
@@ -110,14 +101,7 @@
       "text/from-code-units" "text/slice" "trait/private" "try/option" "try/result" "type/alias"
       "type/alias/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
       "v128/or" "v128/xor" "variant/fn") true)
-    ((:or "memory/atomic-load-byte" "memory/atomic-load-i32" "memory/atomic-load-i64" "memory/atomic-load-u16"
-      "memory/atomic-load-u16-as-i64" "memory/atomic-load-u32-as-i64" "memory/atomic-load-u8-as-i64"
-      "memory/atomic-notify" "memory/atomic-store-byte" "memory/atomic-store-i16" "memory/atomic-store-i32"
-      "memory/atomic-store-i64" "memory/atomic-store-i64-as-i16" "memory/atomic-store-i64-as-i32"
-      "memory/atomic-store-i64-as-i8" "memory/atomic-wait-i32" "memory/atomic-wait-i64" "memory/copy"
-      "memory/fill" "memory/init") true)
-    (_ :when (text/starts-with name "memory/atomic-")
-      (atomic-update (text/slice name 14 (text/code-unit-length name))))
+    ((:or "memory/copy" "memory/fill" "memory/init") true)
     (_ (match (memory-op/maybe-find name)
       ((Some _) true)
       (_ (match (text/split-once name "/")

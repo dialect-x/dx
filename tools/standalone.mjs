@@ -61,38 +61,58 @@ export function validateWithWasmtime(path, bytes) {
   }
   // Both build paths use a fresh temporary directory and remove the compiled file with it.
   execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
-    '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y',
+    '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y',
     '-o', path + '.cwasm', path], {stdio: 'pipe'})
 }
 
-// A validated core module starts with optional custom, type and import sections.
-// Stop before function declarations so Node never needs to decode the instruction stream.
-function importPrefix(bytes) {
-  let end = 8
-  while (end < bytes.length && bytes[end] <= 2) {
-    const id = bytes[end++]
-    let size = 0
-    for (let shift = 0; shift < 35; shift += 7) {
-      const byte = bytes[end++]
-      size += (byte & 127) * 2 ** shift
-      if (byte < 128) break
+// Only inspect a core binary after validation by Wasmtime.
+// The dX emitter puts function imports first, before memories whose limits Node may reject.
+function functionImports(bytes) {
+  let at = 8
+  function unsigned() {
+    let value = 0
+    for (let shift = 0; shift < 35 && at < bytes.length; shift += 7) {
+      const byte = bytes[at++]
+      value += (byte & 127) * 2 ** shift
+      if (byte < 128) return value
     }
-    end += size
-    if (id === 2) break
+    throw new Error('Invalid unsigned Wasm integer')
   }
-  return bytes.subarray(0, end)
+  function label() {
+    const length = unsigned()
+    const start = at
+    at += length
+    return bytes.toString('utf8', start, at)
+  }
+  const imports = []
+  while (at < bytes.length) {
+    const id = bytes[at++]
+    const size = unsigned()
+    if (id === 2) {
+      const count = unsigned()
+      for (let i = 0; i < count; i++) {
+        const module = label()
+        const name = label()
+        if (bytes[at++] !== 0) break
+        unsigned() // Function type index.
+        imports.push({module, name})
+      }
+      break
+    }
+    if (id > 2) break
+    at += size
+  }
+  return imports
 }
 
 function commandImports(bytes, path) {
-  let module
   try {
-    module = new WebAssembly.Module(bytes)
+    return WebAssembly.Module.imports(new WebAssembly.Module(bytes)).filter(item => item.kind === 'function')
   } catch (error) {
     if (!(error instanceof WebAssembly.CompileError)) throw error
     validateWithWasmtime(path, bytes)
-    module = new WebAssembly.Module(importPrefix(bytes))
+    return functionImports(bytes)
   }
-  return WebAssembly.Module.imports(module)
 }
 
 if (import.meta.main) {

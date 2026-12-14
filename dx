@@ -438,7 +438,7 @@ report_trace() {
   exit "$1"
 }
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
-  runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}")
+  runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y "${wasmtime_env[@]}")
   if (( ${#map_flags[@]} )); then
     assemble_command
     # Preserve stdout on fd 4 while forwarding stderr through the reader.

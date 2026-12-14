@@ -1610,7 +1610,101 @@ ${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
   }
 }
 
+function checkMemory64() {
+  compareEmission(`(memory heap i64/T 1 2)
+(global base i64/T (i64/literal "4"))
+(data heap (i64/+ (global/get base) (i64/literal "1")) [42])
+(fn f [(p i64/T)] i64/T
+  (do
+    (memory/store-i64 heap :align 1 :offset 128 p (memory/size heap))
+    (i64/+ (memory/load-u8-as-i64 heap p) (memory/load-i64 heap :offset 128 p))))`, [[5n], [6n]])
+  compareEmission(`(memory heap i64/T 1 2)
+(fn f [(n i64/T)] i64/T (memory/grow heap n))`, [[0n], [1n], [1n]])
+  compareEmission(`(memory narrow 1)
+(memory wide i64/T 1)
+(passive-data seed [40 41])
+(fn f [(p i64/T)] i32/T
+  (do
+    (memory/init wide seed p 0 2)
+    (memory/copy narrow wide 4 p 2)
+    (memory/fill wide p 42 (i64/literal "3"))
+    (memory/copy wide narrow p 4 2)
+    (memory/copy wide wide (i64/literal "10") p (i64/literal "3"))
+    (+ (memory/load-byte wide (i64/literal "10")) (memory/load-byte wide (i64/literal "12")))))`,
+    [[0n], [8n], [17n]])
+  compareEmission(`(memory heap i64/T 1)
+(fn f [(p i64/T)] i32/T
+  (do
+    (memory/store-v128 heap p (i32x4/splat 42))
+    (i32x4/extract-lane (memory/load32-lane heap p (i32x4/splat 0) 2) 2)))`, [[0n], [13n]])
+  const bytes = query(`(memory heap i64/T 1)
+(fn f [(p i64/T)] i32/T (memory/load-byte heap :offset (i64/literal "-1") p))`, 0, {kind: 'emit'})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.throws(() => api.f(1n), WebAssembly.RuntimeError)
+  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'}),
+    /offset=18446744073709551615/)
+}
+
+function checkMemoryLimits() {
+  // Keep first use in declaration order so local indices agree across the two emitters.
+  const source = `(import std/i32 :as word)
+(import std/i64 :as long)
+(import/memory m "env" "bytes" word/T 0 4294967295 :shared :page-size 1)
+(import/memory d "env" "large" long/T 0 (long/literal "-1") :page-size 1)
+(memory e i64/T 0 281474976710656)
+(memory a i32/T 65536 :page-size 65536)
+(memory b 2147483647 2147483648 :page-size 1 :shared)
+(memory c 4294967295 :page-size 1)
+(fn f [] i32/T
+  (do
+    (memory/size d)
+    (memory/size e)
+    (+ (+ (memory/size m) (memory/size a)) (+ (memory/size b) (memory/size c)))))`
+  writeFileSync(entry, source)
+  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  const reference = execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')})
+  function memories(input) {
+    execFileSync('wasm-tools', ['validate', '--features', 'custom-page-sizes'], {input})
+    return execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+      .split('\n').filter(line => line.includes('(memory '))
+  }
+  const expected = memories(reference)
+  assert.equal(expected.length, 6)
+  assert.deepEqual(memories(bytes), expected)
+
+  const shared = query(`(import/memory m "env" "mem" i32/T 1 3 :shared)
+(memory heap 1 2 :shared)
+(export "heap" (memory heap))
+(fn f [] i32/T
+  (do
+    (memory/store-byte heap 0 (memory/load-byte m 0))
+    (memory/grow heap 1)))`, 0, {kind: 'emit'})
+  const module = new WebAssembly.Module(shared)
+  const mem = new WebAssembly.Memory({initial: 1, maximum: 3, shared: true})
+  new Uint8Array(mem.buffer)[0] = 42
+  const api = new WebAssembly.Instance(module, {env: {mem}}).exports
+  assert.equal(api.f(), 1)
+  assert.equal(api.f(), -1)
+  assert.ok(api.heap.buffer instanceof SharedArrayBuffer)
+  assert.equal(new Uint8Array(api.heap.buffer)[0], 42)
+  const plain = new WebAssembly.Memory({initial: 1, maximum: 3})
+  assert.throws(() => new WebAssembly.Instance(module, {env: {mem: plain}}), WebAssembly.LinkError)
+}
+
 function checkMemory() {
+  checkMemoryLimits()
+  checkMemory64()
+  compareEmission(`(memory first 1)
+(memory shared 1 1 :shared)
+(fn f [(x i32/T)] i32/T
+  (do
+    (memory/store-byte first 0 42)
+    (memory/atomic-store-i32 shared :offset 128 0 x)
+    (atomic/fence)
+    (+ (memory/atomic-add-i32 shared :align 4 :offset 128 0 1)
+      (memory/atomic-load-i32 shared 128))))`, [[0], [42], [2147483647]])
+  compareEmission(`(memory m 1 1 :shared)
+(fn f [] i32/T (memory/atomic-wait-i64 m 0 (return 42) (trap)))`, [[]])
   checkVectorMemory()
   const packed = compareEmission(`(memory a 1)
 (memory b 1)

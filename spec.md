@@ -68,11 +68,15 @@ An erased table can hold different signatures in different slots, as in the [nat
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
-Active data and element offsets accept immutable i32 globals and constant addition, subtraction and multiplication.
+Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
-Use `import/memory` to share an unshared Wasm32 linear memory with the host.
-Both compilers support scalar and vector Wasm32 loads and stores with optional `:offset` and `:align` immediates.
+Both compilers support local and imported [linear memory](.claude/skills/dx/references/wasm-interop.md#memory-and-data-segments).
+The address type defaults to `i32/T`.
+Use `i64/T` for Memory64 and `:page-size 1` for one-byte pages.
+Shared memories require a maximum.
+Atomic operations require natural alignment and include packed updates, compare-exchange, waits, notifications and fences.
+Scalar and vector loads and stores take optional `:offset` and `:align` immediates.
 Vector lane loads and stores take the address, vector and literal lane index in that order.
 A lane load returns the updated vector.
 A lane store returns `unit/T`.
@@ -82,7 +86,9 @@ Both compilers accept named `passive-data` segments and the bulk operations `mem
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
-Use the default compiler for shared memory and Memory64.
+Use the memory’s address type for growth and the destination and length of `memory/fill`.
+For `memory/init` only the destination follows the memory width.
+For `memory/copy` each address follows its own memory and the length uses the narrower type.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -869,11 +875,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Extend standalone Wasm32 memory declarations with explicit address types, shared limits and custom page sizes.
-Use the same limit checks for local and imported memory and require a maximum for shared memory.
-Compare encoded flags, page sizes and unsigned limits against the bootstrap.
-Test the public launcher with custom page sizes and verify host imports even when the runtime needs a proposal.
-Follow with atomic memory operations and Memory64.
+Check early exits consistently across array operations in the standalone compiler.
+A return in the source operand of `array/copy` currently fails the array check.
+Preserve earlier effects and skip the instruction and later operands at runtime.
+Continue checking later arguments for independent type errors.
+Exercise the same cases for mutation, indexing, construction and packed byte arrays.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
