@@ -24,6 +24,14 @@ export function checkScopedFile(compile) {
     ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
 (fn write [] i32/T
   (match (cli/write-file "file" (byte-array/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
+(fn replace [] i32/T
+  (match (cli/replace-file "sub/δ" (byte-array/repeat 122 5000))
+    ((Ok _) 0)
+    ((Err (Create e)) (+ 100 e))
+    ((Err (Save e)) (+ 200 e))
+    ((Err (Rename e)) (+ 300 e))
+    ((Err (Cleanup (Rename e) code)) (+ (* e 100) code))
+    (_ (trap))))
 (fn writer-alias [] cli/Writer
   (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
     (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
@@ -50,9 +58,24 @@ export function checkScopedFile(compile) {
   const writes = []
   let written = 0, scopedWrite = false, writeFlags = 9
   const output = []
+  const path = (ptr, size) => new TextDecoder().decode(new Uint8Array(api.memory.buffer, ptr, size))
+  let renameError = 0, cleanupError = 0
   const wasi = {
+    path_rename(dir, ptr, size, dest, name, length) {
+      assert.deepEqual([dir, path(ptr, size), dest, path(name, length)], [3, 'sub/δ.dx-stage', 3, 'sub/δ'])
+      events.push('rename')
+      return renameError
+    },
+    path_unlink_file(dir, ptr, size) {
+      assert.deepEqual([dir, path(ptr, size)], [3, 'sub/δ.dx-stage'])
+      events.push('unlink')
+      return cleanupError
+    },
     path_open(dir, flags, ptr, len, oflags, rights, inherited, fdflags, out) {
       events.push('open')
+      if (writeFlags === 5 && !scopedWrite) {
+        assert.deepEqual([dir, flags, path(ptr, len)], [3, 0, 'sub/δ.dx-stage'])
+      }
       assert.equal(oflags, (scopedWrite || mode === 'write') ? writeFlags : 0)
       assert.equal(rights, (scopedWrite || mode === 'write') ? 64n : 2n)
       if (openError) return openError
@@ -156,6 +179,27 @@ export function checkScopedFile(compile) {
     assert.equal(api.write(), expected)
     occurred('open', ...counts.map(() => 'write'), 'close')
   }
+  writeFlags = 5
+  openError = 20
+  assert.equal(api.replace(), 120)
+  occurred('open')
+  openError = 0
+  for (const [counts, close, rename, cleanup, expected, after] of [
+    [[4096, 904], 0, 0, 0, 0, ['rename']],
+    [[42, -51], 5, 0, 0, 251, ['unlink']],
+    [[4096, 904], 5, 0, 0, 205, ['unlink']],
+    [[4096, 904], 0, 44, 0, 344, ['rename', 'unlink']],
+    [[4096, 904], 0, 44, 29, 4429, ['rename', 'unlink']],
+  ]) {
+    written = 0
+    closeError = close
+    renameError = rename
+    cleanupError = cleanup
+    writes.push(...counts)
+    assert.equal(api.replace(), expected)
+    occurred('open', ...counts.map(() => 'write'), 'close', ...after)
+  }
+  writeFlags = 9
   scopedWrite = true
   closeError = 0
   const writer = api['writer-alias']()

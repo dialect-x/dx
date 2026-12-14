@@ -1,0 +1,42 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln (text/format "replace: " message)) (cli/exit 1)))
+
+(fn/private describe [(problem cli/ReplaceError)] text/T
+  (match problem
+    ((Create code) (text/format "cannot create stage (errno " code ")"))
+    ((Save code) (text/format "cannot save stage (errno " code ")"))
+    ((Rename code) (text/format "cannot rename stage (errno " code ")"))
+    ((Cleanup cause code) (text/format (describe cause) ", cannot remove stage (errno " code ")"))))
+
+(fn/private save [(path text/T) (output text/T)] unit/T
+  (match (utf8/encode output)
+    ((Err _) (fail "cannot encode output"))
+    ((Ok bytes)
+      (match (cli/replace-file path bytes)
+        ((Ok _) ())
+        ((Err problem) (fail (describe problem)))))))
+
+(fn/private run [(write bool/T) (path text/T) (search text/T) (replacement text/T)] unit/T
+  (if (text/= search "") (fail "search must be nonempty")
+    (match (cli/read-file-text path :follow false)
+      ((Err (Io code)) (fail (text/format "cannot read file (errno " code ")")))
+      ((Err (InvalidUtf8 at)) (fail (text/format "invalid UTF-8 at byte " at)))
+      ((Ok source)
+        (let output (text/replace source search replacement)
+          (if write
+            (if (text/= output source) () (save path output))
+            (cli/print output)))))))
+
+; Previews literal replacements in a UTF-8 file or commits the result with --write.
+(fn main [] unit/T
+  (cli/parse-as "replace" "Replace literal text in a file. Preview on stdout by default."
+    (cli/combine4
+      (cli/flag "write" "w" "Replace the file using a new inode with default permissions.")
+      (cli/required "path" "Relative file in a trusted directory.")
+      (cli/required "search" "Nonempty text to find.")
+      (cli/required "replacement" "Text to insert in its place.")
+      run)))

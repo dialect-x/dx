@@ -8993,6 +8993,20 @@ test "command files expose bounded byte reads and a checked close" {
 }
 
 ///|
+test "scoped file reading leaves staging operations out of a command" {
+  let source =
+    #|(import std/cli)
+    #|(fn main [] unit/T
+    #|  (match (cli/read-file-text "input" :follow false)
+    #|    ((Ok value) (cli/print value))
+    #|    (_ (cli/exit 1))))
+  let wat = @dx.compile_source_with_loader(source, _ => "", command=true)
+  assert_true(wat.contains("\"path_open\""))
+  assert_false(wat.contains("\"path_rename\""))
+  assert_false(wat.contains("\"path_unlink_file\""))
+}
+
+///|
 test "scoped file callbacks infer the payload type from the callback" {
   let forms = @dx.read(
     (

@@ -1,0 +1,9 @@
+(import std/text)
+
+(test "literal replacements consume nonoverlapping matches and preserve line endings"
+  (and
+    (text/= (text/replace "aaaaa" "aa" "x") "xxa")
+    (text/= (text/replace "🙂λ\r\n🙂" "🙂" "") "λ\r\n")
+    (text/= (text/replace "a" "a" "aa") "aa")
+    (text/= (text/replace "λ" "" "x") "λ")
+    (text/= (text/replace "" "a" "x") "")))

@@ -40,6 +40,12 @@
 ; Requests the supplied open flags and rights and stores the resulting descriptor in memory.
 (import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
 
+; Renames a directory entry between two granted paths.
+(import/fn path-rename "wasi_snapshot_preview1" "path_rename" [i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
+
+; Removes one file entry relative to a directory.
+(import/fn path-unlink-file "wasi_snapshot_preview1" "path_unlink_file" [i32/T i32/T i32/T] i32/T)
+
 ; Requests one page of directory records.
 ; Resumes at the supplied cookie and reports the number of bytes written.
 (import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
@@ -254,6 +260,39 @@
   (with-open-write path
     (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
 
+; Identifies the failed replacement step and retains both errors if cleanup fails.
+(enum ReplaceError (Create i32/T) (Save i32/T) (Rename i32/T) (Cleanup ReplaceError i32/T))
+
+(fn/private discard-stage [(n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
+  (let error (path-unlink-file 3 16 n)
+    (if (= error 0) (raise cause) (raise (variant _ Cleanup cause error)))))
+
+; Stages bytes in an exclusively created sibling ending in .dx-stage and renames it after close.
+; Requires a trusted directory without competing writers and uses the new file's permissions.
+(fn replace-file [(path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
+  (let/* [
+    (suffix ".dx-stage")
+    (stage (text/format path suffix))
+    (name (try/result (utf8/encode stage) :map-error (lambda [_] (variant ReplaceError Create 25))))
+    (n (byte-array/length name))
+    (target (- n (text/code-unit-length suffix)))
+    (file (try/result (open-file stage 5 64 :lookup 0) :map-error (variant/fn ReplaceError Create)))
+    (saved (chunks (get file fd) bytes 0))
+    (closed (close-file file))]
+    ; Restore the path after writes reused scratch memory.
+    ; The target is the byte prefix before the ASCII suffix.
+    (do
+      (copy name 0 0 n)
+      (match saved
+        ((Err e) (discard-stage n (variant _ Save e)))
+        ((Ok _)
+          (match closed
+            ((Err e) (discard-stage n (variant _ Save e)))
+            ((Ok _)
+              (let error (path-rename 3 16 n 3 16 target)
+                (if (= error 0) (variant _ Ok ())
+                  (discard-stage n (variant _ Rename error)))))))))))
+
 (fn/private (fold-chunks Acc) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (let chunk (try/result (read-descriptor fd))
     (if (= (byte-array/length chunk) 0) (variant result/T Ok acc)
@@ -298,13 +337,14 @@
 
 ; Loads a complete text file.
 ; Reads and decodes the file as UTF-8 and closes it after use.
-(fn read-file-text [(path text/T)] (result/T text/T TextReadError)
-  (read-file-text-at 3 path))
+; Set :follow false to reject a final symlink.
+(fn read-file-text [(path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
+  (read-file-text-at 3 path :follow follow))
 
 ; Reads UTF-8 text relative to a directory opened by the host.
 ; @param directory WASI directory descriptor, typically 3 for the first grant.
-(fn read-file-text-at [(directory i32/T) (path text/T)] (result/T text/T TextReadError)
-  (scoped-file (open-file path 0 2 :directory directory) (lambda [(file File)] (result/T text/T TextReadError)
+(fn read-file-text-at [(directory i32/T) (path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
+  (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory) (lambda [(file File)] (result/T text/T TextReadError)
     (collect-text (text-chunks (get file fd))))
     (variant/fn TextReadError Io)))
 

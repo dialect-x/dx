@@ -1446,6 +1446,9 @@ Use one cursor throughout a stream because it can hold pending bytes.
 
 Read a whole UTF-8 file with `(cli/read-file-text path)` or stdin with `(cli/read-stdin-text)`.
 When the host provides multiple WASI directories, use `(cli/read-file-text-at directory path)` with the corresponding descriptor.
+Both file readers follow a final symlink by default.
+Pass `:follow false` to reject one when reading an entry for replacement.
+Intermediate directory links still depend on host resolution inside the grant.
 Both return `(result/T text/T cli/TextReadError)`.
 A successful read preserves every scalar, including a BOM, NUL and the original line terminators.
 Match `(Io errno)` for I/O failures or `(InvalidUtf8 byte-offset)` for the first malformed sequence.
@@ -1502,6 +1505,28 @@ Empty input creates an empty file.
 The file closes before the call returns.
 A write error takes precedence over a close error.
 A failure after opening can leave a truncated or partially written file.
+
+Use `(cli/replace-file path bytes)` to stage a complete buffer in a trusted writable directory with no competing writers.
+It returns `(result/T unit/T cli/ReplaceError)`.
+It creates `path.dx-stage` exclusively and writes all bytes before closing and renaming that sibling over `path`.
+The rename can create a missing destination or replace an existing directory entry, including a final symlink.
+The [replace example](../../../../examples/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
+
+- `Create` reports a staging open failure and leaves any existing sibling untouched.
+- `Save` reports a write or close failure, preferring the write error when both fail.
+- `Rename` reports a failed commit.
+- `Cleanup` carries the original error and the errno from failing to remove the stage.
+
+A successful same-directory rename on a local Linux filesystem changes the visible entry in one operation.
+Existing open handles and other hard links retain the old file.
+The new file inherits creation defaults, including the host umask.
+Permissions, ownership, ACLs and other metadata from the old file are not copied.
+Use a private directory and a restrictive umask for sensitive input.
+There is no lock or check for concurrent changes between reading and renaming.
+Another writer could change the destination or substitute a different staging entry.
+There is no file or directory sync for crash durability.
+An interrupted process can leave a sibling behind.
+Inspect it before removing it or retrying.
 
 Use `(cli/with-open-write path callback)` to create or truncate a file once and pass a `cli/Writer` to the callback.
 Call `(cli/write-chunk writer bytes)` for each chunk in order.

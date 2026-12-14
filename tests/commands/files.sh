@@ -153,3 +153,56 @@ DX
   wasmtime run -W gc=y,function-references=y,tail-call=y --dir writable::. create.wasm || status=$?
   [[ $status == 99 && -f writable/x ]]
 fi
+
+mkdir -p edit/sub
+edit_script="$repo/examples/replace.dx"
+"$repo/dx" build "$edit_script" -o replace.wasm
+edit() { wasmtime run --dir edit::. replace.wasm "$@"; }
+refuse_edit() {
+  local status=0
+  "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  grep -q '^replace: ' err
+}
+printf 'a🙂a\r\na' > original
+printf 'β🙂β\r\nβ' > expected
+cp original edit/sub/δ
+edit sub/δ a β > out
+cmp expected out
+cmp original edit/sub/δ
+printf 'existing' > edit/sub/δ.dx-stage
+refuse_edit edit --write sub/δ a β
+grep -Fq 'cannot create stage' err
+cmp original edit/sub/δ
+printf existing | cmp - edit/sub/δ.dx-stage
+unlink edit/sub/δ.dx-stage
+ln -s δ edit/sub/link
+refuse_edit edit --write sub/link a β
+[[ -L edit/sub/link && ! -e edit/sub/link.dx-stage ]]
+ln -s δ edit/sub/δ.dx-stage
+refuse_edit edit --write sub/δ a β
+[[ -L edit/sub/δ.dx-stage ]]
+unlink edit/sub/δ.dx-stage
+cmp original edit/sub/δ
+printf 'bad\377' > edit/bad
+refuse_edit edit --write bad a b
+printf 'bad\377' | cmp - edit/bad
+refuse_edit edit --write sub/δ '' b
+refuse_edit edit --write ../original a β
+cmp original edit/sub/δ
+ln edit/sub/δ old-inode
+edit --write sub/δ missing x
+[[ edit/sub/δ -ef old-inode ]]
+edit --write sub/δ a β > out
+[[ ! -s out && ! -e edit/sub/δ.dx-stage ]]
+cmp expected edit/sub/δ
+cmp original old-inode
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" run --read-dir edit "$edit_script" sub/δ β a > out
+  cmp original out
+  refuse_edit "$repo/dx" run --read-dir edit "$edit_script" --write sub/δ β a
+  cmp expected edit/sub/δ
+  [[ ! -e edit/sub/δ.dx-stage ]]
+  "$repo/dx" run --write-dir edit "$edit_script" --write sub/δ β a
+  cmp original edit/sub/δ
+fi

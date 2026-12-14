@@ -1362,13 +1362,19 @@ The [file finder](tools/find-files.dx) accepts `--glob` alongside suffix filters
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
 The [latest command](examples/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
 
+The [replace command](examples/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
+It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.
+`cli/replace-file` creates a sibling exclusively, closes it after writing and renames it over the destination.
+The [file access guide](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
+Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
+
 ## Next small milestone
 
-Finish the [everyday tools milestone](#delivery-order) with a command that safely updates a text file.
-Start with a pure transformation and a preview that needs only read access.
-For explicit writes, stage the complete output in an exclusively created sibling and replace the destination only after a successful close.
-Keep directory grants narrow and test collisions, denied access, write failures and cleanup without damaging existing data.
-Document what the host guarantees for symlinks, permissions, concurrent edits and crash recovery.
+Start [typed effects](#typed-effects) with a host-access check in the self-hosted compiler.
+Trace named calls from a function to imported host operations, including aliases and mutually recursive groups.
+Exercise a host-independent text transformation and a caller that reaches a file operation through a helper.
+Show the call path in a diagnostic and treat unresolved indirect calls conservatively.
+Keep inference separate from runtime grants and reserve claims about purity for stronger checks.
 
 ## Design goals
 

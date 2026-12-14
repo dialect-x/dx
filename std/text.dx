@@ -192,6 +192,11 @@
               (split-fields source separator prefixes 0 out)))))
       (array/of-vector out))))
 
+; Replaces nonoverlapping literal matches from left to right.
+; An empty search string leaves the input unchanged.
+(fn replace [(source text/T) (search text/T) (replacement text/T)] text/T
+  (if (text/= search "") source (join (split source search) replacement)))
+
 (fn/private line-end [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)

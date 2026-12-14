@@ -1404,6 +1404,11 @@ For example, splitting `"A🙂"` on `""` gives two fields.
 Use `(text/join fields separator)` to put a separator between successive fields.
 Joining the split fields with the original separator reconstructs the input.
 
+Use `(text/replace source search replacement)` to substitute nonoverlapping literal matches from left to right.
+An empty search returns the original text and an empty replacement deletes each match.
+For example, `(text/replace "aaaaa" "aa" "x")` returns `"xxa"`.
+See the [file editing command](../../../../examples/replace.dx) for preview and write modes.
+
 Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains` and `text/index-of`.
 Each takes the source followed by the search text.
 `index-of` returns the first UTF-16 code-unit offset as `Some`, or `None` for a miss.
@@ -1888,7 +1893,7 @@ Use `(array/try-map items transform)` when each transformation can return an err
 It calls `transform` once per visited element, from left to right, and returns the first `Err` immediately.
 If all calls succeed, the result is `Ok` with a fresh array of their values in order.
 Empty input succeeds without invoking the callback.
-For example, `(array/try-map paths cli/read-file-text)` stops opening files as soon as a read or UTF-8 decode fails.
+For example, `(array/try-map paths (lambda [path] (cli/read-file-text path)))` stops opening files as soon as a read or UTF-8 decode fails.
 
 Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`.
 Success preserves input order and includes duplicates.

@@ -13,7 +13,6 @@ import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
 import {checkElementSegments} from './wasm-elements.mjs'
-import {checkScopedFile} from './scoped-file.mjs'
 
 const [work, ...args] = process.argv.slice(2)
 const command = takeCompiler(args)
@@ -4375,6 +4374,8 @@ ${types}
   const calls = []
   const host = {
     path_open() { throw new Error("unexpected file open") },
+    path_rename() { throw new Error("unexpected file rename") },
+    path_unlink_file() { throw new Error("unexpected file removal") },
     fd_close() { throw new Error("unexpected file close") },
     fd_readdir() { throw new Error("unexpected directory read") },
     environ_sizes_get() { return 0 },
@@ -4436,7 +4437,6 @@ checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkWide(compile)
 checkNativeWide(compile, work)
-checkScopedFile(compile)
 checkModuleOperators(compile)
 checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))

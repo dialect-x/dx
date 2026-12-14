@@ -22,6 +22,7 @@
       (new Row "base64" (variant Area Encoding) "Canonical Base64 encoding and decoding")
       (new Row "utf8" (variant Area Encoding) "Incremental UTF-8 decoding")
       (new Row "directory" (variant Area Streams) "Directory entries and descriptor cleanup")
+      (new Row "scoped-file" (variant Area Streams) "File lifetimes and staged replacement")
       (new Row "stdin" (variant Area Streams) "Input chunks and line endings")
       (new Row "process" (variant Area Streams) "Child arguments and process status")
       (new Row "args" (variant Area Streams) "Command arguments and generated help")

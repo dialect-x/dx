@@ -1,3 +1,4 @@
+import {checkScopedFile} from './scoped-file.mjs'
 import {checkLink} from './link.mjs'
 import {checkConstants} from './constant.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
@@ -57,6 +58,7 @@ export const moduleGroups = {
   base64: (work, compile) => checkBase64(compile),
   utf8: (work, compile) => checkStreamingUtf8(compile),
   directory: (work, compile) => checkDirectory(compile),
+  'scoped-file': (work, compile) => checkScopedFile(compile),
   stdin: (work, compile) => checkStdinLines(compile),
   csv: (work, compile) => checkCsv(compile, work),
   jsonrpc: (work, compile) => checkJsonRpc(compile, work),

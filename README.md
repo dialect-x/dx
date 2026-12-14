@@ -386,6 +386,18 @@ A relative grant resolves from the working directory at launch.
 Use `--write-dir ./outputs` to grant read and write access there.
 A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
 
+The [replace command](examples/replace.dx) previews literal edits on stdout.
+To apply the edit, grant write access to the smallest trusted directory and pass `--write`.
+
+```sh
+./dx run --read-dir ./notes examples/replace.dx draft.txt old new
+./dx run --write-dir ./notes examples/replace.dx --write draft.txt old new
+```
+
+The command rejects a final symlink and skips unchanged files.
+A changed file is replaced by renaming a fully written sibling with new permissions.
+Use a private directory without competing writers and review the [replacement guarantees](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) before editing sensitive files.
+
 Try `./dx run --read-dir . examples/list-directory.dx std` to list the standard library.
 The [listing command](examples/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
 See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).

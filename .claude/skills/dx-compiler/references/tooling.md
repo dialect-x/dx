@@ -149,6 +149,9 @@ Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and na
 Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
 Check grants on every invocation even when only one compiler supports the cache shortcut under test.
 Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
+Check command import elimination with `command=true` or inspect the built command.
+Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
+Use `tests/run-wasm.sh scoped-file` for open, short write, close, rename and cleanup failures.
 Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
 When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
 
