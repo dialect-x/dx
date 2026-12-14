@@ -119,7 +119,7 @@
   (let/* [
     (type (signature/underlying raw))
     (index (get state index))
-    (name (symbol/spelling index owner trait))
+    (name (symbol/display-name index owner trait))
     (failures ((vector/create (result/T text/T signature/Error))))]
     (match (get type head)
       ; The implementation of a container may require both a bound and its parents.

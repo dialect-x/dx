@@ -676,9 +676,7 @@
     (_
       (let/* [
         (name (match (get type head)
-          ((Named item)
-            (let name (symbol/spelling index owner item)
-              (if (text/starts-with name "std/") (text/slice name 4 (text/code-unit-length name)) name)))
+          ((Named item) (symbol/display-name index owner item))
           ((Projection _ trait label) (text/format "type/of " (symbol/spelling index owner trait) " " label))
           (_ (get type name))))
         (args (get type args))]

@@ -2489,7 +2489,7 @@ function checkReceiverPatterns() {
 (fn (bad T A) [(xs T) (a A)] bool/T false)
 (impl Keep bool/T)
 (fn f [] i32/T 2)`,
-      /incompatible default method signature/],
+      /expected result A, got bool\/T/],
     [`(trait Pick (type Item) (pick [Self] Item))
 (struct (Box K V) [(key K) (value V)])
 (fn (read V K) [(b (Box K V))] V (get b value))
@@ -2820,16 +2820,17 @@ function checkDefaultMethods() {
 (impl Measure i32/T (read number))
 (fn f [(n i32/T)] i32/T (method Measure read n))`
   compareEmission(header + '\n(fn (fallback T) [(x T)] i32/T 0)', [[42], [-1]])
-  for (const [definition, diagnostic] of [
-    ['', /invalid default method/],
-    ['(fn fallback [(n i32/T)] i32/T n)', /invalid default method/],
-    ['(trait Other (type Item)) (fn (fallback (T Other)) [(x T)] i32/T 0)', /invalid default method/],
-    ['(fn (fallback T) [(x T)] bool/T true)', /incompatible default method/],
-    ['(fn (fallback T) [(x T) (y T)] i32/T 0)', /incompatible default method/],
+  for (const definition of [
+    '',
+    '(fn fallback [(n i32/T)] i32/T n)',
+    '(trait Other (type Item)) (fn (fallback (T Other)) [(x T)] i32/T 0)',
+    '(fn (fallback T) [(x T)] bool/T true)',
+    '(fn (fallback Receiver) [(x i32/T)] i32/T x)',
+    '(fn (fallback T) [(x T) (y T)] i32/T 0)',
   ]) {
     const input = header + '\n' + definition
-    assert.throws(() => compiler.compile(input, '{}'), input)
-    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+    const message = query(input, 1, {kind: 'emit'}).replace('<stdin>', '<input>')
+    assert.throws(() => compiler.compile(input, '{}'), {message}, input)
   }
 
   const missing = header.replace('(read number)', '').replace(' :default fallback', '')
@@ -2842,8 +2843,8 @@ function checkDefaultMethods() {
 (trait Both :extends Left Right)
 (fn (value (T Both)) [(x T)] i32/T (method Both read x))
 (fn f [] i32/T 0)`
-  assert.throws(() => compiler.compile(ambiguous, '{}'))
-  assert.match(query(ambiguous, 1, {kind: 'emit'}), /ambiguous inherited method/)
+  const message = query(ambiguous, 1, {kind: 'emit'}).replace('<stdin>', '<input>')
+  assert.throws(() => compiler.compile(ambiguous, '{}'), {message})
 }
 
 function checkMethodTargets() {

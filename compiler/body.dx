@@ -2025,18 +2025,18 @@
     (variant _ Ok (literal scope form (if (= arity 3) "text/T" "i32/T") (variant Op Primitive name args)))))
 
 ; Preserve the direct formatting paths for primitives and dispatch other values through Display.
-(fn/private display [(scope Scope) (arg Expr)] (result/T Expr signature/Error)
+(fn/private display [(scope Scope) (arg Expr) (name text/T)] (result/T Expr signature/Error)
   (let/* [
     (site (get arg form))
     (index (get scope index))
     (receiver (get arg type))
     (decl (try/result (symbol/lookup index "std/text" (variant _ Trait) "Display")
       :map-error (lambda [_] (error scope site "missing std/text Display trait"))))
-    (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver 1 false)))]
+    (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver 1 false :operation name)))]
     (variant _ Ok (new Expr site (get sig result)
       (variant Op Method (get sig trait) "display" receiver (array/literal signature/Type) (get sig parameters) (array/literal Expr arg))))))
 
-(fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+(fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let args (try/result (array/try-init (- (array/length items) 1)
     (lambda [(i i32/T)] (result/T Expr signature/Error)
@@ -2044,7 +2044,7 @@
         (match (signature/underlying (get arg type))
           ((:or {head (Exit _)} {head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i32/T" "i64/T")})
             (variant _ Ok arg))
-          (_ (display scope arg)))))))
+          (_ (display scope arg name)))))))
     (variant _ Ok (strict form (builtin scope form "text/T") "text/format" args))))
 
 ; Reads and repeated values need the operand's declared type even when it exits.
@@ -2913,7 +2913,7 @@
           ((:array _ {value (Symbol label)} (:as {value (Symbol method)} site) first :rest)
             (let/* [
               (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
-                :map-error (lambda [_] (error scope (array/get items 1) "unknown trait"))))
+                :map-error (lambda [_] (error scope (array/get items 1) (text/format "unknown trait '" label "'")))))
               (static (text/= name "method/static"))
               (arg (if static (variant (option/T Expr) None) (variant _ Some (try/result (infer scope first)))))
               (receiver (match arg
@@ -3096,7 +3096,7 @@
       ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
         (text-operation scope form items name))
       (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
-        (format-text scope form items))
+        (format-text scope form items name))
       ("elements/drop"
         (do (try/result (check-count scope items 1 name 1))
           (let segment (try/result (element-source scope (array/get items 1)))

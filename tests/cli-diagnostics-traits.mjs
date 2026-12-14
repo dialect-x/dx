@@ -57,6 +57,13 @@ rejected(['--file', entry, '--root', root],
   `${nestedField}:4:22: cannot derive implementation for Row: field items requires Token to implement e/Eq\n  required by e/Eq for (xs/T Token)`)
 rejected(['(import std/equal :as e)\n(struct Key [] :derive [e/Eq ; e/Typo\r\n   e/Typo])'],
   "<input>:3:4: cannot derive trait e/Typo")
+for (const [imports, bound] of [
+  ['', 'hash/Hash'],
+  ['(import std/hash :as h)', 'h/Hash'],
+]) {
+  const source = `(import std/map) ${imports}\n(fn (f K) [] (map/T K bool/T) (map/create))`
+  rejected([source], `<input>:2:32: 'map/create' requires K to implement ${bound}`)
+}
 const missingBound = '(import std/set :as s)\n(struct Key [])\n(fn sorted [(xs (s/T Key))] (array/T Key)\n  ((s/values Key) xs))'
 const boundFile = file('one/math.dx', missingBound)
 rejected(['--file', entry, '--root', root],

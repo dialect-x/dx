@@ -62,9 +62,12 @@ tests/run-wasm.sh packed-refs text
 tests/run-wasm.sh --compiler dx.wasm packed-refs text
 ```
 
-Use `--compiler dx.wasm --list` to see which groups accept plain Wasm modules.
+Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
 Omit the group names to run them all with that compiler.
 The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
+Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
+The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
+For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
 Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 

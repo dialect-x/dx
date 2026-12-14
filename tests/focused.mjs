@@ -94,7 +94,7 @@ function standaloneFixtures(work, compiler) {
 
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
-const available = selected ? Object.keys(moduleGroups) : [...Object.keys(groups), ...cliGroups]
+const available = selected ? [...Object.keys(moduleGroups), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))
@@ -118,7 +118,7 @@ if (names.length === 1 && names[0] === '--list') {
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))
-    if (cli.length) await runCliFiles(join(work, 'cli'), cli)
+    if (cli.length) await runCliFiles(join(work, 'cli'), cli, selected)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

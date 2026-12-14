@@ -1406,8 +1406,11 @@ fn PrivateFunctions::local_trait_name(
   if owner != "" && prefix == package_prefix(owner) {
     return item_name
   }
+  // An indirect standard trait has no local import alias.
+  // Render it with the same namespace a direct import would introduce.
+  let fallback = if key.has_prefix("std/") { key[4:].to_owned() } else { key }
   match self.imports_by_owner.get(owner) {
-    Some(imports) => imported_spelling(imports, prefix, item_name, key)
-    None => key
+    Some(imports) => imported_spelling(imports, prefix, item_name, fallback)
+    None => fallback
   }
 }

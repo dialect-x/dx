@@ -224,6 +224,16 @@
       (result/is-ok (check (text/format base "(trait C :extends A B (type Item) (read [Self] Item))") ""))
       (result/is-ok (check (text/format base "(trait L :extends A) (trait R :extends A) (trait C :extends L R (read [Self] Item))") "")))))
 
+(test "default method errors identify the target and its receiver parameter"
+  (let base "(trait Read (read [Self] i32/T :default fallback)) "
+    (and
+      (rejects-declaration base "fallback" "'fallback' cannot implement 'read' of trait 'Read': unknown function")
+      (rejects-declaration (text/format base "(fn fallback [] i32/T 1)") "fallback" "expected 1 type parameter, got 0")
+      (rejects-declaration (text/format base "(fn (fallback Receiver) [(x i32/T)] i32/T x)")
+        "fallback" "expected receiver Receiver, got i32/T")
+      (rejects-declaration (text/format base "(trait Mark (type Item)) (fn (fallback (X Mark)) [(x X)] i32/T 0)")
+        "fallback" "trait 'Read' does not imply required bound 'Mark'"))))
+
 (test "unused implementation errors identify the declaration and the offending name"
   (let base "(trait Read (read [Self] i32/T)) (fn f [(x i32/T)] i32/T x) "
     (and

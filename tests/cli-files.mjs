@@ -6,20 +6,25 @@ import {fileURLToPath} from 'node:url'
 
 export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery']
 
-export async function runCliFiles(work, groups = cliGroups) {
+export async function runCliFiles(work, groups = cliGroups, compiler = null) {
   mkdirSync(work, {recursive: true})
   // Snapshot one build for this suite.
   // Each invocation still runs the CLI in a fresh process and reads the current fixture files from disk.
-  const {artifacts_path: [artifact]} = JSON.parse(execFileSync('moon',
-    ['run', 'src/cmd/dx', '--build-only', '--quiet'], {encoding: 'utf8'}))
   const driver = join(work, 'cli-driver.wasm')
-  copyFileSync(artifact, driver)
+  if (compiler) {
+    if (groups.some(group => group !== 'cli-diagnostics')) throw new Error('Unsupported standalone CLI group')
+    copyFileSync(compiler, driver)
+  } else {
+    const {artifacts_path: [artifact]} = JSON.parse(execFileSync('moon',
+      ['run', 'src/cmd/dx', '--build-only', '--quiet'], {encoding: 'utf8'}))
+    copyFileSync(artifact, driver)
+  }
 
   async function run(group) {
     const name = group.slice(4)
     const start = performance.now()
     const script = fileURLToPath(new URL(`./${group}.mjs`, import.meta.url))
-    const child = spawn(process.execPath, [script, join(work, name), driver], {stdio: 'inherit'})
+    const child = spawn(process.execPath, [script, join(work, name), driver, ...(compiler ? ['--compiler'] : [])], {stdio: 'inherit'})
     const [code, signal] = await once(child, 'close')
     if (code !== 0) throw new Error(`CLI ${name} failed (${signal ?? code})`)
     console.log(`CLI ${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)

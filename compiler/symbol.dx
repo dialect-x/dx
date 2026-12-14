@@ -279,6 +279,11 @@
         (text/format (prefix index owner (get item owner)) "/" name)))
     (_ (trap))))
 
+; Renders a diagnostic name using the visible alias or the conventional standard namespace.
+(fn display-name [(index T) (owner text/T) (item Definition)] text/T
+  (let name (spelling index owner item)
+    (if (text/starts-with name "std/") (text/slice name 4 (text/code-unit-length name)) name)))
+
 ; Inspects declarations associated with a resolved definition.
 ; @returns all forms in the declaring namespace in source order.
 (fn declarations [(index T) (item Definition)] (array/T reader/Form)

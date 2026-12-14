@@ -303,6 +303,37 @@
 (fn/private count-message [(kind text/T) (expected i32/T) (actual i32/T)] text/T
   (text/format "expected " expected " " kind (if (= expected 1) "" "s") ", got " actual))
 
+(fn/private compare-method [(index symbol/T) (owner text/T) (sig function/T) (args (array/T signature/Type))
+  (method Method) (failure (-> text/T signature/Error)) (fallback bool/T :default false)] (result/T unit/T signature/Error)
+  (let/* [
+    (bindings (inference/of-arguments (get sig variables) args))
+    (inputs (get method parameters))
+    (params (get sig parameters))
+    (count (array/length inputs))
+    (_ (if (= count (array/length params)) ()
+      (raise (apply failure (count-message "parameter" count (array/length params))))))
+    ; In a default implementation the first type variable supplies the spelling for Self.
+    (render (lambda [(type signature/Type)] text/T
+      (if fallback
+        (let/* [
+          (token (array/get (get sig variables) 0))
+          (name (match (get token value) ((Symbol name) name) (_ (trap))))
+          (self (with (array/get args 0) {name name}))
+          (display (inference/of-arguments (array/literal reader/Form (get (get method trait) token))
+            (array/literal signature/Type self)))]
+          (signature/render-in index owner (inference/substitute display type)))
+        (signature/render-in index owner type))))
+    (compare (lambda [(label text/T) (expected signature/Type) (written signature/Type)] (result/T unit/T signature/Error)
+      (let actual (inference/substitute bindings written)
+        (if (signature/same expected actual) (variant _ Ok ())
+          (raise (apply failure (text/format "expected " label " " (apply render expected)
+            ", got " (apply render actual))))))))]
+    (do
+      (try/result (iter/try-for-each (iter/range 0 count) (lambda [i]
+        (apply compare (if (= i 0) "receiver" (text/format "parameter " (+ i 1) " of type"))
+          (array/get inputs i) (get (array/get params i) type)))))
+      (apply compare "result" (get method result) (get sig result)))))
+
 ; Resolve both signatures with the same receiver and method binders.
 (fn/private check-target [(index symbol/T) (impl symbol/Implementation) (members Members)
   (name text/T) (token reader/Form) (target text/T) (bounds (vector/T signature/Bound))]
@@ -324,23 +355,9 @@
     (_ (if (= (array/length variables) (array/length args)) ()
       (raise (apply failure (count-message "type parameter" (array/length args) (array/length variables))))))
     (_ (if (allows-bounds sig prefix extra (get method bounds)) ()
-      (raise (apply failure "implementation requires stronger method bounds"))))
-    (bindings (inference/of-arguments variables args))
-    (inputs (get method parameters))
-    (params (get sig parameters))
-    (count (array/length inputs))
-    (_ (if (= count (array/length params)) ()
-      (raise (apply failure (count-message "parameter" count (array/length params))))))
-    (compare (lambda [(label text/T) (expected signature/Type) (written signature/Type)] (result/T unit/T signature/Error)
-      (let actual (inference/substitute bindings written)
-        (if (signature/same expected actual) (variant _ Ok ())
-          (raise (apply failure (text/format "expected " label " " (signature/render-in index owner expected)
-            ", got " (signature/render-in index owner actual))))))))]
+      (raise (apply failure "implementation requires stronger method bounds"))))]
     (do
-      (try/result (iter/try-for-each (iter/range 0 count) (lambda [i]
-        (apply compare (if (= i 0) "receiver" (text/format "parameter " (+ i 1) " of type"))
-          (array/get inputs i) (get (array/get params i) type)))))
-      (try/result (apply compare "result" (get method result) (get sig result)))
+      (try/result (compare-method index owner sig args method failure))
       ; Only bounds on receiver parameters constrain the implementation as a whole.
       (variant _ Ok (array/for-each (get sig bounds) (lambda [bound]
         (let slot (get bound slot)
@@ -621,7 +638,7 @@
     (_ (raise (signature/problem source site "unsupported trait method modifiers")))))
 
 ; A more specific parent can shadow an ancestor reachable through another path.
-(fn/private declaring-trait [(index symbol/T) (trait symbol/Definition) (name text/T)
+(fn/private declaring-trait [(index symbol/T) (owner text/T) (trait symbol/Definition) (name text/T)
   (source source/Source) (site reader/Form)] (result/T symbol/Definition signature/Error)
   (match (member (get trait form) name)
     ((Some _) (variant _ Ok trait))
@@ -639,7 +656,8 @@
                 (or (ref/same other candidate) (array/any ancestors (lambda [item] (ref/same item other)))))))
             (_ false))))
           ((Some parent) (variant _ Ok parent))
-          (_ (raise (signature/problem source site "ambiguous inherited method"))))))))))
+          (_ (raise (signature/problem source site
+            (text/format "method '" name "' is ambiguous in trait '" (symbol/display-name index owner trait) "'")))))))))))
 
 (fn/private method-items [(index symbol/T) (caller function/T) (site reader/Form)
   (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
@@ -662,11 +680,12 @@
 ; Checks a method on a constrained receiver.
 ; Resolves parameters and the result in the trait namespace.
 (fn method-signature [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
-  (name text/T) (receiver signature/Type) (arity i32/T) (static bool/T)] (result/T Method signature/Error)
+  (name text/T) (receiver signature/Type) (arity i32/T) (static bool/T)
+  (operation text/T :default "")] (result/T Method signature/Error)
   (let/* [
     (self (signature/underlying receiver))
     (source (get (get caller definition) source))
-    (trait (try/result (declaring-trait index requested name source site)))
+    (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))
     (required (if (ref/same requested trait) (array/literal symbol/Definition trait)
       (array/literal symbol/Definition requested trait)))
     (_ (try/result (array/try-for-each required (lambda [(item symbol/Definition)] (result/T unit/T signature/Error)
@@ -674,7 +693,8 @@
         (lambda [required type check] (satisfies index (get caller bounds) required type check))))
         (match gap
           ((None) (variant _ Ok ()))
-          ((Some why) (raise (signature/problem source site (text/format "method " name " requires " why))))))))))]
+          ((Some why) (raise (signature/problem source site (text/format
+            (if (text/= operation "") (text/format "method " name) (text/format "'" operation "'")) " requires " why))))))))))]
     (match (member (get trait form) name)
       ((Some {value (Group 40 (:as (:array head {value (Group 91 params)} result :rest) parts))})
         (let/* [
@@ -792,27 +812,42 @@
           (lambda [param] (inference/substitute bindings (get param type)))))
         (signature/same output (inference/substitute bindings (get sig result)))))))
 
+(fn/private default-error [(index symbol/T) (trait symbol/Definition) (target reader/Form)
+  (name text/T) (detail text/T)] signature/Error
+  (let label (match (get target value) ((Symbol label) label) (_ (trap)))
+    (signature/problem (get trait source) target (text/format "'" label "' cannot implement '" name
+      "' of trait '" (symbol/spelling index (get trait owner) trait) "': " detail))))
+
 ; Even an overridden default must work for every receiver of the declaring trait.
-(fn/private default-function [(index symbol/T) (trait symbol/Definition) (target reader/Form) (head reader/Form)]
-  (result/T function/T signature/Error)
+(fn/private default-function [(index symbol/T) (trait symbol/Definition) (target reader/Form) (head reader/Form)
+  (method text/T)] (result/T function/T signature/Error)
   (let/* [
-    (failure (signature/problem (get trait source) target "invalid default method function"))
-    (name (match (get target value) ((Symbol name) name) (_ (raise failure))))
-    (definition (try/result (symbol/lookup index (get trait owner) (variant _ Function) name)
-      :map-error (lambda [_] failure)))
+    (owner (get trait owner))
+    (name (match (get target value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem (get trait source) target "expected a default method function")))))
+    (failure (lambda [(detail text/T)] signature/Error (default-error index trait target method detail)))
+    (definition (try/result (symbol/lookup index owner (variant _ Function) name)
+      :map-error (lambda [_] (apply failure "unknown function"))))
     (_ (symbol/refer index (get trait source) target (get definition source) (get definition token)))
     (sig (try/result (function/check index definition)))
     (parents (try/result (signature/parents index trait)))
-    (_ (if (= (array/length (get sig variables)) 0) (raise failure) ()))
+    (count (match (get head value) ((Group 40 parts) (array/length parts)) (_ 1)))
+    (actual (array/length (get sig variables)))
+    (_ (if (= actual count) () (raise (apply failure (count-message "type parameter" count actual)))))
     (binder (array/get (get sig variables) 0))
-    (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0)))) (array/literal signature/Type)))]
-    (if (and (method-bounds index trait head sig (array/literal signature/Type self) self)
-      (array/all (get sig bounds) (lambda [bound]
-        (or (> (get bound slot) 0)
-          (and (= (array/length (get bound items)) 0)
-            (or (ref/same (get bound trait) trait)
-              (array/any parents (lambda [parent] (ref/same (get bound trait) parent)))))))))
-      (variant _ Ok sig) (raise failure))))
+    (bounds (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0))))
+    (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder bounds) (array/literal signature/Type)))]
+    (do
+      (try/result (array/try-for-each bounds (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
+        (let required (get bound trait)
+          (if (and (= (array/length (get bound items)) 0)
+            (or (ref/same required trait) (array/any parents (lambda [parent] (ref/same required parent)))))
+            (variant _ Ok ())
+            (raise (apply failure (text/format "trait '" (symbol/spelling index owner trait)
+              "' does not imply required bound '" (symbol/display-name index owner required) "'"))))))))
+      (if (method-bounds index trait head sig (array/literal signature/Type self) self)
+        (variant _ Ok sig) (raise (apply failure "implementation requires stronger method bounds"))))))
 
 (fn/private after-parents [(parts (array/T reader/Form)) (at i32/T)] i32/T
   (match (array/maybe-get parts at)
@@ -860,12 +895,11 @@
                 ((None) (variant _ Ok ()))
                 ((Some target)
                   (let/* [
-                    (sig (try/result (default-function index trait target site)))
+                    (sig (try/result (default-function index trait target site name)))
                     (extra (method-types trait (get method variables) (get method bounds)))
                     (args (combined (array/literal signature/Type self) extra))]
-                    (if (matches sig args (get method parameters) (get method result))
-                      (variant _ Ok ())
-                      (raise (signature/problem source target "incompatible default method signature"))))))))
+                    (compare-method index (get trait owner) sig args method
+                      (lambda [detail] (default-error index trait target name detail)) :fallback true))))))
           (_ (raise (signature/problem source part "expected a trait member")))))))))
 
 (fn/private fallback [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
@@ -876,7 +910,7 @@
       (match (get (try/result (modifiers (get trait source) (get trait token) parts)) fallback)
         ((Some target)
           (let/* [
-            (sig (try/result (default-function index trait target (array/get parts 0))))
+            (sig (try/result (default-function index trait target (array/get parts 0) name)))
             (args (combined (array/literal signature/Type receiver) extra))]
             (if (matches sig args inputs output)
               (variant _ Ok (variant _ Direct (get sig definition) args)) (raise failure))))

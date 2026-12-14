@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
-import {dirname, join, resolve} from 'node:path'
+import {dirname, join, relative, resolve} from 'node:path'
+import {compilerArgs} from '../tools/standalone.mjs'
 
 const driver = process.argv[3]
+const standalone = process.argv[4] === '--compiler'
 // Match the launcher's absolute diagnostic paths even with a relative workdir.
 export const root = resolve(process.argv[2], 'source project')
 export function file(relative, source) {
@@ -14,7 +16,35 @@ export function file(relative, source) {
 }
 
 export const dx = (...args) => spawnSync('moonrun', [driver, '--', ...args], {encoding: 'utf8'})
+// The standalone checker reads a file graph under the entry directory.
+// Materialize inline sources and temporary overrides there and restore the fixture after each query.
+function query(args, kind) {
+  const overlay = args[0] === '--module-source' ? args[1] : null
+  const input = overlay ? args.slice(3) : args
+  const inline = input.length === 1
+  const entry = inline ? file('inline.dx', input[0]) : input[1]
+  if (!inline) {
+    assert.ok(['--file', '--check-file'].includes(input[0]))
+    assert.deepEqual(input.slice(2), input.length === 2 ? [] : ['--root', root])
+  }
+  const path = overlay && join(root, overlay + '.dx')
+  const saved = overlay && readFileSync(path)
+  try {
+    if (overlay) writeFileSync(path, args[2])
+    const result = spawnSync('wasmtime', compilerArgs(driver, {root, file: relative(root, entry)}, kind))
+    if (result.error) throw result.error
+    return result
+  } finally {
+    if (overlay) writeFileSync(path, saved)
+  }
+}
+
 export function run(...args) {
+  if (standalone) {
+    const result = query(args, 'module')
+    assert.equal(result.status, 0, result.stderr.toString())
+    return new WebAssembly.Instance(new WebAssembly.Module(result.stdout)).exports.answer()
+  }
   const result = dx(...args)
   assert.equal(result.status, 0, result.stderr)
   const wat = file('out.wat', result.stdout)
@@ -23,6 +53,16 @@ export function run(...args) {
   return new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm))).exports.answer()
 }
 export function rejected(args, expected) {
+  if (standalone) {
+    const result = query(args, 'check')
+    assert.equal(result.status, 1, result.stderr.toString())
+    assert.equal(result.stdout.length, 0)
+    const path = args[0] === '--module-source' ? args[1] : null
+    if (path && expected.startsWith(path + ':')) expected = path + '.dx' + expected.slice(path.length)
+    if (expected.startsWith(root + '/')) expected = expected.slice(root.length + 1)
+    assert.equal(result.stderr.toString().trimEnd(), expected.replace(/^<input>:/, 'inline.dx:'))
+    return
+  }
   const result = dx(...args)
   assert.notEqual(result.status, 0)
   assert.equal(result.stdout, '')
@@ -31,7 +71,7 @@ export function rejected(args, expected) {
 
 export function project() {
   const main = '(import one/math :as a) (import two/math :as b) (fn answer [] i32/T (+ (a/n) (b/n)))'
-  const entry = file('src/main.dx', main)
+  const entry = file(standalone ? 'main.dx' : 'src/main.dx', main)
   file('one/math.dx', '(import common/base :as c) (fn n [] i32/T (c/identity 20))')
   file('two/math.dx', '(import common/base :as c) (fn n [] i32/T (c/identity 22))')
   file('common/base.dx', '(import std/order) (fn identity [(n i32/T)] i32/T (order/min n n))')

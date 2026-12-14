@@ -915,12 +915,14 @@ When a namespace fails validation, the standalone checker checks its remaining d
 Imports are visited once in dependency order even across cycles.
 Successful programs retain loader order.
 
+Trait diagnostics use the caller's import aliases and the usual namespace for indirect standard traits.
+Default method errors identify the target, method and trait and explain the failed requirement.
+The shared `cli-diagnostics` fixtures compare file locations, spelling suggestions and method diagnostics on both compilers.
+
 ## Next small milestone
 
-Match the trait diagnostics in `tests/cli-diagnostics-traits.mjs` across the bootstrap and standalone checker.
-Start with ambiguous methods, unknown traits and the reason a default method cannot implement its declaration.
-Keep the caller's spelling for imported functions and trait names.
-Share the diagnostic fixtures across compilers and compare source locations as well as messages.
+Share the imported pattern and type alias diagnostics with the standalone compiler.
+Check malformed nested bindings before reporting an unrelated type error and include the chain of declarations in an alias cycle.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
