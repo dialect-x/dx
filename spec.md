@@ -1406,13 +1406,15 @@ The [server](examples/serve.dx) accepts a bounded number of requests in sequence
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
-### HTTP request framing
+### HTTP message framing
 
 The [incremental HTTP reader](.claude/skills/dx/references/standard-library.md#http-requests) consumes a bounded HTTP/1.1 request without host access.
 It preserves field order and reports the first unconsumed offset in the final chunk.
 It accepts one decimal content length or no body and rejects repeated lengths and transfer coding.
+The [response writer](.claude/skills/dx/references/standard-library.md#http-responses) encodes one final reply with a calculated length and connection close.
+It checks the supplied fields, suppresses payloads for HEAD and rejects content for 204, 205 and 304.
 Run `./dx test tests/http.test.dx` for split points, framing and limits.
-Run `tests/commands.sh http` to check the [request inspector](examples/http.dx) with an open input pipe.
+Run `tests/commands.sh http` to check the [inspector and binary echo command](examples/http.dx) with an open input pipe.
 
 ### Embedded text extension
 
@@ -1427,12 +1429,11 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a pure HTTP/1.1 response writer for a single fixed-length reply.
-Derive the content length from the payload and reject invalid field names, line breaks and caller-supplied framing.
-Cover binary data, empty bodies, HEAD and statuses that forbid a body.
-Exercise the reader and writer together over standard streams.
-Then let the granted loopback listener deliver bounded chunks so a dX handler can respond before EOF.
-Keep protocol parsing in dX and close the connection after one response.
+Let the granted loopback listener deliver bounded chunks so a dX handler can respond before EOF.
+Keep HTTP parsing in dX and close the connection after one response.
+Reuse the same peer deadline across reads, handler work and writes.
+Test a split request from an independent HTTP client, premature EOF, size limits, timeout and port reuse.
+Keep the EOF-delimited JSON-RPC example working over the same transport.
 
 ## Design goals
 

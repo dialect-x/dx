@@ -14127,14 +14127,17 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
-test "HTTP reader handles an aliased import without host calls" {
+test "HTTP reader and writer handle an aliased import without host calls" {
   let wat = @dx.compile_wat(
     @dx.read(
       (
         #|(import std/http :as wire)
         #|(fn run [(chunk byte-array/T)] bool/T
         #|  (match (wire/feed (wire/reader) chunk)
-        #|    ((Ok (Complete _ _)) true)
+        #|    ((Ok (Complete request _))
+        #|      (match (wire/write-response (get request method) 200 (get request body))
+        #|        ((Ok _) true)
+        #|        (_ false)))
         #|    (_ false)))
       ),
     ),

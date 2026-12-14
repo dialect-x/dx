@@ -2812,6 +2812,45 @@ printf 'POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc
 It prints `POST /upload 3 bytes` as soon as the third byte arrives.
 The current TCP exchange adapter waits for EOF before delivering a request.
 
+## HTTP responses
+
+Call `(http/write-response method status body :headers fields)` for one final HTTP/1.1 reply.
+The result is `(result/T byte-array/T http/ResponseError)`.
+The writer copies the body, preserves header order and adds `Connection: close`.
+The caller must close the transport after sending the reply.
+
+```dx
+(import std/http)
+(import std/text)
+(import std/utf8)
+
+(test "HEAD reports the GET size without sending the body"
+  (match (http/write-response "HEAD" 200 (byte-array/literal 65 66)
+    :headers (array/literal http/Header (new http/Header "Content-Type" "text/plain")))
+    ((Ok data)
+      (match (utf8/decode data)
+        ((Ok s) (text/= s "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n"))
+        (_ false)))
+    (_ false)))
+```
+
+Use a method token other than CONNECT and a status from 200 through 599.
+The [content length](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.6) counts bytes in the supplied representation.
+Pass an empty body for 204, 205 and 304.
+The writer omits Content-Length for 204 and 304 and sends zero for 205.
+The complete head can occupy up to 16 KiB and the representation up to 1 MiB.
+
+Omit `:headers` for no extra fields.
+Field names must be nonempty HTTP tokens and values can contain printable ASCII and horizontal tabs.
+`InvalidField` identifies the first malformed field by zero-based index.
+`ReservedField` identifies a caller-supplied Content-Length, Transfer-Encoding, Connection, Keep-Alive, Proxy-Connection, Trailer or Upgrade field regardless of case.
+
+Run the [stream example](../../../../examples/http.dx) with `--echo` to send the first request body back as binary data.
+
+```sh
+printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run examples/http.dx --echo
+```
+
 ## TCP
 
 Import [std/tcp](../../../../std/tcp.dx) for one synchronous request and reply on `127.0.0.1`.

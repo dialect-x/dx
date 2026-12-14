@@ -134,3 +134,90 @@
           ((Ok (Complete _ 1048576)) true) (_ false))
         (match (wire/feed (wire/reader) (bytes "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1048577\r\n\r\n"))
           ((Err (BodyLimit)) true) (_ false))))))
+
+(fn/private response [(method text/T) (status i32/T) (body text/T) (expected text/T)] bool/T
+  (match (wire/write-response method status (bytes body))
+    ((Ok data) (match (utf8/decode data) ((Ok s) (text/= s expected)) (_ false)))
+    (_ false)))
+
+(test "HTTP measures payload bytes and omits the corresponding payload for HEAD"
+  (and
+    (response "GET" 200 "🙂" "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n🙂")
+    (response "HEAD" 200 "🙂" "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n")
+    (response "POST" 201 "" "HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    (response "GET" 599 "" "HTTP/1.1 599 \r\nContent-Length: 0\r\nConnection: close\r\n\r\n")))
+
+(fn/private forbidden [(status i32/T)] bool/T
+  (match (wire/write-response "GET" status (bytes "x"))
+    ((Err (BodyForbidden)) true) (_ false)))
+
+(test "HTTP rejects content for bodyless statuses and uses status-specific framing"
+  (and (forbidden 204) (forbidden 205) (forbidden 304)
+    (response "GET" 204 "" "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+    (response "GET" 205 "" "HTTP/1.1 205 Reset Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    (response "HEAD" 304 "" "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n")))
+
+(test "HTTP produces only final responses to valid non-tunnel methods"
+  (let b (bytes "")
+    (and
+      (match (wire/write-response "" 200 b) ((Err (InvalidMethod)) true) (_ false))
+      (match (wire/write-response "G ET" 200 b) ((Err (InvalidMethod)) true) (_ false))
+      (match (wire/write-response "CONNECT" 200 b) ((Err (InvalidMethod)) true) (_ false))
+      (match (wire/write-response "GET" 101 b) ((Err (InvalidStatus)) true) (_ false))
+      (match (wire/write-response "GET" 600 b) ((Err (InvalidStatus)) true) (_ false)))))
+
+(fn/private rejected [(name text/T) (value text/T) (reserved bool/T)] bool/T
+  (match (wire/write-response "GET" 200 (bytes "")
+    :headers (array/literal wire/Header (new wire/Header "X" "ok") (new wire/Header name value)))
+    ((Err (ReservedField 1)) reserved)
+    ((Err (InvalidField 1)) (! reserved))
+    (_ false)))
+
+(test "HTTP prevents field injection and caller-controlled framing"
+  (and
+    (rejected "" "ok" false)
+    (rejected "X:Y" "ok" false)
+    (rejected "X " "ok" false)
+    (rejected "X\r\nY" "ok" false)
+    (rejected "X" "one\r\nY: two" false)
+    (rejected "X" "one\ntwo" false)
+    (rejected "X" "π" false)
+    (rejected "CONTENT-length" "0" true)
+    (rejected "Transfer-Encoding" "chunked" true)
+    (rejected "Connection" "keep-alive" true)
+    (rejected "Trailer" "X" true)
+    (rejected "Upgrade" "h2c" true)
+    (rejected "Keep-Alive" "timeout=5" true)
+    (rejected "Proxy-Connection" "close" true)))
+
+(test "HTTP preserves independent repeated fields and copies binary content"
+  (let/* [
+    (body (byte-array/literal 0 255 13 10))
+    (fields (array/literal wire/Header (new wire/Header "Set-Cookie" "a=1") (new wire/Header "Set-Cookie" "b=2")))
+    (head "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\n\r\n")
+    (n (text/code-unit-length head))]
+    (match (wire/write-response "POST" 200 body fields)
+      ((Ok data)
+        (do
+          (byte-array/set body 1 0)
+          (and
+            (match (utf8/decode-range data 0 n) ((Ok s) (text/= s head)) (_ false))
+            (match (slice data n (byte-array/length data)) ((:bytes 0 255 13 10) true) (_ false)))))
+      (_ false))))
+
+(test "HTTP counts the complete response head and limits the representation before allocation"
+  (let/* [
+    (fixed "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\nX: \r\n\r\n")
+    (n (- 16384 (text/code-unit-length fixed)))
+    (value (text/from-code-units (array/repeat 97 n) 0 n))
+    (fields (array/literal wire/Header (new wire/Header "X" value)))]
+    (and
+      (match (wire/write-response "GET" 200 (bytes "") fields)
+        ((Ok data) (= (byte-array/length data) 16384)) (_ false))
+      (match (wire/write-response "GET" 200 (bytes "")
+        (array/literal wire/Header (new wire/Header "XX" value)))
+        ((Err (HeaderLimit)) true) (_ false))
+      (match (wire/write-response "GET" 200 (byte-array/repeat 1 1048576))
+        ((Ok data) (> (byte-array/length data) 1048576)) (_ false))
+      (match (wire/write-response "HEAD" 200 (byte-array/repeat 1 1048577))
+        ((Err (BodyLimit)) true) (_ false)))))

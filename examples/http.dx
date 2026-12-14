@@ -5,7 +5,13 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private inspect [(reader http/Reader)] unit/T
+(fn/private respond [(request http/Request)] unit/T
+  (match (http/write-response (get request method) 200 (get request body)
+    :headers (array/literal http/Header (new http/Header "Content-Type" "application/octet-stream")))
+    ((Ok data) (cli/write-bytes data))
+    ((Err _) (fail "cannot encode response"))))
+
+(fn/private inspect [(reader http/Reader) (echo bool/T)] unit/T
   (match (cli/read-bytes)
     ((Err _) (fail "cannot read input"))
     ((Ok chunk)
@@ -14,13 +20,17 @@
           ((Ok _) ())
           ((Err _) (fail "incomplete request")))
         (match (http/feed reader chunk)
-          ((Ok (More)) (inspect reader))
+          ((Ok (More)) (inspect reader echo))
           ((Ok (Complete request _))
-            (cli/println (text/format (get request method) " " (get request target)
-              " " (byte-array/length (get request body)) " bytes")))
+            (if echo (respond request)
+              (cli/println (text/format (get request method) " " (get request target)
+                " " (byte-array/length (get request body)) " bytes"))))
           ((Err (HeaderLimit)) (fail "request head too large"))
           ((Err (BodyLimit)) (fail "request body too large"))
           ((Err _) (fail "invalid or unsupported request")))))))
 
-; Summarizes the first HTTP/1.1 request on standard input without waiting for EOF.
-(fn main [] unit/T (inspect (http/reader)))
+; Inspects or answers the first HTTP/1.1 request without waiting for EOF.
+(fn main [] unit/T
+  (inspect (http/reader)
+    (cli/parse-as "http" "Summarize one HTTP/1.1 request from stdin."
+      (cli/flag "echo" :help "Write an HTTP response with the request body."))))

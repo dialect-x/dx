@@ -188,3 +188,94 @@
     ((Done) (variant _ Ok ()))
     ((Failed) (raise (variant Error Closed)))
     ((Reading) (do (set r state (variant State Failed)) (raise (variant Error Incomplete))))))
+
+; Identifies invalid response metadata, conflicting framing or a size violation.
+; Field errors carry the zero-based index in the supplied header array.
+(enum ResponseError (InvalidMethod) (InvalidStatus) (BodyForbidden)
+  (InvalidField i32/T) (ReservedField i32/T) (HeaderLimit) (BodyLimit))
+
+(fn/private reserved [(name text/T)] bool/T
+  (or (same name "content-length" 0) (same name "transfer-encoding" 0)
+    (same name "connection" 0) (same name "trailer" 0) (same name "upgrade" 0)
+    (same name "keep-alive" 0) (same name "proxy-connection" 0)))
+
+(fn/private valid-value [(s text/T) (i i32/T)] bool/T
+  (match (code s i)
+    (-1 true)
+    ((:or 9 (:range 32 126)) (valid-value s (+ i 1)))
+    (_ false)))
+
+(fn/private append-fields [(out text/Builder) (headers (array/T Header)) (i i32/T)]
+  (result/T unit/T ResponseError)
+  (if (= i (array/length headers)) (variant _ Ok ())
+    (let/* [
+      (header (array/get headers i))
+      (name (get header name))
+      (value (get header value))
+      (size (text/code-unit-length name))
+      (room (- 16384 (text/builder-length out)))]
+      (do
+        (if (or (> size room) (> (text/code-unit-length value) (- (- room size) 4)))
+          (raise (variant ResponseError HeaderLimit)) ())
+        (if (or (= size 0) (!= size (token-end name 0)) (! (valid-value value 0)))
+          (raise (variant ResponseError InvalidField i)) ())
+        (if (reserved name) (raise (variant ResponseError ReservedField i)) ())
+        (text/append out name)
+        (text/append out ": ")
+        (text/append out value)
+        (text/append out "\r\n")
+        (append-fields out headers (+ i 1))))))
+
+(fn/private reason [(status i32/T)] text/T
+  (match status
+    (200 "OK")
+    (201 "Created")
+    (202 "Accepted")
+    (204 "No Content")
+    (205 "Reset Content")
+    (304 "Not Modified")
+    (400 "Bad Request")
+    (404 "Not Found")
+    (405 "Method Not Allowed")
+    (413 "Content Too Large")
+    (431 "Request Header Fields Too Large")
+    (500 "Internal Server Error")
+    (_ "")))
+
+(fn/private copy-head [(head text/T) (out byte-array/T) (i i32/T)] unit/T
+  (if (= i (text/code-unit-length head)) ()
+    (do
+      (byte-array/set out i (text/code-unit-at head i))
+      (copy-head head out (+ i 1)))))
+
+; Encodes one final HTTP/1.1 response with Connection: close and calculated framing.
+; For HEAD, pass the corresponding GET payload to supply its length without sending it.
+; Statuses 204, 205 and 304 require an empty payload.
+(fn write-response [(method text/T) (status i32/T) (body byte-array/T)
+  (headers (array/T Header) :default (array/literal _))] (result/T byte-array/T ResponseError)
+  (let/* [
+    (size (byte-array/length body))
+    (omit-length (or (= status 204) (= status 304)))
+    (out (text/builder))]
+    (do
+      (if (or (text/= method "") (text/= method "CONNECT")
+        (!= (token-end method 0) (text/code-unit-length method)))
+        (raise (variant ResponseError InvalidMethod)) ())
+      (if (or (< status 200) (> status 599)) (raise (variant ResponseError InvalidStatus)) ())
+      (if (and (> size 0) (or omit-length (= status 205)))
+        (raise (variant ResponseError BodyForbidden)) ())
+      (if (> size 1048576) (raise (variant ResponseError BodyLimit)) ())
+      (text/append out (text/format "HTTP/1.1 " status " " (reason status) "\r\n"))
+      (if omit-length () (text/append out (text/format "Content-Length: " size "\r\n")))
+      (text/append out "Connection: close\r\n")
+      (try/result (append-fields out headers 0))
+      (if (> (text/builder-length out) 16382) (raise (variant ResponseError HeaderLimit)) ())
+      (text/append out "\r\n")
+      (let/* [
+        (n (text/builder-length out))
+        (sent (if (text/= method "HEAD") 0 size))
+        (data (byte-array/repeat 0 (+ n sent)))]
+        (do
+          (copy-head (text/of-builder out) data 0)
+          (byte-array/copy data n body 0 sent)
+          (variant _ Ok data))))))
