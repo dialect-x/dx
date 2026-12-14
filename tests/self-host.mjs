@@ -1,6 +1,9 @@
 import './reference.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
+import {parseArgs} from 'node:util'
+import {checkPhases} from './self-host-phases.mjs'
 import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
 import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -10,9 +13,32 @@ import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
-const [flag, destination] = process.argv.slice(2)
-if (process.argv.length !== 2 && (flag !== '--save-command' || !destination || process.argv.length !== 4)) {
-  throw new Error('Usage: node tests/self-host.mjs [--save-command OUTPUT.wasm]')
+const {values: {parallel, timings, 'save-command': destination}} = parseArgs({options: {
+  parallel: {type: 'boolean'}, timings: {type: 'boolean'}, 'save-command': {type: 'string'},
+}})
+if (destination === '' || (parallel && (destination || !process.env.DX_TEST_LOCK))) {
+  throw new Error('Usage: node tests/self-host.mjs [--timings] [--save-command OUTPUT.wasm]')
+}
+
+function reportTime(name, start) {
+  if (timings) console.error(`self-host ${name} ${((performance.now() - start) / 1000).toFixed(2)}s`)
+}
+
+async function timed(name, task) {
+  const start = performance.now()
+  try {
+    return await task()
+  } finally {
+    reportTime(name, start)
+  }
+}
+
+function phase(name, program, ...args) {
+  return () => timed(name, async () => {
+    const child = spawn(program, args, {stdio: 'inherit'})
+    const [code, signal] = await once(child, 'close')
+    if (code !== 0) throw new Error(`${name} failed (${signal ?? code})`)
+  })
 }
 
 function rebuildCommand(cwd) {
@@ -370,15 +396,18 @@ const term = 'memory/'
 const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding: 'utf8'})
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
-  const command = rebuildCommand(cwd)
-  execFileSync('tests/commands.sh', ['--compiler', command, 'derived-traits', 'packed-view'], {stdio: 'inherit'})
-  execFileSync('tests/run-wasm.sh', ['--compiler', command, '--cross'], {stdio: 'inherit'})
-  checkScripts(command, cwd)
-  execFileSync('tests/commands.sh', ['--compiler', command, 'local-compiler', 'launcher', 'build-session', 'source-map',
-    'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
-  execFileSync('tests/commands.sh', ['--compare', command], {stdio: 'inherit'})
-  checkSuites(command, cwd)
-  const {seed, sources, standardLibrary} = prepare(command, cwd)
+  const command = await timed('rebuild', () => rebuildCommand(cwd))
+  await checkPhases({
+    traits: phase('traits', 'tests/commands.sh', '--compiler', command, 'derived-traits', 'packed-view'),
+    runtime: phase('runtime', 'tests/run-wasm.sh', '--compiler', command, '--cross'),
+    scripts: () => timed('scripts', () => checkScripts(command, cwd)),
+    launcher: phase('launcher', 'tests/commands.sh', '--compiler', command, 'local-compiler', 'launcher',
+      'build-session', 'source-map', 'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'),
+    compare: phase('compare', 'tests/commands.sh', '--compare', command),
+  }, parallel)
+  await timed('suites', () => checkSuites(command, cwd))
+  const {seed, sources, standardLibrary} = await timed('prepare', () => prepare(command, cwd))
+  const sessionStart = performance.now()
   const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
   writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
@@ -503,6 +532,7 @@ try {
     assert.equal(result.stdout, status ? '' : output + '0\n')
     if (status) assert.equal(result.stderr, output)
   }
+  reportTime('sessions', sessionStart)
   if (destination) writeFileSync(destination, readFileSync(command), {flag: 'wx'})
   console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)
 } finally {

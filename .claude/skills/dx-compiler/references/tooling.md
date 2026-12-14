@@ -170,6 +170,9 @@ The default uses up to four available workers.
 Reference runs fall back to one when `flock` is unavailable.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
+Use `tests/commands.sh --timings self-host` to see phase durations after the group exits.
+Use `--jobs 1 self-host` to serialize the phases while retaining each nested suite’s own worker settings.
+Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.
 Without `--timings`, results print in the order requested.
 A failed group reports its name and exit code and the suite returns a failure after collecting the other results.

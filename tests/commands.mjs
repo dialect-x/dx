@@ -81,6 +81,9 @@ if (jobs > 1 && names.length > 1 && !canLock) {
   console.error('Parallel command tests require flock. Use --jobs 1 for a serial run.')
   process.exit(2)
 }
+const parallelSelfHost = names.length === 1 && names[0] === 'self-host' && jobs > 1 && canLock
+if (parallelSelfHost) groups.get('self-host').push('--parallel')
+if (values.timings && names.includes('self-host')) groups.get('self-host').push('--timings')
 const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
 const env = {...process.env}
 const start = performance.now()
@@ -137,7 +140,7 @@ async function worker() {
 }
 
 try {
-  if (!standalone && !env.DX_TEST_LOCK && jobs > 1 && names.length > 1) {
+  if (!standalone && !env.DX_TEST_LOCK && jobs > 1 && (names.length > 1 || parallelSelfHost)) {
     // Concurrent Moon invocations print lock notices into stderr that CLI tests compare byte for byte.
     // Serialize builds, leaving the actual compiler (moonrun), Wasm engines and packaged commands concurrent.
     const moon = spawnSync('bash', ['-c', 'command -v moon'], {encoding: 'utf8'})

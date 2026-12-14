@@ -1298,10 +1298,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Shorten the self-hosting verification cycle before adding more compiler features.
-Measure the independent phases of `tests/commands.sh --timings self-host` and overlap compatible checks against the same immutable rebuilt command.
-Retain a serial path, isolate fixture directories and wait for all children before cleanup on success or failure.
-Compare the full run with the serial baseline and preserve byte comparisons, acceptance checks and diagnostics.
+Add `iter/try-unfold` for state transitions that can fail.
+Accept a step returning `(result/T (option/T (pair/T Item State)) E)` and expose an iterator of `(result/T Item E)`.
+Yield a failure once and stop permanently on either failure or normal exhaustion.
+Check laziness, state changes, repeated pulls and composition with `iter/try-fold` on both compilers before extending packed cursor signatures.
 
 ## Design goals
 
@@ -1540,7 +1540,9 @@ An in-memory seed needs only Node.js for either output.
 A command seed runs under Wasmtime with a temporary copy of the dX sources.
 The launcher uses the command format at `lib/dx.wasm`.
 
-Run `tests/commands.sh self-host` from the repository root.
+Run `tests/commands.sh --timings self-host` from the repository root to see each phase’s duration.
+With multiple workers and `flock`, this group runs runtime checks alongside command checks when selected alone.
+Use `tests/commands.sh --jobs 1 self-host` to run the phases in sequence.
 The [test](tests/self-host.mjs) uses MoonBit to build a seed that compiles the dX compiler from source in Wasmtime.
 The resulting WASI command reads the same sources in Wasmtime and must produce a byte-identical command.
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.

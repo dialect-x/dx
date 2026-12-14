@@ -1,5 +1,6 @@
 // Exercise the suite driver against small stand-ins, including a silent failure and a second job that completes before the first one.
 import assert from 'node:assert/strict'
+import {checkPhases} from './self-host-phases.mjs'
 import {spawn, spawnSync} from 'node:child_process'
 import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -54,7 +55,32 @@ esac
     assert.equal(result.stdout, 'first\nlast\n')
     assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
   }
+  const order = ['traits', 'runtime', 'scripts', 'launcher', 'compare']
+  const seen = []
+  const phases = Object.fromEntries(order.map(name => [name, () => seen.push(name)]))
+  await checkPhases(phases, false)
+  assert.deepEqual(seen, order)
+  seen.length = 0
+  const failure = new Error('runtime failed')
+  await assert.rejects(checkPhases({...phases, async runtime() {
+    assert.deepEqual(seen, ['traits'])
+    throw failure
+  }, async scripts() {
+    await new Promise(resolve => setImmediate(resolve))
+    seen.push('scripts')
+  }}, true), error => error instanceof AggregateError && error.errors[0] === failure)
+  assert.deepEqual(seen, ['traits', 'scripts', 'launcher', 'compare'])
+
+  writeFileSync(join(cwd, 'tests/self-host.mjs'), `
+if (process.argv.includes('--parallel') && !process.env.DX_TEST_LOCK) process.exit(1)
+console.log(process.argv.slice(2).join(' '))
+`, {flag: 'wx'})
+  assert.equal(run('--jobs', '1', 'self-host').stdout, '\ndX command checks passed\n')
   if (parallel) {
+    const single = run('--jobs', '2', '--timings', 'self-host')
+    assert.equal(single.status, 0, single.stderr)
+    assert.match(single.stdout, /^--parallel --timings\n/)
+    assert.equal(run('--jobs', '2', 'self-host', 'display').stdout, '\nlast\ndX command checks passed\n')
     // The longer job can finish only once the driver reports the shorter job's failure.
     writeFileSync(join(dir, 'clock.sh'), `for i in {1..100}; do
   if test -f released; then exit 0; fi
