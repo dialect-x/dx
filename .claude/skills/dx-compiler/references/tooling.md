@@ -50,6 +50,12 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 ## Source maps and runtime diagnostics
 
 For [source maps](../../dx/references/commands.md#source-maps), verify positions against runtime trap offsets.
+For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
+Run `DX_COMPILER="$PWD/dx.wasm" node tests/run-map.mjs --native` to check both hosts with the rebuilt compiler.
+Compare the opcode at the reported offset with `wasm-tools print --print-offsets` before adjusting a mapping.
+A runtime can blame the enclosing branch for an immediate trap.
+Test the exact byte in the sidecar and use an unconditional trap for the runtime comparison.
+
 Folded WAT lists an operator before its children, while Wasm encodes ordinary arithmetic after its operands.
 Test two adjacent instances of the same opcode with different source locations.
 For instructions with immediates, force an index of at least 128.

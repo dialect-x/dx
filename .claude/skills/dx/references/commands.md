@@ -10,15 +10,16 @@ The script itself needs separate grants.
 This path skips the cache and supports Wasm, WAT and native builds.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
 Text layout and generated names may differ from the default compiler’s WAT.
-Use the default compiler for source maps.
+The standalone compiler supports `--source-map` for portable builds and script runs.
+It maps instructions directly from the binary and requires no WAT assembler for source maps.
 
 For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
 The expression must produce `i32/T`.
 For `./dx run` or `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
-Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
-WAT output keeps symbolic identifiers.
+Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
+The default compiler also retains debug names for `--source-map` and uses symbolic identifiers in WAT output.
 When testing tree shaking, compare ordinary binaries and inspect imports and exports.
 Generated WAT identifiers can change when a dead declaration shifts the original indices.
 For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one.
@@ -113,7 +114,10 @@ An `export/values` entry can contain a second compiled copy of a function body.
 Both copies refer to the same dX source.
 Generated argument adapters carry no source location.
 
-The launcher assembles the module with debug names and builds the source index on failure.
+The launcher builds the source index on failure.
+Locations follow the runtime’s reported byte offsets.
+For example, Wasmtime can report the enclosing `if` when a branch traps immediately.
+In that case the trace may show the function body even though the sidecar maps the trap instruction precisely.
 It keeps the program’s exit status and leaves no map file.
 Put `--source-map` before the source file.
 After the file, it is an ordinary script argument.
@@ -125,6 +129,7 @@ A missing, unusually long or unrecognized backtrace can leave a trap without ann
 Use [manual lookup](#looking-up-a-backtrace) for a separate portable build with a matching sidecar.
 
 Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`.
+The build command also accepts `--source-map` before the file, as in `./dx build --source-map FILE`.
 The binary embeds the sidecar’s relative URL.
 Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body.
 That range points to the opening token of its dX body in the defining file.

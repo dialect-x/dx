@@ -1,0 +1,59 @@
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/text)
+(import std/vector)
+
+(struct/private Point [(path text/T) (line i32/T) (column i32/T)])
+
+; Carries source positions through instruction layout for a single module.
+(struct/opaque T [(lines (map/T text/T (array/T i32/T))) (points (vector/T Point)) (rows (vector/T text/T))])
+
+; Starts an empty mapping for an opt-in build.
+(fn create [] T
+  (new T (map/create) (vector/create) (vector/create)))
+
+; Both source offsets and Source Map v3 columns count UTF-16 units.
+(fn/private starts [(table T) (path text/T) (input text/T)] (array/T i32/T)
+  (match (map/get (get table lines) path)
+    ((Some rows) rows)
+    ((None)
+      (let rows ((vector/create i32/T))
+        (do (vector/push rows 0)
+          (iter/for-each (iter/range 0 (text/code-unit-length input)) (lambda [i]
+            (match (text/code-unit-at input i)
+              (13 :when (and (< (+ i 1) (text/code-unit-length input)) (= (text/code-unit-at input (+ i 1)) 10)) ())
+              ((:or 10 13) (vector/push rows (+ i 1)))
+              (_ ()))))
+          (let result (array/of-vector rows)
+            (do (map/put (get table lines) path result) result)))))))
+
+(fn/private row [(rows (array/T i32/T)) (at i32/T) (lo i32/T) (hi i32/T)] i32/T
+  (if (= (+ lo 1) hi) lo
+    (let mid (+ lo (i32// (- hi lo) 2))
+      (if (<= (array/get rows mid) at) (row rows at mid hi) (row rows at lo mid)))))
+
+; Returns an instruction marker above the byte range.
+; Negative words remain reserved for function indices.
+(fn marker [(table T) (path text/T) (input text/T) (at i32/T)] i32/T
+  (let/* [
+    (rows (starts table path input))
+    (line (row rows at 0 (array/length rows)))
+    (points (get table points))
+    (id (+ 257 (vector/length points)))]
+    (do (vector/push points (new Point path line (- at (array/get rows line)))) id)))
+
+; Records a marker after function index expansion and before body size encoding.
+(fn resolve [(table T) (word i32/T) (ordinal i32/T) (offset i32/T)] unit/T
+  (if (= word 256)
+    (vector/push (get table rows) (text/format "[" ordinal "," offset "]"))
+    (match (vector/maybe-get (get table points) (- word 257))
+      ((Some point)
+        (vector/push (get table rows) (text/format "[" ordinal "," offset "," (json/quote (get point path))
+          "," (get point line) "," (get point column) "]")))
+      ((None) (trap)))))
+
+; Encodes body ordinals, instruction offsets and zero-based source positions in emission order.
+(fn json [(table T)] text/T
+  (text/format "[" (text/join (array/of-vector (get table rows)) ",") "]"))

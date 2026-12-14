@@ -1,3 +1,4 @@
+(import line-map)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -413,9 +414,15 @@
           (value out type)
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
-(fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (base i32/T)] unit/T
-  (array/for-each words (lambda [word]
-    (if (< word 0) (unsigned out (+ base (- -1 word))) (vector/push out word)))))
+(fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (base i32/T)
+  (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)] unit/T
+  (let start (vector/length out)
+    (array/for-each words (lambda [word]
+      (if (< word 0) (unsigned out (+ base (- -1 word)))
+        (if (< word 256) (vector/push out word)
+          (match mapping
+            ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
+            ((None) (trap)))))))))
 
 ; Carries a table offset and the constant expression for each initial entry.
 (struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
@@ -481,14 +488,15 @@
             (element-values data base (get segment type) (get segment entries)))))
         (section out 9 data)))))
 
-(fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)] unit/T
+(fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)
+  (mapping (option/T line-map/T)) (ordinal i32/T)] unit/T
   (let/* [
     (body ((vector/create i32/T)))
     (groups ((vector/create i32/T)))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/fold groups () (lambda [_ b] (vector/push body b)))
-      (instructions body (get item instructions) base)
+      (instructions body (get item instructions) base mapping ordinal)
       (vector/push body 11)
       (sized out body))))
 
@@ -700,7 +708,8 @@
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
   (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
   (active (array/T Elements) :default (array/literal _))
-  (module-name (option/T text/T) :default (variant _ None))] byte-array/T
+  (module-name (option/T text/T) :default (variant _ None))
+  (mapping (option/T line-map/T) :default (variant _ None))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -822,7 +831,7 @@
       (element-section out active base declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
-      (array/for-each items (lambda [item] (function-body code item base)))
+      (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) base mapping i)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
       (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
       ; WASI calls a nullary function with no result.

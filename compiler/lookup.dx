@@ -15,6 +15,7 @@
 (import test-case)
 (import symbol)
 (import view)
+(import line-map)
 (import std/array)
 (import std/base64)
 (import std/cli)
@@ -24,7 +25,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -35,6 +36,7 @@
     ((Session) "session")
     ((Emit) "emit")
     ((Build) "build")
+    ((Mapped) "mapped-build")
     ((Plain) "module")
     ((Tests) "tests")
     ((Deps) "deps")
@@ -49,7 +51,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -246,7 +248,8 @@
         signature/format-error))))
 
 ; The final target supplies the generated WASI wrapper.
-(fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+(fn/private command [(input source/Program) (index symbol/T)
+  (mapping (option/T line-map/T) :default (variant _ None))] (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
     (main (try/result (export-target index start "main")))
@@ -258,7 +261,7 @@
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals))
+      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])
@@ -289,7 +292,7 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (Session) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
+    (all (match query ((:or (Check) (Session) (Build) (Mapped) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -345,6 +348,12 @@
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (plain-module input index)))))
+      ((Mapped)
+        (let/* [
+          (mapping (line-map/create))
+          (bytes (try/result (command input index (variant _ Some mapping))))]
+          (variant _ Ok (variant _ Lines (array/literal text/T
+            (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"positions\":" (line-map/json mapping) "}"))))))
       ((Build)
         (variant _ Ok (variant _ Command (try/result (command input index)) input)))
       ((Emit)
@@ -416,6 +425,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Plain) (variant _ Tests) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Mapped) (variant _ Plain) (variant _ Tests) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, build, module, tests or deps. Give public functions for emit.")
       run)))

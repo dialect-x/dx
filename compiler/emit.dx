@@ -16,6 +16,7 @@
 (import text-op)
 (import trait)
 (import variant)
+(import line-map)
 (import std/array)
 (import std/bool)
 (import std/equal)
@@ -36,7 +37,7 @@
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
-(struct/private Plan [(elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private Plan [(mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
@@ -910,7 +911,7 @@
         (let/* [
           (input (array/get (get (concrete state (get mapper type)) args) 0))
           (index (try/result (store state input)))]
-          (invoke state mapper (array/literal body/Argument) false (variant _ Some index)))))))
+          (invoke state (get mapper form) mapper (array/literal body/Argument) false (variant _ Some index)))))))
 
 (fn/private propagate [(state State) (target signature/Type) (value body/Expr)
   (failure i32/T) (handler (option/T body/Expr))] (result/T unit/T signature/Error)
@@ -949,6 +950,19 @@
     ((Ref base) (variant _ Ok base))
     (_ (raise (signature/problem (get state source) (get type token) "expected a callback")))))
 
+; Markers travel with the instruction stream through callback capture insertion.
+(fn/private mark [(state State) (out (vector/T i32/T)) (form reader/Form)] unit/T
+  (match (get (get state plan) mapping)
+    ((Some table)
+      (let file (get state source)
+        (vector/push out (line-map/marker table (get file path) (get file text) (get form start)))))
+    ((None) ())))
+
+(fn/private restore [(state State)] unit/T
+  (match (get (get state plan) mapping)
+    ((Some _) (vector/push (get state out) 256))
+    ((None) ())))
+
 ; The environment type is known only after lowering all nested callbacks.
 ; Prepend loads for the captured locals before the instructions that use them.
 (fn/private closure [(state State) (expr body/Expr)] (result/T unit/T signature/Error)
@@ -977,12 +991,15 @@
     (code ((vector/create i32/T)))
     (index (vector/length (get plan queue)))
     (out (get state out))]
-    (do (array/fold captures 1 (lambda [i item]
-      (do (load code 0)
-        (vector/push code 251) (vector/push code 22) (binary/signed code env)
-        (gc code 2 env) (binary/unsigned code i)
-        (vector/push code 33) (binary/unsigned code (get item local))
-        (+ i 1))))
+    (do (match (get expr op)
+      ((Lambda _ body) (mark state code (get body form)))
+      (_ ()))
+      (array/fold captures 1 (lambda [i item]
+        (do (load code 0)
+          (vector/push code 251) (vector/push code 22) (binary/signed code env)
+          (gc code 2 env) (binary/unsigned code i)
+          (vector/push code 33) (binary/unsigned code (get item local))
+          (+ i 1))))
       (vector/fold (get inner out) () (lambda [_ b] (vector/push code b)))
       (vector/push (get plan queue) (variant _ Callback
         (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))))
@@ -1042,7 +1059,7 @@
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
-(fn/private indirect [(state State) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
+(fn/private indirect [(state State) (site reader/Form) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
   (result signature/Type) (tail bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1057,9 +1074,11 @@
       (try/result (iter/try-for-each (iter/range 1 (array/length args))
         (lambda [i] (expression state (array/get args i) false))))
       (load out slot)
+      (mark state out site)
       (vector/push out (if (and tail (! multiple)) 19 17))
       (binary/unsigned out base)
       (binary/unsigned out index)
+      (restore state)
       (if multiple
         (let/* [
           (slots (get (array/get parts (- (array/length parts) 1)) args))
@@ -1071,7 +1090,7 @@
 
 ; Save the callee once before evaluating arguments.
 ; A dynamic error mapper takes its argument from the saved failure payload.
-(fn/private invoke [(state State) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
+(fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
   (payload (option/T i32/T) :default (variant _ None))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -1088,8 +1107,10 @@
         ((None) (try/result (arguments state (get type args) args))))
       (load out local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
+      (mark state out site)
       (vector/push out (if (and tail (! multiple)) 21 20))
       (binary/unsigned out (if native base (- base 1)))
+      (restore state)
       (if multiple
         (let/* [
           (output (array/get (get type args) (array/length args)))
@@ -1304,7 +1325,13 @@
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
   (do (try/result (emit state expr tail))
-    (variant _ Ok (if (signature/exits (get expr type)) (vector/push (get state out) 0) ()))))
+    (variant _ Ok (if (signature/exits (get expr type))
+      (match (get expr op)
+        ((Trap)
+          (do (mark state (get state out) (get expr form))
+            (vector/push (get state out) 0)
+            (restore state)))
+        (_ (vector/push (get state out) 0))) ()))))
 
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
@@ -1404,7 +1431,7 @@
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
-      ((Indirect target callback args) (indirect state target callback args (get expr type) tail))
+      ((Indirect target callback args) (indirect state (get expr form) target callback args (get expr type) tail))
       ((DropElements segment)
         (let slot (try/result (element-slot state segment 0))
           (do (vector/push out 252)
@@ -1530,6 +1557,11 @@
       ((Primitive name args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (match (opcode name)
+            ; Integer division, remainder and non-saturating float truncations can trap.
+            ((Some (:as (:or (:range 109 112) (:range 127 130) (:range 168 171) (:range 174 177)) code))
+              (do (mark state out (get expr form))
+                (vector/push out code)
+                (variant _ Ok (restore state))))
             ((Some code) (variant _ Ok (vector/push out code)))
             ((None)
               (match (saturating name)
@@ -1543,11 +1575,15 @@
           (concrete state receiver) (array/map inputs (lambda [type] (concrete state type)))
           (concrete state (get expr type)) (array/map instances (lambda [type] (concrete state type)))))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (variant _ Ok (call state work tail)))))
+            (mark state out (get expr form))
+            (call state work tail)
+            (variant _ Ok (restore state)))))
       ((Call {op (Function target types) type signature} args)
         (let work (try/result (instance state (get expr form) target types))
           (do (try/result (arguments state (get signature args) args))
-            (variant _ Ok (call state work tail)))))
+            (mark state out (get expr form))
+            (call state work tail)
+            (variant _ Ok (restore state)))))
       ; An erased host reference and its typed version share the native adapter.
       ((Native target _) :when (function/imports-values target)
         (let index (try/result (export-slot (get state plan) target true))
@@ -1577,7 +1613,7 @@
             (if (= i selected) () (vector/push out 26))
             (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
-      ((Call callee args) (invoke state callee args tail))
+      ((Call callee args) (invoke state (get expr form) callee args tail))
       ((:or (Function _ _) (Lambda _ _)) (closure state expr))
       ((Default)
         (match (get (get expr form) value)
@@ -1708,10 +1744,17 @@
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (state (initial-state plan instance source bindings slots (array/length params)))
+    (local-plan (match (get plan mapping)
+      ((Some _) :when (or (text/starts-with (get source path) "std/") (match unpack ((Some _) true) (_ false)))
+        (with plan {mapping (variant _ None)}))
+      (_ plan)))
+    (state (initial-state local-plan instance source bindings slots (array/length params)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     (output (try/result (layout state (get sig result))))]
     (do
+      (match (get item body)
+        ((Some body) (mark state (get state out) (get body form)))
+        ((None) ()))
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
           (do (vector/push slots (new Binding (get param token) index))
@@ -1886,7 +1929,7 @@
       ((Some type)
         (do (vector/push slots (new Binding (get receiver token) 0))
           (array/literal binary/Value (try/result (storage/value (get plan types) type)))))))
-    (state (initial-state plan origin (get receiver source) bindings slots (array/length params)))
+    (state (initial-state (with plan {mapping (variant _ None)}) origin (get receiver source) bindings slots (array/length params)))
     (result (try/result (layout state (get expr type))))]
     (do (try/result (expression state expr true))
       (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
@@ -2038,12 +2081,13 @@
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
   (exports (array/T Export)) (mode Mode :default (variant _ Selected))
-  (externals (array/T External) :default (array/literal _))]
+  (externals (array/T External) :default (array/literal _))
+  (mapping (option/T line-map/T) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
-  (lower-module entry index checked-graph exports mode externals (array/literal _)))
+  (lower-module entry index checked-graph exports mode externals mapping (array/literal _)))
 
 (fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (mode Mode) (externals (array/T External)) (first (array/T signature/Type))]
+  (exports (array/T Export)) (mode Mode) (externals (array/T External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (command (match mode ((Command) true) (_ false)))
@@ -2051,7 +2095,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
+    (plan (new Plan mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
@@ -2079,11 +2123,11 @@
     ; Wasmtime 48 looks up captured stacks by canonical index.
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
-      (return (lower-module entry index checked-graph exports mode externals (array/of-vector (get plan outgoing)))) ()))
+      (return (lower-module entry index checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)))) ()))
     (_ (if (match mode ((Selected) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices startup slots data
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
-      (get (get (get checked-graph entry) body) name)))))
+      (get (get (get checked-graph entry) body) name) mapping))))

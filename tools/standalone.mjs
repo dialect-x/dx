@@ -137,12 +137,23 @@ export function printWat(binary, output) {
 }
 
 if (import.meta.main) {
-  const [, , compiler, workspace, entry, output, format] = process.argv
+  const [, , compiler, workspace, entry, output, format, mapFlag] = process.argv
   try {
-    const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check', {layout: sourceLayout(entry, workspace)})
+    const layout = sourceLayout(entry, workspace)
+    const mapped = mapFlag === '--source-map'
+    const result = compileStandalone(compiler, entry, mapped ? 'mapped-build' : output ? 'build' : 'check', {layout})
+    const record = mapped && JSON.parse(result)
+    const bytes = mapped ? Buffer.from(record.wasm, 'base64') : result
     if (output) {
       writeFileSync(output, bytes, {flag: 'wx'})
       const imports = commandImports(bytes, output)
+      if (mapped) {
+        const {positions} = record
+        for (const row of positions) {
+          if (row.length === 5) row[2] = definitionPath(row[2], layout)
+        }
+        writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, positions}), {flag: 'wx'})
+      }
       if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
       const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
       console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'))

@@ -3,8 +3,12 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+
+const standalone = process.argv[2] === '--compiler'
+if (standalone) process.env.DX_COMPILER = resolve(process.argv[3])
+else delete process.env.DX_COMPILER
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-arithmetic-map-'))
@@ -200,11 +204,14 @@ try {
   const locations = []
   function checkCall(call, opcode, body, expression, column) {
     assert.equal(wideBytes[call], opcode)
-    assert.ok(wideBytes[call + 1] >= 128 && wideBytes[call + 2] < 128)
+    // The standalone writer interns callback types and tables in order of first use.
+    const first = standalone && wideBytes[call + 1] < 128 ? 1 : 2
+    if (first === 2) assert.ok(wideBytes[call + 1] >= 128 && wideBytes[call + 2] < 128)
     const site = `main.dx:${expression}:${column}`
     const indirect = opcode === 0x11 || opcode === 0x13
-    if (indirect) assert.deepEqual([...wideBytes.subarray(call + 3, call + 5)], [0x80, 1])
-    const width = indirect ? 5 : 3
+    const table = standalone ? [0] : [0x80, 1]
+    const width = 1 + first + (indirect ? table.length : 0)
+    if (indirect) assert.deepEqual([...wideBytes.subarray(call + 1 + first, call + width)], table)
     for (let i = 0; i < width; i++) {
       callOffsets.push('0x' + (call + i).toString(16))
       locations.push(site)
@@ -224,7 +231,7 @@ try {
   const nativeLine = wide.indexOf('  (+ 1 (apply (ref/func divide) x)))') + 1
   checkCall(trapOffset(() => native(0), 1), 0x14, nativeLine, nativeLine, 8)
   const liftedLine = wide.indexOf('    (+ (f 2) (apply f 0))))') + 1
-  checkCall(trapOffset(() => lifted(42), 1), 0x10, liftedLine - 1, liftedLine, 14)
+  checkCall(trapOffset(() => lifted(42), 1), standalone ? 0x14 : 0x10, liftedLine - 1, liftedLine, 14)
   // Dispatch can fail at the instruction or succeed and trap in the callee.
   const {dispatch, tail, split} = instance.exports
   assert.equal(dispatch(0, 2), 22)
@@ -240,7 +247,8 @@ try {
   const tailLine = wide.indexOf('  (do 0 (table/call slots i [i32/T] i32/T 2)))') + 1
   checkCall(tailCall, 0x13, tailLine, tailLine, 9)
   const splitLine = wide.indexOf('  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))') + 1
-  checkCall(trapOffset(split, 0), 0x13, splitLine, splitLine, 9)
+  // The standalone command packs multiple results after dispatch.
+  checkCall(trapOffset(split, 0), standalone ? 0x11 : 0x13, splitLine, splitLine, 9)
   assert.deepEqual(query(wideMap, callOffsets), locations)
   execFileSync(dx, ['build', file, '-o', plain])
   assert.deepEqual(readFileSync(plain),

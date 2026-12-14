@@ -164,7 +164,7 @@ wasmtime_env=()
 grant_dir=
 dir_writable=0
 map_flags=()
-while [[ ( $mode == run && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
   if [[ $1 == --source-map ]]; then
     [[ $# -ge 2 ]] || { usage; exit 2; }
     map_flags=(--source-map)
@@ -233,7 +233,7 @@ case $mode in
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
-    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map ]]; then
+    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || ( -n $standalone && $standalone -ef $output.map ) ]]; then
       echo 'Source maps require Wasm output and a writable sidecar path.' >&2
       exit 2
     fi
@@ -250,8 +250,8 @@ esac
 # Start Moon after argument validation, in parallel with temporary directory setup and cache validation.
 # Source maps need the compiler's mapping record.
 if [[ -n $standalone ]]; then
-  if [[ ${#map_flags[@]} != 0 || $entry != *.dx ]]; then
-    echo 'The standalone compiler requires a .dx script without source maps.' >&2
+  if [[ $entry != *.dx ]]; then
+    echo 'The standalone compiler requires a .dx script.' >&2
     exit 2
   fi
 fi
@@ -373,7 +373,7 @@ assemble_command() {
 assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
-  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module" "$format")
+  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module" "$format" "${map_flags[@]}")
   read -r clock process <<< "$imports"
   set_host_flags "$clock" "$process"
 elif (( ${#map_flags[@]} == 0 )); then
@@ -440,7 +440,7 @@ report_trace() {
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y "${wasmtime_env[@]}")
   if (( ${#map_flags[@]} )); then
-    assemble_command
+    if [[ -z $standalone ]]; then assemble_command; fi
     # Preserve stdout on fd 4 while forwarding stderr through the reader.
     # Collect the engine status even when the calling shell exported pipefail.
     {

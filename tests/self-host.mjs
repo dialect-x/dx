@@ -136,7 +136,7 @@ function checkScripts(command, cwd) {
   }
   for (const output of ['main.dx', command, '.']) invoke('build', ['main.dx', '-o', output], 2)
   invoke('build', ['main.dx', '--format', 'wat'], 0)
-  invoke('run', ['--source-map', 'main.dx'], 2)
+  assert.equal(invoke('run', ['--source-map', 'main.dx', 'mapped'], 17).stdout, 'mapped\nstream\n')
   write('timer.dx', '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
   assert.match(invoke('run', ['timer.dx'], 1).stderr, /requires --allow-clock/)
 }
@@ -325,7 +325,7 @@ try {
   execFileSync('tests/run-wasm.sh', ['--modules', '--compiler', command], {stdio: 'inherit'})
   execFileSync('tests/run-wasm.sh', ['--compiler', command], {stdio: 'inherit'})
   checkScripts(command, cwd)
-  for (const tool of ['launcher', 'build-session', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+  for (const tool of ['launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})
   }
   checkSuites(command, cwd)

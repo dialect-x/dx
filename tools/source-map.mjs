@@ -2,16 +2,21 @@ import {createHash, randomUUID} from 'node:crypto'
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {compileStandalone} from './standalone.mjs'
 import {trapProbe} from './trap-markers.mjs'
 import {assembleWat, compileMoonBit} from './moonbit.mjs'
 
 const [work, output, frames] = process.argv.slice(2)
 const binary = readFileSync(join(work, 'command.wasm'))
-const {mapping, compiler} = JSON.parse(readFileSync(join(work, 'mapping.json')))
+const {mapping, compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
 
 // Resolve the body ordinal after assembly using dX's Wasm section and local readers.
 const client = readFileSync(new URL('./source-map.dx', import.meta.url), 'utf8')
 function loadReader() {
+  if (positions) {
+    const path = fileURLToPath(new URL('./source-map.dx', import.meta.url))
+    return new WebAssembly.Module(compileStandalone(compiler, path, 'module'))
+  }
   const cache = fileURLToPath(new URL('../_build/dx-map-reader.wasm', import.meta.url))
   const key = createHash('sha256').update(compiler).update(client).digest()
   try {
@@ -51,7 +56,7 @@ const directory = frames ? process.cwd() : dirname(resolve(output))
 const sources = []
 const sourceIndices = new Map()
 const segments = api.segments()
-const {wat: probeWat, traps} = trapProbe(readFileSync(join(work, 'command.wat'), 'utf8'))
+const {wat: probeWat, traps} = positions ? {traps: []} : trapProbe(readFileSync(join(work, 'command.wat'), 'utf8'))
 if (traps.length) {
   const probe = assembleWat(work, probeWat)
   let count = 0
@@ -77,14 +82,41 @@ function mapped(offset, index, line, column) {
     throw new Error('Invalid source position at byte ' + offset)
   }
 }
-let cursor = 0
-for (const [ordinal, path, line, column] of mapping) {
+function sourceIndex(path) {
   let index = sourceIndices.get(path)
   if (index === undefined) {
     index = sources.length
     sources.push(relative(directory, resolve(path)).split(sep).map(encodeURIComponent).join('/'))
     sourceIndices.set(path, index)
   }
+  return index
+}
+
+// Each body starts with its fallback position.
+// A two-field record restores it after a specific instruction.
+// Adjacent instructions may share a boundary, where the last marker wins.
+function mapInstructions() {
+  let i = 0
+  while (i < positions.length) {
+    const fallback = positions[i]
+    const ordinal = fallback[0]
+    const [start, end] = api.locate(bytes, bodies, ordinal)
+    while (positions[i]?.[0] === ordinal) {
+      const row = positions[i++]
+      const offset = start + row[1]
+      if (positions[i]?.[0] === ordinal && positions[i][1] === row[1]) continue
+      if (offset >= end) throw new Error('Invalid instruction offset ' + offset)
+      const [, , path, line, column] = row.length === 2 ? fallback : row
+      mapped(offset, sourceIndex(path), line, column)
+    }
+    if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)
+  }
+}
+
+let cursor = 0
+if (positions) mapInstructions()
+else for (const [ordinal, path, line, column] of mapping) {
+  const index = sourceIndex(path)
   const [start, end] = api.locate(bytes, bodies, ordinal)
   while (cursor < traps.length && traps[cursor].offset < start) cursor++
   if (traps[cursor]?.offset !== start) mapped(start, index, line, column)

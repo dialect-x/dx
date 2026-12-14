@@ -33,6 +33,13 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+The `mapped-build` query returns JSON with Base64 `wasm` and an ordered `positions` array.
+Each body begins with its default position as `[ordinal, 0, path, line, column]`.
+Instruction overrides use the same fields with a byte offset relative to the first instruction.
+A two-field `[ordinal, offset]` row restores the default.
+All coordinates start at zero and source columns count UTF-16 code units.
+Resolve equal offsets in emission order and keep the last position.
+
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
 Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `declarations`, `errors` and `startup`.

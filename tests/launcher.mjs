@@ -4,6 +4,7 @@ import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
+import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -161,7 +162,25 @@ try {
   assert.deepEqual(JSON.parse(built), {ok: true})
   assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
   assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 1}), /requires wasm-tools/)
-  assert.match(invoke(['run', '--source-map', 'main.dx'], {status: 2}), /without source maps/)
+  const body = '    (do flag "🙂" (trap)))'
+  write('fail.dx', ['(fn make [(flag bool/T)] (-> unit/T)', '  (lambda []', body + ')'].join('\r\n'))
+  write('trap.dx', '(import fail) (fn main [] unit/T (let f (fail/make true) (f)))')
+  invoke(['build', '--source-map', 'trap.dx', '-o', 'out #.wasm'])
+  const mapped = readFileSync(join(app, 'out #.wasm'))
+  const [url] = WebAssembly.Module.customSections(new WebAssembly.Module(mapped), 'sourceMappingURL')
+  assert.equal(Buffer.from(url).subarray(1).toString(), 'out%20%23.wasm.map')
+  const payload = JSON.parse(readFileSync(join(app, 'out #.wasm.map')))
+  assert.equal(payload.file, 'out #.wasm')
+  const trace = invoke(['run', '--source-map', 'trap.dx'], {status: 134})
+  const offset = Number(/0: +(0x[0-9a-f]+) - /.exec(trace)[1])
+  assert.equal(mapped[offset], 0)
+  const map = new SourceMap(payload)
+  const site = map.findEntry(0, offset)
+  const column = body.indexOf('(trap)')
+  assert.deepEqual([site.generatedColumn, site.originalSource, site.originalLine, site.originalColumn],
+    [offset, 'fail.dx', 2, column])
+  assert.equal(map.findEntry(0, offset + 1).originalColumn, body.indexOf('(do'))
+  assert.ok(trace.includes('dX source locations\n  0: fail.dx:3:' + (column + 1) + '\n'), trace)
   invoke(['fmt', '--check', 'main.dx'], {selected: missing})
 
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid',

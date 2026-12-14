@@ -3,9 +3,12 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
+const standalone = process.argv[2] === '--compiler'
+if (standalone) process.env.DX_COMPILER = resolve(process.argv[3])
+else delete process.env.DX_COMPILER
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-source-map-'))
 try {
@@ -14,6 +17,13 @@ try {
   const wasm = join(work, 'bin', 'out #.wasm')
   const map = wasm + '.map'
   const helper = join(work, 'support.dx')
+  if (!standalone) checkBootstrap(file, helper, wasm, map)
+  checkTraps(file, helper, wasm, map)
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}
+
+function checkBootstrap(file, helper, wasm, map) {
   const declarations = ['(fn/private message [] text/T', '  "🙂")',
     '(fn (identity A) [(x A)] A', '  x)', '(fn greeting [] text/T', '  (identity (message)))']
   writeFileSync(helper, declarations.join('\n'))
@@ -83,7 +93,7 @@ try {
   // Both nested lengths now need two bytes.
   const longName = '🙂'.repeat(10) + '.bin'
   const longPath = join(work, 'bin', longName)
-  execFileSync(dx, ['build', file, '--source-map', '-o', longPath])
+  execFileSync(dx, ['build', '--source-map', file, '-o', longPath])
   const longModule = new WebAssembly.Module(readFileSync(longPath))
   const [section] = WebAssembly.Module.customSections(longModule, 'sourceMappingURL')
   const encoded = Buffer.from(encodeURIComponent(longName + '.map'))
@@ -153,6 +163,9 @@ try {
     }
   }
   assert.deepEqual(closures.sort(), ['adapter', '../src%20%23.dx:5:4', '../support.dx:2:4', '../support.dx:2:4'].sort())
+}
+
+function checkTraps(file, helper, wasm, map) {
   const trapSource = ['(fn choose [(bad bool/T)] unit/T', '  (if bad', '    (  trap)', '    (trap)))',
     '(fn make [] (-> bool/T unit/T)', '  (lambda [bad]', '    (if bad (trap) ())))',
     '(fn shared [(bad bool/T)] unit/T',
@@ -179,10 +192,7 @@ try {
   }
   const sharedLine = trapSource.findIndex(line => line.includes("(let check"))
   const sharedColumn = form => trapSource[sharedLine].indexOf(form)
-  assert.deepEqual(mappedTraps, [[2, 4, 1, 2], [3, 4, 1, 2], [6, 12, 6, 4],
-    [sharedLine, sharedColumn("(trap)"), sharedLine, sharedColumn("(if")]])
+  assert.deepEqual(mappedTraps.sort(), [[2, 4, 1, 2], [3, 4, 1, 2], [6, 12, 6, 4],
+    [sharedLine, sharedColumn("(trap)"), sharedLine, sharedColumn("(if")]].sort())
   assert.equal(execFileSync('wasmtime', ['run', wasm], {encoding: 'utf8'}), '')
-
-} finally {
-  rmSync(work, {recursive: true, force: true})
 }

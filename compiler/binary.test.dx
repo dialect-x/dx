@@ -1,4 +1,5 @@
 (import binary)
+(import line-map)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -299,3 +300,13 @@
       (= (binary/array-type heap text "text/T") 6)
       (= (binary/array-type heap text "text/T") 6)
       (= (binary/next-index heap) 7))))
+
+(test "source offsets follow expanded function indices and exclude local declarations"
+  (let/* [
+    (table (line-map/create))
+    (site (line-map/marker table "main.dx" "x\r\n🙂 (trap)" 6))
+    (call (array/literal i32/T 16 -129 site 0))
+    (items (array/init 129 (lambda [i]
+      (if (= i 0) (scalar 0 2 call) (scalar 0 0 (array/literal i32/T 65 1))))))
+    (_ (binary/module (array/literal text/T "f") items (binary/heap) :mapping (variant _ Some table)))]
+    (text/= (line-map/json table) "[[0,3,\"main.dx\",1,3]]")))

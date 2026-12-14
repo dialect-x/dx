@@ -464,7 +464,8 @@ An explicit `--compiler FILE.wasm` immediately after the command overrides the s
 An invalid selection fails without falling back to MoonBit.
 To inspect the generated module as text, run `./dx build examples/hello.dx --format wat`.
 Standalone WAT output requires `wasm-tools` on your path.
-Run `unset DX_COMPILER` to restore the default compiler for source maps.
+Standalone builds and runs support `--source-map` without MoonBit or a WAT assembler.
+Run `unset DX_COMPILER` to restore the default compiler.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 

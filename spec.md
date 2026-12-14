@@ -511,7 +511,7 @@ Both opt into the MoonBit compiler’s `prefer_binary` callback.
 Commands reuse reachability and discard analysis, compact function and local indices, omit generated names and export a single `_start` wrapper.
 An empty command with 129 unused integer functions produces the same 55 bytes as an empty command alone.
 
-Unsupported live expressions, additional layouts, explicit command exports, named modules and source maps use WAT.
+The MoonBit compiler uses WAT for unsupported live expressions, additional layouts, explicit command exports, named modules and source maps.
 This preserves branch metadata for `if/likely` and `if/unlikely`.
 Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses the direct path when supported.
 It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
@@ -926,11 +926,16 @@ An alias cycle reports the chain from the first repeated declaration back to its
 Standalone builds support `--format wat` in both single builds and persistent sessions.
 The launcher prints validated Wasm with `wasm-tools print` and keeps the previous output if conversion fails.
 
+The standalone compiler supports `dx build FILE --source-map` and `dx run --source-map FILE`.
+[Instruction markers](compiler/line-map.dx) survive closure capture insertion and resolve after function index encoding.
+The launcher uses the selected compiler to build the [source map reader](tools/source-map.dx) without MoonBit.
+Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
+
 ## Next small milestone
 
-Track the source position of a trapping instruction through standalone binary emission.
-Start with one explicit trap in a command and check its Wasm byte offset against the original dX file, line and column.
-Keep ordinary builds byte-identical when mapping is disabled.
+Add function names to the standalone Wasm debug section for mapped builds.
+Keep explicit module names intact and ordinary builds unchanged.
+Verify names and source locations for imported user functions, specialized closures and generated adapters.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
