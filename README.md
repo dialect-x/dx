@@ -94,6 +94,7 @@ Start with a small [inline namespace](.claude/skills/dx/references/language.md#n
 To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`.
 The test stays unchanged.
 To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`.
+The [pkg directory](pkg) contains independently usable libraries developed alongside dX, including [static HTML views](pkg/html).
 The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 

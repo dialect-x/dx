@@ -1,0 +1,17 @@
+(import view)
+(import std/array)
+
+(test "source examples stay text when nested inside markup"
+  (let/* [
+    (source (view/text "(< a b) &amp; </code>🍋"))
+    (code (view/element (variant _ Code) (array/literal _ source)))
+    (block (view/element (variant _ Pre) (array/literal _ code)))]
+    (text/= (view/render block) "<pre><code>(&lt; a b) &amp;amp; &lt;/code&gt;🍋</code></pre>")))
+
+(test "children stay in order and later array edits leave the view intact"
+  (let/* [
+    (children (array/literal _ (view/text "a") (view/text "b")))
+    (p (view/element (variant _ Paragraph) children))]
+    (do
+      (array/set children 0 (view/text "changed"))
+      (text/= (view/render p) "<p>ab</p>"))))

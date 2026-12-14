@@ -288,6 +288,7 @@ fn standard_source(name : String) -> String? {
       "std/range-set" => range_set_source
       "std/sorted-array" => sorted_array_source
       "std/validation" => validation_source
+      "std/comment" => comment_source
       "std/radix-trie" => radix_trie_source
       "std/glob" => glob_source
       "std/semver" => semver_source

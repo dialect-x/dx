@@ -1,0 +1,40 @@
+; @module
+; Builds static HTML fragments from escaped text and a small set of documentation elements.
+;
+; Values contain no browser events or host handles.
+
+(import std/array)
+(import std/text)
+
+; Holds a rendered fragment whose text has already been escaped.
+(struct/opaque T [(markup text/T)])
+
+; Selects an element for document structure or inline formatting.
+(enum Tag (Article) (Heading) (Subheading) (Paragraph) (Pre) (Code) (Strong) (Em) (List) (Item))
+
+(fn/private name [(tag Tag)] text/T
+  (match tag
+    ((Article) "article")
+    ((Heading) "h1")
+    ((Subheading) "h2")
+    ((Paragraph) "p")
+    ((Pre) "pre")
+    ((Code) "code")
+    ((Strong) "strong")
+    ((Em) "em")
+    ((List) "ul")
+    ((Item) "li")))
+
+; Escapes plain text for use as an HTML child.
+(fn text [(value text/T)] T
+  (new T (text/replace (text/replace (text/replace value "&" "&amp;") "<" "&lt;") ">" "&gt;")))
+
+; Wraps children in order and snapshots their contents.
+(fn element [(tag Tag) (children (array/T T))] T
+  (let/* [
+    (label (name tag))
+    (body (text/join (array/map children (lambda [child] (get child markup))) ""))]
+    (new T (text/format "<" label ">" body "</" label ">"))))
+
+; Returns the fragment for an HTML element's content position.
+(fn render [(value T)] text/T (get value markup))

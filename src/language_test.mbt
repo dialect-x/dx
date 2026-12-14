@@ -14138,6 +14138,17 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "module header edits need no host imports" {
+  let source =
+    #|(import std/comment)
+    #|(import std/option)
+    #|(fn edit [(s text/T)] (option/T text/T)
+    #|  (comment/maybe-replace-header s "Summary."))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "Unicode scalar edits need no host imports" {
   let source =
     #|(import std/text)

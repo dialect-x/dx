@@ -42,7 +42,7 @@ if (comparison) {
   for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
-  groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
+  groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler'), join(repo, 'pkg')])
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 if (!comparison) {

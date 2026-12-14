@@ -580,6 +580,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-comment",
+  command: "moon tool embed --text --name comment_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-comment",
+  input: "../std/comment.dx",
+  output: "comment_source.mbt",
+)
+
+rule(
   name: "embed-radix-trie",
   command: "moon tool embed --text --name radix_trie_source -i $input -o $output",
 )

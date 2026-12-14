@@ -143,6 +143,8 @@ Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
 
 [Documentation comments](.claude/skills/dx/references/language.md#documentation-comments) use a single `;` and Markdown.
+A first-line `; @module` introduces a file overview separated from the first declaration by an empty source line.
+Use `std/comment` to read and replace these blocks without rewriting surrounding code.
 Put the summary immediately before the form or after its closing delimiter on the same line.
 Optional `@param` and `@returns` tags describe behavior beyond the types.
 Use [`@example`](.claude/skills/dx/references/commands.md#testing-source-examples) above a fenced dX test to exercise it in the declaring module with `./dx test FILE.dx`.
@@ -1536,11 +1538,23 @@ Run `tests/run-wasm.sh text args` for exhaustive short strings and option diagno
 It counts an adjacent swap as two edits.
 The text suite checks it against an independent full matrix.
 
+### Documentation and independent libraries
+
+Use [pkg/](pkg) for libraries with their own manifests and public namespaces.
+[Static HTML views](pkg/html) compose escaped text without browser dependencies.
+Keep rendering pure and allow a future interactive host to supply events and effects separately.
+
 ## Next small milestone
 
-Add text indentation and common margin removal for multiline strings.
-Specify how tabs, empty lines, mixed line endings and a final newline behave.
-Exercise both operations on source snippets and command help.
+Extend `std/comment` with source ranges for leading declaration blocks and tail comments.
+Test quoted semicolons, nested forms, detached comments and edits that preserve original indentation and line endings.
+Keep Markdown as source text while identifying documentation tags outside fenced code.
+Compare example locations with the command runner before replacing its extraction logic.
+
+Build a reusable Markdown reader separately from dX documentation tags.
+Use it for both guides and extracted prose before adding site generation.
+Keep source positions for diagnostics and render supported nodes through typed HTML views.
+Defer browser state, messages and update loops until a page needs interaction.
 
 ## Design goals
 
@@ -1613,7 +1627,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add case conversion and indentation.
+   Add case conversion, multiline indentation and common margin removal.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

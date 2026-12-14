@@ -1,5 +1,5 @@
 import {localCompiler} from '../tools/local-compiler.mjs'
-import {declarations, problem} from '../tools/documentation.mjs'
+import {declarations, moduleHeader, problem} from '../tools/documentation.mjs'
 import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -10,6 +10,9 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const standalone = process.env.DX_COMPILER || localCompiler()
+assert.equal(moduleHeader('; @module\n; Attached.\n(x)'), undefined)
+assert.equal(moduleHeader('; Ordinary.\n\n(x)'), undefined)
+assert.equal(moduleHeader('; @module\r; Title.\r;\r;   More.').markdown, 'Title.\n\n  More.')
 const [documented, detached, trailing, bare] = declarations([
   '; Parses `input`.',
   ';',
@@ -134,6 +137,12 @@ try {
   writeFileSync(path, annotated.replace('21)', '22)'))
   assert.match(run(1, module).stderr, /example.dx:12:18: FAIL double/)
   assert.match(run(0, '--filter', 'zero', module).stdout, /1 passed/)
+
+  const overview = ['; @module', '; Arithmetic.', '; @example', '; ```dx',
+    '; (test "header" (= (twice 1) 2))', '; ```', '', annotated].join('\r\n')
+  writeFileSync(path, overview)
+  assert.match(run(0, '--list', module).stdout, /example.dx:5:18 header/)
+  assert.match(run(0, module).stdout, /4 passed/)
 
   const guides = join(repo, '.claude/skills/dx/references')
   const docs = run(0, join(repo, 'README.md'),

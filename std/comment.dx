@@ -1,0 +1,72 @@
+; @module
+; Reads and edits Markdown in dX module headers.
+;
+; A header starts on the first line and ends before a blank source line.
+; Its Markdown can contain fenced examples and documentation tags.
+;
+; @example
+; ```dx
+; (test "an ordinary comment stays attached to its declaration"
+;   (match (maybe-header "; Summary.\n(x)") ((None) true) (_ false)))
+; ```
+
+(import std/array)
+(import std/option)
+(import std/text)
+
+; Holds normalized Markdown and the exclusive UTF-16 end of the header including its last line ending.
+(struct Header [(markdown text/T) (end i32/T)])
+
+(fn/private unit-at [(source text/T) (i i32/T)] i32/T
+  (if (< i (text/code-unit-length source)) (text/code-unit-at source i) -1))
+
+(fn/private line-end [(source text/T) (i i32/T)] i32/T
+  (match (unit-at source i)
+    (-1 i)
+    (10 i)
+    (13 i)
+    (_ (line-end source (+ i 1)))))
+
+(fn/private next-line [(source text/T) (i i32/T)] i32/T
+  (match (unit-at source i)
+    (-1 i)
+    (13 (if (= (unit-at source (+ i 1)) 10) (+ i 2) (+ i 1)))
+    (_ (+ i 1))))
+
+(fn/private read-lines [(source text/T) (at i32/T) (out text/Builder) (first bool/T)] (option/T Header)
+  (if (= (unit-at source at) 59)
+    (let/* [
+      (start (+ at (if (= (unit-at source (+ at 1)) 32) 2 1)))
+      (end (line-end source start))]
+      (do
+        (if first () (text/append out "\n"))
+        (text/append out (text/slice source start end))
+        (read-lines source (next-line source end) out false)))
+    (if (or first (!= (line-end source at) at)) (variant _ None)
+      (variant _ Some (new Header (text/of-builder out) at)))))
+
+; Reads a first-line `@module` block separated from code by an empty line or followed by EOF.
+; Strips one semicolon and at most one space per line and joins the content with LF.
+(fn maybe-header [(source text/T)] (option/T Header)
+  (if (and (text/starts-with source "; @module") (= (line-end source 9) 9))
+    (read-lines source (next-line source 9) (text/builder) true)
+    (variant _ None)))
+
+(fn/private render-line [(line text/T)] text/T
+  (if (text/= line "") ";" (text/format "; " line)))
+
+; Replaces header Markdown using the marker's line ending and preserves all following source.
+; Returns the original text for an unchanged body or `None` for a missing header.
+(fn maybe-replace-header [(source text/T) (markdown text/T)] (option/T text/T)
+  (let/* [
+    (header (try/option (maybe-header source)))
+    (end (get header end))
+    (newline (text/slice source 9 (next-line source 9)))
+    (last (unit-at source (- end 1)))]
+    (if (text/= markdown (get header markdown)) (variant _ Some source)
+      (let/* [
+        (normalized (text/replace (text/replace markdown "\r\n" "\n") "\r" "\n"))
+        (lines (array/map (text/split normalized "\n") render-line))]
+        (variant _ Some (text/format "; @module" newline (text/join lines newline)
+          (if (or (= last 10) (= last 13)) newline "")
+          (text/slice source end (text/code-unit-length source))))))))

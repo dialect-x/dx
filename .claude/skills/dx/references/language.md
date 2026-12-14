@@ -13,6 +13,24 @@ Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them
 
 ## Documentation comments
 
+Start a module overview with exactly `; @module` on the first line.
+Follow it with a summary of the module's purpose and any shared conventions or examples.
+Derive the namespace and declarations from source so moving the file requires no heading edits.
+Use a bare semicolon between paragraphs and an empty source line to end the overview.
+In existing modules without an overview, an ordinary first comment still documents the following form.
+
+```lisp
+; @module
+; Formats measurements for display.
+;
+; Rounds only after converting units.
+
+(import std/text)
+```
+
+Run `./dx test std/comment.dx` to exercise a header's fenced `@example` in its own module.
+Use `node tools/check-docs.mjs` to check summaries and tag usage.
+
 A block of single-semicolon comments immediately before a form documents that form.
 A blank source line breaks the association.
 Use a line containing just `;` to separate Markdown paragraphs within a block.

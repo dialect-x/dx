@@ -25,6 +25,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 - Format with `node tools/indent-dx.mjs FILE`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
+  Use [pkg/](../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.
   See [adding a library module](../dx-compiler/references/frontend.md#libraries-and-resolution) when embedding a new module.
 
 For example, save this as `map.test.dx` and run `./dx test map.test.dx`.
@@ -48,6 +49,7 @@ Separate paragraphs with a blank line.
 Omit the comma before the final “and” in a list.
 
 Document exported symbols with a single `;` per line.
+Start new library modules with a detached `; @module` overview and leave an empty source line before code.
 Write a direct third-person summary immediately before the form or a brief tail comment on its closing line.
 Use [Markdown and documentation tags](references/language.md#documentation-comments) where they clarify behavior.
 

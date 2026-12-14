@@ -1,5 +1,17 @@
 import {codeBlocks, proseLines} from './markdown.mjs'
 
+/** Read the same detached first-line block as std/comment and keep its example coordinates. */
+export function moduleHeader(source) {
+  if (!source.startsWith('; @module')) return
+  const lines = source.split(/\r\n|[\r\n]/)
+  if (lines[0] !== '; @module') return
+  const leading = []
+  let row = 1
+  while (lines[row]?.startsWith(';')) leading.push(lines[row++].replace(/^; ?/, ''))
+  if (!leading.length || lines[row]) return
+  return {row, leading, markdown: leading.join('\n')}
+}
+
 // Keep Markdown intact and leave type information in the declaration.
 /** Collect leading documentation and same-line tail notes on top-level forms. */
 export function declarations(source) {
@@ -72,7 +84,10 @@ export function problem({markdown, tail, parameters: declared}) {
 export function exampleSource(source) {
   if (!source.includes('@example')) return
   let lines
-  for (const {row, leading} of declarations(source)) {
+  const header = moduleHeader(source)
+  const forms = declarations(source)
+  if (header) forms.unshift(header)
+  for (const {row, leading} of forms) {
     if (!leading.includes('@example')) continue
     const markdown = leading.join('\n')
     for (const block of codeBlocks(markdown)) {

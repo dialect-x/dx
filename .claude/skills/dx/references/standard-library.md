@@ -1787,6 +1787,16 @@ An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
 The [lookup benchmark](../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
 
+## Module comments
+
+Use `comment/maybe-header` from `std/comment` to read a detached [module overview](language.md#documentation-comments).
+The `markdown` field retains tags, fences and indentation after stripping the marker and one optional space from each comment.
+The `end` field points just past the last comment line in UTF-16 units.
+Use `comment/maybe-replace-header` to update an existing overview.
+It comments every replacement line and preserves the remaining source.
+An unchanged body preserves the exact original text.
+A missing or attached header returns `None`.
+
 ## Text
 
 Use `text/one-edit-apart` for spelling hints.

@@ -1,0 +1,28 @@
+(import std/comment)
+(import std/text)
+
+(test "module headers keep fenced tags, indentation and UTF-16 source offsets"
+  (let source "; @module\r\n; 🍋\r\n;\r\n; ```dx\r\n;   @param\r\n; ```\r\n\r\n(fn x [] unit/T ())"
+    (match (comment/maybe-header source)
+      ((Some h)
+        (and (text/= (get h markdown) "🍋\n\n```dx\n  @param\n```")
+          (text/= (text/slice source (get h end) (text/code-unit-length source)) "\r\n(fn x [] unit/T ())")))
+      (_ false))))
+
+(test "module edits preserve unrelated source and keep every new line commented"
+  (match (comment/maybe-replace-header "; @module\r\n; Old.\r\n\r\n; Docs.\n(x)" "New.\n\n(x)\r;")
+    ((Some s) (text/= s "; @module\r\n; New.\r\n;\r\n; (x)\r\n; ;\r\n\r\n; Docs.\n(x)"))
+    (_ false)))
+
+(test "module edits preserve the final newline policy and exact unchanged text"
+  (and
+    (match (comment/maybe-replace-header "; @module\r;Old." "Old.")
+      ((Some "; @module\r;Old.") true) (_ false))
+    (match (comment/maybe-replace-header "; @module\r;Old." "New.")
+      ((Some "; @module\r; New.") true) (_ false))))
+
+(test "ordinary comments and attached declaration docs are never replaced"
+  (and (match (comment/maybe-header "; Docs.\n(x)") ((None) true) (_ false))
+    (match (comment/maybe-header "; @modules\n; Docs.") ((None) true) (_ false))
+    (match (comment/maybe-header "; @module\n; Docs.\n(x)") ((None) true) (_ false))
+    (match (comment/maybe-replace-header "(x) ; @module" "New.") ((None) true) (_ false))))
