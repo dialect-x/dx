@@ -1600,9 +1600,14 @@ The [session checks](tests/select.mjs) compare fresh and resident results across
 The [selector library](std/selector.dx) indexes a document once and returns written source spans for each compiled query.
 [Command comparisons](tests/select.mjs) check exact ranges against the existing matcher.
 
-Next, share the dX matcher with the standalone command for read-only source queries.
-Measure cold and repeated queries over compiler sources before switching the session path.
-Keep file selection, table queries and patch safety checks in the host until the corresponding library operations are tested.
+The standalone command uses the same matcher for source queries, patch previews and replacement targets.
+It retains indexed documents in WasmGC across session requests.
+The host handles file filters, table queries, patch validation and filesystem writes.
+
+Next, expose pure structural replacement in dX.
+Require one written replacement form, reject overlapping matches and reparse the output to detect tokens merging with adjacent syntax.
+Check the resulting text against command previews and writes before sharing the implementation.
+Keep file permissions, concurrent edit checks and atomic replacement in the host.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

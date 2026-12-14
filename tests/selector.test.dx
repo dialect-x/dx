@@ -59,3 +59,10 @@
     (match (selector/try-read "bad.dx" "(ok) [")
       ((Err message) (text/contains message "bad.dx"))
       (_ false))))
+
+(test "required tokens skip quoted names and account for enclosing groups"
+  (and
+    (text/= "" (selector/required-token (parse "(form)")))
+    (text/= "test" (selector/required-token (parse "(form test \"escaped name\")")))
+    (text/= "long-name" (selector/required-token (parse "(child (form fn long-name) (atom x))")))
+    (text/= "fn/private" (selector/required-token (parse "(enclosing (form fn/private) (atom x))")))))

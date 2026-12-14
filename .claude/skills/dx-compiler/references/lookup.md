@@ -83,7 +83,11 @@ Use an absolute compiler path because the fixtures run outside the checkout.
 Both commands also run without the flag against the MoonBit compiler.
 
 The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
-The adapter returns written forms in closing order through a host callback after parsing succeeds.
+The adapter returns written forms in closing order for syntax inspection and patch validation.
+For source queries it retains opaque WasmGC references to a compiled query and an indexed document.
+Only matches cross the host callback in source order, with optional head and name ranges.
+Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to compare complete records with the range-only matcher and check cache invalidation.
+When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
 Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection command.
 

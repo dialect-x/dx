@@ -1,8 +1,13 @@
 (import std/reader)
 (import std/array)
+(import std/result)
+(import std/selector)
 
 ; Receives one written form in closing order.
 (import/fn report "reader" "range" [i32/T i32/T] unit/T)
+
+; Reports the matched range and optional head and name ranges.
+(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
 
 ; Holds the source and diagnostic label as UTF-16 code units.
 (memory scratch 1)
@@ -29,3 +34,50 @@
 
 ; Copies one diagnostic code unit to the host.
 (fn unit-at [(message text/T) (index i32/T)] i32/T (text/code-unit-at message index))
+
+; Compiles a source selector for reuse across files.
+(fn query [(size i32/T)] (result/T selector/T text/T)
+  (selector/try-parse (input 0 size)))
+
+; Reads one document for reuse across queries.
+(fn document [(size i32/T) (label i32/T)] (result/T selector/Document text/T)
+  (selector/try-read (input size label) (input 0 size)))
+
+; Returns the query diagnostic or an empty string on success.
+(fn query-error [(value (result/T selector/T text/T))] text/T
+  (match value ((Err error) error) (_ "")))
+
+; Returns a literal prefilter for a checked query.
+(fn required-token [(value (result/T selector/T text/T))] text/T
+  (match value ((Ok plan) (selector/required-token plan)) (_ (trap))))
+
+; Returns the source diagnostic or an empty string on success.
+(fn document-error [(value (result/T selector/Document text/T))] text/T
+  (match value ((Err error) error) (_ "")))
+
+(fn/private bare [(form reader/Form)] bool/T
+  (match (get form value) ((:or (Text _) (Group _ _)) false) (_ true)))
+
+(fn/private named [(form reader/Form) (head reader/Form) (name reader/Form)] unit/T
+  (hit (get form start) (get form end) (get head start) (get head end)
+    (get name start) (get name end)))
+
+; Generic names use the first written child, skipping a synthetic bracket or brace head.
+(fn/private describe [(form reader/Form)] unit/T
+  (match (get form value)
+    ((Group 40 (:as (:array head :rest) items)) :when (bare head)
+      (match items
+        ((:array _ second :rest) :when (bare second) (named form head second))
+        ((:array _ {value (Group 40 (:array first :rest))} :rest) (named form head first))
+        ((:array _ {value (Group _ (:array _ first :rest))} :rest) (named form head first))
+        (_ (hit (get form start) (get form end) (get head start) (get head end) 0 0))))
+    (_ (hit (get form start) (get form end) 0 0 0 0))))
+
+; Streams source-ordered matches from a checked query and document.
+(fn find-matches [(q (result/T selector/T text/T)) (d (result/T selector/Document text/T))] unit/T
+  (match q
+    ((Ok plan)
+      (match d
+        ((Ok doc) (array/for-each (selector/select-forms plan doc) describe))
+        (_ (trap))))
+    (_ (trap))))

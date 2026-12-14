@@ -66,11 +66,12 @@ function parse(session, query) {
     selector = target
     replacement = query.slice(value.start, value.end)
   }
-  let file
+  let file, scoped
   if (selector.head === 'inside' && selector.children[1]?.head === 'file') {
     const [, scope, ...rest] = selector.children
     if (!rest.length) throw new Error('Expected a selector inside file')
     file = fileName(scope)
+    if (rest.length > 1) scoped = '(inside ' + query.slice(rest[0].start, rest.at(-1).end) + ')'
     selector = rest.length === 1 ? rest[0] : {...selector, children: [selector.children[0], ...rest]}
   } else if (selector.head === 'file') {
     if (replacement !== undefined) throw new Error('File selectors are read-only')
@@ -78,6 +79,15 @@ function parse(session, query) {
   }
   const table = parseTable(selector, query)
   if (table) return {table, replacement, file}
+  if (session.compileSelector) {
+    const expression = scoped ?? query.slice(selector.start, selector.end)
+    return {replacement, file, ...session.compileSelector(expression)}
+  }
+  return {replacement, file, ...bootstrapSelector(selector, query)}
+}
+
+// The reference compiler exposes ranges only.
+function bootstrapSelector(selector, query) {
   let required = ''
   const parts = []
   function visit(expr, direct) {
@@ -109,7 +119,7 @@ function parse(session, query) {
     selector = target
   }
   visit(selector, false)
-  return {parts, replacement, file, enclosing, required}
+  return {parts, enclosing, required}
 }
 
 function fileName(expr) {
@@ -261,6 +271,10 @@ function records(path, source, hits) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms] [--write] QUERY} FILE...'
 
+function readSource(session, label, source, indexed) {
+  return indexed ? session.document(label, source) : tree(session, label, source)
+}
+
 // Re-read every selected file and compare its complete text before reusing a tree.
 // Limit both the number of paths and the total number of retained source units.
 function cachedTrees(session) {
@@ -271,12 +285,12 @@ function cachedTrees(session) {
     size -= entries.get(path).source.length
     entries.delete(path)
   }
-  return (path, source) => {
+  return (path, source, indexed) => {
     const old = entries.get(path)
     if (old) remove(path)
-    const roots = old?.source === source ? old.roots : tree(session, path, source)
+    const roots = old?.source === source && old.indexed === indexed ? old.roots : readSource(session, path, source, indexed)
     if (source.length <= maxUnits) {
-      entries.set(path, {source, roots})
+      entries.set(path, {source, roots, indexed})
       size += source.length
       while (size > maxUnits || entries.size > 512) remove(entries.keys().next().value)
     }
@@ -310,7 +324,7 @@ export function run(args, session, print = console.log) {
 }
 
 function execute(session, query, paths, {forms, write, cached}, emit) {
-  const {parts, table, replacement, file, metadata, enclosing, required} = parse(session, query)
+  const {parts, table, replacement, file, metadata, enclosing, required, plan} = parse(session, query)
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
@@ -326,10 +340,11 @@ function execute(session, query, paths, {forms, write, cached}, emit) {
     const raw = sourceText(path === '-' ? 0 : path)
     const source = adapted ? jsonTree(path, raw, session.compiler) : raw
     const label = adapted ? path + '#sexp' : path
-    const roots = cached ? cached(label, source) : tree(session, label, source)
+    const roots = cached ? cached(label, source, !!plan) : readSource(session, label, source, !!plan)
     // Parse even the files we can skip so malformed input always produces a diagnostic.
     if (required && !source.includes(required)) continue
-    const nodes = table ? selectRows(roots, source, table) : select(roots, parts, enclosing)
+    const nodes = plan ? session.matches(plan, roots, source)
+      : table ? selectRows(roots, source, table) : select(roots, parts, enclosing)
     if (forms) {
       for (const {start, end} of nodes) emit(source.slice(start, end))
       count += nodes.length

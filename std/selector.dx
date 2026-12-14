@@ -3,6 +3,7 @@
 
 (import std/array)
 (import std/option)
+(import std/order)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -20,6 +21,7 @@
 (fn/private token [(source text/T) (form reader/Form)] text/T
   (match (get form value)
     ((:or (Group _ _) (Text _)) "")
+    ((:or (Symbol name) (Number name _)) name)
     (_ (text/slice source (get form start) (get form end)))))
 
 (fn/private required [(source text/T) (form reader/Form)] (result/T text/T text/T)
@@ -49,6 +51,8 @@
         (do
           (try/result (visit source first direct steps))
           (visit-rest source items 2 child steps))))
+    ((Group 40 (:array {value (Symbol op)} :rest)) :when (or (text/= op "inside") (text/= op "child"))
+      (raise (text/format op " needs at least two selectors")))
     (_ (variant _ Ok (vector/push steps (new Step direct (try/result (pattern source expr))))))))
 
 (fn/private visit-rest [(source text/T) (items (array/T reader/Form)) (i i32/T) (child bool/T)
@@ -75,11 +79,29 @@
           (do
             (try/result (visit source target false steps))
             (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))))
+      ((:array {value (Group 40 (:array {value (Symbol "enclosing")} :rest))})
+        (raise "Expected (enclosing (form ...) SELECTOR)"))
       ((:array expr)
         (do
           (try/result (visit source expr false steps))
           (variant _ Ok (new T (array/of-vector steps) (variant _ None)))))
       (_ (raise "Expected one selector")))))
+
+(fn/private longer [(a text/T) (b text/T)] text/T
+  (if (> (text/code-unit-length b) (text/code-unit-length a)) b a))
+
+(fn/private required-by [(rule Pattern)] text/T
+  (match rule
+    ((Group) "")
+    ((:or (Head key) (Atom key) (Quoted key _)) key)
+    ((Named key name) (longer key name))))
+
+; Returns the longest literal token every match requires somewhere in the document.
+; Returns empty text for unrestricted groups and excludes names subject to string escaping.
+(fn required-token [(query T)] text/T
+  (let initial (match (get query scope) ((Some rule) (required-by rule)) (_ ""))
+    (array/fold (get query steps) initial (lambda [word step]
+      (longer word (required-by (get step pattern)))))))
 
 (fn/private name-of [(source text/T) (item reader/Form)] text/T
   (match (get item value)
@@ -152,8 +174,14 @@
         (array/set nearest i (if (matches (get doc source) (array/get (get doc forms) i) scope) i p))
         (owners doc scope hits nearest out (- i 1))))))
 
-; Returns unique matching spans in source order.
-(fn select [(query T) (doc Document)] (array/T Span)
+(fn/private collect [(forms (array/T reader/Form)) (selected (array/T bool/T)) (i i32/T)
+  (out (vector/T reader/Form))] unit/T
+  (if (= i (array/length forms)) ()
+    (do
+      (if (array/get selected i) (vector/push out (array/get forms i)) ())
+      (collect forms selected (+ i 1) out))))
+
+(fn/private collect-chain [(query T) (doc Document) (out (vector/T reader/Form))] unit/T
   (let/* [
     (forms (get doc forms))
     (n (array/length forms))
@@ -168,8 +196,24 @@
       ((None) hits)
       ((Some scope)
         (let out (array/repeat false size)
-          (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))
-    (indices (array/filter (array/init n (lambda [i] i)) (lambda [i] (array/get selected i))))
-    (spans (array/map indices (lambda [i]
-      (let form (array/get forms i) (new Span (get form start) (get form end))))))]
-    (array/sorted-by spans (lambda [span] (get span start)))))
+          (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))]
+    (collect forms selected 0 out)))
+
+; Returns matching forms in source order with their original offsets.
+; Treat nested arrays as read-only because they belong to the indexed document.
+(fn select-forms [(query T) (doc Document)] (array/T reader/Form)
+  (let out ((vector/create reader/Form))
+    (do
+      (match (get query steps)
+        ((:array step) :when (match (get query scope) ((None) true) (_ false))
+          (array/for-each (get doc forms) (lambda [form]
+            (if (matches (get doc source) form (get step pattern)) (vector/push out form) ()))))
+        (_ (collect-chain query doc out)))
+      (let forms (array/of-vector out)
+        (do
+          (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
+          forms)))))
+
+; Returns unique matching spans in source order.
+(fn select [(query T) (doc Document)] (array/T Span)
+  (array/map (select-forms query doc) (lambda [form] (new Span (get form start) (get form end)))))

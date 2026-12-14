@@ -31,7 +31,14 @@ const spans = join(dir, 'select-span.wasm')
 function compareSpans(...expressions) {
   const input = read()
   for (const expr of expressions) {
-    const expected = query(expr).map(({start, end}) => start + ':' + end + '\n').join('')
+    const rows = query(expr)
+    if (session.compileSelector) {
+      // A range-only session exercises the independent bootstrap matcher on the same syntax.
+      const reference = []
+      run(['--json', expr, path], {form_ranges: session.form_ranges}, line => reference.push(JSON.parse(line)))
+      assert.deepEqual(rows, reference, expr)
+    }
+    const expected = rows.map(({start, end}) => start + ':' + end + '\n').join('')
     const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', spans, expr],
       {input, encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
@@ -79,6 +86,12 @@ async function checkSession() {
     rmSync(path)
     assert.equal((await compare(query)).matches[0].name, 'c')
     await compare('(invalid)')
+    await compare('(enclosing (atom x) (atom y))')
+    await compare('(child (form))')
+    writeFileSync(extra, '(struct Row [(x i32/T)]) (new Row 3)')
+    assert.equal((await compare('(form new Row)')).matches.length, 1)
+    assert.equal((await compare('(rows Row)')).matches.length, 1)
+    assert.equal((await compare('(atom 3)')).matches.length, 1)
     await compare('(file)')
     writeFileSync(path, '(field "\\u0061" 1)', {flag: 'wx'})
     assert.equal((await compare('(form field "a")')).matches.length, 1)
@@ -100,6 +113,19 @@ try {
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
   compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
+  writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
+  compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
+  if (session.compileSelector) {
+    const calls = []
+    const traced = {...session, document(label, source) {
+      calls.push(label)
+      return session.document(label, source)
+    }}
+    const result = []
+    run(['--forms', '(inside (file "code.dx") (form f) (atom g))', path], traced, line => result.push(line))
+    assert.deepEqual(calls, [path])
+    assert.deepEqual(result, ['g'])
+  }
   writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)

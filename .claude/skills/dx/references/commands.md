@@ -1785,6 +1785,10 @@ Use the same document for multiple queries until the source changes.
 ```
 
 `selector/select` returns unique spans in source order with half-open UTF-16 offsets.
+Use `selector/select-forms` for the corresponding parsed forms and treat their nested arrays as read-only.
+For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
+An empty token permits every input.
+Check syntax before skipping a file when diagnostics matter.
 The library supports `atom`, `form`, `child`, `inside` and outermost `enclosing`.
 File filters, table views and edits remain command operations.
 Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
@@ -1814,6 +1818,8 @@ Use one-shot mode for `--write`, `--forms`, multiline queries or reading source 
 
 A session keeps one reader generation.
 It enumerates directories and reads selected sources again on each request.
+The standalone command keeps a dX document for structural matches and a host tree for table lookups.
+Switching representations replaces the cached entry.
 Only identical text reuses a parsed tree, so a same-length edit or a repaired file takes effect immediately.
 The cache retains at most 512 paths and 4,194,304 UTF-16 code units of input.
 Larger files still participate without being cached.
