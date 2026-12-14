@@ -27,6 +27,7 @@
 (import std/iter)
 (import std/list)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -99,7 +100,9 @@
 ; Retains the binder token and its initializer.
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Specialization [(binding Binding) (mut needed bool/T)])
-(struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization)) (mut fixed bool/T)])
+(enum/private Uses (Unused) (One reader/Form) (Several))
+(struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization))
+  (mut fixed bool/T) (mut uses Uses)])
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input lambda-type/T) (annotation (option/T reader/Form))
   (problem signature/Error) (mut value (option/T Expr))])
 (enum/private LocalType (Generic function/T) (Known signature/Type) (Await Delayed))
@@ -468,6 +471,11 @@
           (do (try/result (lambda-type/resolve (get scope context) plan (get value type) label))
             (finish-annotations scope value rest)))))))
 
+(fn/private initializer-label [(token reader/Form)] text/T
+  (match (get token value)
+    ((Symbol name) (text/format "initializer for '" name "'"))
+    (_ "binding")))
+
 (fn/private initializer [(scope Scope) (binder reader/Form) (init reader/Form)] (result/T Binding signature/Error)
   (do
     (match (get binder value)
@@ -478,7 +486,7 @@
           (match (get token value)
             ((Group _ _) (try/result (pattern/validate (get scope source) token)))
             (_ ()))
-          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init "binding" (list/empty))))))))
+          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init (initializer-label token) (list/empty))))))))
       (_ ()))
     (match (get init value)
       ((Symbol name)
@@ -577,7 +585,69 @@
                 (_ (variant option/T None))))
             (_ (return (variant _ None)))))
         (_ (variant option/T None)))
-        (variant _ Some (new Family shape plan (vector/create) false)))))))
+        (variant _ Some (new Family shape plan (vector/create) false (variant _ Unused))))))))
+
+; A variant/fn has synthetic parameters at the case token.
+; Only the case itself owns that source location.
+(fn/private case-reference [(input lambda-type/T)] bool/T
+  (match (get (get input form) value)
+    ((Group 40 (:array {value (Symbol "variant/fn")} _ _)) true)
+    (_ false)))
+
+; Recover the declared type before any particular call supplied its arguments.
+; Explicit holes get fresh names in source order, independent of alias expansion.
+(fn/private constructor-parts [(scope Scope) (input lambda-type/T)] (result/T (array/T signature/Type) signature/Error)
+  (let/* [
+    (ctx (get scope context))
+    (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
+    (head (array/get items 1))
+    (output (match (get head value)
+      ((Symbol _) (get (try/result (signature/constructor ctx head)) type))
+      (_ (let/* [
+        (plan (try/result (signature/open-type ctx head)))
+        (slots (get plan variables))
+        (vars (array/init (array/length slots) (lambda [i]
+          (let site (array/get slots i)
+            (new signature/Type (get scope source) site (text/format "T" i)
+              (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type))))))]
+        (inference/substitute (inference/of-arguments slots vars) (get plan type))))))
+    (pattern (signature/underlying output))
+    (label (get pattern name))
+    (inputs (match (get (array/get items 0) value)
+      ((Symbol "new")
+        (let plan (try/result (construction-plan scope pattern head label items))
+          (array/map (get plan supplied) (lambda [item]
+            (let type (input-type (get (get item field) type) (wraps item false))
+              (do (match (get item label) ((Some token) (signature/report ctx token type)) (_ ()))
+                (pair/make (get item value) type)))))))
+      (_ (let/* [
+        (token (array/get items 2))
+        (name (match (get token value) ((Symbol name) name) (_ (trap))))
+        (payload (get (try/result (case-at scope head token name pattern label)) payload))]
+        (do (signature/report ctx token (new signature/Type (get scope source) token "->" (variant _ Builtin)
+          (array/init (+ 1 (array/length payload)) (lambda [i]
+            (if (= i (array/length payload)) output (array/get payload i))))))
+          (array/init (array/length payload) (lambda [i]
+            (pair/make (array/get items (+ 3 i)) (array/get payload i)))))))))
+    (args (array/init (array/length inputs) (lambda [i]
+      (let item (array/get inputs i)
+        (do (if (case-reference input) ()
+          (signature/report ctx (get item first) (get item second)))
+          (new call/Input i (variant _ None) (get item first)))))))
+    (params (ordered-inputs input args (lambda [i] (get (array/get inputs i) second))))
+    (arity (array/length params))]
+    (variant _ Ok (array/init (+ arity 1) (lambda [i] (if (= i arity) output (array/get params i)))))))
+
+; A retry at one call site contributes evidence only once.
+; Separate calls can share emitted code and still need a generic type at the binder.
+(fn/private note-use [(pending Delayed) (site reader/Form)] unit/T
+  (match (get pending family)
+    ((Some group) :when (symbol/wants-type (get (get pending scope) index))
+      (match (get group uses)
+        ((Unused) (set group uses (variant _ One site)))
+        ((One first) :when (! (ref/same first site)) (set group uses (variant _ Several)))
+        (_ ())))
+    (_ ())))
 
 ; A direct projection can disappear from the typed tree.
 ; Report the written binding after all uses have contributed their signatures.
@@ -589,8 +659,14 @@
       (_ (return ()))))
     (tokens (get input tokens))
     (arity (- (array/length tokens) 1))
-    (parts (if (= (vector/length instances) 1) (get first args)
+    (single (or (get group fixed) (and (! (case-reference input)) (= (vector/length instances) 1)
+      (match (get group uses) ((Several) false) (_ true)))))
+    (parts (if single (get first args)
       (match (get group shape)
+        ((Constructor)
+          (match (constructor-parts scope input)
+            ((Ok parts) parts)
+            (_ (return ()))))
         ((Projection slot)
           (let params (array/init arity (lambda [i]
             (let binder (array/get tokens (+ i 1))
@@ -607,7 +683,8 @@
     (do
       (signature/report ctx token (with first {args parts}))
       (match (get group shape)
-        ((:or (Projection _) (Forward _))
+        (_ :when (case-reference input) ())
+        ((:or (Projection _) (Forward _) (Constructor))
           (let _ (array/fold parts 0 (lambda [i type]
             (do (if (< i arity) (signature/report ctx (array/get tokens (+ i 1)) type) ())
               (+ i 1))))
@@ -1407,6 +1484,7 @@
       (get pending input) (get pending annotation) expected guide
       (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None)))))
     (result (try/result attempt))
+    (_ (note-use pending (array/get items (- start 1))))
     (value (get result target))
     (args (get result args))]
     (match (get pending family)
@@ -1433,7 +1511,7 @@
               (do (try/result (lambda-type/resolve (get scope context) plan (get value type) "binding")) ())))
           (_ ())))]
         (let slot (try/result (specialize-local pending token value true (! receiver)))
-          (variant _ Ok (new Expr site (get value type) (variant Op Local slot))))))
+          (do (note-use pending site) (variant _ Ok (new Expr site (get value type) (variant Op Local slot)))))))
     (_ (match (get pending family)
       ((Some group)
         (match (vector/maybe-get (get group instances) 0)
@@ -2494,6 +2572,17 @@
         (provided scope state label (array/get inputs i) (array/get values i) copy)
         (variant _ Ok (omitted state (array/get (get plan omitted) (- i count)))))))))
 
+(fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
+  (items (array/T reader/Form))] (result/T record/Plan signature/Error)
+  (let/* [
+    (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head)))]
+    (match items
+      ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
+        (record/named fields label (get scope source) group entries (variant _ Construct)))
+      ((:array _ _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
+        (record/named fields label (get scope source) group entries (variant _ Construct)))
+      (_ (record/positional fields label (get scope source) items)))))
+
 (fn/private construct [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
@@ -2514,13 +2603,7 @@
     (label (match (inference/hint state pattern)
       ((Some known) (signature/render-type known))
       ((None) (get pattern name))))
-    (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head)))
-    (plan (try/result (match items
-      ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
-        (record/named fields label (get scope source) group entries (variant _ Construct)))
-      ((:array _ _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
-        (record/named fields label (get scope source) group entries (variant _ Construct)))
-      (_ (record/positional fields label (get scope source) items)))))
+    (plan (try/result (construction-plan scope pattern head label items)))
     (initializers (try/result (initialize scope plan state pattern head label false)))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op New initializers)))))
@@ -3542,8 +3625,23 @@
         (checked (match annotation
           ((None) value)
           ((Some plan) (try/result (finish-annotations scope value
-            (list/prepend (new Annotation plan "binding") (list/empty)))))))]
+            (list/prepend (new Annotation plan (initializer-label token)) (list/empty)))))))]
         (bound-value scope site i (new Binding token checked) rest)))))
+
+; Validate the entire list in written order before a bad initializer can hide a malformed entry.
+(fn/private validate-bindings [(scope Scope) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T signature/Error)
+  (if (= i (array/length items)) (variant _ Ok ())
+    (let item (array/get items i)
+      (match (get item value)
+        ((Group 40 (:array binder _))
+          (match (get binder value)
+            ((:or (Symbol _)
+              (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
+              (Group 40 (:array {value (Symbol _)} _))
+              (Group 40 (:array {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))} _)))
+              (validate-bindings scope items (+ i 1)))
+            (_ (raise (error scope binder "expected a name, (name type) or a destructuring pattern in let/*")))))
+        (_ (raise (error scope item "let/* entry expects a binding and a value. Use (name value)")))))))
 
 (fn/private bindings [(scope Scope) (site BindingSite) (i i32/T) (stack (list/T PendingValue))]
   (result/T Expr signature/Error)
@@ -3553,7 +3651,7 @@
     (let item (array/get (get site items) i)
       (match (get item value)
         ((Group 40 (:array binder init)) (binding-value scope site i item binder init stack))
-        (_ (raise (error scope item "unsupported let/* binding")))))))
+        (_ (trap))))))
 
 ; Delayed callbacks and patterns introduce their own scope around the remaining bindings.
 (fn/private binding-rest [(scope Scope) (site BindingSite) (i i32/T)] (result/T Expr signature/Error)
@@ -3617,7 +3715,12 @@
       (let site (new BindingSite form (array/literal reader/Form) (vector/create) body expected guide)
         (binding-value scope site 0 form binder init stack)))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
-      (bindings scope (new BindingSite form items (vector/create) body expected guide) 1 stack))
+      (do (try/result (validate-bindings scope items 1))
+        (bindings scope (new BindingSite form items (vector/create) body expected guide) 1 stack)))
+    ((Group 40 (:array {value (Symbol "let/*")} input _))
+      (raise (error scope input "let/* expects a binding list. Use [(name value)]")))
+    ((Group 40 (:array (:as {value (Symbol "let/*")} token) :rest))
+      (raise (error scope token "let/* expects a binding list and a body. Use (let/* [(name value)] body)")))
     ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))
       (sequence scope form items 1 (vector/create) false expected guide stack))
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))

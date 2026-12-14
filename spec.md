@@ -339,6 +339,7 @@ A missing record binding shows both shorthand and explicit renaming.
 
 [Sequential binding diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) identify malformed `let/*` entries in source order before expansion.
 The compiler distinguishes a missing list, an incomplete entry and an invalid binder.
+The standalone checker reports the local name on initializer mismatches even when a nested binding or sequence supplies the value.
 
 [Whole-pattern annotations](.claude/skills/dx/references/types.md#partial-local-annotations) guide pair and record initializers in `let` and `let/*`.
 Named locals, pattern annotations and `as` share inference for generic calls.
@@ -660,6 +661,12 @@ When the result stays open the checker uses the body.
 A receiver can fix the error type of `result/T` while the callback determines the success type.
 Receivers may also constrain complementary slots of a shared enum or record.
 Each call retains its own generic bindings.
+
+For local constructor callbacks, `dx type` shows the instantiated signature at each call.
+A lambda used at several call sites keeps its generic signature at the binding even when two calls share one specialization.
+A single call can determine a concrete lambda type.
+A stored callback has a fixed signature.
+A `variant/fn` reference retains its constructor signature at the case name.
 
 Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
 Pass a file explicitly to run tests in any dX source or Markdown document.
@@ -1056,8 +1063,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Improve standalone type queries for callbacks that construct generic records and enum cases.
-Distinguish the generic binding from the concrete constructor type at each call after edits.
+Improve standalone diagnostics for private functions with inferred results.
+Identify the unresolved result annotation after edits to recursive calls, unconditional exits and partially inferred constructors.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1258,10 +1265,11 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits and specialization growth against fresh checks.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, constructor callbacks and sequential bindings against fresh checks.
 The self-host suite adds `--cross` to these checks to compare against bootstrap output.
 Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare which edits both compilers accept across the full bootstrap session suite.
-Matching acceptance leaves diagnostic and query differences to be checked separately.
+The replay also checks the outcomes of type and definition queries and compares successful answers exactly.
+Focused groups compare diagnostic text and source positions.
 Use `--list` with the same selection to see which groups run.
 On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.

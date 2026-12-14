@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'},
-  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth']
+  ...Object.fromEntries(['callbacks', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'constructors', 'bindings']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -41,9 +41,20 @@ function session(args) {
   }
   return {proc, closed, lines, request}
 }
-const {proc, closed, lines, request} = session(selected)
+const {proc, closed, lines, request: primary} = session(selected)
 const secondary = peer && session(['--compiler', peer])
 let compared = 0
+let queries = 0
+async function request(command) {
+  const reply = await primary(command)
+  if (secondary && /^(type|definition) /.test(command)) {
+    const other = await secondary.request(command)
+    if (reply.ok) assert.deepEqual(other, reply)
+    else assert.equal(other.ok, false)
+    queries++
+  }
+  return reply
+}
 const source = '(import dep :as d) (fn run [] i32/T (d/value))'
 // Share only the loaded Wasm code.
 // The reference bypasses CompileSession and reads the whole dependency graph again, even for unchanged revisions.
@@ -248,6 +259,12 @@ async function checkCallbacks() {
       assert.match((await request()).diagnostic, /:4:19: .*i32\/T.*bool\/T/)
     }
   }
+  await checkBindings()
+  await checkConstructors()
+  await checkNestedCallbacks()
+}
+
+async function checkBindings() {
   // Resuming an annotated binding must preserve the initializer location.
   {
     const nested = '(fn answer [] i32/T\n  (let x (let (y i32/T) (let/* [(z false)] z) y) x))'
@@ -258,6 +275,59 @@ async function checkCallbacks() {
     writeFileSync(file, nested.replace('false', '41'))
     await compare(true)
     assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
+  }
+  writeFileSync(file, '(import dep)')
+  for (const body of ['(let/*)', '(let/* [(x 1)])', '(let/* [] 0 1)']) {
+    writeFileSync(dep, `(fn f [] i32/T\n  ${body})`)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${dep}:2:4: let/* expects a binding list and a body. Use (let/* [(name value)] body)`)
+  }
+  {
+    const entry = 'let/* entry expects a binding and a value. Use (name value)'
+    for (const [bindings, token, reason] of [
+      ['[]', null, null],
+      ['[(x missing) (y)]', '(y)', entry],
+      ['(list (x 1) 42)', '42', entry],
+      ['42', '42', 'let/* expects a binding list. Use [(name value)]'],
+      ['[(x 1) (x)]', '(x)', entry],
+      ['[(x 1) (x (+ x 1)) (x)]', '(x)', entry],
+      ['[(x 1) (:x 2)]', ':x', 'expected a name, (name type) or a destructuring pattern in let/*'],
+      ['[(x 1) (x (+ x 1))]', null, null],
+    ]) {
+      const line = `  (do "🙂" (let/* ${bindings} x)))`
+      writeFileSync(dep, '(fn f [(x i32/T)] i32/T\n' + line)
+      await compare(!reason)
+      if (reason) {
+        const column = [...line.slice(0, line.indexOf(token))].length + 1
+        assert.deepEqual(await request(), {ok: false, diagnostic: `${dep}:2:${column}: ${reason}`})
+      }
+    }
+  }
+}
+
+async function checkConstructors() {
+  // Distinct call sites can share a specialization.
+  // Removing the other call makes the binding concrete again.
+  for (const [prefix, item] of [['', 'i32/T'], ['(wrap 41) ', 'A'], ['(apply wrap 0) ', 'A'], ['', 'i32/T']]) {
+    writeFileSync(file, ['(struct (Box A) [(value A)])',
+      '(fn run [] (Box i32/T)',
+      '  (let wrap (lambda [x] (new Box x))',
+      `    (do ${prefix}(wrap 42))))`].join('\n'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${item} (Box ${item}))`})
+    assert.deepEqual(await request('type 3 22'), {ok: true, type: item})
+    assert.deepEqual(await request('type 4 ' + (10 + prefix.length)), {ok: true, type: '(-> i32/T (Box i32/T))'})
+  }
+  // Synthetic payload binders must not shadow the source case, even with a single use.
+  for (const [head, item] of [['Box', 'A'], ['(Box _)', 'T0']]) {
+    const binding = `  (let wrap (variant/fn ${head} Put)`
+    writeFileSync(file, ['(enum (Box A) (Put A))', '(fn run [] (Box i32/T)', binding, '    (wrap 42)))'].join('\n'))
+    await compare(true)
+    for (const column of [8, binding.indexOf('Put') + 1]) {
+      assert.deepEqual(await request('type 3 ' + column), {ok: true, type: `(-> ${item} (Box ${item}))`})
+    }
+    assert.deepEqual(await request('type 4 6'), {ok: true, type: '(-> i32/T (Box i32/T))'})
   }
   // One constructor binding, two specializations.
   // Edit only the first call.
@@ -399,6 +469,9 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:3:58: field 'last' supplied twice for record 'Row'`)
   }
+}
+
+async function checkNestedCallbacks() {
   // A later sibling is the only evidence for the earlier callback.
   {
     const invoke = ['(fn (invoke A) [(action (-> A A)) (n A)] A (action n))',
@@ -1234,7 +1307,11 @@ async function checkPatterns() {
     writeFileSync(file, `(import dep :as d)\n(fn read [(x ${subject})] i32/T\n  (match x\n    (null 0)\n` + arm)
     for (const opaque of [false, true, false]) {
       writeFileSync(dep, opaque ? row.replace('struct', 'struct/opaque') : row)
-      await compare(!opaque)
+      // The bootstrap reports the declaration identity and the standalone checker locates the pattern.
+      await compare(!opaque, false, opaque ? {
+        bootstrap: 'OpaqueRecord("dep/Row")',
+        standalone: `${file}:5:${arm.indexOf('{') + 1}: opaque record '(d/Row i32/T)'`,
+      } : undefined)
       if (opaque) {
         assert.match((await request()).diagnostic, /opaque/i)
         continue
@@ -1377,25 +1454,6 @@ async function checkPatterns() {
       if (reason) {
         const column = (item === '_' ? line.lastIndexOf('_') : line.indexOf('n]')) + 1
         assert.deepEqual(await request(), {ok: false, diagnostic: `${dep}:3:${column}: ${reason}`})
-      }
-    }
-  }
-  {
-    const entry = 'let/* entry expects a binding and a value. Use (name value)'
-    for (const [bindings, token, reason] of [
-      ['[]', null, null],
-      ['42', '42', 'let/* expects a binding list. Use [(name value)]'],
-      ['[(x 1) (x)]', '(x)', entry],
-      ['[(x 1) (x (+ x 1)) (x)]', '(x)', entry],
-      ['[(x 1) (:x 2)]', ':x', 'expected a name, (name type) or a destructuring pattern in let/*'],
-      ['[(x 1) (x (+ x 1))]', null, null],
-    ]) {
-      const line = `  (do "🙂" (let/* ${bindings} x)))`
-      writeFileSync(dep, '(fn f [(x i32/T)] i32/T\n' + line)
-      await compare(!reason)
-      if (reason) {
-        const column = [...line.slice(0, line.indexOf(token))].length + 1
-        assert.deepEqual(await request(), {ok: false, diagnostic: `${dep}:2:${column}: ${reason}`})
       }
     }
   }
@@ -2486,9 +2544,11 @@ async function checkAll() {
 }
 try {
   const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
-    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits, growth: checkGrowth}
+    callbacks: checkCallbacks, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
+    bindings: checkBindings}
   const names = Object.keys(groups).filter(name => options[name])
-  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth')
+  if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
+  if (standalone && !names.length) names.push('suggestions', 'propagation', 'exits', 'growth', 'constructors', 'bindings')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
@@ -2499,7 +2559,7 @@ try {
   if (secondary) {
     secondary.proc.stdin.end()
     assert.deepEqual(await secondary.closed, [0, null])
-    console.log(`Matched acceptance on ${compared} resident checks`)
+    console.log(`Matched acceptance on ${compared} resident checks and compared ${queries} editor queries`)
   }
 } finally {
   secondary?.proc.kill()

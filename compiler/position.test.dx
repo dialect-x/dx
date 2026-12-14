@@ -43,11 +43,19 @@
       (at code 3 22 "(-> i32/T i32/T)" false)
       (at code 3 22 "sample.dx:2:8"))))
 
-(test "repeated projection calls with the same signature keep concrete parameter types"
+(test "distinct projection calls can share code while the binding stays generic"
   (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (do (keep 1) (apply keep 42))))"
-    (and (at code 2 8 "(-> i32/T i32/T)" false)
-      (at code 2 22 "i32/T" false)
+    (and (at code 2 8 "(-> T0 T0)" false)
+      (at code 2 22 "T0" false)
       (at code 3 25 "(-> i32/T i32/T)" false))))
+
+(test "a constructor binding retains the declaration while its uses keep their specializations"
+  (let code "(enum (Box A) (Put A))\n(fn run [] (Box i32/T)\n  (let wrap (lambda [x] (variant Box Put x))\n    (let _ (wrap true) (wrap 42))))"
+    (and (at code 3 8 "(-> A (Box A))" false)
+      (at code 3 38 "(-> A (Box A))" false)
+      (at code 3 42 "A" false)
+      (at code 4 13 "(-> bool/T (Box bool/T))" false)
+      (at code 4 25 "(-> i32/T (Box i32/T))" false))))
 
 (test "generic aliases navigate one step per reference"
   (let code "(fn (id A) [(x A)] A x)\n(fn generic [] i32/T\n  (let/* [(first id) (second first)]\n    (second (second 42))))"

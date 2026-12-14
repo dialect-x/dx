@@ -702,6 +702,10 @@ For field access, check the receiver binder and the value binder of a setter bef
 Test both setter argument orders and read a changed field through an earlier callback.
 Resolve the forwarding target in the defining scope before allowing independent signatures.
 Trace `specialize-local` for signature matching and `specialized-body` for the bindings emitted around all uses.
+For type queries, count distinct written call sites independently of emitted specializations.
+Use `note-use` to distinguish a retried call from another call with the same argument types.
+Check `report-callback` for fixed signatures and `constructor-parts` for aliases, explicit holes and optional fields.
+The synthetic parameters of `variant/fn` share a span with the case name and must leave its signature visible.
 Keep direct projections allocation-free and exercise argument effects on both sides of the selected slot.
 Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
 Run `./dx test --compiler FILE.wasm tests/immediate_apply.test.dx tests/partial_ascriptions.test.dx tests/namespace.test.dx tests/array_defaults.test.dx tests/optional_fields.test.dx` and `node tests/signatures.mjs --items`.

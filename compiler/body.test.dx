@@ -607,7 +607,13 @@
 
 (test "nested annotations check the innermost binding before its body"
   (reports "(fn f [] i32/T (let (x i32/T) (do () (let (y bool/T) (do () 42) missing)) x))"
-    "binding expects bool/T, got i32/T"))
+    "initializer for 'y' expects bool/T, got i32/T"))
+
+(test "sequential binding syntax is checked before any initializer"
+  (and (reports "(fn f [] i32/T (let/* [(x missing) (y)] 0))"
+    "let/* entry expects a binding and a value. Use (name value)")
+    (reports "(fn f [] i32/T (let/* [(:x missing) (y)] 0))"
+      "expected a name, (name type) or a destructuring pattern in let/*")))
 
 (test "a typed discard still checks its initializer"
   (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
