@@ -38,6 +38,7 @@ Use `-l` to list matching paths.
 Use another tool for regular expressions or when the dX compiler cannot build.
 
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
+Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to inspect the private functions that mention a token.
 Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
 See [structural editing](.claude/skills/dx/references/commands.md#structural-editing) for patch previews.
 If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.

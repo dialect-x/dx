@@ -97,6 +97,26 @@ try {
   assert.throws(() => query('--write', '(replace (form b) x)'), /merge/)
   assert.equal(read(), '(a(b)c)')
 
+  writeFileSync(path, src)
+  assert.deepEqual(query('(enclosing (form fn) (atom g))'), query('(form fn f)'))
+  assert.deepEqual(query('(enclosing (form fn f) (child (form g) (atom x)))'), query('(form fn f)'))
+  assert.equal(query('(enclosing (form fn) (atom 🙂))').length, 0)
+  assert.equal(query('(enclosing (form fn) (form fn))').length, 0)
+  assert.throws(() => query('(enclosing (atom f) (atom g))'), /Expected .*enclosing/)
+  assert.throws(() => query('(enclosing (form fn))'), /Expected .*enclosing/)
+  const scoped = '(box (box [hit hit]) hit) (box (box hit)) hit (box "hit") ; hit'
+  writeFileSync(path, scoped)
+  const enclosing = '(enclosing (form box) (atom hit))'
+  assert.deepEqual(query(enclosing).map(m => m.text), ['(box (box [hit hit]) hit)', '(box [hit hit])', '(box hit)'])
+  assert.throws(() => query('--write', `(replace ${enclosing} x)`), /Overlapping/)
+  assert.equal(read(), scoped)
+  query('--write', '(replace (enclosing (form box) (child (form box) (atom hit))) (box done))')
+  assert.equal(read(), '(box done) (box (box done)) hit (box "hit") ; hit')
+  writeFileSync(path, '(box (hit)')
+  assert.throws(() => query(enclosing), /unclosed/)
+  writeFileSync(path, '(box ' + '['.repeat(4000) + 'hit' + ']'.repeat(4000) + ')')
+  assert.equal(query(enclosing)[0].text, read())
+
   const table = [
     '(struct Log [(topic text/T) (state Status) (count i32/T)])',
     '(new Log "alpha" (variant Status ; comment',

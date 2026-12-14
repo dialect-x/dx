@@ -1733,6 +1733,14 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(atom cli/println)` | Exact unquoted tokens, including uses as values |
 | `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
+| `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
+
+Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
+The matched node itself never counts as its own ancestor.
+The inner selector can combine `atom`, `form`, `child` and `inside`.
+Place `enclosing` at the outer level of a source query or immediately under a file filter.
+For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
+An enclosing patch replaces whole groups and rejects overlapping edits.
 
 Chain two or more selectors in `child` or `inside`.
 Nest them to mix relationships.

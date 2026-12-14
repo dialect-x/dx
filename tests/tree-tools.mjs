@@ -52,6 +52,7 @@ try {
   writeFileSync(manifest, '(library "ui" ' + target + ')', {flag: 'wx'})
   const targets = cmd(['select', '--forms', '(inside (file "dx.lib") (form target))', dir])
   assert.equal(targets, target + '\n')
+  assert.equal(cmd(['select', '--forms', '(inside (file "dx.lib") (enclosing (form target) (form world)))', dir]), targets)
   assert.equal(cmd(['select', '--forms', '(form component)', '-'], targets), '(component "widget.dx")\n')
   assert.equal(cmd(['select', '--forms', '(form target)', join(dir, 'nested')]), targets)
   assert.equal(cmd(['select', '--forms', '(file "dx.lib")', dir]), JSON.stringify(manifest) + '\n')

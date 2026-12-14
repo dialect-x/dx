@@ -1590,9 +1590,12 @@ The motion component still runs without any grants.
 The [label component](wit/README.md#label) accepts one UTF-8 string through the canonical ABI.
 Repeated calls reuse the same 64 KiB linear memory page and reject larger inputs.
 
-Next, make it easier to understand the impact of an edit before patching code.
-Use dX to locate enclosing declarations for a matched reference and return the results as forms for further queries.
-Measure repeated lookups across the compiler and standard library and keep syntax errors visible.
+The [enclosing selector](.claude/skills/dx/references/commands.md#structural-editing) returns the nearest matching group for each occurrence in source order.
+It works on declarations, manifest targets and other written forms without resolving symbol identity.
+
+Next, make repeated structural queries faster by sharing the reader and parsed trees in a session.
+Compare repeated lookups with fresh invocations after a source edit, syntax error, repair and file removal.
+Keep the ordinary one-shot path available for scripts and feed the same selectors to both entry points.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

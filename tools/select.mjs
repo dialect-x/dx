@@ -92,8 +92,18 @@ function parse(session, query) {
       throw new Error('Invalid selector: ' + query.slice(expr.start, expr.end))
     }
   }
+  let enclosing
+  if (selector.head === 'enclosing') {
+    const [, scope, target] = selector.children
+    if (selector.children.length !== 3 || scope.head !== 'form') {
+      throw new Error('Expected (enclosing (form ...) SELECTOR)')
+    }
+    visit(scope, false)
+    enclosing = parts.pop().match
+    selector = target
+  }
   visit(selector, false)
-  return {parts, replacement, file}
+  return {parts, replacement, file, enclosing}
 }
 
 function fileName(expr) {
@@ -197,22 +207,35 @@ function selectRows(roots, source, table) {
   return hits.sort((a, b) => a.start - b.start)
 }
 
-function select(roots, parts) {
-  const pending = roots.map(node => ({node, parent: [], ancestors: []})).reverse()
+function select(roots, parts, enclosing) {
+  const pending = roots.slice().reverse()
+  const chain = parts.length > 1
+  const stack = []
   const hits = []
+  const owners = new Set()
   while (pending.length) {
-    const {node, parent, ancestors} = pending.pop()
-    const matches = parts.map(({match, direct}, i) =>
-      (i === 0 || (direct ? parent : ancestors)[i - 1]) && match(node))
-    if (matches.at(-1)) hits.push(node)
+    const node = pending.pop()
+    // The dX reader gives nested, non-overlapping sibling ranges in source order.
+    // Keep one frame per open group, even for very deeply nested input.
+    while (stack.length && stack.at(-1).end <= node.start) stack.pop()
+    const outer = stack.at(-1)
+    const matches = chain && parts.map(({match, direct}, i) =>
+      (i === 0 || (direct ? outer?.matches : outer?.seen)?.[i - 1]) && match(node))
+    if (chain ? matches.at(-1) : parts[0].match(node)) {
+      if (!enclosing) hits.push(node)
+      else if (outer?.owner) owners.add(outer.owner)
+    }
     if (node.children.length) {
-      const seen = matches.map((value, i) => value || ancestors[i])
-      for (let i = node.children.length - 1; i >= 0; i--) {
-        pending.push({node: node.children[i], parent: matches, ancestors: seen})
+      if (chain || enclosing) {
+        const seen = chain && matches.map((value, i) => value || outer?.seen[i])
+        const owner = enclosing && enclosing(node) ? node : outer?.owner
+        stack.push({end: node.end, matches, seen, owner})
       }
+      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i])
     }
   }
-  return hits
+  // An inner match can precede the first direct hit in its outer scope.
+  return enclosing ? [...owners].sort((a, b) => a.start - b.start) : hits
 }
 
 function records(path, source, hits) {
@@ -246,7 +269,7 @@ export function run(args, session, print = console.log) {
   }
   const [query, ...paths] = args
   if (!paths.length || (write && paths.length !== 1)) throw new Error(usage)
-  const {parts, table, replacement, file, metadata} = parse(session, query)
+  const {parts, table, replacement, file, metadata, enclosing} = parse(session, query)
   if (forms && (json || replacement !== undefined)) throw new Error('--forms requires a read-only query without --json')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
@@ -263,7 +286,7 @@ export function run(args, session, print = console.log) {
     const source = adapted ? jsonTree(path, raw, session.compiler) : raw
     const label = adapted ? path + '#sexp' : path
     const roots = tree(session, label, source)
-    const nodes = table ? selectRows(roots, source, table) : select(roots, parts)
+    const nodes = table ? selectRows(roots, source, table) : select(roots, parts, enclosing)
     if (forms) {
       for (const {start, end} of nodes) print(source.slice(start, end))
       count += nodes.length
