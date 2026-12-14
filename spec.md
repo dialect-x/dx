@@ -1378,13 +1378,17 @@ For concrete receivers the checker follows directly resolved trait methods, incl
 It rejects unresolved and compiler-generated dispatch.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
+### Embedded text extension
+
+The [text extension](examples/extension.dx) applies a host-independent edit to a UTF-8 document.
+The [example host](examples/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
+Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
+
 ## Next small milestone
 
-Apply [host-access bounds](#typed-effects) to an embedded text extension.
-Give the extension a UTF-8 input and return its transformed text through a small Wasm interface.
-Verify the exported entry point and reject unexpected imports before instantiation.
-Exercise invalid input and output lengths, denied host operations and bounded execution in an isolated host.
-Keep host enforcement independent of compiler annotations.
+Check [host-access bounds](#typed-effects) against a bounded model of recursive calls and callback forwarding.
+Enumerate small programs, compute reachable host calls independently and compare with the standalone checker.
+Include a mutation that forgets the callback bindings and replay a counterexample.
 
 ## Design goals
 

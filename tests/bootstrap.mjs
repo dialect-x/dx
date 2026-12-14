@@ -31,7 +31,7 @@ try {
         file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
         (native && path === 'tests' && file.endsWith('.wast')) ||
         (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
+        (native && (path === 'tools' || path === 'examples') && /\.(c|h)$/.test(file)) ||
         (native && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
   }
@@ -63,7 +63,7 @@ try {
     .filter(name => name.endsWith('.dx')).sort()
   for (const [index, name] of examples.entries()) {
     const output = join(work, 'example-' + index + '.wasm')
-    const flags = name === 'hello.dx' ? ['--source-map'] : []
+    const flags = name === 'hello.dx' ? ['--source-map'] : name === 'extension.dx' ? ['--module'] : []
     run('./dx', 'build', ...flags, join('examples', name), '-o', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})

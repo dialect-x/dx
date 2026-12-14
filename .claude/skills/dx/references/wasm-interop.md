@@ -12,6 +12,33 @@ Host getters for removed imports do not run.
 Use an explicit `start` function for required startup effects.
 Library builds retain all declared imports.
 
+## Embedded text extension
+
+Build [extension.dx](../../../../examples/extension.dx) with `./dx build --module` using the self-hosted compiler.
+The [example host](../../../../examples/extension-host.c) runs one request per process.
+It accepts a core Wasm module up to 1 MiB with no imports and exactly two exports.
+
+| Export | Contract |
+| --- | --- |
+| `memory` | Unshared Wasm32 memory with one fixed 64 KiB page |
+| `transform` | Receives an i32 input byte count and returns an i32 output byte count |
+
+Read the input from offset zero and write the output at the same offset.
+A zero byte is ordinary text.
+The example decodes the complete input before overwriting it and returns −1 for an invalid length or −2 for invalid text.
+The host rejects lengths outside 0 through 65,536 and checks both byte sequences as UTF-8 before using them.
+It emits no partial document on a guest failure.
+
+Check the interface before instantiation because a start function can run during that step.
+The host allows one instance, one memory and no tables.
+The store limit of 16 MiB accommodates GC allocations separately from the fixed I/O page.
+A single budget of 100 million Wasmtime fuel units covers startup and the exported call.
+Fuel measures guest execution only.
+Use separate process limits and deadlines for compilation, total resident memory and blocking I/O when handling untrusted workloads.
+
+Run `tests/commands.sh --native extension` with the [native build tools](../../../../README.md#native-build-tools) and wasm-tools.
+The tests include a module with no effect annotation, invalid signatures, malformed UTF-8 and loops during startup and transformation.
+
 ## One-shot continuations
 
 Use `(cont/new callback)` with a typed Wasm function reference.

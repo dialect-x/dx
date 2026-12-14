@@ -604,6 +604,20 @@ try {
       assert.equal(result.stderr, '2.5 ms\n' + (status ? 'time: exceeded 1 ms\n' : ''))
     }
   }
+  const extension = join(cwd, 'extension.wasm')
+  execFileSync('./dx', ['build', '--compiler', command, '--module', 'examples/extension.dx', '-o', extension])
+  const plugin = new WebAssembly.Module(readFileSync(extension))
+  assert.deepEqual(WebAssembly.Module.imports(plugin), [])
+  const {memory, transform} = new WebAssembly.Instance(plugin).exports
+  const data = new Uint8Array(memory.buffer)
+  assert.equal(data.length, 65536)
+  assert.equal(transform(-1), -1)
+  assert.equal(transform(data.length + 1), -1)
+  data[0] = 0xff
+  assert.equal(transform(1), -2)
+  data.set(Buffer.from('a->b'))
+  assert.equal(Buffer.from(data.slice(0, transform(4))).toString(), 'a→b')
+  checked.add('extension')
   if (destination) {
     for (const file of readdirSync('examples')) {
       if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
@@ -614,7 +628,7 @@ try {
     for (const file of modules) {
       execFileSync('./dx', ['check', '--compiler', command, join('std', file)])
     }
-    console.log(`Validated ${checked.size} example commands and ${modules.length} standard modules with the release compiler`)
+    console.log(`Validated ${checked.size} examples and ${modules.length} standard modules with the release compiler`)
   }
   const locate = 'tools/locate.dx'
   buildTool(locate, 'locate.wasm')

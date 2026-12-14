@@ -163,6 +163,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
+| Embedded text extension, fuel and memory limits | `tests/commands.sh --native extension` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |

@@ -219,7 +219,7 @@ See the [command size measurements](bench/README.md#command-size).
 
 For a library called by a Wasm host, use `./dx build --module FILE.dx`.
 A module needs no `main` and adds no command wrapper.
-See the [module round trip](#building-a-wasm-module).
+See the [embedded text extension](#embed-a-text-extension) and the [module round trip](#building-a-wasm-module).
 
 ```sh
 ./dx fmt --check examples/hello.dx
@@ -525,6 +525,35 @@ It uses system libraries such as glibc.
 To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
 Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
 [Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)
+
+## Embed a text extension
+
+The [dX extension](examples/extension.dx) turns `->` into `→` in a UTF-8 document.
+The [example host](examples/extension-host.c) passes the document through one fixed page of Wasm memory.
+The extension receives no file handles, network access or other host imports.
+
+Try it with the standalone compiler and the [native build tools](#native-build-tools) on Linux.
+
+```sh
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  sdk=${WASMTIME_C_API:-$HOME/.local/share/dx/wasmtime-v48.0.11}
+  ./dx build --module examples/extension.dx -o "$scratch/edit.wasm"
+  cc -O2 -I"$sdk/include" examples/extension-host.c "$sdk/lib/libwasmtime.so" \
+    -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
+  printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
+)
+```
+
+The result is `draft → review → publish`.
+Both input and output must fit in 65,536 bytes.
+Each replacement needs one extra byte.
+
+The compiler checks `:effects []` on the dX entry point.
+The host independently checks the compiled interface before instantiation and meters execution from startup through the call.
+See the [extension contract and limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension) before adapting this example.
 
 ## Compiler usage
 

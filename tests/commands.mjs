@@ -52,6 +52,7 @@ if (!comparison) {
   for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
   groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
   if (values.native) {
+    groups.set('extension', [process.execPath, 'tests/extension.mjs'])
     groups.set('process-host', ['bash', 'tests/process-host.sh'])
     groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
   }
