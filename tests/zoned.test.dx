@@ -1,0 +1,93 @@
+(import std/byte-array)
+(import std/datetime)
+(import std/duration)
+(import std/text)
+(import std/timestamp)
+(import std/tzif)
+(import std/utf8)
+(import std/zoned)
+
+; Builds a minimal TZif file with a recurring rule and no recorded transitions.
+(fn/private zone [] zoned/Zone
+  (let/* [
+    (block (byte-array/create 51))
+    (rule (match (utf8/encode "\nCET-1CEST,M3.5.0,M10.5.0/3\n") ((Ok bytes) bytes) (_ (trap))))]
+    (do
+      (byte-array/copy block 0 (byte-array/literal 84 90 105 102 50) 0 5)
+      (byte-array/set block 39 1)
+      (byte-array/set block 43 1)
+      (match (byte-array/concat (array/literal byte-array/T block block rule))
+        ((Some bytes)
+          (match (tzif/try-parse bytes)
+            ((Ok z) (new zoned/Zone "Test/Central" z))
+            (_ (trap))))
+        (_ (trap))))))
+
+(fn/private wall [(s text/T)] datetime/T
+  (match (datetime/try-parse s) ((Ok t) t) (_ (trap))))
+
+(fn/private at [(s text/T)] zoned/T
+  (match (zoned/try-of-datetime (zone) (wall s)) ((Ok t) t) (_ (trap))))
+
+(fn/private compare-day [(start text/T) (calendar text/T) (elapsed text/T)] bool/T
+  (let/* [
+    (t (at start))
+    (day (duration/of-milliseconds 86400000))]
+    (and
+      (match (zoned/try-add-days t 1)
+        ((Ok next) (text/= (text/of next) calendar))
+        (_ false))
+      (match (zoned/maybe-add-elapsed t day)
+        ((Some next) (text/= (zoned/format next) elapsed))
+        (_ false)))))
+
+(test "a calendar day keeps the same clock reading over a 23 or 25 hour day"
+  (and
+    (compare-day "2026-03-28T12:00:00" "2026-03-29T12:00:00+02:00[Test/Central]" "2026-03-29T13:00:00+02:00[Test/Central]")
+    (compare-day "2026-10-24T12:00:00" "2026-10-25T12:00:00+01:00[Test/Central]" "2026-10-25T11:00:00+01:00[Test/Central]")))
+
+(test "a gap needs a choice and projects back to the actual local date and time"
+  (let t (at "2026-03-28T02:30:00.125")
+    (and
+      (match (zoned/try-add-days t 1) ((Err (Skipped)) true) (_ false))
+      (match (zoned/try-add-days t 1 :policy (variant _ Earlier))
+        ((Ok u) (text/= (text/of (zoned/local u)) "2026-03-29T01:30:00.125"))
+        (_ false))
+      (match (zoned/try-add-days t 1 :policy (variant _ Later))
+        ((Ok u) (text/= (text/of (zoned/local u)) "2026-03-29T03:30:00.125"))
+        (_ false)))))
+
+(test "a repeated time requires a choice and zero days preserves the selected occurrence"
+  (let/* [
+    (z (zone))
+    (t (wall "2026-10-25T02:30:00.000000001"))]
+    (and
+      (match (zoned/try-of-datetime z t) ((Err (Repeated)) true) (_ false))
+      (match (zoned/try-of-datetime z t :policy (variant _ Later))
+        ((Ok value)
+          (match (zoned/try-add-days value 0)
+            ((Ok u) (and (= (zoned/offset-seconds u) 3600)
+              (text/= (timestamp/format (zoned/instant u)) "2026-10-25T01:30:00.000000001Z")))
+            (_ false)))
+        (_ false)))))
+
+(test "elapsed nanoseconds carry and borrow across the Unix epoch"
+  (let/* [
+    (start (at "1970-01-01T01:00:00"))
+    (tick (duration/of-nanoseconds (i64/from-i32 1)))
+    (negative (duration/of-nanoseconds (i64/from-i32 -1)))]
+    (match (zoned/maybe-add-elapsed start negative)
+      ((Some t)
+        (and
+          (text/= (text/of (zoned/instant t)) "1969-12-31T23:59:59.999999999Z")
+          (match (zoned/maybe-add-elapsed t tick)
+            ((Some u) (text/= (text/of (zoned/instant u)) "1970-01-01T00:00:00Z"))
+            (_ false))))
+      (_ false))))
+
+(test "calendar and instant bounds are both checked"
+  (and
+    (match (zoned/try-of-datetime (zone) (wall "0000-01-01T00:00:00")) ((Err (OutOfRange)) true) (_ false))
+    (match (zoned/try-add-days (at "9999-12-31T12:00:00") 1) ((Err (OutOfRange)) true) (_ false))
+    (match (zoned/maybe-add-elapsed (at "9999-12-31T23:59:59") (duration/of-milliseconds 1000))
+      ((None) true) (_ false))))

@@ -10,6 +10,15 @@
 ; Represents a fixed offset or a recurring pair of changes from a TZif footer.
 (struct/opaque T [(standard i32/T) (season (option/T Season))])
 
+; Lists the standard offset and any distinct seasonal offset in seconds east of UTC.
+(fn offsets [(rule T)] (array/T i32/T)
+  (let standard (get rule standard)
+    (match (get rule season)
+      ((None) (array/literal i32/T standard))
+      ((Some s)
+        (if (= standard (get s offset)) (array/literal i32/T standard)
+          (array/literal i32/T standard (get s offset)))))))
+
 ; Reports the zero-based UTF-16 offset of an invalid or unsupported field.
 (enum Error (InvalidRule i32/T))
 

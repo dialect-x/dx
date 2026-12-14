@@ -1,0 +1,100 @@
+(import std/date)
+(import std/datetime :as dt)
+(import std/equal)
+(import std/hash)
+(import std/option)
+(import std/order)
+(import std/text)
+
+(fn/private parse [(s text/T)] dt/T
+  (match (dt/try-parse s) ((Ok t) t) (_ (trap))))
+
+(fn/private invalid [(s text/T)] bool/T
+  (match (dt/try-parse s)
+    ((Err e) (> (text/code-unit-length (text/of e)) 0))
+    (_ false)))
+
+(test "local datetime accepts a bare clock and trims trailing fractional zeros"
+  (let t (parse "2026-03-29t02:30:00.0001200")
+    (and (text/= (dt/format t) "2026-03-29T02:30:00.00012")
+      (text/= (text/of t) (dt/format t))
+      (equal/same (parse (dt/format t)) t))))
+
+(test "local datetime rejects offsets and zone annotations even at zero"
+  (and
+    (invalid "2024-01-01T00:00:00Z")
+    (invalid "2024-01-01T00:00:00.123z")
+    (invalid "2024-01-01T00:00:00+00:00")
+    (invalid "2024-01-01T00:00:00.123456789-02:00")
+    (invalid "2024-01-01T00:00:00[Europe/Zurich]")))
+
+(test "local datetime rejects malformed fields and supplementary characters at boundaries"
+  (and
+    (invalid "")
+    (invalid "2024-03-01")
+    (invalid "2024-03-01T00:00:0")
+    (invalid "1900-02-29T00:00:00")
+    (invalid "2000-02-2🚀T00:00:00")
+    (invalid "2000-02-29T23:59:59🚀")
+    (invalid "2000-02-29T23:59:60")
+    (invalid "2000-02-29T23:59:59.")
+    (invalid "2000-02-29T23:59:59.1234567890")))
+
+(test "local datetime decomposes negative seconds with a positive fraction"
+  (let t (parse "1969-12-31T23:58:57.999999999")
+    (and
+      (i64/= (dt/local-seconds t) (i64/from-i32 -63))
+      (text/= (date/format (dt/date t)) "1969-12-31")
+      (= (dt/hour t) 23)
+      (= (dt/minute t) 58)
+      (= (dt/second t) 57)
+      (= (dt/nanosecond t) 999999999)
+      (equal/same
+        (dt/maybe-create (dt/date t) 23 58 57 :nanosecond 999999999)
+        (dt/maybe-of-local-seconds (i64/from-i32 -63) :nanosecond 999999999)))))
+
+(fn/private absent [(t (option/T dt/T))] bool/T
+  (match t ((None) true) (_ false)))
+
+(test "local datetime constructors never normalize invalid fields"
+  (let day (dt/date (parse "2024-02-29T00:00:00"))
+    (and
+      (absent (dt/maybe-create day -1 59 59))
+      (absent (dt/maybe-create day 24 0 0))
+      (absent (dt/maybe-create day 1 -1 0))
+      (absent (dt/maybe-create day 1 60 0))
+      (absent (dt/maybe-create day 1 2 -1))
+      (absent (dt/maybe-create day 1 2 60))
+      (absent (dt/maybe-create day 1 2 3 :nanosecond -1))
+      (absent (dt/maybe-create day 1 2 3 :nanosecond 1000000000))
+      (absent (dt/maybe-of-local-seconds (i64/literal "-9223372036854775808")))
+      (absent (dt/maybe-of-local-seconds (i64/literal "9223372036854775807"))))))
+
+(fn/private shift [(s text/T) (days i32/T) (expected text/T)] bool/T
+  (match (dt/maybe-add-days (parse s) days)
+    ((Some t) (text/= (dt/format t) expected))
+    (_ false)))
+
+(test "local datetime calendar day shifts preserve clock fields and detect overflow"
+  (let/* [
+    (first (parse "0000-01-01T00:00:00"))
+    (last (parse "9999-12-31T23:59:59.999999999"))]
+    (and
+      (shift "2000-03-01T01:59:59.000000001" -1 "2000-02-29T01:59:59.000000001")
+      (shift "1900-02-28T23:59:59.1" 1 "1900-03-01T23:59:59.1")
+      (shift "2026-03-28T02:30:00" 1 "2026-03-29T02:30:00")
+      (shift "0000-01-01T00:00:00" 3652424 "9999-12-31T00:00:00")
+      (shift "9999-12-31T23:59:59" -3652424 "0000-01-01T23:59:59")
+      (absent (dt/maybe-add-days first -1))
+      (absent (dt/maybe-add-days last 1))
+      (absent (dt/maybe-add-days last -2147483648))
+      (absent (dt/maybe-add-days first 2147483647)))))
+
+(test "local datetime compares and hashes the full clock value"
+  (let/* [
+    (a (parse "2000-01-01T00:00:00.001"))
+    (b (parse "2000-01-01T00:00:00.001000"))
+    (c (parse "2000-01-01T00:00:00.001000001"))]
+    (and (equal/same a b) (= (hash/of a) (hash/of b))
+      (match (order/compare a b) ((Equal) true) (_ false))
+      (match (order/compare a c) ((Less) true) (_ false)))))

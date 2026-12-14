@@ -139,3 +139,76 @@
     (rejects (sample 52 "ABC0:30\n"))
     (rejects (sample 52 "💡"))
     (rejects (sample 52 "bad"))))
+
+(fn/private parse [(data byte-array/T)] tzif/T
+  (match (tzif/try-parse data) ((Ok zone) zone) (_ (trap))))
+
+(fn/private fixed-or-recurring [(rule text/T)] tzif/T
+  (let data (byte-array/create 102)
+    (do
+      (header data 0 51 0 1 1)
+      (header data 51 51 0 1 1)
+      (parse (with-footer data rule)))))
+
+(fn/private unique [(zone tzif/T) (local i32/T) (expected i32/T)] bool/T
+  (match (tzif/resolve zone (i64/from-i32 local))
+    ((Unique utc) (i64/= utc (i64/from-i32 expected)))
+    (_ false)))
+
+(fn/private skipped [(zone tzif/T) (local i32/T) (first i32/T) (last i32/T)] bool/T
+  (match (tzif/resolve zone (i64/from-i32 local))
+    ((Skipped a b) (and (i64/= a (i64/from-i32 first)) (i64/= b (i64/from-i32 last))))
+    (_ false)))
+
+(test "TZif resolves both half-hour changes from a recurring footer alone"
+  (let z (fixed-or-recurring "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0")
+    (and
+      (match (tzif/resolve z (i64/from-i32 1712454300))
+        ((Repeated a b) (and (i64/= a (i64/from-i32 1712414700)) (i64/= b (i64/from-i32 1712416500))))
+        (_ false))
+      (skipped z 1728180900 1728141300 1728143100)
+      (unique z 1728181800 1728142200))))
+
+(test "TZif shifts by a full skipped day and treats its end as a unique local second"
+  (let data (sample 51 "")
+    (do
+      (byte-array/write-i64-be data 95 (i64/from-i32 1325239200))
+      (byte-array/write-i32-be data 113 -36000)
+      (byte-array/write-i32-be data 119 50400)
+      (let z (parse data)
+        (and
+          (unique z 1325203199 1325239199)
+          (skipped z 1325203200 1325152800 1325239200)
+          (skipped z 1325246400 1325196000 1325282400)
+          (skipped z 1325289599 1325239199 1325325599)
+          (unique z 1325289600 1325239200))))))
+
+(test "TZif resolves a repeated second across the final explicit transition"
+  (let data (sample 51 "ABC0DEF,M3.2.0,M11.1.0")
+    (do
+      (byte-array/write-i64-be data 103 (i64/from-i32 0))
+      (byte-array/write-i32-be data 113 0)
+      (let z (parse data)
+        (and
+          (unique z -1 -5401)
+          (match (tzif/resolve z (i64/from-i32 0))
+            ((Repeated a b) (and (i64/= a (i64/from-i32 -5400)) (i64/= b (i64/from-i32 0))))
+            (_ false))
+          (unique z 5400 5400))))))
+
+(fn/private outside [(zone tzif/T) (wall i64/T)] bool/T
+  (match (tzif/resolve zone wall) ((OutOfRange) true) (_ false)))
+
+(test "TZif rejects unrepresentable wall and UTC years without overflowing"
+  (let/* [
+    (east (fixed-or-recurring "AAA-1"))
+    (west (fixed-or-recurring "BBB1"))]
+    (and
+      (outside east (i64/literal "-9223372036854775808"))
+      (outside west (i64/literal "9223372036854775807"))
+      (outside west (i64/literal "-62167219201"))
+      (outside east (i64/literal "253402300800"))
+      (outside east (i64/literal "-62167219200"))
+      (outside west (i64/literal "253402300799"))
+      (unique east 0 -3600)
+      (unique west 0 3600))))

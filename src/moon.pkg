@@ -113,6 +113,28 @@ dev_build(
 )
 
 rule(
+  name: "embed-datetime",
+  command: "moon tool embed --text --name datetime_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-datetime",
+  input: "../std/datetime.dx",
+  output: "datetime_source.mbt",
+)
+
+rule(
+  name: "embed-zoned",
+  command: "moon tool embed --text --name zoned_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-zoned",
+  input: "../std/zoned.dx",
+  output: "zoned_source.mbt",
+)
+
+rule(
   name: "embed-process",
   command: "moon tool embed --text --name process_source -i $input -o $output",
 )

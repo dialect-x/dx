@@ -1,0 +1,90 @@
+(import std/date :as calendar)
+(import std/equal)
+(import std/hash)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+(import std/timestamp)
+
+; Represents a local Gregorian date and time without a zone or UTC offset.
+; Stores the fields on a uniform calendar scale until a caller supplies zone rules.
+(struct/opaque T [(fields timestamp/T)] :derive [equal/Eq hash/Hash order/Ord])
+
+; Identifies a malformed local date, clock field, fractional second or unexpected suffix.
+(enum Error (InvalidDate) (InvalidTime) (InvalidFraction) (UnexpectedSuffix))
+
+(fn/private display-error [(e Error)] text/T
+  (match e
+    ((InvalidDate) (text/of (variant timestamp/Error InvalidDate)))
+    ((InvalidTime) (text/of (variant timestamp/Error InvalidTime)))
+    ((InvalidFraction) (text/of (variant timestamp/Error InvalidFraction)))
+    ((UnexpectedSuffix) "expected a local time without an offset or zone")))
+
+(impl text/Display Error (display display-error))
+
+; Counts whole seconds from local midnight on 1970-01-01 with 86400 seconds per calendar day.
+(fn local-seconds [(t T)] i64/T (timestamp/unix-seconds (get t fields)))
+
+; Returns the nonnegative fraction of the current second in nanoseconds.
+(fn nanosecond [(t T)] i32/T (timestamp/nanosecond (get t fields)))
+
+; Constructs a local date and time from whole local seconds and a nanosecond fraction.
+(fn maybe-of-local-seconds [(seconds i64/T) (nanosecond i32/T :default 0)] (option/T T)
+  (option/map (timestamp/maybe-of-unix-seconds seconds :nanosecond nanosecond)
+    (lambda [fields] (new T fields))))
+
+(fn/private days-in-seconds [(days i32/T)] i64/T
+  (i64/* (i64/from-i32 days) (i64/from-i32 86400)))
+
+; Combines a calendar day and clock fields, rejecting out-of-range values.
+(fn maybe-create [(day calendar/T) (hour i32/T) (minute i32/T) (second i32/T) (nanosecond i32/T :default 0)]
+  (option/T T)
+  (if (or (< hour 0) (> hour 23) (< minute 0) (> minute 59) (< second 0) (> second 59))
+    (variant _ None)
+    (let/* [
+      (base (days-in-seconds (calendar/epoch-day day)))
+      (time (+ (* hour 3600) (+ (* minute 60) second)))]
+      (maybe-of-local-seconds (i64/+ base (i64/from-i32 time)) :nanosecond nanosecond))))
+
+; Shifts the calendar date by signed days while preserving the full clock reading.
+(fn maybe-add-days [(t T) (days i32/T)] (option/T T)
+  (maybe-of-local-seconds (i64/+ (local-seconds t) (days-in-seconds days)) :nanosecond (nanosecond t)))
+
+(fn/private time-of-day [(t T)] i32/T
+  (let rem (i64/low-bits (i64/% (local-seconds t) (i64/from-i32 86400)))
+    (if (< rem 0) (+ rem 86400) rem)))
+
+; Returns the local calendar day.
+(fn date [(t T)] calendar/T
+  (let midnight (i64/- (local-seconds t) (i64/from-i32 (time-of-day t)))
+    (match (calendar/maybe-of-epoch-day (i64/low-bits (i64// midnight (i64/from-i32 86400))))
+      ((Some d) d)
+      ((None) (trap)))))
+
+; Returns the hour from 0 through 23.
+(fn hour [(t T)] i32/T (i32// (time-of-day t) 3600))
+
+; Returns the minute from 0 through 59.
+(fn minute [(t T)] i32/T (i32/% (i32// (time-of-day t) 60) 60))
+
+; Returns the second from 0 through 59.
+(fn second [(t T)] i32/T (i32/% (time-of-day t) 60))
+
+; Parses YYYY-MM-DDTHH:MM:SS with up to nine optional fractional digits.
+; Rejects any UTC designator, offset or zone annotation.
+(fn try-parse [(source text/T)] (result/T T Error)
+  ; A terminal Z gives the shared parser an offset and makes any supplied offset fail.
+  (match (timestamp/try-parse (text/format source "Z"))
+    ((Ok fields) (variant _ Ok (new T fields)))
+    ((Err (InvalidDate)) (raise (variant Error InvalidDate)))
+    ((Err (InvalidTime)) (raise (variant Error InvalidTime)))
+    ((Err (InvalidFraction)) (raise (variant Error InvalidFraction)))
+    (_ (raise (variant Error UnexpectedSuffix)))))
+
+; Formats local calendar fields with no offset and trims trailing fractional zeros.
+(fn format [(t T)] text/T
+  (let s (timestamp/format (get t fields))
+    (text/slice s 0 (- (text/code-unit-length s) 1))))
+
+(impl text/Display T (display format))

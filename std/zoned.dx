@@ -1,0 +1,108 @@
+(import std/datetime)
+(import std/duration)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/timestamp)
+(import std/tzif)
+
+; Pairs a caller-supplied zone identifier with its loaded rules.
+(struct Zone [(name text/T) (rules tzif/T)])
+
+; Keeps an instant and its local representation in the same named zone.
+(struct/opaque T [(zone Zone) (instant timestamp/T) (local datetime/T) (offset i32/T)])
+
+; Chooses between the two sides of a clock change in chronological order.
+(enum Policy (Reject) (Earlier) (Later))
+
+; Distinguishes skipped and repeated wall times from calendar overflow.
+(enum Error (Skipped) (Repeated) (OutOfRange))
+
+(fn/private display-error [(error Error)] text/T
+  (match error
+    ((Skipped) "skipped local time")
+    ((Repeated) "repeated local time")
+    ((OutOfRange) "time outside supported range")))
+
+(impl text/Display Error (display display-error))
+
+; Returns the zone identifier and rules used to render the instant.
+(fn zone [(value T)] Zone (get value zone))
+
+; Returns the point on the UTC timeline.
+(fn instant [(value T)] timestamp/T (get value instant))
+
+; Returns the local date and clock reading.
+(fn local [(value T)] datetime/T (get value local))
+
+; Returns the offset east of UTC at this instant.
+(fn offset-seconds [(value T)] i32/T (get value offset))
+
+; Projects an instant into a named zone when the local calendar and offset are representable.
+(fn maybe-of-timestamp [(zone Zone) (time timestamp/T)] (option/T T)
+  (let/* [
+    (seconds (timestamp/unix-seconds time))
+    (offset (tzif/offset-seconds (get zone rules) seconds))
+    (wall (i64/+ seconds (i64/from-i32 offset)))
+    (local (try/option (datetime/maybe-of-local-seconds wall :nanosecond (timestamp/nanosecond time))))]
+    (if (or (< offset -93599) (> offset 93599)) (variant _ None)
+      (variant _ Some (new T zone time local offset)))))
+
+(fn/private choose [(policy Policy) (a i64/T) (b i64/T) (error Error)] (result/T i64/T Error)
+  (match policy
+    ((Earlier) (variant _ Ok a))
+    ((Later) (variant _ Ok b))
+    ((Reject) (raise error))))
+
+(fn/private resolve [(rules tzif/T) (wall datetime/T) (policy Policy)] (result/T timestamp/T Error)
+  (let seconds (try/result (match (tzif/resolve rules (datetime/local-seconds wall))
+    ((Unique s) (variant (result/T i64/T Error) Ok s))
+    ((Repeated a b) (choose policy a b (variant Error Repeated)))
+    ((Skipped a b) (choose policy a b (variant Error Skipped)))
+    ((OutOfRange) (variant (result/T i64/T Error) Err (variant Error OutOfRange)))))
+    (match (timestamp/maybe-of-unix-seconds seconds :nanosecond (datetime/nanosecond wall))
+      ((Some t) (variant _ Ok t))
+      ((None) (raise (variant Error OutOfRange))))))
+
+; Resolves a wall time against explicit rules and rejects gaps and repeats by default.
+; Earlier and Later shift a skipped time by the actual gap or select an occurrence of a repeated time.
+(fn try-resolve [(rules tzif/T) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T timestamp/T Error)
+  (resolve rules wall (option/value-or policy (variant Policy Reject))))
+
+(fn/private project [(zone Zone) (wall datetime/T) (policy Policy)] (result/T T Error)
+  (let t (try/result (resolve (get zone rules) wall policy))
+    (match (maybe-of-timestamp zone t)
+      ((Some value) (variant _ Ok value))
+      ((None) (raise (variant Error OutOfRange))))))
+
+; Resolves a local date and time in a named zone with an optional ambiguity policy.
+(fn try-of-datetime [(zone Zone) (wall datetime/T) (policy (option/T Policy) :optional)] (result/T T Error)
+  (project zone wall (option/value-or policy (variant Policy Reject))))
+
+; Moves by calendar days and resolves the same clock reading on the target date.
+; Adding zero preserves the chosen occurrence of a repeated time.
+(fn try-add-days [(value T) (days i32/T) (policy (option/T Policy) :optional)] (result/T T Error)
+  (if (= days 0) (variant _ Ok value)
+    (match (datetime/maybe-add-days (local value) days)
+      ((Some wall) (project (zone value) wall (option/value-or policy (variant Policy Reject))))
+      ((None) (raise (variant Error OutOfRange))))))
+
+; Adds an exact duration on the UTC timeline and recomputes the local clock and offset.
+(fn maybe-add-elapsed [(value T) (elapsed duration/T)] (option/T T)
+  (let/* [
+    (t (instant value))
+    (ticks (duration/nanoseconds elapsed))
+    (unit (i64/from-i32 1000000000))
+    (n (+ (timestamp/nanosecond t) (i64/low-bits (i64/% ticks unit))))
+    (carry (if (< n 0) -1 (if (>= n 1000000000) 1 0)))
+    (seconds (i64/+ (timestamp/unix-seconds t) (i64/+ (i64// ticks unit) (i64/from-i32 carry))))
+    (next (try/option (timestamp/maybe-of-unix-seconds seconds :nanosecond (- n (* carry 1000000000)))))]
+    (maybe-of-timestamp (zone value) next)))
+
+; Displays the local timestamp with its numeric offset and bracketed zone identifier.
+(fn format [(value T)] text/T
+  (match (timestamp/maybe-format-offset (instant value) (offset-seconds value))
+    ((Some s) (text/format s "[" (get (zone value) name) "]"))
+    ((None) (trap))))
+
+(impl text/Display T (display format))

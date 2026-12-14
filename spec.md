@@ -1453,6 +1453,9 @@ Run `tests/commands.sh compression` to compare generated streams, check limits a
 The [calendar guide](.claude/skills/dx/references/standard-library.md#dates-and-instants) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
 Calendar days and instants are distinct types.
 The [log filter](examples/log-filter.dx) compares instants across offsets and the [zone command](examples/zone.dx) renders them with supplied zone rules.
+Local date-times carry no offset.
+[Zoned values](.claude/skills/dx/references/standard-library.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
+A skipped or repeated time requires an explicit choice of earlier or later for successful conversion.
 Zone data stays separate from code and the caller chooses the database release.
 Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) independently.
 
@@ -1463,10 +1466,9 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a local date and time type without an implicit offset, then resolve it against explicit zone rules.
-Distinguish unique, skipped and repeated wall times and reject ambiguous conversions by default.
-Allow explicit earlier and later choices and test transitions that differ by half an hour or a full day.
-Keep a named zone and an instant together for zoned values and distinguish adding one calendar day from adding 24 elapsed hours.
+Add a persistent ordered collection with logarithmic updates, rank, selection and range counts.
+Check snapshots during mixed insertions and removals and use multiplicities to implement an ordered bag.
+Then extend host-access checking across specialized generic trait calls in standard-library code.
 
 ## Design goals
 

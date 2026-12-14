@@ -6,7 +6,8 @@
 (import std/tz-rule)
 
 ; Stores validated UTC transition seconds, their offsets and the optional recurring rule.
-(struct/opaque T [(times (array/T i64/T)) (offsets (array/T i32/T)) (rule (option/T tz-rule/T))])
+(struct/opaque T [(times (array/T i64/T)) (offsets (array/T i32/T)) (rule (option/T tz-rule/T))
+  (candidates (array/T i32/T))])
 
 ; Distinguishes malformed TZif data from unsupported versions and leap-second tables.
 (enum Error (Incomplete) (InvalidHeader) (UnsupportedVersion) (LeapSeconds) (InvalidCount)
@@ -102,6 +103,18 @@
             ((Ok rule) (variant _ Ok (variant _ Some rule)))
             ((Err _) (raise (variant Error InvalidFooter)))))))))
 
+; A transition type index occupies one byte even in a file with more than 256 types.
+; A footer may introduce offsets that never appear in the historical table.
+(fn/private candidates [(types (array/T i32/T)) (rule (option/T tz-rule/T))] (array/T i32/T)
+  (let/* [
+    (n (if (> (array/length types) 256) 256 (array/length types)))
+    (extra (match rule ((Some r) (tz-rule/offsets r)) ((None) (array/literal i32/T))))
+    (out (array/new-default i32/T (+ n (array/length extra))))]
+    (do
+      (array/copy out 0 types 0 n)
+      (array/copy out n extra 0 (array/length extra))
+      out)))
+
 ; Parses TZif versions 2 through 4 without leap-second records.
 ; Skips the legacy data block and copies the 64-bit transitions independently of the input.
 (fn try-parse [(data byte-array/T)] (result/T T Error)
@@ -121,7 +134,7 @@
         ((Some r)
           (if (and (> n 0) (!= (tz-rule/offset-seconds r (array/get times (- n 1))) (array/get offsets n)))
             (raise (variant Error InvalidFooter)) ())))
-      (variant _ Ok (new T times offsets rule)))))
+      (variant _ Ok (new T times offsets rule (candidates types rule))))))
 
 ; Returns the offset east of UTC at a Unix second using binary search.
 ; Uses type zero before the first transition and the footer rule after the last.
@@ -135,3 +148,46 @@
         ((Some r) (tz-rule/offset-seconds r seconds))
         ((None) (array/get (get zone offsets) i)))
       (array/get (get zone offsets) i))))
+
+; Describes the Unix seconds corresponding to a local wall time.
+; Repeated lists the first and last matching instants in chronological order.
+; Skipped lists the earlier and later instants obtained by shifting across the gap.
+(enum Resolution (Unique i64/T) (Repeated i64/T i64/T) (Skipped i64/T i64/T) (OutOfRange))
+
+(fn/private include [(found Resolution) (utc i64/T)] Resolution
+  (match found
+    ((Unique prior)
+      (if (i64/= utc prior) found
+        (if (i64/< utc prior) (variant _ Repeated utc prior) (variant _ Repeated prior utc))))
+    ((Repeated first last)
+      (if (i64/< utc first) (variant _ Repeated utc last)
+        (if (i64/> utc last) (variant _ Repeated first utc) found)))
+    (_ (variant _ Unique utc))))
+
+(fn/private probe [(zone T) (local i64/T) (found Resolution) (offset i32/T)] Resolution
+  (let/* [
+    (utc (i64/- local (i64/from-i32 offset)))
+    (actual (offset-seconds zone utc))]
+    (if (= actual offset) (include found utc)
+      ; In a forward gap each offset maps the wall time to the opposite side of the change.
+      (match found
+        ((OutOfRange)
+          (if (> offset actual)
+            (let later (i64/- local (i64/from-i32 actual))
+              (if (= (offset-seconds zone later) offset) (variant _ Skipped utc later) found))
+            found))
+        (_ found)))))
+
+(fn/private valid-second [(s i64/T)] bool/T
+  (and (i64/>= s (i64/literal "-62167219200")) (i64/<= s (i64/literal "253402300799"))))
+
+; Resolves whole seconds since local midnight on 1970-01-01 without choosing an ambiguity policy.
+; Requires a local year from 0000 through 9999 and checks the UTC year for a unique result.
+; Callers choosing between two alternatives check the selected instant against their calendar range.
+(fn resolve [(zone T) (local-seconds i64/T)] Resolution
+  (if (! (valid-second local-seconds)) (variant _ OutOfRange)
+    (let found (array/fold (get zone candidates) (variant Resolution OutOfRange)
+      (lambda [acc offset] (probe zone local-seconds acc offset)))
+      (match found
+        ((Unique s) (if (valid-second s) found (variant _ OutOfRange)))
+        (_ found)))))

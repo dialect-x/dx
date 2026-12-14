@@ -14127,6 +14127,28 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "local calendar resolution uses explicit zone data without host access" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/datetime)
+        #|(import std/tzif)
+        #|(import std/zoned)
+        #|(fn run [(name text/T) (text text/T) (data byte-array/T)] i32/T
+        #|  (match (datetime/try-parse text)
+        #|    ((Ok t) (match (tzif/try-parse data)
+        #|      ((Ok z) (match (zoned/try-of-datetime (new zoned/Zone name z) t)
+        #|        ((Ok value) (zoned/offset-seconds value))
+        #|        (_ -1)))
+        #|      (_ -1)))
+        #|    (_ -1)))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "calendar and zone operations have no host imports" {
   let wat = @dx.compile_wat(
     @dx.read(

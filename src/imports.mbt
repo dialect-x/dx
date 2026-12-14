@@ -313,6 +313,8 @@ fn standard_source(name : String) -> String? {
       "std/timestamp" => timestamp_source
       "std/tz-rule" => tz_rule_source
       "std/tzif" => tzif_source
+      "std/datetime" => datetime_source
+      "std/zoned" => zoned_source
       "std/process" => process_source
       "std/tcp" => tcp_source
       "std/digraph" => digraph_source

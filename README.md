@@ -550,6 +550,15 @@ zones=$(node tools/tzdata.mjs)
 # 2026-10-25T02:30:00+01:00
 ```
 
+Use `--resolve reject` for the reverse conversion from a local clock reading to UTC.
+It reports an error if the local time was skipped or occurred twice.
+Choose `earlier` or `later` to resolve those cases explicitly.
+
+```sh
+./dx run examples/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+# 2026-10-25T01:30:00Z
+```
+
 Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx).
 Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
 Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.

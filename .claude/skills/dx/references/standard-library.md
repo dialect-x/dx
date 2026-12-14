@@ -444,6 +444,39 @@ The helper distinguishes `InputLimit` from `Io` and never returns a partial buff
 The [log filter](../../../../examples/log-filter.dx) processes one line at a time.
 It stops at malformed input and leaves previously printed lines on stdout.
 
+### Local and zoned date-times
+
+Use `datetime/T` for a calendar date and clock reading before choosing a zone.
+`datetime/try-parse` accepts `YYYY-MM-DDTHH:MM:SS` with optional fractional seconds and rejects offsets and zone annotations.
+`datetime/local-seconds` counts whole seconds from local midnight on 1970-01-01 with 86,400 seconds per day.
+Use `tzif/resolve` to classify that value as `Unique`, `Repeated`, `Skipped` or `OutOfRange`.
+
+```dx
+(import std/datetime)
+(import std/text)
+
+(test "a local appointment keeps its clock reading"
+  (match (datetime/try-parse "2024-02-28T09:30:00")
+    ((Ok t)
+      (match (datetime/maybe-add-days t 1)
+        ((Some next) (text/= (text/of next) "2024-02-29T09:30:00"))
+        (_ false)))
+    (_ false)))
+```
+
+`zoned/try-resolve rules wall` returns a UTC instant or a typed error.
+The default rejects skipped or repeated times.
+Pass `:policy (variant zoned/Policy Earlier)` or `:policy (variant zoned/Policy Later)` to select an occurrence.
+In a gap these shift the clock reading backward or forward by the size of the jump.
+
+Pair a caller-supplied identifier and its TZif rules with `(new zoned/Zone name rules)`.
+The caller is responsible for matching the name to the file.
+Use `zoned/try-of-datetime zone wall` or `zoned/maybe-of-timestamp zone instant` to construct a `zoned/T`.
+Use `zoned/try-add-days` for calendar arithmetic and `zoned/maybe-add-elapsed` for an exact duration.
+Adding a day to noon keeps noon when it exists, even if the clocks change overnight.
+Adding 24 hours can instead land at 11:00 or 13:00.
+Zero days preserves a chosen occurrence of a repeated time.
+
 ### Refreshing time zone data
 
 Run `node tools/tzdata.mjs` from the repository root to download the pinned [IANA release](https://www.iana.org/time-zones), verify its SHA-256 and compile the named sources with `zic -b slim`.

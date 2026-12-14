@@ -49,6 +49,19 @@ try {
     '2026-03-29T01:59:59+01:00', '2026-03-29T03:00:00+02:00',
     '2026-10-25T02:30:00+02:00', '2026-10-25T02:30:00+01:00', ''
   ].join('\n'))
+  const gap = '2026-03-29T02:30:00.000000001'
+  const fold = '2026-10-25T02:30:00.5'
+  const ordinary = '2026-03-28T12:00:00'
+  for (const disambiguation of ['earlier', 'later']) {
+    const local = [ordinary, gap, fold]
+    const utc = local.map(value => Temporal.PlainDateTime.from(value)
+      .toZonedDateTime('Europe/Zurich', {disambiguation}).toInstant().toString())
+    assert.equal(run('zone', ['--resolve', disambiguation, ...local], recurringZone()), utc.join('\n') + '\n')
+  }
+  for (const [value, kind] of [[gap, 'skipped'], [fold, 'repeated']]) {
+    assert.equal(run('zone', ['--resolve', 'reject', ordinary, value], recurringZone(), 1,
+      value + ': ' + kind + ' local time\n'), '')
+  }
   assert.equal(run('zone', instants, 'TZif', 1, 'invalid or unsupported TZif file\n'), '')
   assert.equal(run('zone', instants, Buffer.alloc(1048577), 1, 'zone file exceeds 1 MiB\n'), '')
 } finally {
