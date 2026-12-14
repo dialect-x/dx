@@ -1,0 +1,73 @@
+(import std/iter)
+(import std/option)
+(import std/order)
+(import std/pair)
+(import std/rb-tree :as tree)
+
+; Represents a persistent ordered collection with one count per distinct item.
+(struct/opaque (T Item) [(root (tree/T Item i32/T))])
+
+; Creates an empty ordered bag.
+(fn (empty Item) [] (T Item) (new T ((tree/empty Item i32/T))))
+
+; Counts all occurrences including duplicates.
+(fn (size Item) [(items (T Item))] i32/T (tree/size (get items root)))
+
+; Returns the number of occurrences of an item or zero if absent.
+(fn (count (Item order/Ord)) [(items (T Item)) (item Item)] i32/T
+  (tree/count (get items root) item))
+
+; Tests whether an item occurs at least once.
+(fn (contains (Item order/Ord)) [(items (T Item)) (item Item)] bool/T
+  (> (count items item) 0))
+
+; Sets the number of occurrences and drops the item when the count reaches zero.
+; Returns None for a negative count or a total size above 2147483647.
+(fn (maybe-put-count (Item order/Ord)) [(items (T Item)) (item Item) (copies i32/T)] (option/T (T Item))
+  (option/map (tree/maybe-put-count (get items root) item copies copies) (lambda [root] (new T root))))
+
+; Adds copies of an item and returns None for a negative increment or size overflow.
+(fn (maybe-add (Item order/Ord)) [(items (T Item)) (item Item) (copies i32/T :default 1)] (option/T (T Item))
+  (if (or (< copies 0) (> copies (- 2147483647 (size items)))) (variant _ None)
+    (if (= copies 0) (variant _ Some items)
+      (maybe-put-count items item (+ (count items item) copies)))))
+
+; Adds one occurrence and traps if the total size would exceed 2147483647.
+(fn (add (Item order/Ord)) [(items (T Item)) (item Item)] (T Item)
+  (match (maybe-add items item)
+    ((Some next) next)
+    ((None) (trap))))
+
+; Removes up to the requested number of copies and returns None for a negative request.
+(fn (maybe-remove (Item order/Ord)) [(items (T Item)) (item Item) (copies i32/T :default 1)] (option/T (T Item))
+  (if (< copies 0) (variant _ None)
+    (let n (count items item)
+      (if (or (= copies 0) (= n 0)) (variant _ Some items)
+        (maybe-put-count items item (if (< copies n) (- n copies) 0))))))
+
+; Removes one occurrence and leaves an absent item alone.
+(fn (remove (Item order/Ord)) [(items (T Item)) (item Item)] (T Item)
+  (match (maybe-remove items item)
+    ((Some next) next)
+    ((None) (trap))))
+
+; Consumes an iterator and counts every occurrence, trapping on total size overflow.
+(fn (of-iter (Item order/Ord)) [(source (iter/T Item))] (T Item)
+  (iter/fold source ((empty Item)) add))
+
+; Counts occurrences strictly below an item whether or not it is present.
+(fn (rank (Item order/Ord)) [(items (T Item)) (item Item)] i32/T
+  (tree/rank (get items root) item))
+
+; Counts occurrences from start inclusive to end exclusive and returns zero for reversed bounds.
+(fn (count-range (Item order/Ord)) [(items (T Item)) (start Item) (end Item)] i32/T
+  (tree/count-range (get items root) start end))
+
+; Selects a zero-based position in ascending order with one position per occurrence.
+; Returns None for an index outside the bag.
+(fn (maybe-at Item) [(items (T Item)) (index i32/T)] (option/T Item)
+  (option/map (tree/maybe-at (get items root) index) (lambda [entry] (get entry first))))
+
+; Lists each distinct item and its count in ascending order without expanding duplicates.
+(fn (entries Item) [(items (T Item))] (array/T (pair/T Item i32/T))
+  (tree/entries (get items root)))

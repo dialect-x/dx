@@ -1,0 +1,183 @@
+(import std/array)
+(import std/iter)
+(import std/pair)
+(import std/rb-tree :as rb)
+
+(type/alias/private Tree (rb/T i32/T i32/T))
+
+(fn/private counted [(tree Tree) (key i32/T) (value i32/T) (count i32/T)] Tree
+  (match (rb/maybe-put-count tree key value count)
+    ((Some updated) updated)
+    (_ (trap))))
+
+(test "red-black tree can lose its last entry and be filled again"
+  (let/* [
+    (empty ((rb/empty i32/T i32/T)))
+    (one (counted empty -1 12 3))
+    (cleared (rb/remove one -1))
+    (again (rb/put (rb/remove cleared -1) 7 42))]
+    (and
+      (rb/is-valid empty)
+      (rb/is-valid cleared)
+      (rb/is-valid again)
+      (= (rb/size empty) 0)
+      (= (rb/size one) 3)
+      (= (rb/size cleared) 0)
+      (= (rb/count cleared -1) 0)
+      (= (rb/rank cleared 10) 0)
+      (! (rb/contains cleared -1))
+      (match (rb/get cleared -1) ((None) true) (_ false))
+      (match (rb/maybe-at cleared 0) ((None) true) (_ false))
+      (match (rb/entries again) ((:array [7 42]) true) (_ false)))))
+
+(test "red-black tree snapshots survive replacements and deletion of an internal key"
+  (let/* [
+    (empty ((rb/empty text/T i32/T)))
+    (base (rb/put (rb/put (rb/put empty "b" 2) "a" 1) "c" 3))
+    (heavy (match (rb/maybe-put-count base "b" 20 4) ((Some tree) tree) (_ (trap))))
+    (items (rb/entries heavy))
+    (replaced (rb/put heavy "b" 9))
+    (removed (rb/remove heavy "b"))]
+    (do
+      (array/set items 0 (pair/make "z" 0))
+      (and
+        (rb/is-valid base)
+        (rb/is-valid heavy)
+        (rb/is-valid replaced)
+        (rb/is-valid removed)
+        (= (rb/size base) 3)
+        (= (rb/size heavy) 6)
+        (= (rb/size removed) 2)
+        (= (rb/count replaced "b") 1)
+        (= (rb/count-range heavy "a" "c") 5)
+        (= (rb/count-range heavy "b" "c") 4)
+        (= (rb/count-range heavy "b" "b") 0)
+        (= (rb/count-range heavy "c" "a") 0)
+        (match (rb/entries base) ((:array ["a" 1] ["b" 2] ["c" 3]) true) (_ false))
+        (match (rb/entries heavy) ((:array ["a" 1] ["b" 20] ["c" 3]) true) (_ false))
+        (match (rb/get replaced "b") ((Some 9) true) (_ false))
+        (match (rb/entries removed) ((:array ["a" 1] ["c" 3]) true) (_ false))))))
+
+(test "red-black tree checks total multiplicity after subtracting the previous count"
+  (let/* [
+    (start (rb/put ((rb/empty i32/T i32/T)) -2147483648 1))
+    (full (counted start 0 4 2147483646))
+    (same (counted full 0 8 2147483646))
+    (smaller (counted same 0 5 0))]
+    (and
+      (rb/is-valid full)
+      (rb/is-valid same)
+      (rb/is-valid smaller)
+      (= (rb/size same) 2147483647)
+      (= (rb/rank same 2147483647) 2147483647)
+      (= (rb/count-range same -2147483648 2147483647) 2147483647)
+      (= (rb/size smaller) 1)
+      (match (rb/maybe-put-count full 0 7 2147483647) ((None) true) (_ false))
+      (match (rb/maybe-put-count full 8 1 1) ((None) true) (_ false))
+      (match (rb/maybe-put-count full 0 2 -1) ((None) true) (_ false))
+      (match (rb/maybe-at full 2147483646) ((Some [0 4]) true) (_ false))
+      (match (rb/maybe-at same 2147483646) ((Some [0 8]) true) (_ false))
+      (match (rb/maybe-at same 2147483647) ((None) true) (_ false)))))
+
+; Parallel arrays store the latest value and multiplicity at each key.
+(struct/private Model [(counts (array/T i32/T)) (values (array/T i32/T))])
+
+(fn/private occurrences [(tree Tree) (key i32/T) (value i32/T) (start i32/T) (end i32/T)] bool/T
+  (if (= start end) true
+    (match (rb/maybe-at tree start)
+      ((Some [k v]) (and (= k key) (= v value) (occurrences tree key value (+ start 1) end)))
+      (_ false))))
+
+(fn/private check-key [(tree Tree) (model Model) (items (array/T (pair/T i32/T i32/T)))
+  (key i32/T) (index i32/T) (rank i32/T)] bool/T
+  (if (= key (array/length (get model counts)))
+    (and
+      (= (array/length items) index)
+      (= (rb/size tree) rank)
+      (= (rb/rank tree key) rank)
+      (match (rb/maybe-at tree rank) ((None) true) (_ false)))
+    (let/* [
+      (n (array/get (get model counts) key))
+      (v (array/get (get model values) key))
+      (end (+ rank n))]
+      (and
+        (= (rb/count tree key) n)
+        (= (rb/rank tree key) rank)
+        (= (rb/count-range tree -1 (+ key 1)) end)
+        (= (rb/count-range tree key (+ key 1)) n)
+        (if (= n 0)
+          (and
+            (! (rb/contains tree key))
+            (match (rb/get tree key) ((None) true) (_ false))
+            (check-key tree model items (+ key 1) index rank))
+          (and
+            (rb/contains tree key)
+            (match (rb/get tree key) ((Some value) (= v value)) (_ false))
+            (match (array/maybe-get items index) ((Some [k value]) (and (= k key) (= value v))) (_ false))
+            (occurrences tree key v rank end)
+            (check-key tree model items (+ key 1) (+ index 1) end)))))))
+
+(fn/private agrees [(tree Tree) (model Model)] bool/T
+  (and
+    (rb/is-valid tree)
+    (match (rb/maybe-at tree -1) ((None) true) (_ false))
+    (check-key tree model (rb/entries tree) 0 0 0)))
+
+; A bounded deterministic trace interleaves replacement, removal and count changes.
+(fn/private trace [(tree Tree) (model Model) (state i32/T) (left i32/T)] bool/T
+  (if (= left 0) true
+    (let/* [
+      (next (i32/& (+ (* state 25173) 13849) 65535))
+      (key (i32/% next (array/length (get model counts))))
+      (op (i32/>>> next 13))
+      (n (if (< op 3) 0 (- op 2)))
+      (updated (match op
+        ((:range 0 1) (rb/remove tree key))
+        (3 (rb/put tree key left))
+        (_ (counted tree key left n))))]
+      (do
+        (array/set (get model counts) key n)
+        (array/set (get model values) key left)
+        (and (agrees updated model) (trace updated model next (- left 1)))))))
+
+(test "red-black tree matches a flat model after every mixed update"
+  (let model (new Model (array/new-default i32/T 23) (array/new-default i32/T 23))
+    (trace ((rb/empty i32/T i32/T)) model 137 512)))
+
+(fn/private drain [(tree Tree) (lo i32/T) (hi i32/T)] bool/T
+  (and
+    (rb/is-valid tree)
+    (= (rb/size tree) (- hi lo))
+    (if (= hi lo) true
+      (if (= 0 (i32/% (- hi lo) 2))
+        (and (rb/contains tree lo) (drain (rb/remove tree lo) (+ lo 1) hi))
+        (and (rb/contains tree (- hi 1)) (drain (rb/remove tree (- hi 1)) lo (- hi 1)))))))
+
+(fn/private ordered [(tree Tree) (length i32/T) (descending bool/T)] bool/T
+  (and
+    (rb/is-valid tree)
+    (if (= length 128)
+      (and (drain tree 0 length) (= (rb/size tree) length))
+      (let key (if descending (- 127 length) length)
+        (ordered (rb/put tree key length) (+ length 1) descending)))))
+
+(test "red-black tree stays balanced through ordered insertions and alternating end deletions"
+  (and
+    (ordered ((rb/empty i32/T i32/T)) 0 false)
+    (ordered ((rb/empty i32/T i32/T)) 0 true)))
+
+(test "ordered range enumeration keeps one pair per distinct key and excludes the upper endpoint"
+  (let/* [
+    (pairs (array/literal (pair/T i32/T i32/T)
+      (pair/make 8 80) (pair/make 2 20) (pair/make 6 60) (pair/make 4 40) (pair/make 6 61)))
+    (base (rb/of-iter (iter/of-array pairs)))
+    (tree (counted base 4 44 7))]
+    (and
+      (rb/is-valid tree)
+      (= (rb/size base) 4)
+      (= (rb/count-range tree 4 8) 8)
+      (match (rb/entries-range tree 4 8) ((:array [4 44] [6 61]) true) (_ false))
+      (match (rb/entries-range tree 1 5) ((:array [2 20] [4 44]) true) (_ false))
+      (match (rb/entries-range tree 7 9) ((:array [8 80]) true) (_ false))
+      (= (array/length (rb/entries-range tree 4 4)) 0)
+      (= (array/length (rb/entries-range tree 7 1)) 0))))

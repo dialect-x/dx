@@ -1459,6 +1459,12 @@ A skipped or repeated time requires an explicit choice of earlier or later for s
 Zone data stays separate from code and the caller chooses the database release.
 Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) independently.
 
+### Persistent ordered collections
+
+The [ordered index and bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) share unchanged subtrees and cache occurrence counts.
+The [median command](examples/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
+Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
+
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 programs with two helpers.
@@ -1466,9 +1472,10 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a persistent ordered collection with logarithmic updates, rank, selection and range counts.
-Check snapshots during mixed insertions and removals and use multiplicities to implement an ordered bag.
-Then extend host-access checking across specialized generic trait calls in standard-library code.
+Extend host-access checking across specialized generic trait calls in standard-library code.
+Start with a bounded caller using `order/compare` on concrete integers, then check `array/upper-bound` in the zone resolver.
+Track concrete type arguments through callbacks and recursive calls without merging different specializations.
+Keep unresolved receivers conservative and test an imported operation hidden behind a custom comparison.
 
 ## Design goals
 

@@ -135,6 +135,24 @@ dev_build(
 )
 
 rule(
+  name: "embed-rb-tree",
+  command: "moon tool embed --text --name rb_tree_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-rb-tree",
+  input: "../std/rb-tree.dx",
+  output: "rb_tree_source.mbt",
+)
+
+rule(
+  name: "embed-bag",
+  command: "moon tool embed --text --name bag_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-bag", input: "../std/bag.dx", output: "bag_source.mbt")
+
+rule(
   name: "embed-process",
   command: "moon tool embed --text --name process_source -i $input -o $output",
 )

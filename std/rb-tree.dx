@@ -1,0 +1,246 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/order)
+(import std/pair)
+(import std/vector)
+
+; Stores an immutable ordered index with a value and a positive multiplicity per distinct key.
+; Updates share untouched subtrees with earlier versions.
+(enum/opaque (T K V) (Empty) (Branch (Node K V)))
+
+(struct/private (Node K V) [(red bool/T) (left (T K V)) (key K) (value V) (copies i32/T)
+  (right (T K V)) (total i32/T)])
+
+; Creates an empty ordered index.
+(fn (empty K V) [] (T K V) (variant _ Empty))
+
+; Returns the total number of occurrences in constant time.
+(fn (size K V) [(tree (T K V))] i32/T
+  (match tree ((Empty) 0) ((Branch n) (get n total))))
+
+(fn/private (red K V) [(tree (T K V))] bool/T
+  (match tree ((Empty) false) ((Branch n) (get n red))))
+
+(fn/private (node K V) [(tree (T K V))] (Node K V)
+  (match tree ((Empty) (trap)) ((Branch n) n)))
+
+(fn/private (branch K V) [(color bool/T) (left (T K V)) (n (Node K V)) (right (T K V))] (T K V)
+  (let total (+ (size left) (+ (get n copies) (size right)))
+    (variant _ Branch (with n {red color left left right right total total}))))
+
+(fn/private (paint K V) [(tree (T K V)) (color bool/T)] (T K V)
+  (match tree
+    ((Empty) tree)
+    ((Branch n) (variant _ Branch (with n {red color})))))
+
+(fn/private (rotate-left K V) [(n (Node K V))] (Node K V)
+  (let/* [
+    (r (node (get n right)))
+    (left (branch true (get n left) n (get r left)))]
+    (with r {red (get n red) left left total (get n total)})))
+
+(fn/private (rotate-right K V) [(n (Node K V))] (Node K V)
+  (let/* [
+    (l (node (get n left)))
+    (right (branch true (get l right) n (get n right)))]
+    (with l {red (get n red) right right total (get n total)})))
+
+(fn/private (flip K V) [(n (Node K V))] (Node K V)
+  (let color (get n red)
+    (with n {red (! color) left (paint (get n left) color) right (paint (get n right) color)})))
+
+(fn/private (left-red K V) [(tree (T K V))] bool/T
+  (match tree ((Empty) false) ((Branch n) (red (get n left)))))
+
+; Restore left-leaning red links and split a temporary four-node on the way up.
+(fn/private (balance K V) [(left (T K V)) (entry (Node K V)) (right (T K V))] (T K V)
+  (let/* [
+    (n (with entry {left left right right total (+ (size left) (+ (get entry copies) (size right)))}))
+    (a (if (and (red right) (! (red left))) (rotate-left n) n))
+    (b (if (and (red (get a left)) (left-red (get a left))) (rotate-right a) a))]
+    (variant _ Branch (if (and (red (get b left)) (red (get b right))) (flip b) b))))
+
+(fn/private (lookup (K order/Ord) V) [(tree (T K V)) (key K)] (T K V)
+  (match tree
+    ((Empty) tree)
+    ((Branch n)
+      (match (order/compare key (get n key))
+        ((Less) (lookup (get n left) key))
+        ((Greater) (lookup (get n right) key))
+        ((Equal) tree)))))
+
+; Reads the single value associated with a key regardless of its multiplicity.
+(fn (get (K order/Ord) V) [(tree (T K V)) (key K)] (option/T V)
+  (match (lookup tree key)
+    ((Empty) (variant _ None))
+    ((Branch n) (variant _ Some (get n value)))))
+
+; Returns the number of occurrences of a key or zero if it is absent.
+(fn (count (K order/Ord) V) [(tree (T K V)) (key K)] i32/T
+  (match (lookup tree key) ((Empty) 0) ((Branch n) (get n copies))))
+
+; Tests whether a key is present.
+(fn (contains (K order/Ord) V) [(tree (T K V)) (key K)] bool/T
+  (> (count tree key) 0))
+
+(fn/private (insert (K order/Ord) V) [(tree (T K V)) (key K) (value V) (copies i32/T)] (T K V)
+  (match tree
+    ((Empty) (variant _ Branch (new Node true tree key value copies tree copies)))
+    ((Branch n)
+      (let/* [
+        (left (get n left))
+        (right (get n right))]
+        (match (order/compare key (get n key))
+          ((Less) (balance (insert left key value copies) n right))
+          ((Greater) (balance left n (insert right key value copies)))
+          ((Equal) (branch (get n red) left (with n {value value copies copies}) right)))))))
+
+; Before descending into a black two-node, merge it with its sibling or borrow a red link.
+(fn/private (prepare-left K V) [(n (Node K V))] (Node K V)
+  (if (or (red (get n left)) (left-red (get n left))) n
+    (let merged (flip n)
+      (if (left-red (get merged right))
+        (let sibling (rotate-right (node (get merged right)))
+          (flip (rotate-left (with merged {right (variant _ Branch sibling)}))))
+        merged))))
+
+(fn/private (prepare-right K V) [(n (Node K V))] (Node K V)
+  (if (or (red (get n right)) (left-red (get n right))) n
+    (let merged (flip n)
+      (if (left-red (get merged left)) (flip (rotate-right merged)) merged))))
+
+(fn/private (first K V) [(n (Node K V))] (Node K V)
+  (match (get n left) ((Empty) n) ((Branch l) (first l))))
+
+(fn/private (drop-first K V) [(n (Node K V))] (T K V)
+  (match (get n left)
+    ((Empty) (empty))
+    (_ (let a (prepare-left n)
+      (balance (drop-first (node (get a left))) a (get a right))))))
+
+; The caller has established that the key exists, so each descent has a nonempty child.
+(fn/private (delete (K order/Ord) V) [(n (Node K V)) (key K)] (T K V)
+  (match (order/compare key (get n key))
+    ((Less)
+      (let a (prepare-left n)
+        (balance (delete (node (get a left)) key) a (get a right))))
+    (_
+      (let a (if (red (get n left)) (rotate-right n) n)
+        (match (get a right)
+          ((Empty) (empty))
+          (_
+            (let/* [
+              (b (prepare-right a))
+              (right (node (get b right)))]
+              (match (order/compare key (get b key))
+                ((Equal)
+                  (let next (first right)
+                    (balance (get b left) (with next {red (get b red)}) (drop-first right))))
+                (_ (balance (get b left) b (delete right key)))))))))))
+
+; Removes the entire entry and returns the original tree if the key is absent.
+(fn (remove (K order/Ord) V) [(tree (T K V)) (key K)] (T K V)
+  (if (! (contains tree key)) tree
+    (let/* [
+      (root (node tree))
+      (start (if (red (get root left)) root (with root {red true})))]
+      (paint (delete start key) false))))
+
+; Replaces a value and multiplicity or removes the key for zero copies.
+; Returns None for negative counts or a total above 2147483647.
+(fn (maybe-put-count (K order/Ord) V) [(tree (T K V)) (key K) (value V) (copies i32/T)] (option/T (T K V))
+  (if (< copies 0) (variant _ None)
+    (if (= copies 0) (variant _ Some (remove tree key))
+      (if (and (> copies (- 2147483647 (size tree))) (> (- copies (count tree key)) (- 2147483647 (size tree))))
+        (variant _ None)
+        (variant _ Some (paint (insert tree key value copies) false))))))
+
+; Associates a key with one copy of its value and traps if the total size would overflow.
+(fn (put (K order/Ord) V) [(tree (T K V)) (key K) (value V)] (T K V)
+  (match (maybe-put-count tree key value 1) ((Some next) next) ((None) (trap))))
+
+; Builds an ordered index from key and value pairs, keeping the last value for repeated keys.
+(fn (of-iter (K order/Ord) V) [(entries (iter/T (pair/T K V)))] (T K V)
+  (iter/fold entries ((empty K V)) (lambda [tree [key value]] (put tree key value))))
+
+; Counts occurrences strictly below a key in logarithmic time.
+(fn (rank (K order/Ord) V) [(tree (T K V)) (key K)] i32/T
+  (match tree
+    ((Empty) 0)
+    ((Branch n)
+      (match (order/compare key (get n key))
+        ((Less) (rank (get n left) key))
+        ((Equal) (size (get n left)))
+        ((Greater) (+ (+ (size (get n left)) (get n copies)) (rank (get n right) key)))))))
+
+; Counts occurrences in the half-open key range and returns zero for reversed bounds.
+(fn (count-range (K order/Ord) V) [(tree (T K V)) (start K) (end K)] i32/T
+  (let n (- (rank tree end) (rank tree start)) (if (< n 0) 0 n)))
+
+; Selects a zero-based occurrence in key order without materializing duplicates.
+(fn (maybe-at K V) [(tree (T K V)) (index i32/T)] (option/T (pair/T K V))
+  (match tree
+    ((Empty) (variant _ None))
+    ((Branch n)
+      (let left (size (get n left))
+        (if (< index left) (maybe-at (get n left) index)
+          (let pos (- index left)
+            (if (< pos (get n copies)) (variant _ Some (pair/make (get n key) (get n value)))
+              (maybe-at (get n right) (- pos (get n copies))))))))))
+
+(fn/private (collect K V) [(tree (T K V)) (out (vector/T (pair/T K V)))] unit/T
+  (match tree
+    ((Empty) ())
+    ((Branch n)
+      (do
+        (collect (get n left) out)
+        (vector/push out (pair/make (get n key) (get n value)))
+        (collect (get n right) out)))))
+
+; Lists one pair per distinct key in ascending order.
+(fn (entries K V) [(tree (T K V))] (array/T (pair/T K V))
+  (let out ((vector/create (pair/T K V)))
+    (do (collect tree out) (array/of-vector out))))
+
+(fn/private (below (K order/Ord)) [(x K) (y K)] bool/T
+  (match (order/compare x y) ((Less) true) (_ false)))
+
+(fn/private (range (K order/Ord) V) [(tree (T K V)) (start K) (end K) (out (vector/T (pair/T K V)))] unit/T
+  (match tree
+    ((Empty) ())
+    ((Branch n)
+      (let key (get n key)
+        (if (below key start) (range (get n right) start end out)
+          (if (! (below key end)) (range (get n left) start end out)
+            (do
+              (range (get n left) start end out)
+              (vector/push out (pair/make key (get n value)))
+              (range (get n right) start end out))))))))
+
+; Lists distinct entries from start inclusive to end exclusive, skipping unrelated subtrees.
+(fn (entries-range (K order/Ord) V) [(tree (T K V)) (start K) (end K)] (array/T (pair/T K V))
+  (let out ((vector/create (pair/T K V)))
+    (do
+      (if (below start end) (range tree start end out) ())
+      (array/of-vector out))))
+
+(fn/private (height (K order/Ord) V) [(tree (T K V)) (lo (option/T K)) (hi (option/T K))] i32/T
+  (match tree
+    ((Empty) 0)
+    ((Branch n)
+      (let/* [
+        (key (get n key))
+        (left (get n left))
+        (right (get n right))
+        (a (height left lo (variant _ Some key)))
+        (b (height right (variant _ Some key) hi))]
+        (if (and (>= a 0) (= a b) (! (red right)) (! (and (get n red) (red left)))
+          (> (get n copies) 0) (= (size tree) (+ (get n copies) (+ (size left) (size right))))
+          (match lo ((Some low) (below low key)) (_ true))
+          (match hi ((Some high) (below key high)) (_ true)))
+          (+ a (if (get n red) 0 1)) -1)))))
+
+; Checks ordering, multiplicities, cached sizes and red-black invariants in linear time.
+(fn (is-valid (K order/Ord) V) [(tree (T K V))] bool/T
+  (and (! (red tree)) (>= (height tree (variant _ None) (variant _ None)) 0)))

@@ -1,0 +1,46 @@
+(import std/bag)
+(import std/cli)
+(import std/queue)
+(import std/result)
+(import std/text)
+
+(struct/private Window [(order (queue/T i64/T)) (sorted (bag/T i64/T)) (line i64/T)])
+
+(fn/private slide [(w Window) (width i32/T) (value i64/T)] Window
+  (let/* [
+    (items (get w sorted))
+    (order (get w order))
+    (line (i64/+ (get w line) (i64/from-i32 1)))]
+    (if (< (bag/size items) width)
+      (new Window (queue/push order value) (bag/add items value) line)
+      (match (queue/pop order)
+        ((Some [old rest]) (new Window (queue/push rest value) (bag/add (bag/remove items old) value) line))
+        ((None) (trap))))))
+
+(fn/private step [(width i32/T) (w Window) (line text/T)] (result/T Window text/T)
+  (match (text/parse-i64 line)
+    ((None) (raise (text/format "invalid integer on line " (i64/+ (get w line) (i64/from-i32 1)))))
+    ((Some value)
+      (let next (slide w width value)
+        (do
+          (if (= (bag/size (get next sorted)) width)
+            (match (bag/maybe-at (get next sorted) (i32// (- width 1) 2))
+              ((Some median) (cli/println median))
+              ((None) (trap))) ())
+          (variant _ Ok next))))))
+
+; Prints the lower median of each full window of signed integers, one input per line.
+(fn main [] unit/T
+  (let/* [
+    (width (cli/parse-as "median" "Print the lower median of each sliding window."
+      (cli/required-integer "width" "Number of consecutive input lines." :min 1)))
+    (initial (new Window (queue/empty) (bag/empty) (i64/from-i32 0)))]
+    (match (cli/fold-stdin-lines initial (lambda [(w Window) (s text/T)] (result/T Window text/T) (step width w s)))
+      ((Ok _) ())
+      ((Err e)
+        (do
+          (cli/eprintln (match e
+            ((Consumer message) message)
+            ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))
+            ((Io code) (text/format "stdin error " code))))
+          (cli/exit 1))))))

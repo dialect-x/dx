@@ -1,0 +1,106 @@
+(import std/array)
+(import std/bag)
+(import std/equal)
+(import std/iter)
+(import std/option)
+(import std/pair)
+
+(fn/private (some A) [(value (option/T A))] A
+  (match value ((Some x) x) ((None) (trap))))
+
+(fn/private (absent A) [(value (option/T A))] bool/T
+  (match value ((None) true) (_ false)))
+
+(test "empty bag has no ranks to select and removing an absent item leaves it empty"
+  (let items ((bag/empty i32/T))
+    (and
+      (= (bag/size items) 0)
+      (= (bag/count items 0) 0)
+      (! (bag/contains items 0))
+      (= (bag/rank items 100) 0)
+      (= (bag/size (bag/remove items 7)) 0)
+      (= (array/length (bag/entries items)) 0)
+      (absent (bag/maybe-at items 0)))))
+
+(test "bag versions keep their own counts after additions and removals"
+  (let/* [
+    (initial (bag/of-iter (iter/of-array (array/literal text/T "lime" "fig" "lime"))))
+    (grown (some (bag/maybe-add initial "fig" :copies 4)))
+    (partial (some (bag/maybe-remove grown "fig" :copies 2)))
+    (single (bag/remove partial "lime"))
+    (without (some (bag/maybe-remove single "fig" :copies 99)))]
+    (and
+      (= (bag/size initial) 3)
+      (= (bag/count initial "fig") 1)
+      (= (bag/count grown "fig") 5)
+      (= (bag/count partial "fig") 3)
+      (= (bag/count partial "lime") 2)
+      (equal/same (bag/entries single)
+        (array/literal (pair/T text/T i32/T) (pair/make "fig" 3) (pair/make "lime" 1)))
+      (! (bag/contains without "fig"))
+      (= (bag/size without) 1)
+      (equal/same (some (bag/maybe-at without 0)) "lime"))))
+
+(test "bag range counts use half-open endpoints and include every duplicate"
+  (let/* [
+    (items (bag/of-iter (iter/of-array (array/literal i32/T 6 4 2 6 6 2 9))))
+    (replaced (some (bag/maybe-put-count items 4 5)))
+    (deleted (some (bag/maybe-put-count replaced 6 0)))]
+    (and
+      (= (bag/count-range items 2 6) 3)
+      (= (bag/count-range items 6 10) 4)
+      (= (bag/count-range items 6 6) 0)
+      (= (bag/count-range items 9 2) 0)
+      (= (bag/rank replaced 5) 7)
+      (= (bag/rank deleted 9) 7)
+      (= (bag/size deleted) 8)
+      (= (some (bag/maybe-at deleted 7)) 9)
+      (absent (bag/maybe-at items -1))
+      (absent (bag/maybe-at items 7)))))
+
+(test "bag checked updates reject negative counts and avoid total size overflow"
+  (let/* [
+    (one (bag/add ((bag/empty i32/T)) 10))
+    (full (some (bag/maybe-add one 20 :copies 2147483646)))
+    (all (some (bag/maybe-put-count one 10 2147483647)))]
+    (and
+      (absent (bag/maybe-put-count one 10 -1))
+      (absent (bag/maybe-add one 20 :copies -2147483648))
+      (absent (bag/maybe-remove one 10 :copies -1))
+      (absent (bag/maybe-put-count full 10 2))
+      (absent (bag/maybe-add full 30))
+      (absent (bag/maybe-add all 10))
+      (= (bag/size (some (bag/maybe-add full 30 :copies 0))) 2147483647)
+      (= (bag/size (some (bag/maybe-remove full 20 :copies 0))) 2147483647)
+      (= (bag/count-range full 10 21) 2147483647)
+      (= (array/length (bag/entries full)) 2)
+      (= (some (bag/maybe-at full 2147483646)) 20)
+      (absent (bag/maybe-at full 2147483647))
+      (= (bag/size (bag/remove full 10)) 2147483646))))
+
+; Selects the lower median directly from occurrence ranks.
+(fn/private median [(values (bag/T i32/T))] (option/T i32/T)
+  (bag/maybe-at values (i32// (- (bag/size values) 1) 2)))
+
+(test "bag median follows a sliding window with repeated samples"
+  (let/* [
+    (first (bag/of-iter (iter/of-array (array/literal i32/T 9 1 4 9 4))))
+    (next (bag/add (bag/remove first 1) 11))]
+    (and
+      (absent (median ((bag/empty i32/T))))
+      (= (some (median first)) 4)
+      (= (some (median next)) 9)
+      (= (some (median (bag/remove next 11))) 4))))
+
+(test "bag selection and ranks agree with sorting repeated samples"
+  (let/* [
+    (input (array/init 512 (lambda [i] (- (i32/% (* i 19) 73) 36))))
+    (items (bag/of-iter (iter/of-array input)))
+    (sorted (array/sorted input))]
+    (and
+      (iter/all (iter/range 0 (array/length sorted))
+        (lambda [i] (= (some (bag/maybe-at items i)) (array/get sorted i))))
+      (iter/all (iter/range -40 41)
+        (lambda [k]
+          (let [start end] (array/equal-range sorted k)
+            (and (= (bag/rank items k) start) (= (bag/count items k) (- end start)))))))))

@@ -315,6 +315,8 @@ fn standard_source(name : String) -> String? {
       "std/tzif" => tzif_source
       "std/datetime" => datetime_source
       "std/zoned" => zoned_source
+      "std/rb-tree" => rb_tree_source
+      "std/bag" => bag_source
       "std/process" => process_source
       "std/tcp" => tcp_source
       "std/digraph" => digraph_source

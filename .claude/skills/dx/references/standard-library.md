@@ -332,6 +332,51 @@ Both visit elements in FIFO order, regardless of how the queues were built.
 They call the element method once per compared pair and stop at the first difference.
 For ordering, a proper prefix sorts first.
 
+## Persistent ordered collections
+
+Use `std/rb-tree` for an ordered key and value index and `std/bag` for a collection of items with duplicate counts.
+Both use `order/Ord` to identify equivalent keys.
+Every update returns a new collection and shares unchanged branches.
+Keep earlier values for snapshots or branch from any previous version.
+Sharing extends to the keys and values themselves, so keep their ordering stable.
+
+```dx
+(import std/rb-tree :as tree)
+(import std/bag)
+
+(test "one snapshot keeps a key after another removes it"
+  (let/* [
+    (before (tree/put ((tree/empty text/T i32/T)) "pear" 4))
+    (after (tree/remove before "pear"))]
+    (and (tree/contains before "pear") (! (tree/contains after "pear")))))
+
+(test "duplicate items occupy separate positions"
+  (let/* [
+    (one (bag/add ((bag/empty i32/T)) 7))
+    (items (bag/add (bag/add one 3) 3))]
+    (and
+      (= (bag/rank items 7) 2)
+      (= (bag/count-range items 3 7) 2)
+      (match (bag/maybe-at items 1) ((Some 3) true) (_ false)))))
+```
+
+`rb-tree/put` sets one copy of a value and `rb-tree/remove` removes the entire entry.
+`rb-tree/of-iter` takes key and value pairs and keeps the last value for each key.
+Use `rb-tree/maybe-put-count` to set a multiplicity explicitly.
+Zero removes the entry.
+`bag/add` and `bag/remove` change the count by one.
+`bag/maybe-add` and `bag/maybe-remove` take `:copies` and removal stops at zero.
+The checked operations return `None` for negative counts or totals above 2147483647.
+Unchecked insertion traps on overflow.
+
+`size` counts all occurrences in constant time.
+Lookup, updates, rank, zero-based selection and half-open range counts take logarithmic time in the number of distinct keys.
+`rb-tree/entries` lists one pair per distinct key and `rb-tree/entries-range` visits just the requested key interval and its search paths.
+`bag/entries` lists item and count pairs.
+Both return fresh arrays in ascending order.
+`rb-tree/is-valid` checks the ordering, balancing and cached sizes in one traversal.
+See the [sliding window example](../../../../examples/median.dx) for a queue and bag updated together.
+
 ## UUIDs
 
 Use `uuid/try-parse` for exactly 8-4-4-4-12 hexadecimal digits separated by hyphens.

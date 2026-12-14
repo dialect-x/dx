@@ -588,6 +588,16 @@ Both `null` and an empty string produce an empty cell.
 A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
 Rows already written remain in the output.
 
+The [rolling median](examples/median.dx) keeps a queue for arrival order and a [persistent ordered bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) for rank queries.
+It reads one signed integer per line and prints the lower median after each full window, counting duplicates.
+
+```sh
+printf '%s\n' 7 1 7 3 2 | ./dx run examples/median.dx 3
+# 7
+# 3
+# 3
+```
+
 For line-oriented input, the [number-lines script](examples/number-lines.dx) uses `cli/fold-stdin-lines`.
 Try `printf 'first\r\nsecond' | ./dx run examples/number-lines.dx`.
 It numbers both lines, including the unterminated final line.

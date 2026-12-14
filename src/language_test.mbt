@@ -14127,6 +14127,25 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "persistent ordered snapshots compile without host imports" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/rb-tree :as tree)
+        #|(import std/bag)
+        #|(fn run [(key text/T)] i32/T
+        #|  (let/* [
+        #|    (items (bag/add ((bag/empty text/T)) key))
+        #|    (index (tree/put ((tree/empty text/T i32/T)) key (bag/size items)))
+        #|    (removed (tree/remove index key))]
+        #|    (- (tree/size index) (tree/size removed))))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "local calendar resolution uses explicit zone data without host access" {
   let wat = @dx.compile_wat(
     @dx.read(
