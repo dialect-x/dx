@@ -291,6 +291,33 @@ A value `block` with the same name only receives `leave`.
       (= (array/get count 0) 3))))
 ```
 
+### Pattern loops
+
+Use `(while/let pattern value body)` in the self-hosted compiler to repeat a read until the result stops matching.
+Create the cursor outside the loop so each iteration advances the same cursor.
+
+```dx
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+(fn main [] unit/T
+  (let cursor (iter/range 0 5)
+    (while/let (Some n) (iter/next cursor) :when (< n 3)
+      (cli/println (text/format n)))))
+```
+
+This prints 0, 1 and 2 on separate lines.
+Each iteration evaluates the subject once, including the final read of 3.
+An optional `:when` guard runs after the pattern matches.
+A mismatch or false guard ends the loop and leaves the last value consumed.
+Pattern bindings are local to the guard and body.
+The body must produce `unit/T` or transfer control.
+
+Use `(while/let :outer pattern value body)` to target the loop from nested code.
+The label is visible in the guard and body.
+A `continue` starts another read and a `break` stops immediately.
+
 ## Bindings and conditionals
 
 Use `(if/let pattern value then else)` in the self-hosted compiler when one pattern selects the successful branch.

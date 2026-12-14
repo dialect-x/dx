@@ -458,24 +458,34 @@
           (_ (text/format "match arm " (+ i 1)))))))))]
     (variant _ Ok (new Expr form result (variant Op Match subject checked)))))
 
+; Group a conditional binding as a match arm while retaining each written child.
+(fn/private conditional-arm [(scope Scope) (items (array/T reader/Form)) (name text/T)
+  (start i32/T) (trailing i32/T)] (result/T reader/Form signature/Error)
+  (let/* [
+    (marker (+ start 2))
+    (plain (+ marker trailing))
+    (guarded (if (> (array/length items) marker)
+      (match (get (array/get items marker) value)
+        ((Keyword "when") true)
+        (_ :when (= (array/length items) (+ plain 3))
+          (raise (error scope (array/get items marker) (text/format "expected ':when' before guard in '" name "'"))))
+        (_ false))
+      false))
+    (_ (try/result (check-count scope items 1 name (if guarded (+ plain 2) plain))))
+    (pattern (array/get items start))
+    (body (array/get items (if guarded (+ marker 2) marker)))
+    (parts (if guarded
+      (array/literal reader/Form pattern (array/get items marker) (array/get items (+ marker 1)) body)
+      (array/literal reader/Form pattern body)))]
+    (variant _ Ok (with pattern {value (variant _ Group 40 parts)}))))
+
 ; Keep the written tokens for scope and position queries and anchor the implicit wildcard at the fallback.
 (fn/private if-let [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (guarded (match items
-      ((:array _ _ _ {value (Keyword "when")} :rest) true)
-      ((:array _ _ _ marker _ _ _) (raise (error scope marker "expected ':when' before guard in 'if/let'")))
-      (_ false)))
-    (count (if guarded 6 4))
-    (_ (try/result (check-count scope items 1 "if/let" count)))
-    (pattern (array/get items 1))
-    (yes (array/get items (- count 1)))
-    (no (array/get items count))
+    (success (try/result (conditional-arm scope items "if/let" 1 1)))
+    (no (array/get items (- (array/length items) 1)))
     (wildcard (with no {value (variant _ Symbol "_")}))
-    (parts (if guarded
-      (array/literal reader/Form pattern (array/get items 3) (array/get items 4) yes)
-      (array/literal reader/Form pattern yes)))
-    (success (with pattern {value (variant _ Group 40 parts)}))
     (fallback (with no {value (variant _ Group 40 (array/literal reader/Form wildcard no))}))
     (arms (array/literal reader/Form (array/get items 0) (array/get items 2) success fallback))]
     (result/map-error (branches scope form arms expected guide)
@@ -3401,6 +3411,33 @@
     (variant _ Ok (if (signature/exits (get condition type)) condition
       (new Expr form unit (variant Op While condition body))))))
 
+; Check the subject outside the loop label and lower a failed pattern or guard to a break.
+(fn/private while-let [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (label (match items
+      ((:array _ {value (Keyword name)} :rest) (variant (option/T text/T) Some name))
+      (_ (variant _ None))))
+    (start (match label ((Some _) 2) (_ 1)))
+    (written (try/result (conditional-arm scope items "while/let" start 0)))
+    (subject (try/result (infer scope (array/get items (+ start 1)))))
+    (arm (try/result (pattern/arm (get scope context) (get scope source) (get subject type) written)))
+    (_ (try/result (pattern/reachable (get scope source) (get arm pattern) (array/literal coverage/Pattern))))
+    (inner (with scope {labels (list/prepend (variant _ Loop form label) (get scope labels))}))
+    (local (enter inner (get arm parameters)))
+    (guard (try/result (check-guard local (get arm guard))))
+    (unit (builtin scope form "unit/T"))
+    (value (try/result (infer local (get arm body) (variant _ Some unit))))
+    (_ (try/result (check-argument local "while/let" (- (array/length items) 2) unit value)))
+    (head (array/get items 0))
+    (token (with head {end (get head start)}))
+    (stop (new Expr token (exit-type scope token) (variant Op Break form)))
+    (wildcard (new pattern/T token (get subject type) (variant _ Wildcard)))
+    (arms (array/literal Arm (new Arm (get arm pattern) guard value) (new Arm wildcard (variant _ None) stop)))
+    (step (new Expr token unit (variant Op Match subject arms)))
+    (always (literal scope token "bool/T" (variant Op Bool true)))]
+    (variant _ Ok (new Expr form unit (variant Op While always step)))))
+
 (fn/private loop-transfer [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (op text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -3613,6 +3650,7 @@
             (let args (try/result (arguments scope items 1 name 1 (lambda [_] output)))
               (variant _ Ok (new Expr form (exit-type scope form) (variant Op Return (array/get args 0))))))))
       ("while" (while-loop scope form items))
+      ("while/let" (while-let scope form items))
       ((:or "break" "continue") (loop-transfer scope form items name))
       ("raise" (raise-error scope form items))
       ("try/option" (try-option scope form items expected))

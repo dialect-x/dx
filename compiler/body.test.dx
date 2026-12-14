@@ -695,6 +695,23 @@
       "unknown loop label :out")
     (reports "(fn f [] unit/T (block :done unit/T (break :done)))" "unknown loop label :done")))
 
+(test "while/let checks arity, pattern scope and the unit body"
+  (and
+    (reports "(fn f [] unit/T (while/let))" "'while/let' expects 3 arguments, got 0")
+    (reports "(fn f [] unit/T (while/let true false :when true))" "'while/let' expects 5 arguments, got 4")
+    (reports "(fn f [] unit/T (while/let true false :if true ()))" "expected ':when' before guard in 'while/let'")
+    (reports "(fn f [] unit/T (while/let (:array x) x ()))" "unbound name 'x'")
+    (reports "(fn f [] unit/T (do (while/let (:array x) (array/literal _ 1) (break)) x))" "unbound name 'x'")
+    (reports "(fn f [] unit/T (while/let true false :when 0 ()))" ":when guard expects bool/T, got i32/T")
+    (reports "(fn f [] unit/T (while/let :loop true false\n  42))"
+      "input.dx:2:3: argument 4 of 'while/let' expects unit/T, got i32/T" true)))
+
+(test "while/let excludes its subject and nested functions from the loop label scope"
+  (and
+    (reports "(fn f [] unit/T (while/let :out true (do (break :out) true) ()))" "unknown loop label :out")
+    (reports "(fn f [] unit/T (while/let :out true true (apply (lambda [] unit/T (continue :out)))))"
+      "unknown loop label :out")))
+
 (test "a loop label counts toward the argument position"
   (and
     (reports "(fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")

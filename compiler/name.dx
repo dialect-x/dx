@@ -85,7 +85,7 @@
     ((:or "-" "and" "apply" "as" "block" "break" "catch" "continue" "data" "do" "elements" "enum" "export" "fn"
       "get" "global" "if" "impl" "import" "lambda" "leave" "let" "match" "memory" "method" "namespace" "new"
       "or" "passive-data" "passive-elements" "raise" "rethrow" "return" "select" "set" "start" "struct" "table"
-      "tag" "throw" "trait" "trap" "try" "variant" "while" "with") true)
+      "tag" "throw" "trait" "trap" "try" "variant" "while" "while/let" "with") true)
     ((:or "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
       "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"

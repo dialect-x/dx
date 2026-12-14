@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks nested loop transfers, label scope and exits during operand evaluation. */
-export function checkLoops(compile) {
+export function checkLoops(compile, standalone) {
+  if (standalone) checkPatternLoops(compile)
   for (const expr of [
     '(break)', '(continue :missing)', '(while true (break 1))',
     '(while :out (do (break :out) true) ())',
@@ -60,4 +61,42 @@ export function checkLoops(compile) {
   assert.equal(loops.operand(), 42)
   assert.equal(loops.interrupted(), 42)
   assert.equal(loops.sequential(), 7)
+}
+
+function checkPatternLoops(compile) {
+  const program = loop => `
+(import std/iter)
+(import/fn read "host" "read" [] unit/T)
+(import/fn visit "host" "visit" [i32/T] bool/T)
+(fn run [(end i32/T)] unit/T
+  (let cursor (iter/range 0 end)
+    ${loop(':outer ', '(do (read) (iter/next cursor))', '', `
+      (do
+        (while true
+          (if (= x 1) (continue :outer)
+            (if (= x 3) (break :outer) (break))))
+        (do (visit x) ()))`)}))
+(fn guarded [] unit/T
+  (let cursor (iter/range 0 5)
+    ${loop('', '(do (read) (iter/next cursor))', ' :when (visit x)', '(do (visit (+ x 10)) ())')}))`
+  const bytes = compile(program((label, input, guard, body) =>
+    `(while/let ${label}(Some x) ${input}${guard} ${body})`))
+  const explicit = compile(program((label, input, guard, body) =>
+    `(while ${label}true (match ${input} ((Some x)${guard} ${body}) (_ (break))))`))
+  assert.deepEqual(bytes, explicit)
+  const calls = []
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    host: {
+      read() { calls.push('read') },
+      visit(x) { calls.push(x); return x !== 2 },
+    },
+  }).exports
+  api.run(0)
+  assert.deepEqual(calls.splice(0), ['read'])
+  api.run(3)
+  assert.deepEqual(calls.splice(0), ['read', 0, 'read', 'read', 2, 'read'])
+  api.run(6)
+  assert.deepEqual(calls.splice(0), ['read', 0, 'read', 'read', 2, 'read'])
+  api.guarded()
+  assert.deepEqual(calls, ['read', 0, 10, 'read', 1, 11, 'read', 2])
 }

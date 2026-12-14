@@ -334,6 +334,9 @@ An optional `:when guard` after the value runs in the pattern scope only after a
 A false guard selects the fallback in the outer scope.
 The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit matches and check evaluation order.
 
+The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language.md#pattern-loops) to a loop with a match and an implicit break.
+The [loop tests](tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
+
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
 The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
@@ -1176,10 +1179,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `(while/let pattern value body)` for consuming successive optional values.
-Evaluate the subject once per iteration and stop on the first mismatch.
-Reuse pattern checking and loop transfers so the body can bind payloads, break and continue.
-Compare with an explicit loop and match using a stateful cursor, including the final failed read.
+Add lazy `iter/chunks` for processing a stream in bounded batches.
+Return independent arrays, retain a short final batch and specify how nonpositive sizes behave.
+Test exact pull counts, exhaustion and early termination with a stateful source.
+Exercise the batches in a standalone script with `while/let`.
 
 ## Design goals
 

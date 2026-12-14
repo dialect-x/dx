@@ -807,6 +807,10 @@ A record field can default to a case without a payload.
 Its declaring namespace determines which cases are accessible.
 Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
 
+Both `while/let` and `if/let` use `conditional-arm` to preserve the guard and body tokens.
+When adding loop forms, check that `compiler/position.dx` finds a transfer target by its label position across all supported arities.
+Run `tests/editor.mjs` with the rebuilt adapter and command to verify navigation.
+
 The `if-let` helper in `compiler/body.dx` builds two arms for the same checker that handles `match`.
 Preserve written tokens when constructing arms so editor queries resolve shadowed bindings.
 Give the implicit wildcard its own identity and the fallback span so diagnostics can distinguish a synthetic pattern from a written expression.
