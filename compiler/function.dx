@@ -30,14 +30,16 @@
 ; Checks its projections against the input type and reserves the names for the whole parameter list.
 (fn destructure [(ctx signature/Context) (seen (set/T text/T)) (token reader/Form) (type signature/Type)]
   (result/T Parameter signature/Error)
-  (let plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen))
+  (let/* [
+    (_ (try/result (pattern/validate (signature/source ctx) token)))
+    (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
 (fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
-    ((Group 40 (:array (:as {value (Group (:or 91 123) _)} token) written))
+    ((Group 40 (:array (:as {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))} token) written))
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))

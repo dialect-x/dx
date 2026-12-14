@@ -1498,7 +1498,7 @@ function checkParameterPatterns() {
     ['(struct R [(x i32/T)]) (fn f [(x i32/T) ({:x} R)] i32/T x)', /duplicate binding 'x'/],
     ['(struct R [(x i32/T)]) (fn f [({:x} R) ({:x} R)] i32/T x)', /duplicate binding 'x'/],
     ['(namespace n (struct/opaque R [(x i32/T)])) (fn f [({:x} n/R)] i32/T x)', /opaque record/],
-    ['(fn f [([x y] i32/T)] i32/T x)', /expected pair/],
+    ['(fn f [([x y] i32/T)] i32/T x)', /pattern expects pair/],
   ]) {
     assert.throws(() => compiler.compile(input, '{}'))
     assert.match(query(input, 1, {kind: 'emit'}), error)
@@ -1530,8 +1530,8 @@ function checkBindings() {
   for (const [pattern, diagnostic] of [
     ['{:key value [key _]}', /duplicate binding/],
     ['{:key value [x]}', /pair pattern expects two entries/],
-    ['[x y]', /expected pair\/T/],
-    ['{key 42}', /expected a name/],
+    ['[x y]', /pattern expects pair\/T/],
+    ['{key 42}', /expected a binding name/],
   ]) {
     writeFileSync(entry, source.replace('{:key value [x _]}', pattern))
     assert.match(query('', 1, {kind: 'emit', file: 'main.dx', root: dir, standard: true}), diagnostic)

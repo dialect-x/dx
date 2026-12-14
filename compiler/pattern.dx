@@ -45,11 +45,9 @@
 
 (fn/private bind [(scope Scope) (token reader/Form) (name text/T) (type signature/Type)]
   (result/T unit/T signature/Error)
-  (if (text/= name "_") (variant _ Ok ())
-    (if (set/insert (get scope seen) name)
-      (do (vector/push (get scope parameters) (new Binding token type))
-        (variant _ Ok ()))
-      (raise (error scope token (text/format "duplicate binding '" name "'"))))))
+  (do
+    (try/result (reserve (get scope source) (get scope seen) token name))
+    (variant _ Ok (if (text/= name "_") () (vector/push (get scope parameters) (new Binding token type))))))
 
 (fn/private names [(cases (array/T variant/Case))] (array/T text/T)
   (array/map cases (lambda [item] (get item name))))
@@ -114,6 +112,53 @@
       (_ (raise (error scope form "expected an i64/literal pattern"))))
     (variant _ Ok (i64/from-i32 (try/result (bound scope form))))))
 
+(fn/private reserve [(file source/Source) (seen (set/T text/T)) (token reader/Form) (name text/T)]
+  (result/T unit/T signature/Error)
+  (if (or (text/= name "_") (set/insert seen name)) (variant _ Ok ())
+    (raise (signature/problem file token (text/format "duplicate binding '" name "'")))))
+
+(fn/private fields [(file source/Source) (items (array/T reader/Form)) (i i32/T) (labels (set/T text/T))
+  (seen (set/T text/T)) (matching bool/T)] (result/T unit/T signature/Error)
+  (if (= i (array/length items)) (variant _ Ok ())
+    (let/* [
+      (token (array/get items i))
+      (name (match (get token value)
+        ((:or (Keyword name) (Symbol name)) name)
+        (_ (raise (signature/problem file token "expected a field name. Use {:field} or {field name}")))))
+      (short (match (get token value) ((Keyword _) true) (_ false)))
+      (_ (if (and (! short) (or (= (+ i 1) (array/length items))
+        (match (get (array/get items (+ i 1)) value) ((Keyword _) true) (_ false))))
+        (raise (signature/problem file token (text/format "field '" name "' needs a binding. Use {:" name "} or {" name " name}"))) ()))
+      (_ (if (set/insert labels name) ()
+        (raise (signature/problem file token (text/format "duplicate field '" name "' in record pattern")))))
+      (_ (if short
+        (if (reader/is-symbol name) (try/result (reserve file seen token name))
+          (raise (signature/problem file token "expected a binding name after ':' in a record pattern")))
+        (try/result (syntax file (array/get items (+ i 1)) seen matching))))]
+      (fields file items (+ i (if short 1 2)) labels seen matching))))
+
+(fn/private syntax [(file source/Source) (form reader/Form) (seen (set/T text/T)) (matching bool/T)]
+  (result/T unit/T signature/Error)
+  (match (get form value)
+    ((Symbol name) (reserve file seen form name))
+    ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
+      (match items
+        ((:array _ left right)
+          (do (try/result (syntax file left seen matching)) (syntax file right seen matching)))
+        (_ (raise (signature/problem file form (text/format "pair pattern expects two entries, got "
+          (- (array/length items) 1) ". Use [left right]"))))))
+    ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
+      (fields file items 1 (set/create) seen matching))
+    ((Keyword name)
+      (raise (signature/problem file form (text/format "unexpected keyword ':" name
+        "' in pair pattern. Use a name, _ or a nested pattern"))))
+    (_ :when matching (variant _ Ok ()))
+    (_ (raise (signature/problem file form "expected a binding name, _ or a nested pattern")))))
+
+; Checks a destructuring binder for malformed patterns and duplicate names.
+(fn validate [(file source/Source) (form reader/Form)] (result/T unit/T signature/Error)
+  (syntax file form (set/create) false))
+
 ; Brace patterns have a synthetic map head.
 ; Expand shorthand only in label position and keep separate occurrences for the label and binder.
 (fn/private entries [(scope Scope) (items (array/T reader/Form)) (i i32/T) (out (vector/T reader/Form))]
@@ -138,7 +183,7 @@
   (let/* [
     (ctx (get scope ctx))
     (base (signature/underlying type))
-    (fields (try/result (record/fields ctx (signature/owner ctx) base (get scope source) form)))
+    (fields (try/result (record/fields ctx (signature/owner ctx) base (get scope source) form :pattern true)))
     (out ((vector/create reader/Form)))
     (_ (vector/push out (array/get items 0)))
     (parts (try/result (entries scope items 1 out)))
@@ -163,7 +208,7 @@
           (record scope type form (array/literal reader/Form head
             (with left {value (variant _ Symbol "first")}) left
             (with right {value (variant _ Symbol "second")}) right) binding))
-        (_ (raise (error scope form (text/format "expected pair/T, got " (signature/render-type type)))))))
+        (_ (raise (error scope form (text/format "pattern expects pair/T, got " (signature/render-type type)))))))
     (_ (raise (error scope form (text/format "pair pattern expects two entries, got "
       (- (array/length items) 1) ". Use [left right]"))))))
 
@@ -171,8 +216,10 @@
 (fn/private binder [(scope Scope) (type signature/Type) (form reader/Form)] (result/T T signature/Error)
   (match (get form value)
     ((Symbol _) (check scope type form true))
-    ((Group 123 items) (record scope type form items true))
-    ((Group 91 items) (pair scope type form items true))
+    ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
+      (record scope type form items true))
+    ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
+      (pair scope type form items true))
     (_ (raise (error scope form "expected a name, _ or a nested binding")))))
 
 ; Introduces names from an irrefutable parameter or let pattern.
@@ -274,8 +321,10 @@
       (let child (try/result (check scope type inner nested))
         (do (try/result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
-    ((Group 91 items) (pair scope type form items false))
-    ((Group 123 items) (record scope type form items false))
+    ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
+      (do (try/result (syntax (get scope source) form (set/create) true)) (pair scope type form items false)))
+    ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
+      (do (try/result (syntax (get scope source) form (set/create) true)) (record scope type form items false)))
     ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
       (sequence scope false type form items))
     ((Group 40 (:as (:array {value (Keyword "bytes")} :rest) items))

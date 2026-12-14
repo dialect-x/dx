@@ -64,7 +64,12 @@
 
 (test "an alias cycle points to the reference closing the cycle"
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
-    ((Err {token {start 31} message "cyclic type alias"}) true)
+    ((Err {token {start 31} message "cyclic type alias: A -> B -> A"}) true)
+    (_ false)))
+
+(test "alias diagnostics omit the part of the chain before the cycle"
+  (match (check "(type/alias X A) (type/alias A B) (type/alias B A) (fn f [(x X)] X x)")
+    ((Err {message "cyclic type alias: A -> B -> A"}) true)
     (_ false)))
 
 (test "a diamond shares its ancestor only within the same generic slot"

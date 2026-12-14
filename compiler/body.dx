@@ -373,10 +373,18 @@
         (variant _ Ok value)))))
 
 (fn/private initializer [(scope Scope) (binder reader/Form) (init reader/Form)] (result/T Binding signature/Error)
-  (match (get binder value)
-    ((Group 40 (:array token annotation))
-      (variant _ Ok (new Binding token (try/result (annotated scope annotation init "binding")))))
-    (_ (match (get init value)
+  (do
+    (match (get binder value)
+      ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
+        (try/result (pattern/validate (get scope source) binder)))
+      ((Group 40 (:array token annotation))
+        (do
+          (match (get token value)
+            ((Group _ _) (try/result (pattern/validate (get scope source) token)))
+            (_ ()))
+          (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init "binding")))))))
+      (_ ()))
+    (match (get init value)
       ((Symbol name)
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
@@ -385,7 +393,7 @@
         ; Unreachable local uses still need the declared result of an interrupted call.
         (variant _ Ok (new Binding binder (match (get value op)
           ((Interrupted type _) (with value {:type}))
-          (_ value))))))))))
+          (_ value)))))))))
 
 (fn/private destructure [(scope Scope) (form reader/Form) (item Binding)
   (rest (-> Scope (result/T Expr signature/Error)))] (result/T Expr signature/Error)
@@ -657,7 +665,7 @@
                 (do (vector/push out entry)
                   (bindings (bind scope (get entry token) (get (get entry value) type))
                     form items (+ i 1) out body expected guide)))
-              ((Group (:or 91 123) _)
+              ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
                 (let result (try/result (destructure scope item entry
                   (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
                   (variant _ Ok (new Expr form (get result type) (variant Op Let (array/of-vector out) result)))))
@@ -820,11 +828,11 @@
           ((Some type) (variant _ Ok (new function/Parameter token type (variant _ Required) (variant _ None))))
           ((None) (raise (unresolved scope (variant _ Sibling) token (text/format "cannot infer the type of lambda parameter '"
             name "'. Add an annotation such as '(" name " i32/T)'")))))))
-    ((Group (:or 91 123) _)
+    ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
       (match hint
         ((Some type) (function/destructure (get scope context) seen token type))
         ((None) (raise (unresolved scope (variant _ Sibling) token "cannot infer the type of a destructured parameter")))))
-    ((Group 40 (:array (:as {value (:or (Symbol _) (Group (:or 91 123) _))} binder) written))
+    ((Group 40 (:array (:as {value (:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest)))} binder) written))
       (let type (try/result (lambda-type/annotation (get scope context) written hint (+ i 1)))
         (lambda-param scope binder seen (variant _ Some type) i)))
     (_ (raise (error scope token "unsupported lambda parameter")))))
@@ -943,7 +951,7 @@
   (i i32/T)] bool/T
   (and (< (+ i 1) (array/length params))
     (or (match (get (array/get params (+ i 1)) value)
-      ((:or (Symbol _) (Group (:or 91 123) _)) (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
+      ((:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))) (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
       (_ false))
       (missing-input state params types (+ i 1)))))
 
@@ -3234,7 +3242,7 @@
           ((Symbol _)
             (let result (try/result (tail-value (bind scope (get entry token) (get (get entry value) type)) form body expected guide))
               (variant _ Ok (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result)))))
-          ((Group (:or 91 123) _)
+          ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
             (destructure scope form entry (lambda [local] (tail-value local form body expected guide))))
           (_ (raise (error scope binder "unsupported let binding")))))))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))

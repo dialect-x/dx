@@ -75,10 +75,11 @@
 (fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
-(fn/private check-arity [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)]
+(fn/private check-arity [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
+  (kind text/T :default "type")]
   (result/T unit/T Error)
   (if (= wanted actual) (variant _ Ok ())
-    (raise (error ctx token (text/format "type '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
+    (raise (error ctx token (text/format kind " '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
 
 (fn/private contains-definition [(stack (list/T symbol/Definition)) (item symbol/Definition)] bool/T
   (match stack
@@ -102,9 +103,27 @@
             (_ (raise (error child param "unsupported type parameter"))))))))
       (variant _ Ok child))))
 
+; Use declaration identities so an import alias cannot hide part of the cycle.
+(fn/private alias-name [(ctx Context) (item symbol/Definition)] text/T
+  (let/* [
+    (owner (get item owner))
+    (name (symbol/spelling (get ctx index) owner item))]
+    (if (or (text/= owner "") (text/= owner (entry ctx))) name (text/format owner "/" name))))
+
+(fn/private cycle [(ctx Context) (item symbol/Definition) (stack (list/T symbol/Definition))
+  (path (list/T text/T))] text/T
+  (match stack
+    ((Empty) (trap))
+    ((Link next rest)
+      (let labels (list/prepend (alias-name ctx next) path)
+        (if (ref/same item next) (text/join (array/of-list labels) " -> ")
+          (cycle ctx item rest labels))))))
+
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
-  (if (contains-definition (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
+  (if (contains-definition (get ctx aliases) item)
+    (raise (error ctx token (text/format "cyclic type alias: "
+      (cycle ctx item (get ctx aliases) (list/prepend (alias-name ctx item) (list/empty))))))
     (let/* [
       (child (try/result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
       (value (try/result (annotation child body)))]
@@ -152,7 +171,8 @@
         ((Group _ (:as (:array {value (Symbol tag)} head :rest) forms))
           (let params (type-params head)
             (do
-              (try/result (check-arity ctx token name (- (array/length params) 1) (array/length args)))
+              (try/result (check-arity ctx token name (- (array/length params) 1) (array/length args)
+                (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type"))))
               (match tag
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2))

@@ -84,7 +84,7 @@
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
-  (source source/Source) (use reader/Form)] (result/T (array/T Field) signature/Error)
+  (source source/Source) (use reader/Form) (pattern bool/T :default false)] (result/T (array/T Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
@@ -98,8 +98,8 @@
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i))))))
-        (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
-    (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
+        (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
+    (_ (raise (signature/problem source use (text/format (if pattern "pattern expects a record, got " "expected a record, got ") (signature/render-type type)))))))
 
 ; Validates a field selection.
 ; Finds the accessible field or reports the failure at its use.

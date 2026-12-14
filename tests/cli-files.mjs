@@ -32,7 +32,7 @@ export async function runCliFiles(work, groups = cliGroups, compiler = null) {
 
   // Drain the children before the caller removes the shared snapshot.
   const fixtures = groups.flatMap(group => group === 'cli-diagnostics'
-    ? [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls']
+    ? [group, 'cli-diagnostics-traits', 'cli-diagnostics-calls', 'cli-diagnostics-patterns']
     : [group])
   const results = await Promise.allSettled(fixtures.map(run))
   const failures = results.filter(result => result.status === 'rejected')

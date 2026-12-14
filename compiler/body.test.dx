@@ -28,6 +28,14 @@
       ((Err problem) (text/= (get problem message) expected))
       (_ false))))
 
+(test "malformed destructuring takes precedence over initializer errors"
+  (and
+    (reports "(fn f [] i32/T (let {x [a b c]} missing 0))"
+      "pair pattern expects two entries, got 3. Use [left right]")
+    (reports "(fn f [] i32/T (let/* [({x n :n} missing)] n))" "duplicate binding 'n'")
+    (reports "(fn f [] i32/T (let [a :b] missing 0))"
+      "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern")))
+
 (test "local suggestions use the innermost visible binding before filtering calls"
   (and
     (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))"

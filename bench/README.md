@@ -298,7 +298,8 @@ One local comparison with built artifacts took 50.4 s with `moon run` per fixtur
 Both runs passed and all 44 files under the resulting fixture directories matched byte for byte.
 Treat this as one observation of suite time.
 
-Use `tests/run-wasm.sh cli-diagnostics` for name, trait and call diagnostics.
+Use `tests/run-wasm.sh cli-diagnostics` for name, trait, call, pattern and type alias diagnostics.
+Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` to check the same cases with a standalone compiler.
 Add `cli-imports` or `cli-recovery` to exercise more of the CLI with the same build.
 Each fixture runs in a separate Node process with a private scratch directory and the same read-only compiler snapshot.
 If a fixture fails, the runner waits for the others before returning a nonzero status.

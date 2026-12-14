@@ -668,7 +668,7 @@ The hash uses both halves of the integer, and `duration/T` keys retain nanosecon
 [Boolean ordering](tests/bool_order.test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
 
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
-Diagnostics share one compiler build across three isolated projects.
+Diagnostics share one compiler build across four isolated projects.
 
 [Local name diagnostics](.claude/skills/dx/references/commands.md) suggest one unambiguous spelling in lexical scope.
 The compiler exposes the optional suggestion in the final field of `UnboundNameAt`.
@@ -919,10 +919,14 @@ Trait diagnostics use the caller's import aliases and the usual namespace for in
 Default method errors identify the target, method and trait and explain the failed requirement.
 The shared `cli-diagnostics` fixtures compare file locations, spelling suggestions and method diagnostics on both compilers.
 
+Both compilers check nested binding syntax before resolving a let initializer.
+A duplicate binding points to the repeated name even when the initializer also contains an error.
+An alias cycle reports the chain from the first repeated declaration back to itself.
+
 ## Next small milestone
 
-Share the imported pattern and type alias diagnostics with the standalone compiler.
-Check malformed nested bindings before reporting an unrelated type error and include the chain of declarations in an alias cycle.
+Support `dx build --format wat` with the standalone compiler in both single builds and persistent sessions.
+Use `wasm-tools print` on the validated binary and test that the resulting text assembles and runs.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

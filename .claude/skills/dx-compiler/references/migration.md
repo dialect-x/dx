@@ -68,6 +68,7 @@ The runner writes each fixture and its imports into a fresh directory and invoke
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
 For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
+For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 

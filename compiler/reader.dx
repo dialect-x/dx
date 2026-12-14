@@ -164,6 +164,10 @@
       (if (text/= token "false") (variant Value Boolean false)
         (if (text/= token "null") (variant Value Null) (variant Value Symbol token)))))))
 
+; Checks whether a token without its leading colon can stand for a binding name.
+(fn is-symbol [(token text/T)] bool/T
+  (and (! (text/= token "")) (match (atom token) ((Symbol _) true) (_ false))))
+
 (fn/private leaf [(s text/T) (at i32/T) (c i32/T)] (result/T Form Error)
   (if (= c 34) (string-form s at (+ at 1))
     (let end (atom-end s (+ at 1))
