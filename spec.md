@@ -1114,11 +1114,15 @@ If two conditional arms then disagree, the standalone checker reports the confli
 An unresolved type argument in a record or enum constructor keeps the alias used at the call site.
 The checker points to the explicit hole when present, including a hole in a parameter annotation that supplies the constructor’s type.
 
+A receiver’s associated type can determine the input of a callback that appears earlier in the call.
+For a constraint such as `(Item (-> E E))`, the input and output must agree before either supplies `E`.
+When they conflict, the checker points to the call and shows the required shape and the receiver’s actual type.
+
 ## Next small milestone
 
-Distinguish a conflicting associated type from a missing type argument in generic calls.
-When a receiver supplies a concrete associated type that cannot match the required shape, report the mismatch at the receiver.
-Cover a forwarding function, an imported implementation and a repair that changes only the associated type.
+Preserve the location of an unresolved type hole in local annotations and nested `as` forms.
+Start with an empty array literal that gets its element type from the surrounding annotation.
+Check which hole receives the diagnostic when both are open, then repair one side at a time and query the inferred type.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1319,7 +1323,7 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, derived traits, constructor callbacks, sequential bindings and private result inference against fresh checks.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, associated types, derived traits, constructor callbacks, sequential bindings and private result inference against fresh checks.
 Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.
 This runs the export, dependency, position and resident checks against the bootstrap alongside the full acceptance replay.
 Use `--jobs 1` for a serial run or `--list` to see the available groups.
@@ -1406,7 +1410,9 @@ Only the hit callback survives when the host requests scanning and path transfer
 A second module exercises directory traversal with a simulated directory tree.
 It imports the listing, selection and visit callbacks and omits the scanner’s memory and hit callback.
 
-Run `node tests/signatures.mjs --items` for associated type constraints, method signatures, inference and diagnostics.
+Run `node tests/signatures.mjs --associated --quick` for associated type constraints, projections and callback inference.
+Omit `--quick` to compare the same emissions and diagnostics with the self-built compiler.
+Run `node tests/signatures.mjs --items` for broader coverage of methods, expressions and data layouts.
 Run `node tests/signatures.mjs --exports` for export visibility, shared helpers, destructuring, host functions, linear memory, WASI and reader interop.
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
@@ -1631,7 +1637,8 @@ A diamond that reaches one declaration twice is unambiguous.
 
 The checker rejects unknown traits, unknown or repeated method labels and missing target functions.
 The standalone compiler checks target signatures at the implementation using the receiver, associated types and method parameters.
-A mismatch points to the written target name.
+A signature mismatch points to the written target name.
+An implementation that adds an associated type constraint points to the method label and names the extra constraint.
 The standalone checker verifies each parent on the full receiver even for an unused implementation.
 Parent implementations can appear later.
 Only bounds on receiver parameters can establish a parent requirement.

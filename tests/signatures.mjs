@@ -10,9 +10,29 @@ import {prepare} from './seed.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 
+const focused = new Map([
+  ['--associated', () => {
+    checkProjections()
+    checkAssociatedTypes()
+  }],
+  ['--implementations', checkUnusedImplementations],
+  ['--siblings', checkSiblingInference],
+  ['--numeric', () => {
+    checkNumericConversions()
+    checkMemory()
+  }],
+  ['--continuations', checkContinuations],
+  ['--arrays', () => {
+    const {pack, read} = textAdapter()
+    checkReferenceArrays(pack, read)
+    checkIntArrays(-2147483648, 2147483647, read)
+  }],
+  ['--tables', checkReferenceTables],
+])
+const group = process.argv[2]
 const quick = process.argv.includes('--quick')
-if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--continuations', '--tables', '--siblings', '--implementations'].includes(process.argv[2]))) {
-  throw new Error('Use --numeric, --arrays, --continuations, --tables, --siblings or --implementations before --quick')
+if (quick && (process.argv.length !== 4 || !focused.has(group))) {
+  throw new Error(`Choose one group before --quick from ${[...focused.keys()].join(' ')}`)
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
@@ -3028,6 +3048,22 @@ function checkAssociated() {
   checkDerivedDisplay()
   checkJsonDerivation()
   checkStaticMethods()
+  checkAssociatedTypes()
+}
+
+function checkAssociatedTypes() {
+  // The receiver supplies the callback input after both occurrences of E agree.
+  const deferred = `(trait Source (type Item) (read [Self] Item))
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn get-step [(x i32/T)] (-> i32/T i32/T) inc)
+(impl Source i32/T (type Item (-> i32/T i32/T)) (read get-step))
+(fn (pick E (T (Source (Item (-> E E))))) [(use (-> (-> E E) i32/T)) (x T)] i32/T
+  (use (method Source read x)))
+(fn f [] i32/T (pick (lambda [step] (step 41)) 0))`
+  compareEmission(deferred, [[]])
+  const conflict = deferred.replace('i32/T (+ x 1)', 'bool/T (> x 1)').replaceAll('(-> i32/T i32/T)', '(-> i32/T bool/T)')
+  assert.equal(query(conflict, 1, {kind: 'emit'}),
+    "<stdin>:7:17: expected 'Item' of 'Source' to be (-> E E), got (-> i32/T bool/T)")
   const base = `(trait Source (type Item) (read [Self] Item))
 (fn first [(x i32/T)] i32/T x)
 (impl Source i32/T (type Item i32/T) (read first))
@@ -3416,30 +3452,17 @@ try {
       rebuilt = rebuild(prepare((file, name) =>
         bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
     }
-    if (process.argv[2] === '--implementations') {
-      checkUnusedImplementations()
-    } else if (process.argv[2] === '--siblings') {
-      checkSiblingInference()
-    } else if (process.argv[2] === '--numeric') {
-      checkNumericConversions()
-      checkMemory()
-    } else if (process.argv[2] === '--continuations') {
-      checkContinuations()
-    } else if (process.argv[2] === '--arrays') {
-      const {pack, read} = textAdapter()
-      checkReferenceArrays(pack, read)
-      checkIntArrays(-2147483648, 2147483647, read)
-    } else if (process.argv[2] === '--tables') {
-      checkReferenceTables()
+    if (focused.has(group)) {
+      focused.get(group)()
     } else {
-      if (process.argv[2] !== '--exports') checkAssociated()
-      if (process.argv[2] !== '--items') checkEmission()
+      if (group !== '--exports') checkAssociated()
+      if (group !== '--items') checkEmission()
     }
     console.log(quick
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--continuations', '--tables', '--siblings', '--implementations'].includes(process.argv[2])) checkSignatures()
+  if (!focused.has(group) && !['--emit', '--exports', '--items'].includes(group)) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

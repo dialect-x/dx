@@ -7,6 +7,11 @@ Query both labels in an imported implementation.
 In an unused generic function, try passing an item between two independently bounded receivers and require a type error.
 Run `moon test --filter '*associated types*'` and `./dx test tests/associated_types.test.dx`.
 
+For associated type inference, make the first argument of a function type match and its result conflict with the same variable.
+Check both receiver positions with an untyped callback and repair only the imported implementation.
+Run `node tests/check-session.mjs --compiler dx.wasm --cross --items` for those edits and `node tests/signatures.mjs --associated --quick` for execution and rejection checks.
+Omit `--quick` to check the self-built emitter too.
+
 For [packed views](../../dx/references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method.
 Test a parent whose method returns a nominal type with the same spelling as a child's item.
 Also shadow a closed method argument with a generic view parameter.

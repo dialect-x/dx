@@ -29,7 +29,7 @@ Only the first four groups run fresh cross-checks.
 The acceptance replay compares resident compilers and keeps exact diagnostic assertions for selected cases.
 Leave the bootstrap as the default compiler when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
 
-Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, constructors, bindings and private results.
+Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, indirect calls, propagation, lambda exits, growing generic calls, associated types, derived traits, constructors, bindings and private results.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
 Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
 Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.
