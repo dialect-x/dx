@@ -1,0 +1,86 @@
+(import std/array)
+(import std/byte-array)
+(import std/csv)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(type/alias/private Chunk (result/T text/T i32/T))
+
+(fn/private chunk [(s text/T)] Chunk (variant _ Ok s))
+
+(test "a split CRLF separates records and the last line needs no newline"
+  (let/* [
+    (source (iter/of-array (array/literal _ (chunk "4") (chunk "2\r") (chunk "") (chunk "\n-3"))))
+    (rows (json/try-lines source json/decode-i32))]
+    (and
+      (match (iter/next rows) ((Some (Ok 42)) true) (_ false))
+      (match (iter/next rows) ((Some (Ok -3)) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(test "a syntax error stops before a later chunk is pulled"
+  (let/* [
+    (source (iter/of-array (array/literal _ (chunk "1\n\n") (chunk "2"))))
+    (rows (json/try-lines source json/decode-i32))]
+    (and
+      (match (iter/next rows) ((Some (Ok 1)) true) (_ false))
+      (match (iter/next rows)
+        ((Some (Err (Record line (Syntax 0)))) (i64/= line (i64/literal "2")))
+        (_ false))
+      (match (iter/next rows) ((None) true) (_ false))
+      (match (iter/next source) ((Some (Ok "2")) true) (_ false)))))
+
+(test "input failure takes precedence over an unfinished record"
+  (let/* [
+    (source (iter/of-array (array/literal Chunk (chunk "1\n-") (variant _ Err 7))))
+    (rows (json/try-lines source json/decode-i32))]
+    (match (array/of-iter rows)
+      ((:array (Ok 1) (Err (Input line 7))) (i64/= line (i64/literal "2")))
+      (_ false))))
+
+(test "field selection preserves key order and distinguishes missing from null"
+  (let decode (json/decode-fields (array/literal _ "b" "a" "b") (json/decode-nullable json/decode-i32))
+    (and
+      (match (json/read-with "{\"a\":null,\"b\":1,\"b\":2}" decode)
+        ((Ok (:array (Some 1) (None) (Some 1))) true)
+        (_ false))
+      (match (json/read-with "{\"b\":1}" decode)
+        ((Err (Decode (MissingField "a"))) true)
+        (_ false))
+      (match (json/read-with "{\"a\":null,\"b\":false}" decode)
+        ((Err (Decode (AtField "b" (UnexpectedKind _ _)))) true)
+        (_ false)))))
+
+(test "even an empty projection requires an object"
+  (match (json/read-with "[]" (json/decode-fields (array/literal text/T) json/decode-text))
+    ((Err (Decode (UnexpectedKind (Object) (Array)))) true)
+    (_ false)))
+
+(test "generated fields survive JSON projection and CSV quoting" [seed]
+  (let/* [
+    (alphabet (array/literal _ "a" "," "\"" "\r" "\n" "🙂" "λ" " "))
+    (piece (gen/map (gen/below (array/length alphabet)) (lambda [n] (array/get alphabet n))))
+    (field (gen/map (gen/array piece 24) (lambda [parts] (text/join parts ""))))
+    ([a b] (gen/sample (gen/both field field) seed))
+    (line (text/format "{\"a\":" (json/quote a) ",\"b\":" (json/quote b) "}"))
+    (bytes (match (utf8/encode line) ((Ok data) data) (_ (trap))))
+    (end (byte-array/length bytes))
+    (split (gen/sample (gen/below (+ end 1)) seed))
+    (part (lambda [(lo i32/T) (hi i32/T)] (result/T byte-array/T unit/T)
+      (match (byte-array/slice bytes lo hi)
+        ((Some data) (variant _ Ok data))
+        (_ (trap)))))
+    (source (utf8/try-chunks (iter/of-array (array/literal _ (part 0 split) (part split end)))))
+    (rows (json/try-lines source (json/decode-fields (array/literal _ "b" "a") json/decode-text)))]
+    (match (iter/next rows)
+      ((Some (Ok fields))
+        (let csv (csv/rows (iter/of-array (array/literal _ (csv/write-row fields))))
+          (match (array/of-iter csv)
+            ((:array (Ok row)) (equal/same row (array/literal _ b a)))
+            (_ false))))
+      (_ false))))

@@ -1,0 +1,33 @@
+(import std/cli)
+(import std/csv)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private cell [(value json/T)] (result/T text/T json/DecodeError)
+  (match value
+    ((Null) (variant _ Ok ""))
+    ((Bool b) (variant _ Ok (if b "true" "false")))
+    ((:or (Number s) (String s)) (variant _ Ok s))
+    (_ (raise (variant _ Validation "expected a scalar or null")))))
+
+; Writes selected fields from JSON Lines as CSV with a header.
+; Requires each key and writes null as an empty cell.
+(fn main [] unit/T
+  (let keys (cli/parse-as "json-csv" "Convert JSON objects on stdin to CSV. Null becomes an empty cell."
+    (cli/rest "key" "Required scalar field, in output order." :required true))
+    (do
+      (cli/println (csv/write-row keys))
+      (iter/for-each (json/try-lines (cli/stdin-chunks) (json/decode-fields keys cell))
+        (lambda [row]
+          (match row
+            ((Ok fields) (cli/println (csv/write-row fields)))
+            ((Err error)
+              (do
+                (cli/eprintln (match error
+                  ((Record n (Syntax at)) (text/format "line " n ", column " (+ at 1) ": invalid JSON"))
+                  ((Record n (Decode cause)) (text/format "line " n ", " cause))
+                  ((Input n (InvalidUtf8 at)) (text/format "line " n ": invalid UTF-8 at byte " at))
+                  ((Input n (Io code)) (text/format "line " n ": stdin error " code))))
+                (cli/exit 1)))))))))

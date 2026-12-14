@@ -258,6 +258,11 @@ Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` w
 The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`.
 It distinguishes syntax positions from paths through parsed values and reports the input line.
 
+`json/read-with` applies a supplied decoder to a complete document.
+`json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
+The [JSON Lines to CSV filter](examples/json-csv.dx) uses `json/decode-fields` to select required keys in order.
+It writes null as an empty cell and reports missing or non-scalar fields by line and path.
+
 [Static trait methods](.claude/skills/dx/references/types.md#static-trait-methods) use `:static` after the result type.
 A call such as `(method/static Make zero Counter)` selects a concrete or bounded type without an existing receiver.
 Ordinary and static methods share implementation checks and specialization.
@@ -1351,11 +1356,12 @@ The pure traversal accepts a supplied reader so the same code can be tested with
 
 ## Next small milestone
 
-Continue the [standard library milestone](#delivery-order) with a streaming data filter.
-Read newline-delimited JSON, select named fields and write CSV without retaining earlier records.
-Use the existing JSON decoder, UTF-8 stream reader and CSV writer.
-Report the line and field for malformed input, distinguish missing and null values and test records split across input chunks.
-Use generated cases to check that the CSV reader recovers the fields written by the filter.
+Continue the [standard library milestone](#delivery-order) with a pure path matcher in `std/glob`.
+Compile a pattern once and reuse it across the paths visited by [find-files](tools/find-files.dx).
+Within a component let `?` match one Unicode scalar and `*` match zero or more scalars.
+Allow a whole `**` component to match zero or more path components.
+Keep traversal and hidden-file policy in the caller.
+Test invalid escapes, empty matches, Unicode paths and repeated wildcards without exponential backtracking.
 
 ## Design goals
 

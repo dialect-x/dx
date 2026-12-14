@@ -99,6 +99,62 @@ check_json_field "$repo/dx" run "$json_script"
 "$repo/dx" build "$json_script" -o json-field.wasm
 check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
 
+check_json_csv() {
+  local status=0
+  "$@" --help > out
+  grep -Fq 'Required scalar field' out
+  "$@" </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'json-csv: missing argument <key>' err
+  "$@" x </dev/null > out
+  printf 'x\n' | cmp - out
+  # Split an emoji after its first byte in a 4096-byte read.
+  printf '%4089s%s\r\n%s' '' '{"x":"🙂,\"","y":9007199254740993}' '{"x":null,"y":1e+08}' |
+    "$@" y x y > out
+  printf '%s\n' 'y,x,y' '9007199254740993,"🙂,""",9007199254740993' '1e+08,,1e+08' | cmp - out
+  printf '%s\n' '{"a,b":"start\nend"}' | "$@" 'a,b' > out
+  printf '%s\n' '"a,b"' '"start' 'end"' | cmp - out
+  status=0
+  printf '%s\n' '{"x":null}' '{}' '{"x":true}' | "$@" x > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '%s\n' x '""' | cmp - out
+  printf '%s\n' 'line 2, $["x"]: missing field' | cmp - err
+  status=0
+  printf '%s\n' '{"x":[]}' | "$@" x > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'x\n' | cmp - out
+  printf '%s\n' 'line 1, $["x"]: validation failed: "expected a scalar or null"' | cmp - err
+  status=0
+  printf '%s\n' '{"🙂":}' | "$@" x > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'line 1, column 7: invalid JSON\n' | cmp - err
+  status=0
+  printf '{"x":false}\n\377' | "$@" x > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'x\nfalse\n' | cmp - out
+  printf 'line 2: invalid UTF-8 at byte 12\n' | cmp - err
+}
+projection="$repo/examples/json-csv.dx"
+check_json_csv "$repo/dx" run "$projection"
+"$repo/dx" build "$projection" -o json-csv.wasm
+check_json_csv wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm
+
+# Require output before EOF so buffering the entire input fails this test.
+(
+  coproc FILTER { exec wasmtime run -W gc=y,function-references=y,tail-call=y json-csv.wasm x; }
+  pid=$FILTER_PID
+  trap 'kill "$pid" 2>/dev/null || true' EXIT
+  read -r -t 10 header <&"${FILTER[0]}"
+  [[ $header == x ]]
+  printf '%s\n' '{"x":42}' >&"${FILTER[1]}"
+  read -r -t 10 row <&"${FILTER[0]}"
+  [[ $row == 42 ]]
+  input=${FILTER[1]}
+  exec {input}>&-
+  wait "$pid"
+  trap - EXIT
+)
+
 check_json_total() {
   local status=0
   "$@" --help > out

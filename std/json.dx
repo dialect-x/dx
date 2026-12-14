@@ -7,6 +7,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -490,6 +491,14 @@
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
+; Builds a decoder for required object fields in the requested order.
+; Preserves repeated selections and stops at the first missing or invalid field.
+(fn (decode-fields Item) [(keys (array/T text/T)) (decode (Decoder Item))] (Decoder (array/T Item))
+  (lambda [value]
+    (do
+      (try/result (decode-object value))
+      (array/try-map keys (lambda [key] (decode-field value key decode))))))
+
 ; Decodes a property or calls the fallback once if the key is absent.
 ; Explicit null and invalid values go through the decoder.
 (fn (decode-field-or-else Item) [(value T) (key text/T) (decode (Decoder Item)) (fallback (-> Item))]
@@ -607,11 +616,34 @@
 ; Distinguishes syntax offsets from errors in the requested conversion.
 (enum ReadError (Syntax i32/T) (Decode DecodeError))
 
+; Parses a complete JSON document and applies a supplied decoder.
+(fn (read-with Item) [(source text/T) (decode (Decoder Item))] (result/T Item ReadError)
+  (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
+    (result/map-error (decode tree) (variant/fn ReadError Decode))))
+
 ; Parses JSON directly into an application type.
 ; Checks the document syntax before invoking the target decoder.
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
-  (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
-    (variant _ Ok (try/result (decode tree) :map-error (variant/fn ReadError Decode)))))
+  (read-with source decode))
+
+; Identifies a failing JSON line by its one-based number.
+; Keeps upstream errors separate from syntax and decoding failures.
+(enum (LineError E) (Input i64/T E) (Record i64/T ReadError))
+
+; Decodes one JSON document per line from a fallible stream of text chunks.
+; Stops after the first failure and accepts a final line without a terminator.
+(fn (try-lines Item E) [(chunks (iter/T (result/T text/T E))) (decode (Decoder Item))]
+  (iter/T (result/T Item (LineError E)))
+  (let lines (text/try-lines chunks)
+    (iter/try-unfold (i64/literal "1")
+      (lambda [(number i64/T)] (result/T (option/T (pair/T Item i64/T)) (LineError E))
+        (match (iter/next lines)
+          ((None) (variant _ Ok (variant _ None)))
+          ((Some (Err error)) (raise (variant _ Input number error)))
+          ((Some (Ok line))
+            (match (read-with line decode)
+              ((Err error) (raise (variant _ Record number error)))
+              ((Ok item) (variant _ Ok (variant _ Some (pair/make item (i64/+ number (i64/literal "1")))))))))))))
 
 (fn/private display-read-error [(error ReadError)] text/T
   (match error

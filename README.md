@@ -462,6 +462,23 @@ This prints `42` and `null` on separate lines.
 Missing fields are skipped.
 For duplicate keys the first match wins.
 
+To write a CSV table, give the [JSON Lines to CSV filter](examples/json-csv.dx) the keys in column order.
+
+```sh
+printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run examples/json-csv.dx name id
+```
+
+```csv
+name,id
+"Ada, Jr.",42
+,43
+```
+
+The filter writes each row as it arrives and preserves the original spelling of numbers.
+Both `null` and an empty string produce an empty cell.
+A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
+Rows already written remain in the output.
+
 For line-oriented input, the [number-lines script](examples/number-lines.dx) uses `cli/fold-stdin-lines`.
 Try `printf 'first\r\nsecond' | ./dx run examples/number-lines.dx`.
 It numbers both lines, including the unterminated final line.

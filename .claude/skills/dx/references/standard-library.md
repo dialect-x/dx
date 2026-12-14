@@ -1323,6 +1323,7 @@ Reader offsets use these same UTF-16 units.
 `(text/slice value start end)` copies a half-open range of UTF-16 units.
 `(text/from-code-units units start end)` copies the same range from an `(array/T i32/T)` into independent text.
 Both trap on invalid bounds or an unpaired surrogate within the selected range.
+To test arbitrary stream boundaries, split encoded bytes with `byte-array/slice` and feed them to `utf8/try-chunks`.
 Construction also traps on a selected unit outside 0 through 65535.
 An empty range yields empty text.
 Later writes to the input array leave the text intact.
@@ -2103,6 +2104,35 @@ The result is `(result/T Type json/ReadError)`.
 - `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
 
 Use `text/of` to display either error or match them separately as in [the payments command](../../../../examples/json-total.dx).
+
+For a custom decoder use `(json/read-with source decoder)` on one document or `(json/try-lines chunks decoder)` on a stream such as `(cli/stdin-chunks)`.
+The iterator accepts LF, CR and CRLF across chunks and reads a final unterminated line.
+A blank line is a syntax error.
+Iteration stops after yielding the first error.
+Match `(Input line cause)` for an upstream failure or `(Record line cause)` for a `json/ReadError`.
+Line numbers start at one.
+
+`(json/decode-fields keys decoder)` requires an object and applies the decoder to each requested field in order.
+It preserves repeated selections, uses the first occurrence of each key and passes explicit nulls to the decoder.
+Missing keys fail even with a nullable decoder.
+See the [streaming CSV example](../../../../examples/json-csv.dx).
+
+```dx
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/result)
+
+(test "a missing key stops the stream at its first bad record"
+  (let/* [
+    (chunks (iter/of-array (array/literal (result/T text/T i32/T)
+      (variant _ Ok "{\"id\":42}\n{}\n{\"id\":43}"))))
+    (decode (json/decode-fields (array/literal _ "id") json/decode-i32))]
+    (match (array/of-iter (json/try-lines chunks decode))
+      ((:array (Ok (:array 42)) (Err (Record line (Decode (MissingField "id")))))
+        (i64/= line (i64/literal "2")))
+      (_ false))))
+```
 
 If you already have a `json/T` tree, call `((json/decode Type) value)` or let the expected result type select the decoder with `(json/decode value)`.
 The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
