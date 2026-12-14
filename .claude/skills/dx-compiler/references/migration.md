@@ -355,6 +355,8 @@ Reject a callback with the same Wasm field types but a different boolean or unit
 Bind one captured variable two lambdas out and check another capture through mutation of a shared object.
 For an indirect call, evaluate the callee once before the arguments and load its code reference last.
 Only a closure needs a field lookup and an implicit environment argument.
+Use the `calls` group for long application chains and the cutoff between unrolled calls and a counted loop.
+When changing call lowering, run `node tests/arithmetic-map.mjs --compiler FILE.wasm` to check call locations and compare the stripped mapped binary with the ordinary build.
 
 For recursive layouts, reserve all member indices before writing fields and keep the nominal markers after all members.
 Sort by UTF-16 length and then by code unit to match the bootstrap.

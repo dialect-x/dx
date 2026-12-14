@@ -105,3 +105,9 @@
     (and (at code 5 18 "sample.dx:5:15")
       (at code 6 24 "sample.dx:6:19")
       (at code 6 24 "i32/T" false))))
+
+(test "direct and explicit applications preserve every local callback reference"
+  (let code "(fn run [(f (-> i32/T i32/T))] i32/T\n  (f (apply f (f 1))))"
+    (and (at code 2 4 "sample.dx:1:11")
+      (at code 2 13 "sample.dx:1:11")
+      (at code 2 16 "(-> i32/T i32/T)" false))))

@@ -627,3 +627,10 @@
       "expected a distinct handler binding")
     (reports "(tag a []) (fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
       "catch/all handler expects i32/T, got bool/T")))
+
+(test "repeated callbacks check the innermost argument at its written call"
+  (and
+    (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (apply g true)))"
+      "argument 1 of 'apply' expects i32/T, got bool/T")
+    (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (g true)))"
+      "argument 1 of 'g' expects i32/T, got bool/T")))

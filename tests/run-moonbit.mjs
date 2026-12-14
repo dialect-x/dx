@@ -1,4 +1,5 @@
 import {checkBranchHints} from './branch-hint.mjs'
+import {checkCalls} from './call.mjs'
 import {checkArithmetic} from './arithmetic.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
@@ -3457,35 +3458,7 @@ ${declarations.join('\n')}
   assert.deepEqual(seen, [1, 2])
 }
 
-{
-  const depth = 4000
-  const layers = (call, leaf) => call.repeat(depth) + leaf + ')'.repeat(depth)
-  const binary = compile(`
-(import/fn mark "test" "mark" [i32/T] i32/T)
-(fn/private inc [(x i32/T)] i32/T (+ x 1))
-(fn closures [(f (-> i32/T i32/T))] i32/T ${layers('(f ', '0')})
-(fn native [(f (FnRef i32/T i32/T))] i32/T ${layers('(apply f ', '0')})
-(fn closure-run [(delta i32/T)] i32/T (closures (lambda [x] (+ x delta))))
-(fn native-run [] i32/T (native (ref/func inc)))
-(fn/private selected [] (FnRef i32/T i32/T) (do (mark 1) (ref/func inc)))
-(fn ordered [] i32/T (apply (selected) (mark 2)))
-(fn arg-exit [] i32/T (apply (selected) (return (mark 3))))
-(fn callee-exit [] bool/T (apply (as (-> i32/T i32/T) (return true)) (mark 4)))`)
-  const seen = []
-  const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
-    test: {mark(n) { seen.push(n); return n }},
-  }).exports
-  assert.equal(api['closure-run'](2), 2 * depth)
-  assert.equal(api['native-run'](), depth)
-  assert.equal(api.ordered(), 3)
-  assert.deepEqual(seen, [1, 2])
-  seen.length = 0
-  assert.equal(api['arg-exit'](), 3)
-  assert.deepEqual(seen, [1, 3])
-  seen.length = 0
-  assert.equal(api['callee-exit'](), 1)
-  assert.deepEqual(seen, [])
-}
+checkCalls(compile)
 
 const constructors = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)

@@ -156,6 +156,8 @@
           ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name)) name)
           (_ form))
           (if (hit q token) (answer q (get item source) (get item token) type) ())))
+      ((Call (:as {op (Local _)} target) (:array arg))
+        (if (hit q (get target form)) (visit q target) (visit q (get arg value))))
       ((Call target args)
         (do (visit q target) (array/for-each args (lambda [arg] (visit q (get arg value))))))
       ((Lambda params value) (do (parameters q params) (visit q value)))

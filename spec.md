@@ -965,11 +965,19 @@ Both compilers handle [12,000 nested binary arithmetic operations](tests/arithme
 The standalone checker tracks pending operands explicitly and the emitter evaluates each left operand before its right sibling.
 An early exit skips the remaining runtime work while the checker still validates both operands.
 
+The standalone compiler handles [4,000 repeated calls](tests/call.mjs) through the same immutable unary closure or native function reference when the input and output types agree.
+It checks the innermost argument first and preserves each callback application.
+For ten or more calls it emits a counted loop followed by the final call, which can still be a tail call.
+A source map associates the loop instruction’s callback with the outermost application inside the loop.
+The final call has its own source location.
+The same instructions run with and without a source map.
+
 ## Next small milestone
 
-Handle deeply nested calls through local closures and native function references.
-Exercise 4,000 applications, callee selection before argument evaluation and early exits in both positions.
-Then check nested bindings, projections and type aliases.
+Reduce stack usage for nested field writes, partial type ascriptions and generic calls.
+Start with 4,000 writes to a unit field and check the order of receiver effects and early exits.
+Then check 12,000 partial array annotations and an early return under 4,000 generic applications.
+Exercise these cases together with nested record and enum construction on the default Wasm stack.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

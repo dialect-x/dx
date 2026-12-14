@@ -178,6 +178,14 @@ try {
     '(fn split [] (pair/T i32/T i64/T)',
     '  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))',
     '(export/values "split" split)', '(fn main [] unit/T ())')
+  const chainLine = wide.length + 2
+  if (standalone) {
+    wide.push('(fn/private down [(x i32/T)] i32/T (if (= x 0) (trap) (- x 1)))',
+      '(fn/private repeat [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T',
+      '  (+ 1 ' + '(apply f '.repeat(12) + 'x' + ')'.repeat(14),
+      '(fn chain [(x i32/T)] i32/T (repeat (ref/func down) x))',
+      '(export "chain" chain)')
+  }
   writeFileSync(file, wide.join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const wideBytes = readFileSync(wasm)
@@ -199,6 +207,18 @@ try {
       return true
     })
     return call
+  }
+  if (standalone) {
+    const {chain} = instance.exports
+    assert.equal(chain(12), 1)
+    const locations = new SourceMap(wideMap)
+    for (const x of [0, 5, 10, 11]) {
+      const offset = trapOffset(() => chain(x), 1)
+      assert.equal(wideBytes[offset], 0x14)
+      const site = locations.findEntry(0, offset)
+      // The inner loop shares a site and the final application has its own instruction.
+      assert.deepEqual([site.originalLine, site.originalColumn], [chainLine, x === 11 ? 7 : 16])
+    }
   }
   const callOffsets = []
   const locations = []

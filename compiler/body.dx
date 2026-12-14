@@ -1391,6 +1391,24 @@
           (_ (raise (get pending problem)))))
       (_ (raise (get pending problem)))))))
 
+; Repeated applications of the same immutable local can share one lexical lookup.
+; Retain each written callee for definition queries and each call site for trap locations.
+(struct/private Application [(form reader/Form) (callee reader/Form) (name text/T)])
+
+(fn/private applications [(scope Scope) (callee Expr) (name text/T) (direct bool/T)
+  (input signature/Type) (arg reader/Form) (pending (list/T Application))] (result/T Expr signature/Error)
+  (match (get arg value)
+    ((Group 40 (:array (:as {value (Symbol op)} token) inner)) :when (and direct (text/= name op))
+      (applications scope callee name direct input inner (list/prepend (new Application arg token op) pending)))
+    ((Group 40 (:array {value (Symbol "apply")} (:as {value (Symbol op)} token) inner)) :when (text/= name op)
+      (applications scope callee name direct input inner (list/prepend (new Application arg token "apply") pending)))
+    (_
+      (let value (try/result (infer scope arg (variant _ Some input) :receiver true))
+        (list/try-fold pending value (lambda [(previous Expr) (item Application)] (result/T Expr signature/Error)
+          (let target (with callee {form (get item callee)})
+            (do (try/result (check-argument scope (get item name) 0 input previous))
+              (variant _ Ok (invocation (get item form) target (array/literal Expr previous)))))))))))
+
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (target Expr)] (result/T Expr signature/Error)
   (let type (signature/underlying (declared-type target))
@@ -1398,6 +1416,12 @@
       ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
           (count (- (array/length types) 1))
+          (_ (match target
+            ({op (Local _) form {value (Symbol id)}} :when (and (= count 1) (= (array/length items) (+ start 1))
+              (signature/same (array/get types 0) (array/get types 1)))
+              (return (applications scope target id (= start 1) (array/get types 0) (array/get items start)
+                (list/prepend (new Application form (get target form) name) (list/empty)))))
+            (_ ())))
           (args (try/result (arguments scope items start name count (lambda [i] (array/get types i)) true)))]
           (let result (try/result (signature/packed (get scope index) (array/get types count)))
             (variant _ Ok (if (signature/exits (get target type)) (ascribed target result)

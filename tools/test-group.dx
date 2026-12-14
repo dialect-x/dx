@@ -30,6 +30,7 @@
       (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "calls" (variant Area Wasm) "Deep callback chains and call evaluation order")
       (new Row "arithmetic" (variant Area Wasm) "Deep arithmetic, operand order and early exits")
       (new Row "exceptions" (variant Area Wasm) "Ordered exception handlers, payloads and rethrows")
       (new Row "loops" (variant Area Wasm) "Loop labels, nested transfers and early exits")

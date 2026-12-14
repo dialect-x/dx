@@ -1104,6 +1104,50 @@
 
 ; Save the callee once before evaluating arguments.
 ; A dynamic error mapper takes its argument from the saved failure payload.
+(fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
+  (base i32/T) (tail bool/T)] unit/T
+  (let out (get state out)
+    (do (load out local)
+      (if native () (do (gc out 2 base) (binary/unsigned out 0)))
+      (mark state out site)
+      (vector/push out (if tail 21 20))
+      (binary/unsigned out (if native base (- base 1)))
+      (restore state))))
+
+; Repeated calls through an immutable local share a saved reference.
+; A counted loop shares one source location across its iterations.
+; The outermost call remains separate to preserve tail position.
+(fn/private applications [(state State) (binder reader/Form) (arg body/Expr) (sites (list/T reader/Form))
+  (native bool/T) (local i32/T) (base i32/T) (chain body/Expr)]
+  (result/T unit/T signature/Error)
+  (match (get arg op)
+    ((Call {op (Local token)} (:array next)) :when (ref/same token binder)
+      (applications state binder (get next value) (list/prepend (get arg form) sites) native local base chain))
+    (_
+      (let/* [
+        (out (get state out))
+        (_ (try/result (expression state arg false)))
+        (slot (try/result (store state (get chain type))))
+        (step (lambda [(site reader/Form)] unit/T
+          (do (if native () (load out local))
+            (load out slot)
+            (invoke-saved state site native local base false)
+            (vector/push out 33) (binary/unsigned out slot))))
+        (count (list/fold sites 0 (lambda [n _] (+ n 1))))]
+        (do (if (> count 8)
+          (do (constant out count)
+            (let remaining (save state (variant _ I32))
+              (do (vector/push out 3) (vector/push out 64)
+                (step (get chain form))
+                (load out remaining)
+                (constant out 1)
+                (vector/push out 107)
+                (vector/push out 34) (binary/unsigned out remaining)
+                (vector/push out 13) (vector/push out 0)
+                (vector/push out 11))))
+          (list/fold sites () (lambda [_ call] (step call))))
+          (variant _ Ok (load out slot)))))))
+
 (fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
   (payload (option/T i32/T) :default (variant _ None))]
   (result/T unit/T signature/Error)
@@ -1118,13 +1162,14 @@
     (do (if native () (load out local))
       (match payload
         ((Some index) (load out index))
-        ((None) (try/result (arguments state (get type args) args))))
-      (load out local)
-      (if native () (do (gc out 2 base) (binary/unsigned out 0)))
-      (mark state out site)
-      (vector/push out (if (and tail (! multiple)) 21 20))
-      (binary/unsigned out (if native base (- base 1)))
-      (restore state)
+        ((None)
+          (match args
+            ((:array {value (:as {op (Call {op (Local token)} (:array _))} arg)})
+              :when (and (! multiple) (signature/same (array/get (get type args) 0) (array/get (get type args) 1))
+                (match (get callee op) ((Local binder) (ref/same token binder)) (_ false)))
+              (try/result (applications state token arg (list/empty) native local base arg)))
+            (_ (try/result (arguments state (get type args) args))))))
+      (invoke-saved state site native local base (and tail (! multiple)))
       (if multiple
         (let/* [
           (output (array/get (get type args) (array/length args)))
