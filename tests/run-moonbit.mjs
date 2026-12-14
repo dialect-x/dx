@@ -1,3 +1,4 @@
+import {checkConstants} from './constant.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
 import {checkDepth} from './depth.mjs'
 import {checkBranchHints} from './branch-hint.mjs'
@@ -1973,6 +1974,7 @@ ${types}
   assert.throws(() => new WebAssembly.Instance(mismatch, {p: provider}), WebAssembly.LinkError)
 }
 
+checkConstants(compile)
 checkFunctionReferences(compile)
 
 {

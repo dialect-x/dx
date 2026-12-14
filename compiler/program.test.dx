@@ -421,6 +421,17 @@
       "(import/global (mut seed) \"env\" \"seed\" extern/T) (passive-elements s (Nullable extern/T) [(ref/nullable (global/get seed))])")
       (lambda [input] (! (result/is-ok (check input "")))))))
 
+(test "integer table expressions check each nested read and reject runtime calls"
+  (and
+    (result/is-ok (check "(global n i32/T 14) (passive-elements p i31/T [(i31/from-i32 (* (global/get n) 3))])" ""))
+    (array/all (array/literal text/T
+      "(global n i32/T 1) (table t i31/T 1 :init (i31/from-i32 (+ 2 (global/get n))))"
+      "(import/global (mut n) \"env\" \"n\" i32/T) (table t i31/T 1 :init (i31/from-i32 (* (global/get n) 2)))"
+      "(global (mut n) i32/T 1) (passive-elements p i31/T [(i31/from-i32 (- 1 (global/get n)))])"
+      "(table t i31/T 1 :init (i31/from-i32 (table/size t)))"
+      "(fn inc [(x i32/T)] i32/T (+ x 1)) (table t i31/T 1 :init (i31/from-i32 (inc 2)))")
+      (lambda [input] (! (result/is-ok (check input "")))))))
+
 (test "external handles cannot be called, cast to GC values or copied into narrower slots"
   (array/all (array/literal text/T
     "(table t extern/T 1)"

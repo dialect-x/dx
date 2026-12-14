@@ -1748,24 +1748,13 @@
       (raise (error scope form "use a function name in an element segment")))
     (_ (table-constant scope form type true))))
 
-; A table default runs before local globals exist, while a segment runs after they are initialized.
-(fn/private table-global [(scope Scope) (expr Expr) (segment bool/T)] (result/T unit/T signature/Error)
-  (match (get expr op)
-    ((Primitive (:or "ref/nullable" "eq/of-ref") (:array inner)) (table-global scope inner segment))
-    ((GlobalGet target)
-      (if (get target mutable) (raise (error scope (get expr form) "expected an immutable table initializer"))
-        (match (get target origin)
-          ((Local _) :when (! segment) (raise (error scope (get expr form) "table default requires an imported global")))
-          (_ (variant _ Ok ())))))
-    (_ (variant _ Ok ()))))
-
 (fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type) (segment bool/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (if (table-literal form) () (raise (error scope form "expected a constant table initializer"))))
     (expr (try/result (infer scope form (variant _ Some type))))]
     (do (try/result (require-type scope type expr "table initializer"))
-      (try/result (table-global scope expr segment))
+      (try/result (constant scope (variant _ TableEntry segment) expr (list/empty)))
       (variant _ Ok expr))))
 
 ; Check syntax before inference so a table initializer cannot recursively request the same table.
@@ -1773,8 +1762,21 @@
   (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values" "ref/null" "global/get"))} _)) true)
     ((Group 40 (:array {value (Symbol "ref/null-func")})) true)
-    ((Group 40 (:array {value (Symbol "i31/from-i32")} {value (Number _ _)})) true)
+    ((Group 40 (:array {value (Symbol "i31/from-i32")} operand)) (integer-literal operand (list/empty)))
+    ((Group 40 (:array {value (Symbol "as")} _ inner)) (table-literal inner))
     ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref"))} inner)) (table-literal inner))
+    (_ false)))
+
+; Reject table reads before inference and check the resolved operators again after lookup.
+(fn/private integer-literal [(form reader/Form) (pending (list/T reader/Form))] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "+" "-" "*" "i32/+" "i32/-" "i32/*"))} left right))
+      (integer-literal left (list/prepend right pending)))
+    ((Group 40 (:array {value (Symbol "as")} {value (Symbol "i32/T")} inner)) (integer-literal inner pending))
+    ((:or (Number _ _) (Group 40 (:array {value (Symbol "global/get")} _)))
+      (match pending
+        ((Empty) true)
+        ((Link next rest) (integer-literal next rest))))
     (_ false)))
 
 (fn/private entries [(scope Scope) (items (array/T reader/Form)) (type signature/Type)]
@@ -1975,21 +1977,42 @@
       (variant _ Ok (new Expr form type (variant _ GlobalGet target))))))
 
 ; Global initializers have no parameters or effects and may read immutable imports or earlier immutable locals.
-(fn/private constant [(scope Scope) (before i32/T) (expr Expr)] (result/T unit/T signature/Error)
-  (match (get expr op)
-    ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _)) (variant _ Ok ()))
-    ((Text _) (variant _ Ok ()))
-    ((GlobalGet target)
-      (let item (get target item)
+; A table default runs before local globals exist and a segment runs after initialization.
+(enum/private ConstantSite (GlobalCell i32/T) (TableEntry bool/T))
+
+(fn/private constant-read [(scope Scope) (site ConstantSite) (expr Expr) (target cell/T)]
+  (result/T unit/T signature/Error)
+  (let item (get target item)
+    (match site
+      ((TableEntry segment)
+        (if (get target mutable) (raise (error scope (get expr form) "expected an immutable table initializer"))
+          (match (get target origin)
+            ((Local _) :when (! segment) (raise (error scope (get expr form) "table default requires an imported global")))
+            (_ (variant _ Ok ())))))
+      ((GlobalCell before)
         (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
           (if (or (match (get target origin) ((Host _ _) true) (_ false))
             (and (text/= (get item owner) (get scope owner))
               (< (get (get item token) start) before)))
             (variant _ Ok ())
-            (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))
-    ((Primitive (:or "ref/nullable" "eq/of-ref" "ref/null" "i31/from-i32" "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") args)
-      (array/try-for-each args (lambda [arg] (constant scope before arg))))
-    (_ (raise (error scope (get expr form) "expected a constant global initializer")))))
+            (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))))
+
+(fn/private constant [(scope Scope) (site ConstantSite) (expr Expr) (pending (list/T Expr))]
+  (result/T unit/T signature/Error)
+  (do
+    (match (get expr op)
+      ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
+      ((GlobalGet target) (try/result (constant-read scope site expr target)))
+      ((Primitive (:or "ref/nullable" "eq/of-ref" "i31/from-i32") (:array inner))
+        (return (constant scope site inner pending)))
+      ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
+        (return (constant scope site left (list/prepend right pending))))
+      (_ (raise (error scope (get expr form) (match site
+        ((GlobalCell _) "expected a constant global initializer")
+        ((TableEntry _) "expected a constant table initializer"))))))
+    (match pending
+      ((Empty) (variant _ Ok ()))
+      ((Link next rest) (constant scope site next rest)))))
 
 (fn/private bit-word [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
@@ -2023,7 +2046,7 @@
           (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
       (_ (try/result (infer scope form (variant _ Some type))))))]
     (do (try/result (require-type scope type expr "global initializer"))
-      (try/result (constant scope (get (get item token) start) expr))
+      (try/result (constant scope (variant _ GlobalCell (get (get item token) start)) expr (list/empty)))
       (variant _ Ok expr))))
 
 (fn/private memory-name [(scope Scope) (token reader/Form) (data bool/T :default false)]

@@ -123,7 +123,10 @@ Register host bindings in `program/Checked` and trace `emit/retain-import` befor
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.
 Keep `extern/T` outside GC equality and casts.
-Check the origin and mutability of table initializer globals through nullable wrappers.
+Run the `constants` group to check reference globals and table initializers on both compilers.
+Check the origin and mutability of each global read through nullable wrappers and nested arithmetic.
+Reject table reads before inferring an initializer so a table cannot recursively resolve itself.
+Verify the resolved operations again before emitting the constant expression.
 
 Trace active element segments from `program/check` through `body/active-elements` to `emit/active-elements`.
 Retain them in declaration order across tables and lower offsets with the same code as active data.

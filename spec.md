@@ -66,7 +66,10 @@ Both compilers retain these bindings even when no function uses them.
 Both compilers support `table/call` and `table/call-values` on typed and erased function tables.
 An erased table can hold different signatures in different slots, as in the [native result tests](tests/native_results.test.dx).
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
+Both compilers support `exception`, `structref` and `arrayref` globals.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
+[Constant initializer tests](tests/constant.mjs) cover reference identity and signed 31-bit wrapping after integer arithmetic.
+The compiler checks every nested global read in `i31/from-i32`, including operands of addition, subtraction and multiplication.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
@@ -904,7 +907,7 @@ The standalone compiler's `module` query emits a plain Wasm module with public f
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
 
-The rebuilt compiler also runs the same 19 focused module groups as the bootstrap.
+The rebuilt compiler also runs the [shared module groups](tests/focused.mjs) against the same runtime assertions as the bootstrap.
 Text literals and earlier immutable text globals can initialize wider reference types.
 An early exit during `text/format` preserves preceding display effects and skips later arguments.
 
@@ -987,9 +990,11 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Support imported exception, structure and array references in globals.
-Check integer constant expressions inside table defaults and element segments.
-Preserve the different initialization order for defaults and segments.
+Check the public interface of plain modules when no entry function calls a declared host import.
+Exercise compatible and incompatible native function signatures at instantiation, including a recursive reference type.
+Check that re-exporting an imported multi-result function with `export/values` preserves its identity.
+Keep command builds free of unused host functions.
+Use explicit re-exports to test a host calling through an imported namespace and verify the resulting export names.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
