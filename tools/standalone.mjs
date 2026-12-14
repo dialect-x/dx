@@ -77,7 +77,7 @@ export function validateWithWasmtime(path, bytes) {
 }
 
 // Only inspect a core binary after validation.
-// The dX emitter puts function imports first, before memories whose limits Node may reject.
+// A command can request a capability after a memory whose limits Node rejects.
 function functionImports(bytes) {
   let at = 8
   function unsigned() {
@@ -95,6 +95,21 @@ function functionImports(bytes) {
     at += length
     return bytes.toString('utf8', start, at)
   }
+  function skipInteger() {
+    // A memory64 limit can exceed JavaScript's exact integer range.
+    while (at < bytes.length) if (bytes[at++] < 128) return
+    throw new Error('Truncated Wasm integer')
+  }
+  function valueType() {
+    const type = bytes[at++]
+    if (type === 0x63 || type === 0x64) skipInteger()
+  }
+  function limits() {
+    const flags = unsigned()
+    skipInteger()
+    if (flags & 1) skipInteger()
+    if (flags & 8) skipInteger()
+  }
   const imports = []
   while (at < bytes.length) {
     const id = bytes[at++]
@@ -104,9 +119,29 @@ function functionImports(bytes) {
       for (let i = 0; i < count; i++) {
         const module = label()
         const name = label()
-        if (bytes[at++] !== 0) break
-        unsigned() // Function type index.
-        imports.push({module, name})
+        switch (bytes[at++]) {
+          case 0:
+            skipInteger()
+            imports.push({module, name})
+            break
+          case 1:
+            valueType()
+            limits()
+            break
+          case 2:
+            limits()
+            break
+          case 3:
+            valueType()
+            at++ // Mutability.
+            break
+          case 4:
+            at++ // Tag attribute.
+            skipInteger()
+            break
+          default:
+            throw new Error('Unknown Wasm import kind')
+        }
       }
       break
     }

@@ -61,14 +61,15 @@
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
   (instructions (array/T i32/T))])
 
-; Negative words stand for local function indices until all reachable imports are known.
+; Negative words reserve the high bit for function immediates.
+; The upper half counts local slots down from -1 and the lower half counts host slots down from -1073741824.
 
 ; References a defined function during lowering.
 ; Defers its unsigned immediate until the writer knows the size of the import section.
 (fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (- -1 index)))
 
-(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value))] :derive [equal/Eq])
+(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value))])
 
 (struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
 
@@ -95,24 +96,26 @@
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
     0 (set/create) (map/create) (map/create) (vector/create)))
 
-(fn/private intern-import [(items (vector/T Import)) (item Import) (i i32/T)] i32/T
-  (match (vector/maybe-get items i)
-    ((None) (do (vector/push items item) i))
-    ((Some previous) (if (equal/same item previous) i (intern-import items item (+ i 1))))))
-
-; Registers a host function in the Wasm import section.
-; @returns the shared import index for this module name, field and signature.
+; Registers one distinct host declaration and returns its provisional slot.
 (fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] i32/T
-  (intern-import (get heap imports) (new Import owner name params results) 0))
+  (let index (vector/length (get heap imports))
+    (do (vector/push (get heap imports) (new Import owner name params results)) index)))
 
-; Distinguishes absolute host indices from local slots awaiting the final import count.
+; Defers a host immediate until reachable functions have been placed in declaration order.
+(fn host-index [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (vector/push out (- -1073741824 index)))
+
+; Identifies a retained function slot or the next declaration in another index space.
+(enum ImportSlot (Function i32/T) (Global) (Table) (Memory) (Tag))
+
+; Distinguishes host slots from local slots awaiting the final import count.
 (enum FunctionSlot (Host i32/T) (Local i32/T))
 
 ; Writes a function reference and declares imported targets for Wasm validation.
 (fn reference [(heap Heap) (out (vector/T i32/T)) (slot FunctionSlot)] unit/T
   (do (vector/push out 210)
     (match slot
-      ((Host index) (do (set/insert (get heap referenced-imports) index) (unsigned out index)))
+      ((Host index) (do (set/insert (get heap referenced-imports) index) (host-index out index)))
       ((Local index) (function-index out index)))))
 
 ; Encodes a text reference.
@@ -469,18 +472,21 @@
                     (vector/push data (get hint value))))))))))
         (section out 0 data)))))
 
-(fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (base i32/T)
+(fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
   (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)
   (hints (option/T Hints) :default (variant _ None))] unit/T
   (let start (vector/length out)
     (array/for-each words (lambda [word]
-      (if (< word 0) (unsigned out (+ base (- -1 word)))
+      (if (< word 0)
+        (unsigned out (if (<= word -1073741824)
+          (array/get hosts (- -1073741824 word))
+          (+ (array/length hosts) (- -1 word))))
         (if (< word 256) (vector/push out word)
           ; Hints count local declarations while source maps start at the first instruction.
           (match word
             ((:or 257 258)
               (match hints
-                ((Some table) (record-hint table (+ base ordinal) (vector/length out) word))
+                ((Some table) (record-hint table (+ (array/length hosts) ordinal) (vector/length out) word))
                 ((None) (trap))))
             (_ (match mapping
               ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
@@ -504,7 +510,7 @@
       ((None) (do (vector/push out 0) (unsigned out (get item minimum))))
       ((Some limit) (do (vector/push out 1) (unsigned out (get item minimum)) (unsigned out limit))))))
 
-(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T) (first i32/T)] unit/T
+(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (hosts (array/T i32/T)) (first i32/T)] unit/T
   (let data ((vector/create i32/T))
     (do
       (unsigned data (- (vector/length tables) first))
@@ -515,17 +521,17 @@
             (do (vector/push data 64)
               (vector/push data 0)
               (table-type data item)
-              (instructions data init base)
+              (instructions data init hosts)
               (vector/push data 11))))))
       (section out 4 data))))
 
-(fn/private element-values [(data (vector/T i32/T)) (base i32/T) (type Value) (entries (array/T (array/T i32/T)))] unit/T
+(fn/private element-values [(data (vector/T i32/T)) (hosts (array/T i32/T)) (type Value) (entries (array/T (array/T i32/T)))] unit/T
   (do (value data type)
     (unsigned data (array/length entries))
     (array/for-each entries (lambda [code]
-      (do (instructions data code base) (vector/push data 11))))))
+      (do (instructions data code hosts) (vector/push data 11))))))
 
-(fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (base i32/T)
+(fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (hosts (array/T i32/T))
   (declared (vector/T i32/T)) (passive (array/T Passive))] unit/T
   (let/* [
     (data ((vector/create i32/T)))
@@ -535,7 +541,7 @@
         ; Put reachable passive segments first so later discoveries cannot shift their indices.
         (array/for-each passive (lambda [segment]
           (do (unsigned data 5)
-            (element-values data base (get segment type) (get segment entries)))))
+            (element-values data hosts (get segment type) (get segment entries)))))
         (if (> (vector/length declared) 0)
           (do (unsigned data 3)
             (vector/push data 0)
@@ -545,12 +551,12 @@
         (array/for-each active (lambda [segment]
           (do (unsigned data 6)
             (unsigned data (get segment index))
-            (instructions data (get segment offset) base)
+            (instructions data (get segment offset) hosts)
             (vector/push data 11)
-            (element-values data base (get segment type) (get segment entries)))))
+            (element-values data hosts (get segment type) (get segment entries)))))
         (section out 9 data)))))
 
-(fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)
+(fn/private function-body [(out (vector/T i32/T)) (item Function) (hosts (array/T i32/T))
   (mapping (option/T line-map/T)) (ordinal i32/T) (hints Hints)] unit/T
   (let/* [
     (body ((vector/create i32/T)))
@@ -558,7 +564,7 @@
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/fold groups () (lambda [_ b] (vector/push body b)))
-      (instructions body (get item instructions) base mapping ordinal (variant _ Some hints))
+      (instructions body (get item instructions) hosts mapping ordinal (variant _ Some hints))
       (vector/push body 11)
       (sized out body))))
 
@@ -641,7 +647,7 @@
         (+ i 1))))
       (array/of-vector out))))
 
-(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (base i32/T)
+(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (hosts (array/T i32/T))
   (first i32/T)] unit/T
   (let fields ((vector/create i32/T))
     (do (unsigned fields (- (array/length slots) first))
@@ -659,7 +665,7 @@
           ((Scalar type mutable code)
             (do (value fields type)
               (vector/push fields (if mutable 1 0))
-              (instructions fields code base))))
+              (instructions fields code hosts))))
           (vector/push fields 11))))
       (section out 6 fields))))
 
@@ -758,7 +764,7 @@
 
 ; The function name map uses absolute indices in the same order as imports and code.
 (fn/private debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
-  (functions (option/T (array/T text/T))) (heap Heap) (bodies i32/T) (initialize bool/T) (command bool/T)] unit/T
+  (functions (option/T (array/T text/T))) (heap Heap) (hosts (array/T i32/T)) (bodies i32/T) (initialize bool/T) (command bool/T)] unit/T
   (let custom ((vector/create i32/T))
     (do (label custom "name")
       (match module-name
@@ -772,8 +778,10 @@
           (let/* [
             (_ (if (= bodies (array/length names)) () (trap)))
             (payload ((vector/create i32/T)))
-            (imports (get heap imports))
-            (base (vector/length imports))
+            (imports (array/of-vector (get heap imports)))
+            (base (array/length imports))
+            (ordered (array/repeat 0 base))
+            (_ (iter/for-each (iter/range 0 base) (lambda [i] (array/set ordered (array/get hosts i) i))))
             (readers (get heap snapshots))
             (first (+ base bodies))
             (init (+ first (vector/length readers)))
@@ -781,8 +789,9 @@
             (add (lambda [(index i32/T) (name text/T)] (do (unsigned payload index) (label payload name))))]
             (do
               (unsigned payload (+ wrapper (if command 1 0)))
-              (vector/fold imports 0 (lambda [i item]
-                (do (apply add i (text/format (get item owner) "/" (get item name))) (+ i 1))))
+              (iter/for-each (iter/range 0 base) (lambda [i]
+                (let item (array/get imports (array/get ordered i))
+                  (apply add i (text/format (get item owner) "/" (get item name))))))
               (iter/for-each (iter/range 0 bodies) (lambda [i] (apply add (+ base i) (array/get names i))))
               (vector/fold readers first (lambda [i item]
                 (do (apply add i (text/format "snapshot/" (get item name))) (+ i 1))))
@@ -790,6 +799,62 @@
               (if command (apply add wrapper "_start") ())
               (section custom 1 payload)))))
       (section out 0 custom))))
+
+; Resolve provisional function slots while each other kind advances its own cursor.
+(fn/private write-imports [(out (vector/T i32/T)) (heap Heap) (hosts (array/T i32/T)) (order (array/T ImportSlot))
+  (declared (vector/T i32/T)) (slots (array/T Global)) (memories (array/T Memory))
+  (globals i32/T) (tables i32/T) (memory-count i32/T)
+  (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))] unit/T
+  (let/* [
+    (functions (array/of-vector (get heap imports)))
+    (tags (array/of-vector (get heap tag-imports)))
+    (table-items (array/of-vector (get heap tables)))
+    (cursor (array/repeat 0 5))
+    (next (lambda [(kind i32/T)] i32/T
+      (let i (array/get cursor kind)
+        (do (array/set cursor kind (+ i 1)) i))))
+    (header (lambda [(owner text/T) (name text/T) (kind i32/T)]
+      (do (label out owner) (label out name) (vector/push out kind))))
+    (write (lambda [(slot ImportSlot)] unit/T
+      (match slot
+        ((Function i)
+          (let/* [
+            (item (array/get functions i))
+            (index (apply next 0))]
+            (do (array/set hosts i index)
+              (if (set/contains (get heap referenced-imports) i) (vector/push declared index) ())
+              (apply header (get item owner) (get item name) 0)
+              (unsigned out (type-index indices entries (function-type (get item parameters) (get item results)))))))
+        ((Global)
+          (match (array/get slots (apply next 3))
+            ((Imported owner name type mutable)
+              (do (apply header owner name 3) (value out type) (vector/push out (if mutable 1 0))))
+            (_ (trap))))
+        ((Table)
+          (let item (array/get table-items (apply next 1))
+            (match (get item origin)
+              ((Host owner name) (do (apply header owner name 1) (table-type out item)))
+              (_ (trap)))))
+        ((Memory)
+          (let item (array/get memories (apply next 2))
+            (match (get item origin)
+              ((Host owner name) (do (apply header owner name 2) (memory-type out item)))
+              (_ (trap)))))
+        ((Tag)
+          (let item (array/get tags (apply next 4))
+            (do (apply header (get item owner) (get item name) 4)
+              (vector/push out 0) (unsigned out (get item index))))))))]
+    (do
+      (array/for-each order write)
+      ; Direct binary builders can omit source order and register each kind independently.
+      (if (= (array/length order) 0)
+        (do
+          (iter/for-each (iter/range 0 (array/length hosts)) (lambda [i] (apply write (variant _ Function i))))
+          (iter/for-each (iter/range 0 globals) (lambda [_] (apply write (variant _ Global))))
+          (iter/for-each (iter/range 0 tables) (lambda [_] (apply write (variant _ Table))))
+          (iter/for-each (iter/range 0 memory-count) (lambda [_] (apply write (variant _ Memory))))
+          (iter/for-each (iter/range 0 (array/length tags)) (lambda [_] (apply write (variant _ Tag)))))
+        ()))))
 
 ; Defined functions follow imports in the Wasm function index space.
 ; Multiple export names may refer to the same function slot.
@@ -799,6 +864,7 @@
 ; A command wraps the final selected function in a nullary WASI entry.
 ; @param function-names Debug labels for defined bodies in emission order.
 ; @param indices-by-name Host or local function slots in export order, defaulting to consecutive slots.
+; @param order Retained imports in declaration order, defaulting to independent groups by kind.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
@@ -808,7 +874,8 @@
   (active (array/T Elements) :default (array/literal _))
   (module-name (option/T text/T) :default (variant _ None))
   (mapping (option/T line-map/T) :default (variant _ None))
-  (function-names (option/T (array/T text/T)) :default (variant _ None))] byte-array/T
+  (function-names (option/T (array/T text/T)) :default (variant _ None))
+  (order (array/T ImportSlot) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -816,6 +883,7 @@
     (types ((vector/create i32/T)))
     (imports ((vector/create i32/T)))
     (base (vector/length (get heap imports)))
+    (hosts (array/repeat -1 base))
     (table-imports (vector/fold (get heap tables) 0 (lambda [n item]
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (imported (array/fold slots 0 (lambda [count slot]
@@ -840,7 +908,7 @@
     (slot (lambda [(i i32/T)] i32/T
       (if (= (array/length indices-by-name) 0) (+ base i)
         (match (array/get indices-by-name i)
-          ((Host index) index)
+          ((Host index) (array/get hosts index))
           ((Local index) (+ base index))))))
     (wrapper (if initialize (+ count 1) count))
     (total (if command (+ wrapper 1) wrapper))]
@@ -855,38 +923,9 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
-      ; The launcher reads the leading function imports when Node lacks a Wasm proposal.
       (unsigned imports import-count)
-      (vector/fold (get heap imports) 0 (lambda [i item]
-        (do (if (set/contains (get heap referenced-imports) i) (vector/push declared i) ())
-          (label imports (get item owner))
-          (label imports (get item name))
-          (vector/push imports 0)
-          (unsigned imports (type-index indices entries
-            (function-type (get item parameters) (get item results))))
-          (+ i 1))))
-      (iter/for-each (iter/range 0 imported) (lambda [i]
-        (match (array/get slots i)
-          ((Imported owner name type mutable)
-            (do (label imports owner) (label imports name) (vector/push imports 3)
-              (value imports type) (vector/push imports (if mutable 1 0))))
-          (_ (trap)))))
-      (vector/fold (get heap tables) () (lambda [_ item]
-        (match (get item origin)
-          ((Host owner name)
-            (do (label imports owner) (label imports name) (vector/push imports 1)
-              (table-type imports item)))
-          ((Local _) ()))))
-      (iter/for-each (iter/range 0 memory-imports) (lambda [i]
-        (let item (array/get memories i)
-          (match (get item origin)
-            ((Host owner name)
-              (do (label imports owner) (label imports name) (vector/push imports 2)
-                (memory-type imports item)))
-            (_ (trap))))))
-      (vector/fold (get heap tag-imports) () (lambda [_ item]
-        (do (label imports (get item owner)) (label imports (get item name))
-          (vector/push imports 4) (vector/push imports 0) (unsigned imports (get item index)))))
+      (if (and (!= (array/length order) 0) (!= (array/length order) import-count)) (trap) ())
+      (write-imports imports heap hosts order declared slots memories imported table-imports memory-imports indices entries)
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
@@ -905,7 +944,7 @@
       (section out 1 types)
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)
-      (if (> (vector/length (get heap tables)) table-imports) (table-section out (get heap tables) base table-imports) ())
+      (if (> (vector/length (get heap tables)) table-imports) (table-section out (get heap tables) hosts table-imports) ())
       (if (> (array/length memories) memory-imports) (memory-section out memories memory-imports) ())
       (if (> (vector/length (get heap tags)) 0)
         (let data ((vector/create i32/T))
@@ -913,7 +952,7 @@
             (vector/fold (get heap tags) () (lambda [_ index]
               (do (vector/push data 0) (unsigned data index))))
             (section out 13 data))) ())
-      (if (> (array/length slots) imported) (globals out slots text-index base imported) ())
+      (if (> (array/length slots) imported) (globals out slots text-index hosts imported) ())
 
       (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length externals))
         (lambda [count item] (+ count (vector/length (get item names))))))
@@ -936,10 +975,10 @@
       (section out 7 exports)
 
       (if initialize (index-section out 8 (+ base count)) ())
-      (element-section out active base declared passive)
+      (element-section out active hosts declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
-      (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) base mapping i hints)))
+      (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
       (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
       ; WASI calls a nullary function with no result.
@@ -954,5 +993,5 @@
       (if (> data-count 0) (data-section out data-count data literals) ())
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
-        (_ (debug-section out module-name function-names heap first-reader initialize command)))
+        (_ (debug-section out module-name function-names heap hosts first-reader initialize command)))
       (bytes out))))

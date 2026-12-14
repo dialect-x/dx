@@ -65,8 +65,8 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
-; Retains host bindings even when no function references them.
-(enum Import (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
+; Records host declarations in source order across all five index spaces.
+(enum Import (Host function/T) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
 (struct Checked [(entry source/Unit) (functions (array/T Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
@@ -102,9 +102,9 @@
 (type/alias/private Visit (-> source/Unit (result/T unit/T signature/Error)))
 (struct/private Frame [(slot i32/T) (next i32/T)])
 
-; After a failure, visit its dependencies in postorder to find the original diagnostic.
+; Visits dependencies before importers and skips units already handled through the supplied slot.
 ; A shared or cyclic import enters the stack once and previously checked units retain their results.
-(fn/private diagnose [(units (array/T source/Unit)) (visit Visit) (failed i32/T)
+(fn/private postorder [(units (array/T source/Unit)) (visit Visit) (skip i32/T)
   (slots (map/T text/T i32/T)) (seen (set/T text/T)) (pending (list/T Frame))] (result/T unit/T signature/Error)
   (match pending
     ((Empty) (variant _ Ok ()))
@@ -116,34 +116,46 @@
         (i (get frame next))]
         (if (= i (array/length imports))
           (do
-            (if (> slot failed) (try/result (apply visit unit)) ())
-            (diagnose units visit failed slots seen rest))
+            (if (> slot skip) (try/result (apply visit unit)) ())
+            (postorder units visit skip slots seen rest))
           (let/* [
             (target (get (array/get imports i) target))
             (more (list/prepend (new Frame slot (+ i 1)) rest))
             (stack (match (map/get slots target)
               ((Some child) :when (set/insert seen target) (list/prepend (new Frame child 0) more))
               (_ more)))]
-            (diagnose units visit failed slots seen stack)))))))
+            (postorder units visit skip slots seen stack)))))))
 
-; Keep loader order for functions, imports and initializers on the successful path.
+(fn/private dependencies [(units (array/T source/Unit)) (visit Visit) (root i32/T) (skip i32/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (slots ((map/create text/T i32/T)))
+    (seen ((set/create text/T)))
+    (pending (list/prepend (new Frame root 0) (list/empty)))]
+    (do
+      (array/fold units 0 (lambda [i item]
+        (do (map/put slots (get (get item body) owner) i) (+ i 1))))
+      (set/insert seen (get (get (array/get units root) body) owner))
+      (postorder units visit skip slots seen pending))))
+
+; Keep loader order for functions and initializers and diagnose dependencies first on failure.
 (fn/private check-units [(units (array/T source/Unit)) (visit Visit)] (result/T unit/T signature/Error)
   (do
     (try/result (array/try-fold units 0 (lambda [(slot i32/T) (unit source/Unit)] (result/T i32/T signature/Error)
       (match (apply visit unit)
         ((Ok _) (variant _ Ok (+ slot 1)))
         ((Err problem)
-          (let/* [
-            (slots ((map/create text/T i32/T)))
-            (seen ((set/create text/T)))
-            (pending (list/prepend (new Frame slot 0) (list/empty)))]
-            (do
-              (array/fold units 0 (lambda [i item]
-                (do (map/put slots (get (get item body) owner) i) (+ i 1))))
-              (set/insert seen (get (get unit body) owner))
-              (try/result (diagnose units visit slot slots seen pending))
-              (raise problem))))))))
+          (do (try/result (dependencies units visit slot slot)) (raise problem)))))))
     (variant _ Ok ())))
+
+(fn/private ordered-imports [(units (array/T source/Unit)) (groups (map/T text/T (vector/T Import)))]
+  (result/T (array/T Import) signature/Error)
+  (let out ((vector/create Import))
+    (do
+      (try/result (dependencies units (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
+        (variant _ Ok (match (map/get groups (get (get unit body) owner))
+          ((Some items) (vector/fold items () (lambda [_ item] (vector/push out item))))
+          ((None) ())))) 0 -1))
+      (variant _ Ok (array/of-vector out)))))
 
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
@@ -155,7 +167,7 @@
     (out ((vector/create Function)))
     (segments ((vector/create memory/Segment)))
     (elements ((vector/create body/Elements)))
-    (imports ((vector/create Import)))
+    (groups ((map/create text/T (vector/T Import))))
     (checked-traits ((vector/create symbol/Definition)))
     (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
@@ -163,12 +175,24 @@
       (try/result (check-units (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (let/* [
           (module (get unit body))
-          (owner (get module owner))]
-          (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry)))) (variant _ Ok ())
+          (owner (get module owner))
+          (imports ((vector/create Import)))
+          (_ (map/put groups owner imports))]
+          (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry))))
+            (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+              (match (get form value)
+                ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
+                  (let item (try/result (check-one index unit form))
+                    (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
+                (_ (variant _ Ok ())))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
-                  (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
+                  (let item (try/result (check-one index unit form))
+                    (do (vector/push out item)
+                      (variant _ Ok (match (get item body)
+                        ((None) (vector/push imports (variant _ Host (get item signature))))
+                        ((Some _) ()))))))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
                   "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private") tag))} head :rest))
                   (check-type index owner (get unit source) tag head))
@@ -225,5 +249,5 @@
                       (vector/push expressions target)
                       (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
-      (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (array/of-vector imports)
+      (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (try/result (ordered-imports (get input units) groups))
         (array/of-vector segments) (array/of-vector elements))))))

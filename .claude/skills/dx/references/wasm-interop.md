@@ -1,6 +1,7 @@
 # Wasm imports, exports, tables and memory
 
 dX emits retained host imports in declaration order across functions, globals, tags, tables and memories.
+Dependencies contribute their imports before their callers and a shared dependency contributes them once.
 Each kind has an independent Wasm index space.
 A JavaScript host getter can observe the lookup order, even when several declarations request the same module and field.
 

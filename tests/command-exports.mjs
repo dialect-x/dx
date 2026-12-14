@@ -1,3 +1,4 @@
+import {checkImportOrder} from './link.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
@@ -674,6 +675,14 @@ const checks = new Map([
   ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
+  ['order', () => {
+    for (const args of [[], selected]) {
+      checkImportOrder(source => {
+        writeFileSync(entry, source)
+        return build(args, args.length ? 'order.wasm' : 'reference-order.wasm')
+      }, true)
+    }
+  }],
   ['exports', checkExports],
   ['globals', checkGlobals],
   ['text', checkText],

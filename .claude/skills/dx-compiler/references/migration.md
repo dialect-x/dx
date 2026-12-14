@@ -218,7 +218,9 @@ A diamond must share the common parent within each parameter while keeping the p
 Use [the bootstrap helper](../../../../tools/bootstrap.mjs) for a single local compiler build.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
-Pass `--candidate` only for an artifact produced by this exact source revision.
+Pass `--candidate` only for an artifact emitted by this exact source revision.
+After an emitter change, a single build with an older seed still reflects that seed’s encoding.
+Rebuild once with the resulting compiler before checking a candidate.
 A candidate must reproduce itself on its first rebuild.
 Use `node tests/self-host.mjs --save-command OUTPUT.wasm` to build every example and check every standard module as an entry file before saving the verified standalone compiler.
 Compare a failing standard module with the same code reached through an import.

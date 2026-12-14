@@ -2,12 +2,69 @@ import assert from 'node:assert/strict'
 
 /** Checks native function identity and link errors across independently compiled modules. */
 export function checkLink(compile) {
+  checkImportOrder(compile, false)
+  checkDependencies(compile)
   checkBridge(compile)
   checkImportIndices(compile)
   checkCallbacks(compile)
   checkRecordCycle(compile)
   checkTask(compile)
   checkResults(compile)
+}
+
+/** Checks observable host lookups across kinds and repeated function declarations. */
+export function checkImportOrder(compile, command) {
+  const module = new WebAssembly.Module(compile(`(module/exports explicit)
+(import/global seed "h" "seed" i32/T)
+(import/fn first "h" "read" [] i32/T)
+(import/memory heap "h" "heap" 0)
+(import/fn dead "h" "dead" [] i32/T)
+(import/tag signal "h" "signal" [])
+(import/table slots "h" "slots" funcref 0)
+(import/fn second "h" "read" [] i32/T)
+(fn main [] unit/T ())
+(fn run [] i32/T (+ (second) (* 10 (first))))
+(export "second" second)
+(export "run" run)
+(export "first" first)`))
+  const expected = ['seed', 'read', 'heap', ...(command ? [] : ['dead']), 'signal', 'slots', 'read']
+  assert.deepEqual(WebAssembly.Module.imports(module).map(item => item.name), expected)
+  const seen = []
+  let count = 0
+  const h = new Proxy({
+    seed: 0,
+    heap: new WebAssembly.Memory({initial: 0}),
+    signal: new WebAssembly.Tag({parameters: []}),
+    slots: new WebAssembly.Table({initial: 0, element: 'anyfunc'}),
+    dead() {},
+    get read() {
+      const value = ++count
+      return () => value
+    },
+  }, {
+    get(target, name) {
+      seen.push(name)
+      return target[name]
+    },
+  })
+  const api = new WebAssembly.Instance(module, {h}).exports
+  assert.deepEqual(seen, expected)
+  assert.equal(api.first(), 1)
+  assert.equal(api.second(), 2)
+  assert.equal(api.run(), 12)
+}
+
+function checkDependencies(compile) {
+  const module = new WebAssembly.Module(compile(`(import left)
+(import right)
+(namespace extra (import/global count "h" "extra" i32/T))
+(import/fn read "h" "entry" [] i32/T)`, new Map([
+    ['left', '(import common) (import/global value "h" "left" i32/T)'],
+    ['right', '(import common) (import/fn read "h" "right" [] i32/T)'],
+    ['common', '(import std/clock) (import/global value "h" "common" i32/T)'],
+  ])))
+  assert.deepEqual(WebAssembly.Module.imports(module).map(item => item.name),
+    ['now', 'common', 'left', 'right', 'extra', 'entry'])
 }
 
 function checkBridge(compile) {

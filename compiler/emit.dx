@@ -37,7 +37,7 @@
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
-(struct/private Plan [(mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private Plan [(hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
@@ -1845,11 +1845,21 @@
               (do (normalize-results state slots types first (- top 1))
                 (load out local)))))))))
 
-(struct/private HostBinding [(index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
+(struct/private HostBinding [(target symbol/Definition) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
 
-; Register the native signature independently of any dX adapter that calls it.
+(fn/private find-host [(plan Plan) (target symbol/Definition) (i i32/T)] (option/T HostBinding)
+  (match (vector/maybe-get (get plan hosts) i)
+    ((None) (variant _ None))
+    ((Some binding) (if (ref/same (get binding target) target)
+      (variant _ Some binding) (find-host plan target (+ i 1))))))
+
+; Repeated references share a declaration but distinct declarations can observe different host values.
 (fn/private host-binding [(plan Plan) (sig function/T)] (result/T HostBinding signature/Error)
-  (let target (get sig definition)
+  (let/* [
+    (target (get sig definition))
+    (_ (match (find-host plan target 0)
+      ((Some binding) (return (variant _ Ok binding)))
+      ((None) ())))]
     (match (get (get target form) value)
       ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
         (let/* [
@@ -1861,15 +1871,24 @@
             (if (text/= (get (signature/underlying type) name) "unit/T")
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))
-          (index (binary/import-function (get plan heap) owner name params results))]
-          (variant _ Ok (new HostBinding index slots results))))
+          (index (binary/import-function (get plan heap) owner name params results))
+          (binding (new HostBinding target index slots results))]
+          (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))
       (_ (trap)))))
 
-; A plain module must link all its declared imports, including unused ones.
-(fn/private retain-host [(plan Plan) (item program/Function)] (result/T unit/T signature/Error)
-  (match (get item body)
-    ((None) (do (try/result (host-binding plan (get item signature))) (variant _ Ok ())))
-    (_ (variant _ Ok ()))))
+(fn/private import-order [(plan Plan) (items (array/T program/Import))] (array/T binary/ImportSlot)
+  (let out ((vector/create binary/ImportSlot))
+    (do
+      (array/for-each items (lambda [item]
+        (match item
+          ((Host sig) (match (find-host plan (get sig definition) 0)
+            ((None) ())
+            ((Some binding) (vector/push out (variant _ Function (get binding index))))))
+          ((Table _) (vector/push out (variant _ Table)))
+          ((Memory _) (vector/push out (variant _ Memory)))
+          ((Global _) (vector/push out (variant _ Global)))
+          ((Tag _ _ _) (vector/push out (variant _ Tag))))))
+      (array/of-vector out))))
 
 ; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
 (fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T)]
@@ -1896,7 +1915,7 @@
     (do
       (iter/for-each (iter/range 0 (array/length (get sig parameters))) (lambda [i] (load out i)))
       (vector/push out 16)
-      (binary/unsigned out (get binding index))
+      (binary/host-index out (get binding index))
       (normalize-results state slots (get binding results) 0 (- count 1))
       (if (and (> count 1) (! native)) (pack-results state (get sig result) count)
         (variant _ Ok (if (= count 0) (constant out 0) ()))))))
@@ -2235,8 +2254,10 @@
     (initial-state plan origin (get item source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0)))
 
 ; Each index space starts with its imports even when a declaration has no local uses.
-(fn/private retain-import [(plan Plan) (item program/Import)] (result/T unit/T signature/Error)
+(fn/private retain-import [(plan Plan) (plain bool/T) (item program/Import)] (result/T unit/T signature/Error)
   (match item
+    ((Host sig)
+      (do (if plain (do (try/result (host-binding plan sig)) ()) ()) (variant _ Ok ())))
     ((Memory target) (memory/retain-import (get plan memories) (get plan symbols) target))
     ((Global target) (import-global plan target))
     ((Table target)
@@ -2317,7 +2338,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
+    (plan (new Plan (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
@@ -2330,10 +2351,8 @@
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
-    (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan item)))))
-    (_ (match mode
-      ((Plain) (try/result (array/try-for-each (get checked-graph functions) (lambda [item] (retain-host plan item)))))
-      (_ ())))
+    (plain (match mode ((Plain) true) (_ false)))
+    (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan plain item)))))
     ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
@@ -2358,4 +2377,5 @@
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
         ((None) (variant _ None))
-        ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))))))
+        ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))
+      (import-order plan (get checked-graph imports))))))

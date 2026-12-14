@@ -27,7 +27,7 @@
   (let number (variant binary/Value I32)
     (new binary/Function (array/repeat number params) number (array/repeat number locals) body)))
 
-(test "host signatures share import slots and move local exports past imported functions"
+(test "distinct host declarations retain separate slots and move local exports past imported functions"
   (let/* [
     (heap (binary/heap))
     (int (variant binary/Value I32))
@@ -37,12 +37,12 @@
     (second (binary/import-function heap "env" "f" params (array/literal binary/Value)))
     (item (scalar 0 0 (array/literal i32/T 65 42)))
     (bytes (binary/module (array/literal text/T "answer") (array/literal binary/Function item) heap))]
-    (and (= first 0) (= same first) (= second 1)
+    (and (= first 0) (= same 1) (= second 2)
       (match (wasm/exports bytes)
-        ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 2))
+        ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 3))
         (_ false)))))
 
-(test "host import identity includes the order and arity of native results"
+(test "host declarations keep independent slots across repeated native signatures"
   (let/* [
     (heap (binary/heap))
     (params (array/literal binary/Value))
@@ -53,7 +53,7 @@
     (and (= (apply slot (array/literal binary/Value a b)) 0)
       (= (apply slot (array/literal binary/Value b a)) 1)
       (= (apply slot (array/literal binary/Value a)) 2)
-      (= (apply slot (array/literal binary/Value a b)) 0))))
+      (= (apply slot (array/literal binary/Value a b)) 3))))
 
 (test "command aliases share a slot and the WASI wrapper follows the literal initializer"
   (let/* [

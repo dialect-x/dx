@@ -908,6 +908,9 @@ Use explicit exports to expose functions from dependencies under stable host nam
 [Linking tests](tests/link.mjs) check imported functions against separately compiled providers.
 Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
+Both compilers emit retained host imports in dependency order and preserve declaration order within each namespace.
+A shared dependency contributes its imports once.
+Two declarations that request the same host field perform separate lookups, even when the signatures match.
 When the native signature needs no conversion, re-exports and function references preserve the imported function's identity.
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
@@ -998,10 +1001,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Preserve declaration order across retained host imports in the standalone compiler.
-Two declarations for the same host field must each perform a lookup because a getter can return a different function each time.
-Interleave all five import kinds and call the functions in reverse order so a test can distinguish declaration order from first use.
-Verify that removing unused command imports preserves the order of the remaining lookups.
+Apply dependency order to active data and element segments across namespaces.
+When a dependency and its importer initialize the same byte or table slot, the importer should write last.
+Verify that named passive data still refers to the right segment after reordering.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

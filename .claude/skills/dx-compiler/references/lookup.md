@@ -256,7 +256,10 @@ Use the `link` group for separately compiled providers and consumers.
 Inspect `host-binding` for the native import and `direct-host` for the decision to reuse it.
 The host adapter normalizes booleans before packing results or returning them through the native entry.
 For an unchanged native signature, compare the function itself across re-exports, table entries and references.
-Use `binary/FunctionSlot` to distinguish absolute host indices from local slots that move past the final imports.
+Use `binary/FunctionSlot` to distinguish provisional host slots from local slots that move past the final imports.
+Trace `emit/import-order` and `binary/write-imports` to see how host calls, references, names and exports acquire their final indices.
+Test with getters that return different functions for the same field and call them in reverse declaration order.
+Run the `order` group in `tests/command-exports.mjs` alongside `link` to check that pruning preserves the remaining lookups.
 Test an incompatible import without a call site in a plain module and check unused imports separately in a command.
 Check reference identity across re-exports and both reference forms in `tests/command-exports.mjs`.
 Also check their static types because `ref/func` erases the native signature and `ref/values` preserves it.
@@ -273,9 +276,9 @@ The first command prints `f (-> i32/T)`.
 The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces.
 It prints qualified names and arrow types in loader and declaration order only after the graph passes.
 
-When a caller masks a broken import, follow `program/check-units` and `diagnose`.
-The extra traversal runs only on failure and checks dependencies before their callers.
-Keep the order of successful checks stable because lowering consumes functions, imports and segments in loader order.
+When a caller masks a broken import, follow `program/check-units` and `postorder`.
+After a failure the checker visits unchecked dependencies before reporting a caller error.
+Preserve loader order for function listings and visit dependencies before importers when collecting host declarations.
 Test a broken dependency alongside an invalid call, then fix the dependency and verify that the call error reappears.
 
 For a single entry expression, `program/check` checks the body against `i32/T` and records its synthetic definition in `Checked.expression`.
