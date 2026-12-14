@@ -64,7 +64,9 @@ tests/run-wasm.sh --compiler dx.wasm packed-refs text
 ```
 
 Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
-Omit the group names to run them all with that compiler.
+Omit group names to exercise the complete module, CLI, runtime and ABI suites with that compiler.
+The CLI and runtime jobs run concurrently and each uses its own temporary directory.
+Add `--cross` only when the bootstrap compiler is available for ABI comparisons.
 The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
@@ -269,6 +271,10 @@ Compare a failing standard module with the same code reached through an import.
 If only the direct check fails, inspect its namespace in `tools/standalone.mjs` and check for unused bodies before changing the library.
 When a command depends on time or child processes, compare both builds with identical deterministic hosts as in the `time` example.
 Build the initial command with `./dx build` and run it through Wasmtime to avoid a dependency on the native C SDK.
+Run `tools/release.sh FILE.wasm NEW_DIRECTORY` on a Linux host with GNU tar and gzip to build the seed and toolchain assets.
+Check the actual archive with `tests/release.sh DIRECTORY --native` before publishing.
+When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
+A passing checkout test alone can hide missing files.
 Keep routine commits untagged.
 Use manual dispatch of [Compiler milestone](../../../../.github/workflows/compiler-release.yml) to rehearse a release without publishing.
 Reserve version tags for explicitly selected milestones.

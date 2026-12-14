@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euC -o pipefail
+if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
+  echo 'Usage: tests/release.sh RELEASE_DIRECTORY [--native]' >&2
+  exit 2
+fi
+release=$(cd -- "$1" && pwd)
+(
+  cd -- "$release"
+  sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
+)
+node "$(dirname -- "$0")/release.mjs" "$release"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+work=$(cd "$work" && pwd)
+mkdir "$work/installed tools" "$work/project" "$work/home"
+tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
+bundle="$work/installed tools/dx-tools"
+cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
+[[ ! -e $bundle/_build && ! -e $bundle/moon.mod ]]
+unset DX_COMPILER
+export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+export HOME="$work/home" PATH="$bundle:$PATH"
+cd "$work/project"
+[[ $(command -v dx) == "$bundle/dx" ]]
+cat > answer.dx <<'DX'
+; Computes the example result.
+(fn value [] i32/T (+ 40 2))
+DX
+cat > main.dx <<'DX'
+(import answer)
+(import std/cli)
+
+; Prints the example result.
+(fn main [] unit/T (cli/println (answer/value)))
+DX
+cat > answer.test.dx <<'DX'
+(import answer)
+
+(test "answer" (= (answer/value) 42))
+DX
+expect() {
+  local expected=$1 actual
+  shift
+  actual=$("$@")
+  if [[ $actual != "$expected" ]]; then
+    printf 'Expected %q from %q but got %q\n' "$expected" "$*" "$actual" >&2
+    exit 1
+  fi
+}
+dx check main.dx
+dx test
+expect 42 dx run main.dx
+expect main.dx dx search -l 'answer/value' main.dx
+expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx
+dx build main.dx -o main.wasm
+expect 42 wasmtime main.wasm
+[[ -d $bundle/_build ]]
+rm -r -- "$bundle/_build"
+cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
+expect 42 dx run main.dx
+if [[ ${2-} == --native ]]; then
+  dx build main.dx --format native -o main
+  PATH='' expect 42 ./main
+fi
+echo 'Packaged dX passed external project and cache reset checks'

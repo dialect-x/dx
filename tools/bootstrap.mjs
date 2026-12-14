@@ -2,20 +2,12 @@ import {execFileSync} from 'node:child_process'
 import {cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {latestSeed} from './seed.mjs'
 
 const [output, seed] = process.argv.slice(2)
 if (!output || output === '--help' || process.argv.length > 4) {
   console.error('Usage: node tools/bootstrap.mjs OUTPUT.wasm [SEED.wasm]')
   process.exit(output === '--help' ? 0 : 2)
-}
-
-async function latestSeed() {
-  const url = 'https://github.com/mirek/dx/releases/latest/download/dx.wasm'
-  const response = await fetch(url, {signal: AbortSignal.timeout(30000)})
-  if (!response.ok) {
-    throw new Error(`No compiler seed at ${url} (HTTP ${response.status}). Supply a local SEED.wasm instead.`)
-  }
-  return new Uint8Array(await response.arrayBuffer())
 }
 
 const bytes = seed ? readFileSync(seed) : await latestSeed()

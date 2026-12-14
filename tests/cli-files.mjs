@@ -3,6 +3,7 @@ import {once} from 'node:events'
 import {copyFileSync, mkdirSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {takeCompiler} from '../tools/standalone.mjs'
 
 export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery']
 
@@ -40,4 +41,9 @@ export async function runCliFiles(work, groups = cliGroups, compiler = null) {
   }
 }
 
-if (import.meta.main) await runCliFiles(resolve(process.argv[2]))
+if (import.meta.main) {
+  const [work, ...args] = process.argv.slice(2)
+  const compiler = takeCompiler(args)
+  if (!work || args.length) throw new Error('Usage: node tests/cli-files.mjs WORK [--compiler FILE.wasm]')
+  await runCliFiles(resolve(work), cliGroups, compiler)
+}

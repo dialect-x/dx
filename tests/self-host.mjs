@@ -373,12 +373,7 @@ const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
-  execFileSync('tests/run-wasm.sh', ['--abi', '--compiler', command, '--cross'], {stdio: 'inherit'})
-  execFileSync('tests/run-wasm.sh', ['--modules', '--compiler', command], {stdio: 'inherit'})
-  execFileSync('tests/run-wasm.sh', ['--runtime', '--compiler', command], {stdio: 'inherit'})
-  // CLI recovery also runs the float, multiple-result and continuation fixtures.
-  execFileSync('tests/run-wasm.sh', ['--compiler', command, 'cli-imports', 'cli-diagnostics',
-    'cli-recovery'], {stdio: 'inherit'})
+  execFileSync('tests/run-wasm.sh', ['--compiler', command, '--cross'], {stdio: 'inherit'})
   checkScripts(command, cwd)
   execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
     'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})

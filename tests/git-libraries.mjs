@@ -78,8 +78,9 @@ function exercise(format) {
   renameSync(lib, lib + '.offline')
   if (session) assert.equal(session.check(entry), '')
   cmd(0, 'check', entry)
-  cmd(0, 'build', entry, '-o', 'app.wasm', ...(compiler ? [] : ['--source-map']))
-  if (!compiler) assert.ok(JSON.parse(readFileSync(join(app, 'app.wasm.map'))).sources.some(s => s.endsWith('src/value.dx')))
+  cmd(0, 'build', entry, '-o', 'app.wasm', '--source-map')
+  const map = JSON.parse(readFileSync(join(app, 'app.wasm.map')))
+  assert.ok(map.sources.includes(`_build/dx-deps/${pin.digest}/src/value.dx`), JSON.stringify(map.sources))
   assert.equal(cmd(0, 'run', entry), 'pinned 🙂\n')
   assert.match(cmd(0, 'test', 'app.test.dx'), /1 passed/)
   // Lock verification covers the whole snapshot, including sources outside the import graph.

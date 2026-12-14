@@ -42,19 +42,21 @@ jobs:
         run: |
           node tests/self-host.mjs --save-command dx.wasm
           wasm-tools validate dx.wasm
-          sha256sum dx.wasm > dx.wasm.sha256
+          tools/release.sh dx.wasm release
       - uses: actions/upload-artifact@v7
         with:
           name: compiler
           path: |
-            dx.wasm
-            dx.wasm.sha256
+            release/dx.wasm
+            release/dx.wasm.sha256
+            release/dx-tools.tar.gz
+            release/dx-tools.tar.gz.sha256
           if-no-files-found: error
 
   bootstrap:
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,13 +67,24 @@ jobs:
       - uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
           version: '48.0.11'
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: '1.264.0'
       - uses: actions/download-artifact@v8
         with:
           name: compiler
-      - name: Rebuild the downloaded candidate without MoonBit
+          path: release
+      - name: Check the downloaded toolchain on an external project
         run: |
-          sha256sum --check dx.wasm.sha256
-          node tests/bootstrap.mjs dx.wasm --candidate
+          sdk="$RUNNER_TEMP/wasmtime-c-api"
+          mkdir "$sdk"
+          curl -fsSL --retry 3 -o "$sdk/archive.tar.xz" \
+            https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz
+          echo "e19c436df3926a5e7010fd2540e21e6d6d6e4542278bb4e8a332c8020844b8b6  $sdk/archive.tar.xz" | sha256sum --check
+          tar -xJf "$sdk/archive.tar.xz" --strip-components=1 -C "$sdk"
+          WASMTIME_C_API="$sdk" tests/release.sh release --native
+      - name: Rebuild the downloaded candidate without MoonBit
+        run: WASMTIME_C_API="$RUNNER_TEMP/wasmtime-c-api" node tests/bootstrap.mjs release/dx.wasm --candidate --native
 
   publish:
     needs: bootstrap
@@ -87,7 +100,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum --check dx.wasm.sha256
+          sha256sum --check dx.wasm.sha256 dx-tools.tar.gz.sha256
           gh release create "$GITHUB_REF_NAME" dx.wasm dx.wasm.sha256 \
+            dx-tools.tar.gz dx-tools.tar.gz.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --title "dX $GITHUB_REF_NAME"

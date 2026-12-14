@@ -516,7 +516,19 @@ In a source checkout with `moon` available, the launcher still defaults to MoonB
 
 ### Use dX outside the checkout
 
-Build a portable tool directory from a trusted standalone compiler that matches these sources.
+After the first [toolchain release](https://github.com/mirek/dx/releases), download `dx-tools.tar.gz` and `dx-tools.tar.gz.sha256` from the same version.
+In a fresh directory on Linux, check the archive and try a short script.
+
+```sh
+sha256sum --check dx-tools.tar.gz.sha256
+tar -xzf dx-tools.tar.gz
+export PATH="$PWD/dx-tools:$PATH"
+unset DX_COMPILER
+printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > hello.dx
+dx run hello.dx
+```
+
+To create the same tool directory from a checkout, use a trusted standalone compiler that matches these sources.
 The destination must be new.
 You can move the whole directory and add it to your shell’s search path.
 
@@ -533,16 +545,22 @@ Keep the directory writable for caches and put your programs elsewhere.
 Bash, Node.js and Wasmtime are still required.
 Git dependencies, WAT output and native builds need their usual additional tools.
 
-Keep `dx.wasm` as the seed for the next build.
+### Rebuild and verify a compiler
+
+Keep the smaller download `dx.wasm` as the seed for the next build.
 The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.
 
 After the first [compiler milestone](.github/workflows/compiler-release.yml), a fresh checkout can use `node tools/bootstrap.mjs dx.wasm` to download the latest release seed automatically.
-Supply a local seed as the second argument for an offline build or an older checkout.
+The helper compares the downloaded bytes with `dx.wasm.sha256` before executing the compiler.
+This detects corrupt downloads and mismatched release files.
+You still need to trust the release publisher.
+Supply a trusted local seed as the second argument for an offline build or an older checkout.
 If a seed cannot compile the current language features, use the MoonBit build above.
 
 Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
 Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
-The regular `./dx` commands still use the production compiler.
+Run `tests/run-wasm.sh --compiler lib/dx.wasm` from the checkout for the standalone module, CLI, runtime and ABI suites.
+Add `--cross` to compare the ABI with the MoonBit compiler.
 
 For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
 An exported function returning i64 delivers a BigInt to a JavaScript caller.

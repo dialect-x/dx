@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 modules_only=false
 compiler=
+selection=()
 verify_abi() {
   local suite
   for suite in nominal-records nominal-enums generic-records native-callbacks scalar-arrays; do
@@ -28,9 +29,13 @@ elif [[ ${1-} == --modules ]]; then
     echo 'Usage: tests/run-wasm.sh --modules [--compiler FILE.wasm]' >&2
     exit 2
   fi
-elif (( $# )); then
-  exec node tests/focused.mjs "$@"
 else
+  if [[ ${1-} == --compiler && -n ${2-} && ( $# == 2 || ( $# == 3 && $3 == --cross ) ) ]]; then
+    compiler=$2
+    selection=(--compiler "$compiler")
+  elif (( $# )); then
+    exec node tests/focused.mjs "$@"
+  fi
   node tools/indent-dx.mjs --check
   node tools/check-docs.mjs
 fi
@@ -586,13 +591,13 @@ fi
 # File-based CLI fixtures and the runtime compiler use independent scratch files.
 # Wait for both before cleanup, including when either process fails.
 mkdir "$work/cli" "$work/runtime"
-node tests/cli-files.mjs "$work/cli" &
+node tests/cli-files.mjs "$work/cli" "${selection[@]}" &
 cli_pid=$!
-node tests/runtime.mjs "$work/runtime" &
+node tests/runtime.mjs "$work/runtime" "${selection[@]}" &
 runtime_pid=$!
 status=0
 wait "$cli_pid" || status=$?
 wait "$runtime_pid" || status=$?
 if (( status )); then exit "$status"; fi
 
-verify_abi
+verify_abi "$@"

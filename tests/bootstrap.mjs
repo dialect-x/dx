@@ -23,11 +23,12 @@ try {
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
-  for (const path of ['dx', 'tools', 'compiler', 'std', 'examples', 'tests', ...(native ? ['verify'] : []), 'README.md', guides]) {
+  for (const path of ['dx', 'tools', 'compiler', 'std', 'examples', 'tests', ...(native ? ['verify', 'bench'] : []), 'README.md', guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
         file.endsWith('.md') || (path === 'tools' && file.endsWith('.mjs')) ||
+        (native && path === 'tests' && file.endsWith('.wast')) ||
         (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
         (native && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
@@ -80,9 +81,7 @@ try {
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     run('bash', '-c', '! command -v moon && ! command -v moonrun')
-    for (const suite of ['--abi', '--modules', '--runtime']) {
-      run('tests/run-wasm.sh', suite, '--compiler', compiler)
-    }
+    run('tests/run-wasm.sh', '--compiler', compiler)
     run('tests/commands.sh', '--compiler', compiler, '--native', '--timings')
   }
 } finally {

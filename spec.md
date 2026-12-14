@@ -1151,11 +1151,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Exercise the packaged toolchain in the milestone workflow before publishing a release.
-Create an archive with a checksum, unpack it into a fresh directory and run a separate project through the launcher on PATH.
-Verify that a cache reset preserves the compiler and that a native build still works with the documented host tools.
-Keep the compiler seed separately downloadable for rebuilding from source.
-Keep the production CLI on MoonBit when available in source checkouts during conformance work.
+Prepare source checkouts to use a locally rebuilt dX compiler by default.
+Start by making reference runs select the MoonBit compiler explicitly so a comparison cannot accidentally run the same compiler twice.
+Verify selection with a local compiler present, a conflicting shell setting and edits to compiler sources.
+Keep source checkouts on MoonBit until a local rebuild can reliably detect stale compiler and library inputs.
+Keep a trusted offline seed available after cache cleanup.
 
 ## Design goals
 
@@ -1367,7 +1367,9 @@ Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare whi
 The replay also checks the outcomes of type and definition queries and compares successful answers exactly.
 Focused groups compare diagnostic text and source positions.
 On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
-Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the ABI, module, runtime and standalone command suites with a clean rebuild and no MoonBit on the search path.
+Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
+Add `--cross` to check ABI compatibility with the MoonBit compiler.
+Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and standalone command suites with a clean rebuild and no MoonBit on the search path.
 
 Track the compiler build and the default toolchain separately.
 Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.
@@ -1378,7 +1380,11 @@ Check the full conformance suite including failing programs, diagnostic location
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
-A separate job downloads the candidate and verifies its checksum in a fresh checkout.
+A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
+The [archive test](tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
+It checks source tools, Wasm output, cache removal and a native build that runs without tools on the search path.
+The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
+Automatic seed downloads check `dx.wasm.sha256` before execution.
 The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.
 It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
