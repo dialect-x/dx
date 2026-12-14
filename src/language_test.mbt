@@ -14138,6 +14138,21 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "radix trie lookup returns stored keys without host imports" {
+  let source =
+    #|(import std/radix-trie :as trie)
+    #|(fn lookup [(key text/T) (query text/T)] text/T
+    #|  (let tree (trie/create)
+    #|    (do
+    #|      (trie/insert tree key)
+    #|      (match (trie/maybe-longest-prefix tree query :offset 0)
+    #|        ((Some name) name)
+    #|        (_ "")))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "typed validation projects fields and array elements without host imports" {
   let source =
     #|(import std/validation :as v)

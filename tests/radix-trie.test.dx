@@ -1,0 +1,92 @@
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/radix-trie :as trie)
+(import std/set)
+(import std/text)
+
+(test "splitting compressed edges preserves siblings, internal keys and duplicate counts"
+  (let tree (trie/of-iter (iter/of-array (array/literal _ "carpet" "carbon" "car" "ca" "carpool" "carbon")))
+    (and
+      (= (trie/size tree) 5)
+      (! (trie/insert tree "ca"))
+      (trie/contains tree "carbon")
+      (! (trie/contains tree "carp"))
+      (! (trie/contains tree "carpets"))
+      (equal/same (trie/prefixes tree "carpooling") (array/literal _ "ca" "car" "carpool"))
+      (match (trie/maybe-shortest-prefix tree "carpool") ((Some "ca") true) (_ false))
+      (match (trie/maybe-longest-prefix tree "carp") ((Some "car") true) (_ false)))))
+
+(test "the empty key is a prefix only at valid boundaries"
+  (let tree (trie/create)
+    (and
+      (! (trie/contains tree ""))
+      (trie/insert tree "")
+      (! (trie/insert tree ""))
+      (trie/insert tree "ab")
+      (trie/contains tree "🍋" 2)
+      (trie/contains tree "🍋ab" :offset 2)
+      (! (trie/contains tree "🍋ab" 1))
+      (equal/same (trie/prefixes tree "🍋ab" 2) (array/literal _ "" "ab"))
+      (match (trie/maybe-shortest-prefix tree "ab") ((Some "") true) (_ false))
+      (array/all (array/literal _ -1 1 3 2147483647) (lambda [at]
+        (and (= (array/length (trie/prefixes tree "🍋" at)) 0)
+          (match (trie/maybe-longest-prefix tree "🍋" at) ((None) true) (_ false))))))))
+
+(test "supplementary characters with a common high surrogate split at scalar boundaries"
+  (let tree (trie/of-iter (iter/of-array (array/literal _ "x🍋a" "x🍊" "x🍋" "x" "x🍋b" "x🍌")))
+    (and
+      (equal/same (trie/prefixes tree "🍎x🍋abc" 2) (array/literal _ "x" "x🍋" "x🍋a"))
+      (trie/contains tree "x🍊")
+      (trie/contains tree "x🍌")
+      (! (trie/contains tree "x🍎"))
+      (match (trie/maybe-longest-prefix tree "x🍎") ((Some "x") true) (_ false)))))
+
+(test "a split inside an existing branch retains every descendant"
+  (let/* [
+    (tree (trie/create))
+    (keys (array/literal _ "a/b/c" "a/b/d" "a/x" "a/" "a" "a/b/" "a/b" "b"))]
+    (and
+      (array/all keys (lambda [key] (trie/insert tree key)))
+      (array/all keys (lambda [key] (trie/contains tree key)))
+      (equal/same (trie/prefixes tree "a/b/c") (array/literal _ "a" "a/" "a/b" "a/b/" "a/b/c"))
+      (match (trie/maybe-longest-prefix tree "a/b/z") ((Some "a/b/") true) (_ false)))))
+
+(fn/private agrees [(tree trie/T) (keys (array/T text/T)) (query text/T)] bool/T
+  (let/* [
+    (matches (array/filter keys (lambda [key] (text/starts-with query key))))
+    (expected (array/any keys (lambda [key] (text/= key query))))
+    (wrapped (text/format "🍋" query))]
+    (and
+      (if expected (trie/contains tree query) (! (trie/contains tree query)))
+      (equal/same (trie/prefixes tree query) matches)
+      (equal/same (trie/prefixes tree wrapped 2) matches)
+      (equal/same (trie/maybe-shortest-prefix tree query) (array/maybe-get matches 0))
+      (equal/same (trie/maybe-longest-prefix tree query) (array/maybe-get matches (- (array/length matches) 1))))))
+
+(test "insertion order and duplicate keys agree with a linear prefix scan" [seed]
+  (let/* [
+    (letter (gen/choose (array/literal _ "a" "b" "/" "🍊" "🍋" "中")))
+    (word (gen/map (gen/array letter 8) (lambda [letters] (text/join letters ""))))
+    ([keys queries] (gen/sample (gen/both (gen/array word 32) (gen/repeat word 10)) seed))
+    (sorted (set/values (set/of-iter (iter/of-array keys))))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (ordered (trie/of-iter (iter/of-array sorted)))]
+    (and
+      (= (trie/size tree) (array/length sorted))
+      (array/all keys (lambda [key] (and (trie/contains tree key) (trie/contains ordered key))))
+      (array/all queries (lambda [q] (and (agrees tree sorted q) (agrees ordered sorted q)))))))
+
+(test "long common edges split without recursive traversal of the call stack"
+  (let/* [
+    (shared (text/join (array/repeat "a" 50000) ""))
+    (tree (trie/create))]
+    (and
+      (trie/insert tree (text/format shared "🍋"))
+      (trie/insert tree (text/format shared "🍊"))
+      (! (trie/contains tree shared))
+      (trie/insert tree shared)
+      (match (trie/maybe-longest-prefix tree (text/format shared "!"))
+        ((Some key) (text/= key shared))
+        (_ false)))))

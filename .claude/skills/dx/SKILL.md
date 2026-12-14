@@ -88,6 +88,7 @@ See [protocols and host access](../../../spec.md#protocols-and-host-access).
 | Reproducible properties and smaller failures | [Typed generators](references/standard-library.md#typed-generators) and [shrinking](references/standard-library.md#shrinking-failing-inputs) |
 | Text grammars, typed fields and recursive trees | [Parser combinators](references/standard-library.md#typed-parser-combinators) and [tagged trees](references/standard-library.md#s-expression-adapters) |
 | Read-heavy indexes and stable duplicate insertion | [Sorted array snapshots](references/standard-library.md#sorted-array-snapshots) |
+| Routing and longest-prefix lookup | [Stored text prefixes](references/standard-library.md#stored-text-prefixes) |
 | Intervals and ordered streams | [Sparse ranges](references/standard-library.md#sparse-ranges) and [sorted comparison](references/standard-library.md#sorted-stream-comparison) |
 | Ordered snapshots, ranks and duplicate counts | [Persistent ordered collections](references/standard-library.md#persistent-ordered-collections) |
 | Dates, UTC instants and time zones | [Calendar operations](references/standard-library.md#dates-and-instants) and [IANA updates](references/standard-library.md#refreshing-time-zone-data) |

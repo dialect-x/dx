@@ -4,6 +4,17 @@ Run `node bench/run.mjs > /tmp/dx-bench.json` from the repository root.
 The runner uses the MoonBit compiler from the current checkout, works in a temporary directory and writes JSON after the measurements pass their correctness checks.
 The report includes raw wall-clock samples in milliseconds, their median, tool versions, CPU, kernel, binary sizes and SHA-256 hashes.
 
+## Stored prefix lookup
+
+Run `node bench/prefix.mjs` from the repository root.
+The [Wasm workload](prefix.dx) compares a linear scan with a compressed radix trie for the longest stored prefix of each request.
+It prepares numbered routes and a shared fallback before timing.
+Each batch includes 4,096 requests split equally between exact keys, longer paths, fallback matches and misses.
+The runner checks the sum of matched lengths against an independent calculation.
+It alternates the lookup order, discards four warmup rounds and reports medians over nine rounds.
+Construction time covers the trie alone and stays separate from both lookup timers.
+Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.
+
 ## Workloads
 
 | Workload | Timed interval |

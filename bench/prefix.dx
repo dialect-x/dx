@@ -1,0 +1,56 @@
+; Exposes only the timed operations and their input builders.
+(module/exports explicit)
+
+(import std/array)
+(import std/iter)
+(import std/radix-trie :as trie)
+(import std/text)
+
+(fn/private route [(i i32/T)] text/T
+  (text/format "service/" i "/"))
+
+; Builds numbered routes and a common fallback.
+(fn routes [(count i32/T)] (array/T text/T)
+  (array/init (+ count 1) (lambda [i] (if (= i count) "service/" (route i)))))
+
+; Prepares a mix of exact routes, longer requests, fallback matches and misses.
+(fn queries [(count i32/T) (length i32/T)] (array/T text/T)
+  (array/init length (lambda [i]
+    (let key (route (i32/rem-unsigned (* (i32/>>> i 2) 73) count))
+      (match (i32/& i 3)
+        (0 key)
+        (1 (text/format key "index"))
+        (2 "service/other")
+        (_ "unknown"))))))
+
+; Builds the compressed index separately from the timed lookup loop.
+(fn build [(keys (array/T text/T))] trie/T
+  (trie/of-iter (iter/of-array keys)))
+
+(fn/private longest [(keys (array/T text/T)) (query text/T) (at i32/T) (best i32/T)] i32/T
+  (if (= at (array/length keys)) best
+    (let/* [
+      (key (array/get keys at))
+      (size (text/code-unit-length key))]
+      (longest keys query (+ at 1)
+        (if (and (> size best) (text/starts-with query key)) size best)))))
+
+; Sums the matched lengths using a linear scan of the stored keys.
+(fn linear [(keys (array/T text/T)) (requests (array/T text/T))] i32/T
+  (array/fold requests 0 (lambda [total query] (+ total (longest keys query 0 0)))))
+
+; Sums the matched lengths using the compressed index.
+(fn indexed [(tree trie/T) (requests (array/T text/T))] i32/T
+  (array/fold requests 0 (lambda [total query]
+    (match (trie/maybe-longest-prefix tree query)
+      ((Some key) (+ total (text/code-unit-length key)))
+      ((None) total)))))
+
+(export "routes" routes) ; Prepares the shared input for both strategies.
+(export "queries" queries) ; Creates one request batch for all timed rounds.
+(export "build" build) ; Exposes construction for a separate timer.
+(export "linear" linear) ; Runs the baseline lookup loop inside Wasm.
+(export "indexed" indexed) ; Runs the trie lookup loop inside Wasm.
+
+; Provides the command entry point for the benchmark exports.
+(fn main [] unit/T ())

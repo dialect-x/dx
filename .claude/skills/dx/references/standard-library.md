@@ -1751,6 +1751,42 @@ Pairs, options and results implement structural equality when every payload type
 Option and result compare payloads only for matching constructors.
 Text comparison checks UTF-16 code units in order.
 
+## Stored text prefixes
+
+Use `std/radix-trie` to find stored keys that start a query, such as routing prefixes or tokens.
+For example, a query for `"/api/v2/list"` can match the stored key `"/api/"`.
+A query for `"/ap"` cannot match that longer key.
+For a few keys, a linear scan with `text/starts-with` can be faster.
+
+```dx
+(import std/iter)
+(import std/radix-trie :as trie)
+
+(test "choose the most specific route"
+  (let routes (trie/of-iter (iter/of-array (array/literal _ "/" "/api/" "/api/v2/")))
+    (and
+      (! (trie/contains routes "/api/v2/list"))
+      (match (trie/maybe-longest-prefix routes "/api/v2/list")
+        ((Some "/api/v2/") true)
+        (_ false))
+      (match (trie/prefixes routes "GET /api/v2/list" :offset 4)
+        ((:array "/" "/api/" "/api/v2/") true)
+        (_ false)))))
+```
+
+Start with `trie/create` or consume a stream of keys with `trie/of-iter`.
+`trie/insert` mutates the index and returns true only when `trie/size` increases.
+`trie/contains` tests exact membership.
+`trie/maybe-shortest-prefix` and `trie/maybe-longest-prefix` return a stored key or `None`.
+`trie/prefixes` returns a fresh array ordered from shortest to longest.
+The empty key matches every valid starting position, including the end of the query.
+
+All four queries accept an optional zero-based UTF-16 offset.
+Matching starts at that position and exact membership checks the whole suffix.
+An offset outside the text or inside a surrogate pair produces no match.
+Matching is case-sensitive and performs no normalization.
+The [lookup benchmark](../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
+
 ## Text
 
 Import `std/text` for `text/Builder`.

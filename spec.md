@@ -1520,12 +1520,17 @@ Run `./dx test tests/random.test.dx tests/gen.test.dx` for input preservation, r
 `iter/zip-all` and `iter/interleave` consume complete rounds from any number of same-typed streams.
 Run `./dx test tests/selection.test.dx` for cursor boundaries and `tests/run-wasm.sh iterators` for exhaustive small-domain comparisons.
 
+### Stored text prefixes
+
+The [compressed radix trie](.claude/skills/dx/references/standard-library.md#stored-text-prefixes) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
+Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
+Use `node bench/prefix.mjs` to compare repeated lookups with a linear scan before changing an existing caller.
+
 ## Next small milestone
 
-Index text prefixes with a compressed radix trie.
-Support exact membership and shortest and longest stored prefixes of a query.
-Check insertion order, shared prefixes, empty keys and supplementary Unicode scalars against a linear scan.
-Measure repeated lookup against simpler representations before switching existing callers.
+Share a Unicode scalar edit check between compiler and CLI spelling suggestions.
+Cover insertion, deletion, substitution and adjacent transposition without allocating an array per candidate.
+Keep ambiguity and qualification rules with the caller and compare existing diagnostic behavior before migration.
 
 ## Design goals
 
@@ -1598,7 +1603,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add compressed prefix lookup, case conversion, indentation and Unicode edit distance.
+   Add case conversion, indentation and Unicode edit distance.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

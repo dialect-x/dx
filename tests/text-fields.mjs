@@ -1,8 +1,30 @@
 import assert from 'node:assert/strict'
 import {checkDecimal} from './decimal.mjs'
+import {foreignText} from './utf8.mjs'
 
-export function checkTextFields(compile) {
+export function checkTextFields(compile, work) {
   checkDecimal(compile)
+  // Only host-supplied text can contain isolated surrogate units.
+  const pack = foreignText(work)
+  const trie = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+(import std/radix-trie :as t)
+(fn check [(high text/T) (low text/T) (pair text/T)] bool/T
+  (let tree (t/create)
+    (and
+      (t/insert tree high)
+      (t/insert tree low)
+      (t/contains tree high)
+      (t/contains tree low)
+      (! (t/contains tree pair 1))
+      (= (array/length (t/prefixes tree pair)) 0)
+      (t/insert tree pair)
+      (t/contains tree pair)
+      (= (array/length (t/prefixes tree pair)) 1))))
+`))).exports
+  for (const pair of ['🍋', '🙂', '𝄞']) {
+    assert.equal(trie.check(pack(pair[0]), pack(pair[1]), pack(pair)), 1)
+  }
+
   const cases = [
     ['', ':'], ['', ''], ['abc', ''], ['A🙂e\u0301', ''], ['abc', 'abcd'],
     ['abc', ':'], [':a::b:', ':'], ['🙂🙂x🙂', '🙂'], ['aaaaa', 'aa'],
