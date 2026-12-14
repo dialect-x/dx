@@ -1,7 +1,9 @@
 (import std/array)
 (import std/iter)
 (import std/list)
+(import std/option)
 (import std/pair)
+(import std/queue)
 (import std/result)
 (import std/vector)
 
@@ -13,6 +15,7 @@
 
 (impl Foldable array/T :params [E] (type Item E) (fold array/fold))
 (impl Foldable list/T :params [E] (type Item E) (fold list/fold))
+(impl Foldable queue/T :params [E] (type Item E) (fold queue/fold))
 (impl Foldable vector/T :params [E] (type Item E) (fold vector/fold))
 (impl Foldable iter/T :params [E] (type Item E) (fold iter/fold))
 
@@ -44,6 +47,7 @@
 
 (impl TryFold array/T (try-fold array/try-fold))
 (impl TryFold list/T (try-fold list/try-fold))
+(impl TryFold queue/T (try-fold queue/try-fold))
 (impl TryFold vector/T (try-fold vector/try-fold))
 (impl TryFold iter/T (try-fold iter/try-fold))
 
@@ -70,3 +74,33 @@
 (fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (try-left xs initial (lambda [acc item] (step acc (try/result item)))))
+
+; Returns the first successful conversion and leaves later items unvisited.
+(fn (find-map A (T (TryFold (Item A))) B)
+  [(xs T) (transform (-> A (option/T B)))] (option/T B)
+  ; The early exit carries the first hit.
+  (match (try-for-each xs (lambda [(item A)] (result/T unit/T B)
+    (match (transform item)
+      ((Some value) (variant _ Err value))
+      ((None) (variant _ Ok ())))))
+    ((Err value) (variant _ Some value))
+    ((Ok _) (variant _ None))))
+
+; Returns the first item matching a predicate or `None`.
+(fn (find A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T A)
+  (find-map xs (lambda [item] (if (test item) (variant _ Some item) (variant _ None)))))
+
+; Returns the zero-based position of the first match in traversal order.
+(fn (find-index A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] (option/T i32/T)
+  (match (try-left xs 0 (lambda [(i i32/T) (item A)] (result/T i32/T i32/T)
+    (if (test item) (variant _ Err i) (variant _ Ok (+ i 1)))))
+    ((Err index) (variant _ Some index))
+    ((Ok _) (variant _ None))))
+
+; Checks for a match and stops at the first success.
+(fn (any A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
+  (match (find xs test) ((Some _) true) ((None) false)))
+
+; Checks every item until the first failure and returns true for an empty input.
+(fn (all A (T (TryFold (Item A)))) [(xs T) (test (-> A bool/T))] bool/T
+  (! (any xs (lambda [item] (! (test item))))))

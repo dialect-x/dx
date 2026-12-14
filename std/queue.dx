@@ -4,6 +4,7 @@
 (import std/option)
 (import std/order)
 (import std/pair)
+(import std/result)
 
 ; Processes items in arrival order while retaining earlier queue versions.
 ; Stores a persistent first-in first-out sequence.
@@ -51,6 +52,25 @@
     ((Empty) (variant option/T None))
     ((Ready first front rear)
       (variant option/T Some (pair/make first (advance front rear))))))
+
+; Visits items in arrival order without consuming the queue.
+(fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+  (match items
+    ((Empty) initial)
+    ((Ready first front rear)
+      (let acc (list/fold front (step initial first) step)
+        (list/fold (list/reverse rear) acc step)))))
+
+; Folds in arrival order and stops at the first error.
+(fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))]
+  (result/T Acc E)
+  (match items
+    ((Empty) (variant _ Ok initial))
+    ((Ready first front rear)
+      (let/* [
+        (start (try/result (step initial first)))
+        (acc (try/result (list/try-fold front start step)))]
+        (list/try-fold (list/reverse rear) acc step)))))
 
 (fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
   (match left

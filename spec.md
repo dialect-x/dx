@@ -505,9 +505,15 @@ Arrays, lists and vectors of views implement `lookup/Lookup` and stop at the fir
 `array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
 The compiler uses these operations to locate declaration parameters, detect duplicate bounds and check for overlapping implementations.
 
-[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators, homogeneous pairs and user-defined collections.
+[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, queues, iterators, homogeneous pairs and user-defined collections.
 Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`.
 The command binary stays identical when the import is unused.
+
+[Shared searches](tests/fold.test.dx) use `fold/TryFold` for `fold/any`, `fold/all`, `fold/find`, `fold/find-index` and `fold/find-map`.
+Queues preserve arrival order and remain available for another traversal.
+[Sequence searches](tests/sequence_search.test.dx) count positions from zero at the beginning of each search.
+`list/any` and `list/all` short-circuit and `list/find-index` returns the first matching position.
+`iter/find-index` consumes through the match and leaves the remaining items available.
 
 Child traits can use inherited associated types in new method signatures.
 Two inheritance paths to the same declaration agree.
@@ -1218,10 +1224,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend short-circuiting searches to lists, iterators and generic collections.
-Count positions relative to the start of each search and preserve the unconsumed cursor tail.
-Use `fold/TryFold` to support user-defined collections without requiring a new trait.
-Exercise empty inputs, long traversals, nested options and callbacks that must never run after a match.
+Support reductions without a caller-supplied initial value through `fold/reduce` and `fold/try-reduce`.
+Return `None` for an empty collection and use the first item as the initial accumulator otherwise.
+Preserve the difference between an empty input, a stored `None` and a failed step.
+Test noncommutative order, singleton identity, long traversals, custom collections and cursor position on failure.
 
 ## Design goals
 

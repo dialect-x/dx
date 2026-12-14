@@ -1,0 +1,52 @@
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/vector)
+
+(fn/private middle [(n i32/T)] bool/T
+  (match n (3 false) (7 true) (_ (trap))))
+
+(test "each search returns the first matching position without visiting the next item"
+  (let/* [
+    (xs (array/literal _ 3 7 9))
+    (stream (iter/of-array xs))]
+    (and
+      (match (array/find-index xs middle) ((Some 1) true) (_ false))
+      (match (vector/find-index (vector/of-iter (iter/of-array xs)) middle) ((Some 1) true) (_ false))
+      (match (list/find-index (list/of-array xs) middle) ((Some 1) true) (_ false))
+      (match (iter/find-index stream middle) ((Some 1) true) (_ false))
+      (match (iter/next stream) ((Some 9) true) (_ false)))))
+
+(test "empty inputs never call predicates"
+  (let/* [
+    (xs ((list/empty i32/T)))
+    (fail (lambda [(n i32/T)] bool/T (trap)))]
+    (and (! (list/any xs fail))
+      (list/all xs fail)
+      (match (list/find-index xs fail) ((None) true) (_ false))
+      (match (iter/find-index (iter/range 0 0) fail) ((None) true) (_ false)))))
+
+(test "list predicates short circuit without consuming the original list"
+  (let xs (list/of-array (array/literal _ 3 7 9))
+    (and (list/any xs middle)
+      (! (list/all xs (lambda [n] (! (middle n)))))
+      (list/all xs (lambda [n] (> n 0)))
+      (! (list/any xs (lambda [n] (< n 0))))
+      (match (list/find-index xs (lambda [n] (= n 3))) ((Some 0) true) (_ false))
+      (match (list/find-index xs (lambda [n] (= n 5))) ((None) true) (_ false)))))
+
+(test "cursor searches count from each starting point and exhaust a miss"
+  (let stream (iter/range 10 20)
+    (and
+      (match (iter/find-index stream (lambda [n] (= n 11))) ((Some 1) true) (_ false))
+      (match (iter/find-index stream (lambda [n] (= n 12))) ((Some 0) true) (_ false))
+      (match (iter/find-index stream (lambda [n] (= n 25))) ((None) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false)))))
+
+(test "long list and cursor searches use bounded stack space"
+  (let/* [
+    (last (lambda [(n i32/T)] (= n 99999)))
+    (items (list/of-iter (iter/range 0 100000)))]
+    (and (match (list/find-index items last) ((Some 99999) true) (_ false))
+      (match (iter/find-index (iter/range 0 100000) last) ((Some 99999) true) (_ false)))))

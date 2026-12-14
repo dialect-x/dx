@@ -131,6 +131,24 @@
     ((Link first rest)
       (if (keep first) (variant (option/T Item) Some first) (find rest keep)))))
 
+; Checks for a matching item and stops at the first match.
+(fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+  (match (find items test) ((Some _) true) ((None) false)))
+
+; Checks every item until the first failure and returns true for an empty list.
+(fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+  (! (any items (lambda [item] (! (test item))))))
+
+(fn/private (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
+  (match items
+    ((Empty) (variant _ None))
+    ((Link first rest)
+      (if (test first) (variant _ Some i) (find-index-from rest test (+ i 1))))))
+
+; Returns the first matching position counted from the head or `None`.
+(fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+  (find-index-from items test 0))
+
 (fn/private (zip-into A B C) [(left (T A)) (right (T B))
   (combine (-> A B C)) (acc (T C))] (T C)
   (match left

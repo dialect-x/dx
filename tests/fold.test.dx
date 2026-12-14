@@ -3,6 +3,7 @@
 (import std/list)
 (import std/option)
 (import std/pair)
+(import std/queue)
 (import std/result)
 (import std/vector)
 
@@ -141,3 +142,60 @@
       (match (fold/try-values (pair/make (reading 20) (reading 22)) 0
         (lambda [n x] (reading (+ n x))))
         ((Ok 42) true) (_ false)))))
+
+(fn/private (index-of-zero (S (fold/TryFold (Item i32/T)))) [(xs S)] (option/T i32/T)
+  (fold/find-index xs (lambda [n] (if (< n 0) (trap) (= n 0)))))
+
+(test "shared searches stop at the same position across collections"
+  (let/* [
+    (items (array/literal _ 4 0 -1))
+    (stream (iter/of-array items))]
+    (and
+      (match (index-of-zero items) ((Some 1) true) (_ false))
+      (match (index-of-zero (list/of-array items)) ((Some 1) true) (_ false))
+      (match (index-of-zero (vector/of-iter (iter/of-array items))) ((Some 1) true) (_ false))
+      (match (index-of-zero (queue/of-iter (iter/of-array items))) ((Some 1) true) (_ false))
+      (match (index-of-zero (pair/make 4 0)) ((Some 1) true) (_ false))
+      (match (index-of-zero stream) ((Some 1) true) (_ false))
+      (match (iter/next stream) ((Some -1) true) (_ false)))))
+
+(test "generic searches distinguish an empty input from a matching None"
+  (let/* [
+    (empty (array/literal i32/T))
+    (options (array/literal (option/T bool/T) (variant _ None) (variant _ Some false)))]
+    (and
+      (! (fold/any empty (lambda [_] (trap))))
+      (fold/all empty (lambda [_] (trap)))
+      (match (fold/find-index empty (lambda [_] (trap))) ((None) true) (_ false))
+      (match (fold/find options (lambda [_] true)) ((Some (None)) true) (_ false))
+      (match (fold/find-map options (lambda [item] item)) ((Some false) true) (_ false)))))
+
+(fn (try-fold-pair A E) [(xs Pair) (initial A) (step (-> A bool/T (result/T A E)))] (result/T A E)
+  (step (try/result (step initial (get xs first))) (get xs second)))
+
+(impl fold/TryFold Pair (try-fold try-fold-pair))
+
+(test "custom searches avoid the second callback when the first decides the result"
+  (let xs (new Pair true false)
+    (and
+      (fold/any xs (lambda [b] (if b true (trap))))
+      (! (fold/all xs (lambda [b] (if b false (trap)))))
+      (match (fold/find-map xs (lambda [b] (option/T i32/T)
+        (if b (variant _ Some 42) (trap))))
+        ((Some 42) true) (_ false)))))
+
+(test "queue folds visit both halves in arrival order and preserve the source"
+  (let xs (queue/of-iter (iter/range 0 4))
+    (match (queue/pop xs)
+      ((Some [_ tail])
+        (let mixed (queue/push (queue/push tail 4) 5)
+          (and
+            (= (digits ((queue/empty i32/T))) 0)
+            (= (digits mixed) 12345)
+            (match (fold/find-index mixed (lambda [n] (= n 4))) ((Some 3) true) (_ false))
+            (match (queue/try-fold mixed 0 (lambda [acc n] (result/T i32/T i32/T)
+              (if (= n 3) (raise acc) (if (> n 3) (trap) (variant _ Ok (+ acc n))))))
+              ((Err 3) true) (_ false))
+            (= (digits mixed) 12345)
+            (= (digits xs) 123))))
+      (_ false))))

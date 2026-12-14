@@ -176,6 +176,17 @@
       ((None) candidate)
       ((Some item) (if (keep item) candidate (find items keep))))))
 
+(fn/private (find-index-from Item) [(items (T Item)) (test (-> Item bool/T)) (i i32/T)] (option/T i32/T)
+  (match (next items)
+    ((None) (variant _ None))
+    ((Some item)
+      (if (test item) (variant _ Some i) (find-index-from items test (+ i 1))))))
+
+; Consumes through the first match and returns its position relative to the current cursor.
+; Counts from zero with i32 addition and returns `None` at exhaustion.
+(fn (find-index Item) [(items (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+  (find-index-from items test 0))
+
 ; Checks whether a stream has a matching item.
 ; Consumes through the first match or returns false at exhaustion.
 (fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T

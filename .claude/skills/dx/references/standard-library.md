@@ -44,6 +44,9 @@ Empty input returns the initial value.
 `(list/filter items keep)` preserves order.
 `(list/find items keep)` stops at the first match and returns an option.
 Both call their predicate from head to tail.
+Use `list/find-index` for the zero-based position of the first match or `None`.
+`list/any` stops at the first match and `list/all` stops at the first failure.
+On an empty list they return false and true respectively.
 These operations, `list/fold`, `list/reverse` and `list/map` use bounded Wasm call-stack space for traversal.
 Map visits elements in source order and allocates a reversed intermediate list before restoring the result order.
 
@@ -228,6 +231,8 @@ Start with `(queue/empty)` and keep the new queue returned by `(queue/push q val
 The oldest element is available through `(queue/peek q)`.
 Calling `(queue/pop q)` returns an option containing a pair of the oldest element and the remaining queue.
 Both operations return `None` on an empty queue.
+`queue/fold` and `queue/try-fold` visit items in arrival order and preserve the queue.
+The fallible fold stops on the first error.
 Push and peek take constant time.
 Along one sequence of updates, pop takes amortized constant time.
 Branching from an older queue preserves its contents and can repeat a rear-list reversal.
@@ -531,7 +536,7 @@ See the [traversal tests](../../../../tests/array_traversal.test.dx) and [array 
 
 ## Shared folds
 
-Import `std/fold` to write one traversal for arrays, lists, vectors, iterators and pairs whose two elements have the same type.
+Import `std/fold` to write one traversal for arrays, lists, vectors, queues, iterators and pairs whose two elements have the same type.
 `fold/left` passes the accumulator first and returns the initial value for empty input.
 `fold/count-if` counts matching items as an `i32/T`.
 `fold/for-each` calls a visitor returning `unit/T`.
@@ -565,6 +570,32 @@ Both require `fold/TryFold`, which extends `fold/Foldable` and uses its `Item`.
 The first `Err` stops traversal and preserves the error payload.
 On an iterator the failing item has been consumed and the next one is still available.
 
+Use `fold/find`, `fold/find-index` and `fold/find-map` to search any `fold/TryFold` collection.
+The result is the matching item, its zero-based position or the first successful conversion wrapped in `Some`.
+A miss returns `None`.
+`fold/any` and `fold/all` stop as soon as the result is known.
+These operations support arrays, lists, vectors, queues, iterators, homogeneous pairs and user-defined implementations.
+
+```dx
+(import std/fold)
+(import std/iter)
+(import std/option)
+(import std/queue)
+
+(fn (first-negative (S (fold/TryFold (Item i32/T)))) [(items S)] (option/T i32/T)
+  (fold/find-index items (lambda [n] (< n 0))))
+
+(test "a search preserves a queue and advances a cursor"
+  (let/* [
+    (pending (queue/of-iter (iter/of-array (array/literal _ 10 -5 7))))
+    (cursor (iter/of-queue pending))]
+    (and
+      (match (first-negative pending) ((Some 1) true) (_ false))
+      (match (queue/peek pending) ((Some 10) true) (_ false))
+      (match (first-negative cursor) ((Some 1) true) (_ false))
+      (match (iter/next cursor) ((Some 7) true) (_ false)))))
+```
+
 ```dx
 (import std/fold)
 (import std/iter)
@@ -582,7 +613,7 @@ On an iterator the failing item has been consumed and the next one is still avai
 ```
 
 The callback for `fold/try-for-each` returns `(result/T unit/T E)`.
-If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold` and `iter/try-fold` also work directly.
+If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold`, `queue/try-fold` and `iter/try-fold` also work directly.
 
 Use `fold/try-values` when the collection itself contains results.
 The step receives each unwrapped value and returns a result with the same error type as the input.
@@ -821,6 +852,8 @@ The step receives the accumulator followed by the item.
 An exhausted cursor returns the initial value.
 `(iter/find cursor keep)` returns the first matching item as `Some` and leaves the cursor immediately after it.
 An unsuccessful search exhausts the cursor and returns `None`.
+`iter/find-index` consumes the same prefix and returns the matching position.
+Each call counts from zero at the cursor’s current position with the same i32 addition as `iter/enumerate`.
 
 Use `(iter/any cursor predicate)` to ask whether any remaining item matches and `(iter/all cursor predicate)` to ask whether every remaining item matches.
 The predicate runs once per item visited.
