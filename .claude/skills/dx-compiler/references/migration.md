@@ -31,6 +31,10 @@ Start with the relevant stage.
 | Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body.test.dx` |
 
 Run `./dx test compiler` across stages.
+The self-host check compares automatic `*.test.dx` discovery and execution against the MoonBit bootstrap.
+For syntax supported only by the self-hosted compiler, put named tests in a fixture such as [default.dx](../../../../tests/fixtures/default.dx) and run it explicitly from [self-host.mjs](../../../../tests/self-host.mjs).
+Use `./dx test tests/fixtures/default.dx` for a focused run.
+
 [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
 Keep header queries independent of the body.
 A body query checks one function against its declared result and only inspects callees’ signatures.

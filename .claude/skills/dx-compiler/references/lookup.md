@@ -935,7 +935,7 @@ Run `./dx test --compiler FILE.wasm tests/default_method.test.dx tests/static_me
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
-See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Decode` and `json/Encode`.
+See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `default/T`, `json/Decode` and `json/Encode`.
 Exercise a declaration without callers through `check` before testing the method through `emit`.
 Follow `program/check-type` into `trait/check-derivations` for conflicts and `derive/validate` for the requirements of each member.
 Use `./dx test --filter deriv compiler/program.test.dx` to cover recursive declarations, unused implementations and specialized overlaps.
@@ -944,6 +944,7 @@ For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
 Run `./dx test --compiler FILE.wasm tests/bool_order.test.dx tests/duration.test.dx tests/enum_hash.test.dx`.
 For `enum/Values`, follow `check-values` in `derive.dx` and `enum-values` in `emit.dx` through ordinary array lowering.
+For `default/T`, trace the eager field dependencies through `derive/check-eager` and the zero-argument method through `body/default-record` and `emit/lower-generated`.
 Follow `body/derive-method` to the record decoder or to `derive-form.dx` for display, enum decoding and both encoders.
 When adding a generated method, include its operation in `emit/can-reuse` so different traits on one receiver get distinct bodies.
 Run `tests/derived_display.test.dx` for field read order and `tests/json_encode.test.dx` for a receiver with multiple derivations.

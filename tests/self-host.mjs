@@ -162,6 +162,21 @@ function checkScripts(command, cwd) {
   assert.deepEqual(session.stdout.trim().split('\n').map(line => JSON.parse(line)),
     [{ok: false, diagnostic}, {ok: false, diagnostic}])
   invoke('build', ['checks.dx'], 0)
+  const defaults = fileURLToPath(new URL('./fixtures/default.dx', import.meta.url))
+  assert.match(invoke('test', [defaults], 0).stdout, /3 passed, 0 failed/)
+  for (const [declaration, error] of [
+    ['(enum Mode (Open) :derive [d/T])', /cannot derive 'd\/T' on an enum/],
+    ['(struct Bad [(callback (-> i32/T i32/T))] :derive [d/T])', /field callback requires .* to implement d\/T/],
+    ['(struct Link [(next Link)] :derive [d/T])', /recursive default construction/],
+    ['(struct X [(y Y)] :derive [d/T]) (struct Y [(x X)] :derive [d/T])', /recursive default construction/],
+    ['(struct (Box A) [(item A)] :derive [d/T]) (struct Loop [(box (Box Loop))] :derive [d/T])',
+      /recursive default construction/],
+  ]) {
+    const file = join(script, 'invalid-default.dx')
+    write('invalid-default.dx', '(import std/default :as d) ' + declaration)
+    assert.match(invoke('check', [file], 1).stderr, error)
+    rmSync(file)
+  }
   write('seed.test.dx', '(import checks)\n(fn id [(x i32/T)] i32/T x)\n(test "seed" [n] (= (id n) n))')
   invoke('check', ['seed.test.dx'], 0)
   assert.equal(invoke('type', ['seed.test.dx', '3', '22'], 0).stdout, '(-> i32/T i32/T)\n')

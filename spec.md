@@ -261,6 +261,11 @@ Ordinary and static methods share implementation checks and specialization.
 The expected type selects an implementation for `(default/value)` or a caller can supply the type explicitly.
 The [default tests](tests/default.test.dx) cover independent mutable values, generic bounds and lazy fallbacks.
 
+The self-hosted compiler supports [derived record defaults](.claude/skills/dx/references/standard-library.md#derived-record-defaults).
+Written defaults and optional omissions take precedence over trait calls.
+The checker rejects eager construction cycles, including cycles through generic parameters.
+Run `./dx test tests/fixtures/default.dx` to exercise this extension independently of the MoonBit bootstrap.
+
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
 Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
@@ -1201,10 +1206,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `:derive [default/T]` for records in the self-hosted compiler.
-Respect written field defaults and optional omissions, requiring `default/T` only for remaining fields.
-Check declaration order, fresh mutable values, unsupported fields and eager recursive construction.
-Leave enum choices to handwritten implementations.
+Add `json/decode-field-or-else` for configuration files where missing properties have a conventional value.
+Use a lazy fallback such as `default/value` only when an object lacks the requested key.
+Decode present properties normally, including explicit null, and preserve error paths for invalid values.
+Keep derived JSON decoding strict so record construction defaults cannot silently weaken a wire contract.
+Test nested records, duplicate keys, non-object input and the number of fallback calls.
 
 ## Design goals
 
@@ -1770,7 +1776,7 @@ A shared receiver must satisfy every position with one finite substitution.
 A scalar result parameter cannot stand for an empty or multiple-result vector.
 The [overlap tests](compiler/overlap.test.dx) exercise both declaration orders and distinguish nominal types across namespaces.
 
-The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
+The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `default/T`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 Deriving `hash/Hash` or `order/Ord` requires `equal/Eq` on the same receiver even when no caller uses the implementation.
 Equality may be handwritten or derived in either order.
 A single specialization cannot satisfy a requirement for every instantiation.
@@ -1778,6 +1784,9 @@ It propagates field and payload requirements across recursive types until the re
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 Derived `enum/Values` requires a payload-free enum and returns a fresh array in declaration order.
+Derived `default/T` follows only required fields when computing bounds.
+After the bounds stabilize, the checker rejects cycles of eager default construction.
+The emitter uses the same initializers as ordinary record construction for omitted fields and calls the static trait method for each remaining field.
 The emitter generates equality, hashing and ordering for records and enums, including recursive payloads.
 [Derived ordering](tests/enum_hash.test.dx) compares cases in declaration order and fields from left to right.
 It returns the first non-equal comparison result and skips the remaining fields.

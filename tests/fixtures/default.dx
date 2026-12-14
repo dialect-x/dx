@@ -1,0 +1,51 @@
+(import std/default :as d)
+(import std/option)
+(import std/vector)
+
+(struct Token [])
+(struct (Box A) [(item A)] :derive [d/T])
+(struct (Node A) [
+  (value A)
+  (next (option/T (Node A)) :optional)
+  (children (vector/T (Node A)))] :derive [d/T])
+
+(test "recursive defaults stop at optional and empty fields"
+  (let/* [
+    (first ((d/value (Node (Box i32/T)))))
+    (second ((d/value (Node (Box i32/T)))))]
+    (do
+      (vector/push (get first children) second)
+      (and (= (get (get first value) item) 0)
+        (match (get first next) ((None) true) (_ false))
+        (= (vector/length (get second children)) 0)))))
+
+(namespace policy
+  (import std/default)
+  (import std/option)
+  (enum/private Mode (Open) (Closed))
+  (struct/opaque (Settings A) [
+    (mode Mode :default (variant _ Closed))
+    (attempts i32/T :default 3)
+    (key (option/T A) :optional)] :derive [default/T])
+  (fn (valid A) [(s (Settings A))] bool/T
+    (and (match (get s mode) ((Closed) true) (_ false))
+      (= (get s attempts) 3)
+      (match (get s key) ((None) true) (_ false)))))
+
+(test "opaque defaults do not constrain omitted fields"
+  (policy/valid ((d/value (policy/Settings Token)))))
+
+(global (mut count) i32/T 0)
+(struct Step [(index i32/T)])
+(fn/private step [] Step
+  (do
+    (global/set count (+ (global/get count) 1))
+    (new Step (global/get count))))
+(impl d/T Step (value step))
+(struct Sequence [(start Step) (mut end Step)] :derive [d/T])
+
+(test "required fields call their factories once in declaration order"
+  (let (s Sequence) (d/value)
+    (and (= (get (get s start) index) 1)
+      (= (get (get s end) index) 2)
+      (= (global/get count) 2))))

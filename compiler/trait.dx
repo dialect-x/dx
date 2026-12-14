@@ -825,7 +825,7 @@
 
 ; Chooses how to emit a concrete method.
 ; Distinguishes an explicit function from a generated implementation.
-(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (Generate Generated))
+(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (DefaultRecord) (Generate Generated))
 
 (fn/private matches [(sig function/T) (args (array/T signature/Type))
   (inputs (array/T signature/Type)) (output signature/Type)] bool/T
@@ -977,6 +977,8 @@
                       (variant _ Ok (variant _ Ordering)))
                     ({owner "std/hash" token {value (Symbol "Hash")}} :when (text/= name "hash")
                       (variant _ Ok (variant _ Hash)))
+                    ({owner "std/default" token {value (Symbol "T")}} :when (text/= name "value")
+                      (variant _ Ok (variant _ DefaultRecord)))
                     ({owner "std/enum" token {value (Symbol "Values")}} :when (text/= name "values")
                       (variant _ Ok (variant _ Values)))
                     ({owner "std/text" token {value (Symbol "Display")}} :when (text/= name "display")

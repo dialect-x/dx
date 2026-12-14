@@ -2736,6 +2736,19 @@
     ((Optional marker) (new Expr marker type (variant Op Absent)))
     ((Required) (trap))))
 
+; Constructs fields in declaration order using written defaults before trait dispatch.
+(fn default-record [(trait symbol/Definition) (receiver signature/Type) (fields (array/T record/Field))] Expr
+  (let inputs (array/map fields (lambda [field]
+    (let/* [
+      (type (get field type))
+      (value (match (get field presence)
+        ((Required) (new Expr (get field token) type
+          (variant Op Method trait "value" type (array/literal signature/Type)
+            (array/literal signature/Type) (array/literal Expr))))
+        (_ (default-value type (get field presence)))))]
+      (new Initializer field (variant _ None) value))))
+    (new Expr (get receiver token) receiver (variant Op New inputs))))
+
 (fn/private omitted [(state inference/T) (raw record/Field)] Initializer
   (let field (resolved-field state raw)
     (new Initializer field (variant _ None) (default-value (get field type) (get field presence)))))

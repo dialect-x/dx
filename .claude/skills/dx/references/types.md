@@ -90,6 +90,9 @@ In an unannotated `if`, `match` or `select`, a sibling can supply a record type 
 Given `(struct (Tagged V Tag) [(value V)])` and an `existing` value of type `(Tagged i32/T bool/T)`, the expression `(if flag (new Tagged 1) existing)` infers that same type.
 Both the field type and the phantom tag must agree across branches.
 
+The self-hosted compiler supports [derived record defaults](standard-library.md#derived-record-defaults) with `:derive [default/T]`.
+Ordinary `new` calls still require every field without `:default` or `:optional`.
+
 Records can derive [JSON encoding](standard-library.md#typed-json-encoding) and [decoding](standard-library.md#typed-json-decoding) independently or together with `:derive [json/Encode json/Decode]`.
 Missing implementations point at the field type and report the bounds required by its containers.
 For [enums](standard-library.md#json-for-enums), a bare constructor becomes its exact name as a JSON string.

@@ -92,6 +92,33 @@ Map keys and set elements still require `hash/Hash`.
 Pairs construct each component from its own default.
 Allocate fresh storage for mutable values so changing one result leaves the next independent.
 
+### Derived record defaults
+
+The self-hosted compiler can construct a record with `:derive [default/T]`.
+Use this when the field declarations already describe a useful starting value.
+
+```lisp
+(import std/default)
+(import std/option)
+
+(struct Settings [
+  (attempts i32/T :default 3)
+  (label (option/T text/T) :optional)
+  (verbose bool/T)] :derive [default/T])
+
+(fn settings [] Settings (default/value))
+```
+
+Each call constructs fields once in declaration order.
+Here `attempts` starts at 3, `label` at `None` and `verbose` at `false`.
+Only fields without `:default` or `:optional` require a `default/T` implementation.
+This also applies to generic parameters and opaque records.
+
+A required field that would construct the same record again causes a compile error.
+An absent option or empty collection can end the recursion.
+Choose an enum’s initial case in a handwritten implementation.
+See the [record default tests](../../../../tests/fixtures/default.dx).
+
 ## Enumerating cases
 
 Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload.
