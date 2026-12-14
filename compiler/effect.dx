@@ -3,7 +3,7 @@
 (import function)
 (import inference)
 (import instance)
-(import reader)
+(import std/reader)
 (import signature)
 (import symbol)
 (import trait)

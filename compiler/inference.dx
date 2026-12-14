@@ -1,4 +1,4 @@
-(import reader)
+(import std/reader)
 (import function)
 (import signature)
 (import trait)

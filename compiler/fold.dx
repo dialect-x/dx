@@ -1,6 +1,6 @@
 (import body)
 (import pattern)
-(import reader)
+(import std/reader)
 (import std/array)
 (import std/list)
 (import std/option)

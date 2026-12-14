@@ -10,7 +10,7 @@ Start with the relevant stage.
 | Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary.test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
 | Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
-| Forms and spans | `reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
+| Forms and spans | `std/reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
 | Pinned libraries and snapshot verification | `lock.dx`, `manifest.dx`, `library.dx` | `./dx test compiler/lock.test.dx tests/sha256.test.dx` |
 | Local library manifests and dependency reports | `manifest.dx`, `library.dx`, `lookup.dx` | `./dx test compiler/manifest.test.dx compiler/library.test.dx` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
@@ -140,7 +140,8 @@ Put any export group names after `--cross`.
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
-Compare both views of the [dX reader](../../../../compiler/reader.dx).
+Run `node tests/signatures.mjs --reader --quick` to check parsing, callbacks and compiler source loading before the self-build comparison.
+Compare both views of the [dX reader](../../../../std/reader.dx).
 Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
 Testing atoms separately misses context-dependent field shorthand.
 Compare numeric bits including signed zero.

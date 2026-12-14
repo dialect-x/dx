@@ -2,7 +2,7 @@
 (import derive)
 (import inference)
 (import overlap)
-(import reader)
+(import std/reader)
 (import function)
 (import signature)
 (import symbol)

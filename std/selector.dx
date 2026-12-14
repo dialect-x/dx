@@ -1,0 +1,175 @@
+; Queries written dX forms by structure.
+; Offsets refer to the original source including comments and whitespace.
+
+(import std/array)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(enum/private Pattern (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
+(struct/private Step [(direct bool/T) (pattern Pattern)])
+
+; Holds a compiled query reusable across documents.
+(struct/opaque T [(steps (array/T Step)) (scope (option/T Pattern))])
+
+; Identifies a half-open range in UTF-16 code units.
+(struct Span [(start i32/T) (end i32/T)])
+
+(fn/private token [(source text/T) (form reader/Form)] text/T
+  (match (get form value)
+    ((:or (Group _ _) (Text _)) "")
+    (_ (text/slice source (get form start) (get form end)))))
+
+(fn/private required [(source text/T) (form reader/Form)] (result/T text/T text/T)
+  (let name (token source form)
+    (if (text/= name "") (raise "Expected an unquoted token") (variant _ Ok name))))
+
+(fn/private pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
+  (match (get expr value)
+    ((Group 40 (:array {value (Symbol "atom")} arg))
+      (variant _ Ok (variant _ Atom (try/result (required source arg)))))
+    ((Group 40 (:array {value (Symbol "form")})) (variant _ Ok (variant _ Group)))
+    ((Group 40 (:array {value (Symbol "form")} head))
+      (variant _ Ok (variant _ Head (try/result (required source head)))))
+    ((Group 40 (:array {value (Symbol "form")} head name))
+      (let key (try/result (required source head))
+        (match (get name value)
+          ((Text literal) (variant _ Ok (variant _ Quoted key literal)))
+          (_ (variant _ Ok (variant _ Named key (try/result (required source name))))))))
+    (_ (raise (text/format "Invalid selector: " (text/slice source (get expr start) (get expr end)))))))
+
+(fn/private visit [(source text/T) (expr reader/Form) (direct bool/T) (steps (vector/T Step))]
+  (result/T unit/T text/T)
+  (match (get expr value)
+    ((Group 40 (:as (:array {value (Symbol op)} first _ :rest) items))
+      :when (or (text/= op "inside") (text/= op "child"))
+      (let child (text/= op "child")
+        (do
+          (try/result (visit source first direct steps))
+          (visit-rest source items 2 child steps))))
+    (_ (variant _ Ok (vector/push steps (new Step direct (try/result (pattern source expr))))))))
+
+(fn/private visit-rest [(source text/T) (items (array/T reader/Form)) (i i32/T) (child bool/T)
+  (steps (vector/T Step))] (result/T unit/T text/T)
+  (if (= i (array/length items)) (variant _ Ok ())
+    (do
+      (try/result (visit source (array/get items i) child steps))
+      (visit-rest source items (+ i 1) child steps))))
+
+(fn/private parse [(label text/T) (source text/T)] (result/T reader/Document text/T)
+  (match (reader/read source)
+    ((Ok doc) (variant _ Ok doc))
+    ((Err error) (raise (reader/format-error label source error)))))
+
+; Compiles one atom, form, child, inside or enclosing query.
+(fn try-parse [(source text/T)] (result/T T text/T)
+  (let/* [
+    (doc (try/result (parse "<selector>" source)))
+    (steps ((vector/create Step)))]
+    (match (get doc roots)
+      ((:array {value (Group 40 (:array {value (Symbol "enclosing")}
+        (:as {value (Group 40 (:array {value (Symbol "form")} :rest))} scope) target))})
+        (let owner (try/result (pattern source scope))
+          (do
+            (try/result (visit source target false steps))
+            (variant _ Ok (new T (array/of-vector steps) (variant _ Some owner))))))
+      ((:array expr)
+        (do
+          (try/result (visit source expr false steps))
+          (variant _ Ok (new T (array/of-vector steps) (variant _ None)))))
+      (_ (raise "Expected one selector")))))
+
+(fn/private name-of [(source text/T) (item reader/Form)] text/T
+  (match (get item value)
+    ((Group 40 (:array first :rest)) (token source first))
+    ((Group _ (:array _ first :rest)) (token source first))
+    (_ (token source item))))
+
+(fn/private matches [(source text/T) (form reader/Form) (rule Pattern)] bool/T
+  (match rule
+    ((Atom word) (text/= word (token source form)))
+    ((Group) (match (get form value) ((Group _ _) true) (_ false)))
+    (_ (match (get form value)
+      ((Group 40 (:array first :rest))
+        (let head (token source first)
+          (match rule
+            ((Head key) (text/= key head))
+            ((Named key name)
+              (and (text/= key head) (match (get form value)
+                ((Group _ (:array _ second :rest)) (text/= name (name-of source second)))
+                (_ false))))
+            ((Quoted key name)
+              (and (text/= key head) (match (get form value)
+                ((Group _ (:array _ {value (Text literal)} :rest)) (text/= name literal))
+                (_ false))))
+            (_ false))))
+      (_ false)))))
+
+; The reader closes children before parents.
+; Walking backwards visits a parent before every child and siblings from right to left.
+(struct/opaque Document [(source text/T) (forms (array/T reader/Form)) (parents (array/T i32/T))])
+
+(fn/private parent-of [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T) (start i32/T)] i32/T
+  (if (or (= i (array/length forms)) (< (get (array/get forms i) start) start)) i
+    (parent-of forms parents (array/get parents i) start)))
+
+(fn/private index-forms [(forms (array/T reader/Form)) (parents (array/T i32/T)) (i i32/T)] unit/T
+  (if (< i 0) ()
+    (do
+      (array/set parents i (parent-of forms parents (+ i 1) (get (array/get forms i) start)))
+      (index-forms forms parents (- i 1)))))
+
+; Reads source once for repeated queries.
+; @param label Names the input in diagnostics.
+(fn try-read [(label text/T) (source text/T)] (result/T Document text/T)
+  (let/* [
+    (doc (try/result (parse label source)))
+    (forms (get doc written))
+    (parents (array/repeat 0 (array/length forms)))]
+    (do
+      (index-forms forms parents (- (array/length forms) 1))
+      (variant _ Ok (new Document source forms parents)))))
+
+; Each pass records whether a node or any strict ancestor matched the previous step.
+(fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
+  (seen (array/T bool/T)) (i i32/T)] unit/T
+  (if (< i 0) ()
+    (let p (array/get (get doc parents) i)
+      (do
+        (array/set seen i (or (array/get hits i) (and (! (get step direct)) (array/get seen p))))
+        (array/set hits i (and (array/get seen p)
+          (matches (get doc source) (array/get (get doc forms) i) (get step pattern))))
+        (advance doc step hits seen (- i 1))))))
+
+(fn/private owners [(doc Document) (scope Pattern) (hits (array/T bool/T)) (nearest (array/T i32/T))
+  (out (array/T bool/T)) (i i32/T)] unit/T
+  (if (< i 0) ()
+    (let p (array/get nearest (array/get (get doc parents) i))
+      (do
+        (if (array/get hits i) (array/set out p true) ())
+        (array/set nearest i (if (matches (get doc source) (array/get (get doc forms) i) scope) i p))
+        (owners doc scope hits nearest out (- i 1))))))
+
+; Returns unique matching spans in source order.
+(fn select [(query T) (doc Document)] (array/T Span)
+  (let/* [
+    (forms (get doc forms))
+    (n (array/length forms))
+    (size (+ n 1))
+    (hits (array/repeat true size))
+    (seen (array/repeat true size))
+    (_ (array/for-each (get query steps) (lambda [step]
+      (do
+        (advance doc step hits seen (- n 1))
+        (array/set seen n false)))))
+    (selected (match (get query scope)
+      ((None) hits)
+      ((Some scope)
+        (let out (array/repeat false size)
+          (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))
+    (indices (array/filter (array/init n (lambda [i] i)) (lambda [i] (array/get selected i))))
+    (spans (array/map indices (lambda [i]
+      (let form (array/get forms i) (new Span (get form start) (get form end))))))]
+    (array/sorted-by spans (lambda [span] (get span start)))))

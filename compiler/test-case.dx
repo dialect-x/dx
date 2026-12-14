@@ -1,6 +1,6 @@
 (import body)
 (import program)
-(import reader)
+(import std/reader)
 (import signature)
 (import source)
 (import symbol)

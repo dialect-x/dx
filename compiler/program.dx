@@ -5,7 +5,7 @@
 (import growth)
 (import global :as cell)
 (import memory)
-(import reader)
+(import std/reader)
 (import record)
 (import signature)
 (import source)

@@ -1,0 +1,23 @@
+(import std/array)
+(import std/cli)
+(import std/selector)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Prints half-open UTF-16 ranges for a query over standard input.
+(fn main [] unit/T
+  (let expr (cli/parse-as "select-span" "Find written forms in dX source on stdin."
+    (cli/required "query" "Structural selector."))
+    (match (selector/try-parse expr)
+      ((Err message) (fail message))
+      ((Ok query)
+        (match (cli/read-stdin-text)
+          ((Err _) (fail "cannot read UTF-8 input"))
+          ((Ok source)
+            (match (selector/try-read "<stdin>" source)
+              ((Err message) (fail message))
+              ((Ok doc)
+                (array/for-each (selector/select query doc) (lambda [span]
+                  (cli/println (text/format (get span start) ":" (get span end)))))))))))))

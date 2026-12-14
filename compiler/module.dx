@@ -1,4 +1,4 @@
-(import reader)
+(import std/reader)
 (import std/array)
 (import std/map)
 (import std/option)

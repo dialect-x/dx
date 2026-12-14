@@ -1760,6 +1760,38 @@ Pipe arbitrary dX syntax into another selector on `-`.
 For tagged trees with string leaves, use [`sexp/try-read-many`](standard-library.md#s-expression-adapters) to consume the batch in dX.
 Patch previews and `--json` cannot be combined with `--forms`.
 
+### Structural queries in dX
+
+Import [`std/selector`](../../../../std/selector.dx) for read-only queries on source text.
+Compile a query once with `selector/try-parse` and index each input once with `selector/try-read`.
+Both return a result with a text diagnostic on failure.
+Use the same document for multiple queries until the source changes.
+
+```dx
+(import std/selector)
+(import std/text)
+
+(test "extract a call using its original spelling"
+  (let source "(fn f [] i32/T (+ 1 2))"
+    (match (selector/try-read "sample.dx" source)
+      ((Err _) false)
+      ((Ok doc)
+        (match (selector/try-parse "(inside (form fn f) (form +))")
+          ((Err _) false)
+          ((Ok query)
+            (match (selector/select query doc)
+              ((:array span) (text/= (text/slice source (get span start) (get span end)) "(+ 1 2)"))
+              (_ false))))))))
+```
+
+`selector/select` returns unique spans in source order with half-open UTF-16 offsets.
+The library supports `atom`, `form`, `child`, `inside` and outermost `enclosing`.
+File filters, table views and edits remain command operations.
+Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
+
+For lower-level syntax access, [`reader/read`](../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
+Use the written forms for source tools so bracket sugar introduces no extra tokens.
+
 ### Selector sessions
 
 Start `./dx select --stdio FILE...` for repeated queries over the same paths.
@@ -1872,7 +1904,7 @@ JSON keys remain data even when they contain syntax.
 Use the adapter directly to inspect its output.
 
 The JSON lines from `--json` include the written head and, when available, the name of a form.
-The [import report](../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../compiler/reader.dx).
+The [import report](../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../std/reader.dx).
 It skips links, hidden entries, `_build` and `node_modules`.
 File IDs are relative paths without the extension.
 The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory.

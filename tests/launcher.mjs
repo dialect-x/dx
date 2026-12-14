@@ -197,7 +197,7 @@ try {
   for (const dir of [app, provider, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
-  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['reader.dx', 'span.dx'])
+  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
   assert.deepEqual(readdirSync(join(checkout, 'lib')), ['dx.wasm'])
   for (const file of ['LICENSE', 'AUTHORS.md']) {
     assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))

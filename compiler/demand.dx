@@ -1,6 +1,6 @@
 (import body)
 (import function)
-(import reader)
+(import std/reader)
 (import std/array)
 (import std/list)
 (import std/map)

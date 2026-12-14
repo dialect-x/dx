@@ -27,6 +27,18 @@ function query(...args) {
   assert.equal(count, rows.length)
   return rows
 }
+const spans = join(dir, 'select-span.wasm')
+function compareSpans(...expressions) {
+  const input = read()
+  for (const expr of expressions) {
+    const expected = query(expr).map(({start, end}) => start + ':' + end + '\n').join('')
+    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', spans, expr],
+      {input, encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, expected, expr)
+  }
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.']]) {
     assert.equal(command('select', '--stdio', ...args).status, 2)
@@ -81,7 +93,13 @@ async function checkSession() {
 }
 
 try {
+  const build = spawnSync(dx, ['build', ...flags, 'tools/select-span.dx', '-o', spans],
+    {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
+  assert.equal(build.status, 0, build.stderr)
   await checkSession()
+  writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
+  compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
+    '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
   writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
   const view = command('select', '(form number)', 'value.json')
   assert.equal(view.status, 0, view.stderr)
@@ -119,6 +137,9 @@ try {
     '',
   ].join('\r\n')
   writeFileSync(path, src)
+  compareSpans('(form fn f)', '(inside (child (form fn f) (form do)) (form g))',
+    '(child (form fn f) (form do) (form g))', '(child (form fn f) (form g))',
+    '(inside (form fn f) (child (form g) (atom x)))', '(enclosing (form fn) (atom g))')
   const result = command('select', '--json', '(inside (child (form fn f) (form do)) (form g))', 'code.dx')
   assert.equal(result.status, 0, result.stderr)
   const matches = result.stdout.trim().split('\n').map(line => JSON.parse(line))
@@ -163,6 +184,7 @@ try {
   const scoped = '(box (box [hit hit]) hit) (box (box hit)) hit (box "hit") ; hit'
   writeFileSync(path, scoped)
   const enclosing = '(enclosing (form box) (atom hit))'
+  compareSpans(enclosing, '(enclosing (form box) (form box))', '(inside (form box) (atom hit))')
   assert.deepEqual(query(enclosing).map(m => m.text), ['(box (box [hit hit]) hit)', '(box [hit hit])', '(box hit)'])
   assert.throws(() => query('--write', `(replace ${enclosing} x)`), /Overlapping/)
   assert.equal(read(), scoped)
@@ -171,6 +193,7 @@ try {
   writeFileSync(path, '(box (hit)')
   assert.throws(() => query(enclosing), /unclosed/)
   writeFileSync(path, '(box ' + '['.repeat(4000) + 'hit' + ']'.repeat(4000) + ')')
+  compareSpans(enclosing)
   assert.equal(query(enclosing)[0].text, read())
 
   const table = [

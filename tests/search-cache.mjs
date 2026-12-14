@@ -56,7 +56,7 @@ async function checkModules(warm) {
   assert.equal(execFileSync(dx, select, warm), 'sample.dx:1:1: (fn a [] i32/T 42)\n')
   writeFileSync(entry, '(fn a [] i32/T 42\n')
   assert.equal(execFileSync(dx, ['fix', 'sample.dx'], warm), '(fn a [] i32/T 42)\n')
-  for (const file of ['compiler/span.dx', 'compiler/reader.dx']) {
+  for (const file of ['compiler/span.dx', 'std/reader.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))

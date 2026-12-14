@@ -1,6 +1,6 @@
 (import default)
 (import pattern)
-(import reader)
+(import std/reader)
 (import reference)
 (import signature)
 (import symbol)

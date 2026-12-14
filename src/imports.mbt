@@ -59,6 +59,8 @@ fn package_prefix(path : String) -> String {
     | "byte-array"
     | "leb128"
     | "bitset"
+    | "reader"
+    | "selector"
     | "vector"
     | "directory"
     | "cli"
@@ -315,6 +317,8 @@ fn standard_source(name : String) -> String? {
       "std/sha256" => sha256_source
       "std/leb128" => leb128_source
       "std/bitset" => bitset_source
+      "std/reader" => reader_source
+      "std/selector" => selector_source
       "std/vector" => vector_source
       "std/directory" => directory_source
       "std/cli" => cli_source

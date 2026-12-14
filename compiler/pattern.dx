@@ -2,7 +2,7 @@
 (import coverage)
 (import record)
 (import reference)
-(import reader)
+(import std/reader)
 (import signature)
 (import source)
 (import variant)

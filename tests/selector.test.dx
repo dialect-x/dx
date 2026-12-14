@@ -1,0 +1,61 @@
+(import std/array)
+(import std/selector)
+(import std/text)
+
+(fn/private parse [(expr text/T)] selector/T
+  (match (selector/try-parse expr) ((Ok query) query) (_ (trap))))
+
+(fn/private read [(source text/T)] selector/Document
+  (match (selector/try-read "sample.dx" source) ((Ok doc) doc) (_ (trap))))
+
+(fn/private count [(doc selector/Document) (expr text/T)] i32/T
+  (array/length (selector/select (parse expr) doc)))
+
+(test "selectors return source ordered half-open UTF-16 ranges across documents"
+  (let query (parse "(form f)")
+    (and
+      (match (selector/select query (read "🙂 (f (f)) (f)"))
+        ((:array {start 3 end 10} {start 6 end 9} {start 11 end 14}) true)
+        (_ false))
+      (= 0 (array/length (selector/select query (read ""))))
+      (= 0 (array/length (selector/select query (read "; (f)\n\"(f)\"")))))))
+
+(test "selectors keep written tokens and exclude synthetic forms"
+  (let doc (read "[list 01 :x] {true null} (new X {:field})")
+    (and
+      (= 4 (count doc "(form)"))
+      (= 1 (count doc "(atom list)"))
+      (= 0 (count doc "(form list)"))
+      (= 0 (count doc "(atom map)"))
+      (= 1 (count doc "(atom 01)"))
+      (= 0 (count doc "(atom 1)"))
+      (= 1 (count doc "(atom :field)"))
+      (= 0 (count doc "(atom field)"))
+      (= 1 (count doc "(atom true)"))
+      (= 1 (count doc "(atom null)")))))
+
+(test "selectors distinguish generic and literal names"
+  (let doc (read "(fn (f A) []) (fn \"f\") (fn f) (fn \"\\u0066\")")
+    (and
+      (= 2 (count doc "(form fn f)"))
+      (= 2 (count doc "(form fn \"f\")"))
+      (= 0 (count doc "(form fn A)")))))
+
+(test "chains respect direct edges and nearest strict owners"
+  (let doc (read "(a (a (b [x x])) (b x)) (a x) x")
+    (and
+      (= 3 (count doc "(inside (form a) (form b) (atom x))"))
+      (= 1 (count doc "(child (form a) (form b) (atom x))"))
+      (= 2 (count doc "(inside (form a) (child (form b) (form) (atom x)))"))
+      (= 3 (count doc "(enclosing (form a) (atom x))"))
+      (= 1 (count doc "(enclosing (form a) (form a))"))
+      (= 0 (count doc "(inside (form b) (form a))")))))
+
+(test "invalid selectors and broken source return errors"
+  (and
+    (array/fold (array/literal _ "" "(form) (form)" "(atom \"x\")" "(inside (form))"
+      "(child (form) x)" "(form (x))" "(enclosing (atom x) (form))" "(replace (form) y)" "(")
+      true (lambda [ok expr] (and ok (match (selector/try-parse expr) ((Err _) true) (_ false)))))
+    (match (selector/try-read "bad.dx" "(ok) [")
+      ((Err message) (text/contains message "bad.dx"))
+      (_ false))))

@@ -1774,7 +1774,7 @@ try {
     }
     const empty = '(fn main [] unit/T ())'
     const baseline = build(empty)
-    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url', 'adler32', 'crc32', 'deflate', 'gzip', 'zlib', 'date', 'timestamp', 'tz-rule', 'tzif', 'datetime', 'zoned', 'rb-tree', 'bag', 'parser', 'sexp', 'shrink', 'diff', 'range-set', 'sorted-array', 'validation', 'random', 'gen', 'iter', 'radix-trie', 'comment',
+    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url', 'adler32', 'crc32', 'deflate', 'gzip', 'zlib', 'date', 'timestamp', 'tz-rule', 'tzif', 'datetime', 'zoned', 'rb-tree', 'bag', 'parser', 'sexp', 'reader', 'selector', 'shrink', 'diff', 'range-set', 'sorted-array', 'validation', 'random', 'gen', 'iter', 'radix-trie', 'comment',
       'i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']) {
       assert.deepEqual(build(`(import std/${name} :as unused) ` + empty), baseline, name)
     }

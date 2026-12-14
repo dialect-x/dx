@@ -1,4 +1,4 @@
-(import reader)
+(import std/reader)
 (import record)
 (import variant)
 (import std/array)

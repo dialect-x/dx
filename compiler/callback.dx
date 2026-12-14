@@ -1,5 +1,5 @@
 (import inference)
-(import reader)
+(import std/reader)
 (import signature)
 (import std/array)
 (import std/option)

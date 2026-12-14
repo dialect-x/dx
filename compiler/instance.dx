@@ -1,7 +1,7 @@
 (import body)
 (import demand)
 (import inference)
-(import reader)
+(import std/reader)
 (import signature)
 (import symbol)
 (import trait)

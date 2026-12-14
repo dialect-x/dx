@@ -10,7 +10,7 @@
 (import memory)
 (import pattern)
 (import program)
-(import reader)
+(import std/reader)
 (import record)
 (import reference)
 (import signature)

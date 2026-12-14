@@ -8,7 +8,7 @@
 (import derive-form)
 (import pattern)
 (import propagation)
-(import reader)
+(import std/reader)
 (import record)
 (import reference)
 (import function)

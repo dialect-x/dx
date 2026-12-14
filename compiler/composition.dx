@@ -1,5 +1,5 @@
 (import callback)
-(import reader)
+(import std/reader)
 (import signature)
 (import source)
 (import std/array)

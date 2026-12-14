@@ -26,6 +26,13 @@ const focused = new Map([
     checkMemory()
   }],
   ['--continuations', checkContinuations],
+  ['--reader', () => {
+    const {pack, read} = textAdapter()
+    checkReader(-2147483648, 2147483647, pack, read)
+    checkCallbacks(pack, read)
+    checkTypeParams(pack)
+    checkSource(pack, read)
+  }],
   ['--arrays', () => {
     const {pack, read} = textAdapter()
     checkReferenceArrays(pack, read)
@@ -143,7 +150,7 @@ function checkScalarMatches(min, max) {
 
 function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
-  const file = 'compiler/reader.dx'
+  const file = 'std/reader.dx'
   const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
   const expected = assemble(compiler.compile(source + `
 (fn error-message [(s text/T) (r (result/T Document Error))] text/T
@@ -443,7 +450,7 @@ function checkPropagation() {
 
 function checkSource(pack, read) {
   const file = 'compiler/source.dx'
-  const modules = {reader: readFile('compiler/reader.dx'), module: readFile('compiler/module.dx')}
+  const modules = {module: readFile('compiler/module.dx')}
   const host = assemble(compiler.compile(readFile(file) + `
 (fn files [] (map/T text/T text/T) (map/create))
 (fn put [(files (map/T text/T text/T)) (path text/T) (data text/T)] unit/T (map/put files path data))
@@ -496,7 +503,7 @@ function checkSource(pack, read) {
   checkSymbolIndex(pack, read, host, sources)
   const graph = compareGraph('compiler/lookup.dx', sources)
   assert.match(graph, /^entry lookup /)
-  assert.match(graph, /compiler\/reader\.dx reader /)
+  assert.match(graph, /compiler\/module\.dx module /)
   const files = {
     'app/main.dx': '(import dep) (namespace util (import dep)) (module/name "demo") (module/exports explicit)',
     'app/dep.dx': '(import main) (import std/foo :as bar) (fn value [] i32/T 42)',
@@ -828,7 +835,7 @@ function checkCallbacks(pack, read) {
     (text/join (text/split s "/") "|"))`, cases, {...library, read})
 
   const file = 'compiler/module.dx'
-  const expected = assemble(compiler.compile(readFile(file), JSON.stringify({reader: readFile('compiler/reader.dx')})))
+  const expected = assemble(compiler.compile(readFile(file), '{}'))
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'valid-path'})
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -891,7 +898,7 @@ function checkTypeParams(pack) {
     .map(name => [name.slice(0, -3), readFile('compiler/' + name)]))
   modules.signature = modules.signature.replace('(fn/private type-params ', '(fn type-params ')
   const host = assemble(compiler.compile(`(import signature)
-(import reader)
+(import std/reader)
 (fn parse [(s text/T)] reader/Form
   (match (reader/read s)
     ((Ok doc) (array/get (get doc roots) 0))

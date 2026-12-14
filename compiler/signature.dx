@@ -1,5 +1,5 @@
 (import name)
-(import reader)
+(import std/reader)
 (import source)
 (import symbol)
 (import std/array)

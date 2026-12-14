@@ -1,7 +1,7 @@
 (import memory-op)
 (import binary)
 (import global :as cell)
-(import reader)
+(import std/reader)
 (import signature)
 (import source)
 (import std/array)

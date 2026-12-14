@@ -3,7 +3,7 @@
 (import global :as cell)
 (import line-map)
 (import position)
-(import reader)
+(import std/reader)
 (import program :as graph)
 (import signature)
 (import source)

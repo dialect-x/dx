@@ -250,7 +250,7 @@ Results print one per line in request order, including repeats.
 The first failure exits with status 1 and leaves stdout empty.
 
 ```sh
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body open-group read numeric maybe-i32
+./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body open-group read numeric maybe-i32
 ```
 
 With `--entry FILE`, lookup follows local imports under a directory grant.
@@ -409,7 +409,7 @@ Exported functions accept any nonzero integer as true and ignore the host value 
 To compile the reader and its diagnostics together, run the following command.
 
 ```sh
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx emit read location diagnostic format-error | wasm-tools print -
+./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx emit read location diagnostic format-error | wasm-tools print -
 ```
 
 Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through bootstrap accessors.
@@ -429,7 +429,7 @@ The foreign constructors in `checkReader` build all five cases in the same recur
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 
-To inspect the recursive layout of a syntax tree, emit `read` from `compiler/reader.dx`.
+To inspect the recursive layout of a syntax tree, emit `read` from `std/reader.dx`.
 The record, enum cases and array of children share a recursion group.
 See `checkTypeParams` for interop with the bootstrap parser.
 
@@ -896,13 +896,13 @@ Even shorthand such as `{:ok}` has separate label and binder tokens.
 Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body valid-path valid` for text alternatives inside a callback.
 Distinct spellings of the same decoded string cover the same values.
 
-Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
+Run `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
 Use `body advance` to include text indexing and recursive calls.
 For 64-bit patterns, trace `reader/maybe-i64` through `pattern/endpoint`, `coverage/segment-end` and `emit/predicate`.
 Exercise the exact endpoints and a gap above the binary64 precision limit in `checkWidePatterns` and `compiler/coverage.test.dx`.
 Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
 
-For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`.
+For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body format-error`.
 The checker recognizes `text/format` through an import of `std/text`, including aliases.
 For text, unit, booleans and signed integers, follow `fragment` in `emit.dx`.
 Other arguments go through `display` in `body.dx` and ordinary method resolution.
@@ -911,7 +911,7 @@ For explicit floating-point literals, follow `float-literal` in `body.dx` and `w
 Keep the original binary32 decimal string until rounding to avoid a second rounding through binary64.
 Run `node tests/signatures.mjs --items` to compare both widths across literals, arithmetic, comparisons and formatting.
 
-Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try/result`.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body scan` for `raise` and `try/result`.
 During inference, follow `record-failure` for an error type supplied by a concrete raise or unmapped propagation.
 The final check requires a complete result type.
 The successful value can differ from the enclosing success type.

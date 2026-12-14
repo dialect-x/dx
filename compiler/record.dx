@@ -1,5 +1,5 @@
 (import default)
-(import reader)
+(import std/reader)
 (import signature)
 (import source)
 (import suggestion)

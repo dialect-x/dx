@@ -1,5 +1,5 @@
 (import inference)
-(import reader)
+(import std/reader)
 (import record)
 (import signature)
 (import symbol)

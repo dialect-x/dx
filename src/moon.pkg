@@ -752,6 +752,28 @@ dev_build(
 )
 
 rule(
+  name: "embed-reader",
+  command: "moon tool embed --text --name reader_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-reader",
+  input: "../std/reader.dx",
+  output: "reader_source.mbt",
+)
+
+rule(
+  name: "embed-selector",
+  command: "moon tool embed --text --name selector_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-selector",
+  input: "../std/selector.dx",
+  output: "selector_source.mbt",
+)
+
+rule(
   name: "embed-vector",
   command: "moon tool embed --text --name vector_source -i $input -o $output",
 )

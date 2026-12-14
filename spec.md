@@ -1596,9 +1596,13 @@ It works on declarations, manifest targets and other written forms without resol
 [Selector sessions](.claude/skills/dx/references/commands.md#selector-sessions) reuse the dX reader and unchanged source trees across queries and patch previews.
 The [session checks](tests/select.mjs) compare fresh and resident results across edits, syntax errors, repairs and removals.
 
-Next, make the selector useful from dX programs without scraping command output.
-Start with an importable dX module for queries over written forms and their source spans.
-Reuse the compiler reader and check the same queries against the existing command before switching the implementation.
+[Structural queries in dX](.claude/skills/dx/references/commands.md#structural-queries-in-dx) reuse the compiler’s [reader](std/reader.dx).
+The [selector library](std/selector.dx) indexes a document once and returns written source spans for each compiled query.
+[Command comparisons](tests/select.mjs) check exact ranges against the existing matcher.
+
+Next, share the dX matcher with the standalone command for read-only source queries.
+Measure cold and repeated queries over compiler sources before switching the session path.
+Keep file selection, table queries and patch safety checks in the host until the corresponding library operations are tested.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -2166,7 +2170,7 @@ When changing the compiler’s own syntax, verify a working bootstrap path befor
 
 ### Current reader
 
-The [dX reader](compiler/reader.dx) returns a document with two views.
+The [dX reader](std/reader.dx) returns a document with two views.
 `written` holds one form per source range, children before parents.
 `roots` holds the expanded trees.
 Brackets introduce `list`.
@@ -2176,7 +2180,7 @@ Synthetic heads point to the opening delimiter.
 Numbers carry both the original lexeme and its binary64 value.
 Invalid JSON number spellings such as `01` remain symbols.
 
-Run `./dx run compiler/range.dx < compiler/reader.dx` to inspect half-open UTF-16 ranges.
+Run `./dx run compiler/range.dx < std/reader.dx` to inspect half-open UTF-16 ranges.
 Add `--values` after the filename for the expanded tree in parent-first order.
 Each JSON row starts with the start offset, end offset and kind.
 Groups include the opening code unit and child count.
@@ -2573,7 +2577,7 @@ It also checks import cycles, standard library resolution, inline namespaces and
 The generated symbol index separates same-name declarations of different kinds and reports duplicate names with source locations.
 The generated checker verifies its own compiler graphs and reports the same signatures and selected diagnostics as the bootstrap-built dX checker.
 
-The dX backend compiles the full [reader](compiler/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
+The dX backend compiles the full [reader](std/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
 The [comparison suite](tests/signatures.mjs) runs both readers on the reader’s own source and on valid and malformed inputs.
 It compares nested groups, written occurrence order, shared form identities, UTF-16 spans, numeric bits and error messages.
 
@@ -2645,7 +2649,7 @@ Enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.
 The group and case positions determine whether separately compiled modules can exchange these values.
 Patterns check the tag before casting to the subtype and reading the payload.
-The comparison suite passes the same five error cases to the [reader’s](compiler/reader.dx) `format-error` function compiled by both backends.
+The comparison suite passes the same five error cases to the [reader’s](std/reader.dx) `format-error` function compiled by both backends.
 
 Records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
@@ -2657,7 +2661,7 @@ Named construction evaluates inputs in written order.
 Field reads and writes preserve identity through aliases.
 A `with` copy reads inherited fields before evaluating replacements and allocates a fresh record.
 Record patterns bind projected values before guards run.
-The comparison suite reads both fields of the [reader’s](compiler/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
+The comparison suite reads both fields of the [reader’s](std/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
 
 The dX backend checks local globals of type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
 Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of earlier immutable globals in the same namespace.
@@ -2698,7 +2702,7 @@ Matches evaluate the subject once.
 Arms run in order and support integer, boolean and text literals, inclusive integer ranges, alternatives, aliases, guards and wildcards.
 Array patterns test exact lengths or prefixes before loading elements.
 Alternative bindings follow the first matching choice, even when later choices bind the same names at different positions.
-The comparison suite emits the private `separator` predicate directly from [the reader](compiler/reader.dx) and checks its result against the bootstrap for every UTF-16 code unit and signed boundary cases.
+The comparison suite emits the private `separator` predicate directly from [the reader](std/reader.dx) and checks its result against the bootstrap for every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
 The [dependency report](compiler/dependency.dx) reads files directly and deduplicates graph edges.
