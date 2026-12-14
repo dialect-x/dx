@@ -3422,6 +3422,8 @@ Import `std/sexp`.
 A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an array of children.
 This data representation deliberately covers a subset of dX syntax.
 Use `sexp/try-read` to parse one tree with optional surrounding whitespace and JSON string escapes.
+Use `sexp/try-read-many` to parse zero or more whitespace-separated trees in order, including multiline records.
+A malformed record rejects the batch with an offset into the original input.
 Separate each child from the preceding tag or child with whitespace.
 The reader accepts up to 128 child edges and reports a `parser/Error` on failure.
 Use `sexp/children` for immediate children and `sexp/walk` for preorder.

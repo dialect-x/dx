@@ -1589,9 +1589,15 @@ Keep allocation and ownership explicit before extending this path to lists or re
 
 ## Design goals
 
+Accelerate development for people and coding agents by using dX to build dX.
+Measure the time to locate code, inspect data, preview a change and verify it alongside compilation and runtime speed.
+Turn repeated tasks into small dX programs that read and write reusable data.
+Keep structured records in S-expressions where the same selectors can inspect source, query data and preview patches.
+Exercise each tool on real repository work and preserve correctness checks as it gets faster.
+
 Prioritize the standard library and programs that use it while maintaining [self-hosting](#self-hosting).
-Keep fast tests and guard against regressions.
-Defer dedicated optimization projects until after self-hosting unless a measured bottleneck blocks development or a bootstrap check.
+Use the default Wasmtime runtime for routine development.
+Revisit engine comparisons when a reproducible failure affects a workload or a new deployment needs qualification.
 
 Make CLI authoring a first-class use of dX.
 A small script should declare inputs once, receive typed values and get useful help, errors and shell completion automatically.
@@ -2088,6 +2094,8 @@ The standalone compiler checks explicit local annotations in `let` and `let/*` a
 
 The [source range adapter](compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.
 It uses UTF-16 offsets so the host can slice the original source without translating byte offsets.
+The standalone reader passes ranges directly to structural editing tools.
+[Form output](.claude/skills/dx/references/commands.md#structural-editing) lets one query feed another or supply a batch of tagged records to `sexp/try-read-many`.
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.

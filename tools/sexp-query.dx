@@ -8,15 +8,15 @@
 
 ; Prints each matching node in preorder, one serialized subtree per line.
 (fn main [] unit/T
-  (let name (cli/parse-as "sexp-query" "Read a tagged tree on stdin and select nodes by tag."
+  (let name (cli/parse-as "sexp-query" "Read tagged trees on stdin and select nodes by tag."
     (cli/required "tag" "Node name to select."))
     (match (cli/read-stdin-text)
       ((Err _) (fail "cannot read UTF-8 input"))
       ((Ok source)
-        (match (sexp/try-read source)
+        (match (sexp/try-read-many source)
           ((Err error) (fail (text/of error)))
-          ((Ok tree)
-            (iter/for-each (sexp/walk tree) (lambda [value]
+          ((Ok trees)
+            (iter/for-each (iter/flat-map (iter/of-array trees) sexp/walk) (lambda [value]
               (match value
                 ((Node tag _) :when (text/= name tag)
                   (match (sexp/write value)

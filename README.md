@@ -199,6 +199,12 @@ Use `--prefix std` to give those files their `std/` names and `--direct` to limi
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```
 
+To list the WIT directories used by application targets, pipe the matching manifest forms into a dX script.
+
+```sh
+./dx select --forms '(inside (file "dx.lib") (form world))' app | ./dx run tools/sexp-query.dx path
+```
+
 The [tagged tree reader](std/sexp.dx) uses [typed parser combinators](.claude/skills/dx/references/standard-library.md#typed-parser-combinators).
 Pipe a tree into the [query command](tools/sexp-query.dx) to print every matching subtree in preorder.
 

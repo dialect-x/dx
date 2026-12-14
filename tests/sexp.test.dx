@@ -47,3 +47,16 @@
     (match (json/try-read-string-at "  \"🍋\"," 2) ((Ok ["🍋" 6]) true) (_ false))
     (match (json/try-read-string-at "  \"x\"" 0) ((Err 0) true) (_ false))
     (match (json/try-read-string-at "" -1) ((Err -1) true) (_ false))))
+
+(test "tree batches preserve order across multiline roots and accept an empty stream"
+  (and
+    (match (sexp/try-read-many " \r\n\t") ((Ok (:array)) true) (_ false))
+    (match (sexp/try-read-many "\t(one\n (two))\r\n\"🙂\" (three)  ")
+      ((Ok (:array (Node "one" (:array (Node "two" _))) (String "🙂") (Node "three" _))) true)
+      (_ false))))
+
+(test "tree batches reject adjacent roots and locate a malformed later tree"
+  (and
+    (match (sexp/try-read-many "(a)(b)") ((Err e) (= (get e offset) 3)) (_ false))
+    (match (sexp/try-read-many "(a) junk") ((Err e) (= (get e offset) 4)) (_ false))
+    (match (sexp/try-read-many "\"🙂\"\n(b") ((Err e) (= (get e offset) 7)) (_ false))))

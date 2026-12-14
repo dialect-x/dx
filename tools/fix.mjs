@@ -1,4 +1,5 @@
 import {takeCompiler} from './standalone.mjs'
+import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader} from './reader.mjs'
 import {repair} from './indent-dx.mjs'
 import {createCompilerSession} from './compiler-session.mjs'
@@ -6,7 +7,7 @@ import {sourceText, replaceFile} from './select.mjs'
 
 try {
   const args = process.argv.slice(2)
-  const compiler = takeCompiler(args)
+  const compiler = takeCompiler(args) ?? localCompiler()
   const write = args[0] === '--write'
   if (write) args.shift()
   if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--compiler FILE.wasm] [--write] FILE')

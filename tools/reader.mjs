@@ -26,7 +26,13 @@ export function standaloneReader(compiler) {
         const units = Array.from({length: size}, (_, i) => String.fromCharCode(api['unit-at'](message, i)))
         throw new Error(units.join(''))
       }
-      return JSON.stringify(ranges)
+      return ranges
     },
   }
+}
+
+/** Reads closing-order ranges directly or decodes a bootstrap session response. */
+export function rangesOf(session, path, source) {
+  const ranges = session.form_ranges(path, source)
+  return typeof ranges === 'string' ? JSON.parse(ranges) : ranges
 }

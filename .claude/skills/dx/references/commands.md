@@ -1716,7 +1716,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] [--json|--forms] [--write] QUERY FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -1744,6 +1744,13 @@ Comments and strings cannot introduce matches.
 Matches appear in source order.
 `--json` prints one object per line with path, one-based line and Unicode scalar column, zero-based half-open UTF-16 start and end offsets, exact source text and, for a patch, replacement text.
 Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+Use `--forms` for read-only pipelines.
+It prints the exact matched forms separated by newlines and quotes file paths as strings for metadata queries.
+A form can span several lines.
+Pipe arbitrary dX syntax into another selector on `-`.
+For tagged trees with string leaves, use [`sexp/try-read-many`](standard-library.md#s-expression-adapters) to consume the batch in dX.
+Patch previews and `--json` cannot be combined with `--forms`.
 
 ### Applying a patch
 
@@ -1818,7 +1825,7 @@ It skips hidden entries, `node_modules`, `_build` and links encountered while wa
 `(file)` lists regular files without reading contents.
 `(file "NAME")` filters by exact basename.
 Place that filter first in `inside` to restrict which files are opened.
-Source selectors on directories read `.dx` and `.sexp` by default.
+Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
 Use `-` to read dX or S-expression text from stdin.
 Writes require one explicit regular source file.
 

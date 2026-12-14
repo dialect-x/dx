@@ -5,7 +5,7 @@ import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {standaloneReader} from '../tools/reader.mjs'
+import {rangesOf, standaloneReader} from '../tools/reader.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
 const compiler = seed ? standaloneReader(seed) : createCompilerSession(() => { throw new Error('unexpected import') })
@@ -56,7 +56,7 @@ function inspect(source, ...args) {
 }
 
 function compare(label, source) {
-  const expected = JSON.parse(compiler.form_ranges(label, source))
+  const expected = rangesOf(compiler, label, source)
   const ranges = inspect(source)
   assert.equal(ranges.length, expected.length, label)
   for (const [index, range] of expected.entries()) {
@@ -95,7 +95,7 @@ try {
   execFileSync('./dx', ['build', 'compiler/range.dx', '-o', wasm])
   const nested = '; ]\r\n(😀 ["a\\"b" -0])'
   const written = [[6, 8], [10, 16], [17, 19], [9, 20], [5, 21]]
-  assert.deepEqual(JSON.parse(compiler.form_ranges('nested', nested)), written)
+  assert.deepEqual(rangesOf(compiler, 'nested', nested), written)
   assert.deepEqual(inspect(nested), written)
   assert.deepEqual(inspect(nested, '--values'), [
     [5, 21, 'group', 40, 2], [6, 8, 'symbol', '😀'],

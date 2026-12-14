@@ -1,5 +1,6 @@
 import {takeCompiler} from './standalone.mjs'
-import {standaloneReader} from './reader.mjs'
+import {localCompiler} from './local-compiler.mjs'
+import {rangesOf, standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {basename, join} from 'node:path'
@@ -36,7 +37,7 @@ export function replaceFile(path, before, after) {
 // Keep only written forms so queries never see synthetic list/map heads introduced by reader sugar.
 function tree(session, path, source) {
   const roots = []
-  for (const [start, end] of JSON.parse(session.form_ranges(path, source))) {
+  for (const [start, end] of rangesOf(session, path, source)) {
     const group = '([{'.includes(source[start])
     const children = []
     if (group) {
@@ -119,7 +120,7 @@ export function* files(paths, file, metadata) {
         if (entry.isDirectory() || entry.isFile()) yield* visit(join(path, entry.name), entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
-        (!nested || metadata || /\.(dx|sexp)$/.test(path) || (file && file.endsWith('.json')))) {
+        (!nested || metadata || basename(path) === 'dx.lib' || /\.(dx|sexp)$/.test(path) || (file && file.endsWith('.json')))) {
       yield path
     }
   }
@@ -234,23 +235,25 @@ function records(path, source, hits) {
  * Only `--write` applies replacements.
  */
 export function run(args, session, print = console.log) {
-  let json = false, write = false
-  const usage = 'Usage: dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE...'
+  let json = false, forms = false, write = false
+  const usage = 'Usage: dx select [--compiler FILE.wasm] [--json|--forms] [--write] QUERY FILE...'
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
     if (flag === '--json') json = true
+    else if (flag === '--forms') forms = true
     else if (flag === '--write') write = true
     else throw new Error(usage)
   }
   const [query, ...paths] = args
   if (!paths.length || (write && paths.length !== 1)) throw new Error(usage)
   const {parts, table, replacement, file, metadata} = parse(session, query)
+  if (forms && (json || replacement !== undefined)) throw new Error('--forms requires a read-only query without --json')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata)) {
     if (metadata) {
-      print(json ? JSON.stringify({path}) : path)
+      print(forms ? JSON.stringify(path) : json ? JSON.stringify({path}) : path)
       count++
       continue
     }
@@ -261,6 +264,11 @@ export function run(args, session, print = console.log) {
     const label = adapted ? path + '#sexp' : path
     const roots = tree(session, label, source)
     const nodes = table ? selectRows(roots, source, table) : select(roots, parts)
+    if (forms) {
+      for (const {start, end} of nodes) print(source.slice(start, end))
+      count += nodes.length
+      continue
+    }
     const hits = records(label, source, nodes)
     count += hits.length
     if (replacement !== undefined && hits.length) {
@@ -275,7 +283,7 @@ export function run(args, session, print = console.log) {
         hit.replacement = replacement
       }
       updated += source.slice(end)
-      const ranges = JSON.parse(session.form_ranges(path, updated))
+      const ranges = rangesOf(session, path, updated)
       for (const [a, b] of ranges) if (b - a === replacement.length) expected.delete(a)
       if (expected.size) throw new Error('Replacement would merge with adjacent syntax')
       if (write && source !== updated) replaceFile(path, source, updated)
@@ -291,7 +299,7 @@ export function run(args, session, print = console.log) {
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
-    const compiler = takeCompiler(args)
+    const compiler = takeCompiler(args) ?? localCompiler()
     const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
     if (!run(args, session)) process.exitCode = 1
   } catch (error) {
