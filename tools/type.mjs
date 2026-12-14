@@ -1,6 +1,6 @@
 import {coordinate} from './coordinate.mjs'
 import {resolve} from 'node:path'
-import {compileStandalone, definitionPath, sourceLayout, takeCompiler} from './standalone.mjs'
+import {compileStandalone, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
 import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
@@ -29,9 +29,13 @@ function query() {
   const entry = resolve(file)
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(line), Number(column))
   const layout = sourceLayout(entry, workspace)
-  const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column], layout}).toString().trimEnd()
-  if (!definition || !answer) return answer
-  return definitionPath(answer, layout)
+  try {
+    const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column], layout}).toString().trimEnd()
+    if (!definition || !answer) return answer
+    return definitionPath(answer, layout)
+  } catch (error) {
+    throw new Error(sourceDiagnostic(error.message, layout))
+  }
 }
 
 try {

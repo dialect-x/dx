@@ -92,6 +92,9 @@ Use `tests/run-wasm.sh --abi --compiler dx.wasm --cross` for a focused check of 
 Before adding a group to `tests/commands.sh --compiler`, run it with MoonBit absent from `PATH` and `DX_COMPILER` set.
 An unqualified launcher call in a comparison can silently select the same compiler twice.
 Run comparisons that need the bootstrap separately with `DX_COMPILER` unset.
+For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP` without MoonBit.
+Use `node tests/GROUP.mjs --compiler dx.wasm --cross` to include the independent bootstrap comparisons.
+Put any export group names after `--cross`.
 
 ## Reading forms
 

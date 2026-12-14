@@ -5,9 +5,11 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const [, , flag, seed] = process.argv
-if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
-  throw new Error('Usage: node tests/deps.mjs --compiler FILE.wasm')
+const [, , flag, seed, option] = process.argv
+const cross = option === '--cross'
+delete process.env.DX_COMPILER
+if (flag !== '--compiler' || !seed || process.argv.length !== (cross ? 5 : 4)) {
+  throw new Error('Usage: node tests/deps.mjs --compiler FILE.wasm [--cross]')
 }
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 const workspace = mkdtempSync(join(tmpdir(), 'dx deps '))
@@ -26,7 +28,14 @@ function put(dir, text) {
 try {
   for (const dir of ['app', 'left', 'right', 'shared']) mkdirSync(join(workspace, dir))
   put('app', '(library "sample 🙂" (source "src/") (expose z a/b))')
-  assert.equal(deps(0, ...compiler), deps(0))
+  const sample = deps(0, ...compiler)
+  assert.equal(sample, `(dependencies "sample 🙂"
+  (library "sample 🙂"
+    (manifest "dx.lib")
+    (source "src")
+    (expose "a/b" "z")))
+`)
+  if (cross) assert.equal(sample, deps(0))
   symlinkSync('../left', join(app, 'external'))
   assert.match(deps(1, ...compiler, '--workspace', '.', 'external'), /inside the granted workspace/)
   // A shell search path must never redirect an explicit directory grant.
@@ -44,8 +53,20 @@ try {
   put('shared', '(library "common" (source "src/") (expose z a/b))')
   assert.match(deps(1, ...compiler), /outside the granted directory/)
   assert.match(deps(1, ...compiler, '--workspace', '../left'), /inside the granted workspace/)
-  assert.equal(deps(0, ...granted, app), deps(0))
-  assert.equal(deps(0, ...granted, '--json', '../app'), deps(0, '--json'))
+  const report = deps(0, ...granted, app)
+  const json = deps(0, ...granted, '--json', '../app')
+  assert.deepEqual(JSON.parse(json), {root: 'app', libraries: [
+    {name: 'app', manifest: 'dx.lib', source: '.', expose: [], dependencies: {a: 'left', z: 'right'}},
+    {name: 'common', manifest: '../shared/dx.lib', source: '../shared/src', expose: ['a/b', 'z'], dependencies: {}},
+    {name: 'left', manifest: '../left/dx.lib', source: '../left', expose: [], dependencies: {data: 'common'}},
+    {name: 'right', manifest: '../right/dx.lib', source: '../right', expose: [], dependencies: {model: 'common'}},
+  ]})
+  assert.deepEqual([...report.matchAll(/\(library "([^"]+)"/g)].map(m => m[1]), ['app', 'common', 'left', 'right'])
+  assert.deepEqual([...report.matchAll(/\(depend "([^"]+)" "common"\)/g)].map(m => m[1]), ['data', 'model'])
+  if (cross) {
+    assert.equal(report, deps(0))
+    assert.equal(json, deps(0, '--json'))
+  }
   // Each arm imports the same opaque type through a different local nickname.
   put('left', '(library "left" (expose api) (depend data (path "../shared")))')
   put('right', '(library "right" (expose api) (depend model (path "../shared")))')
@@ -87,7 +108,9 @@ try {
   rmSync(join(app, 'dx.lock'))
   for (const mode of ['type', 'definition']) {
     const args = ['main.dx', '2', String(call.indexOf('q/read') + 1)]
-    assert.equal(invoke(0, mode, ...granted, ...args), invoke(0, mode, ...args))
+    const answer = invoke(0, mode, ...granted, ...args)
+    assert.equal(answer, mode === 'type' ? '(-> common/item/T text/T)\n' : join(workspace, 'right/api.dx') + ':1:65\n')
+    if (cross) assert.equal(answer, invoke(0, mode, ...args))
   }
   write('app/grant.dx', [
     '(import std/cli)',
@@ -106,22 +129,23 @@ try {
     assert.match(invoke(1, 'check', ...granted, file), /not exposed by library 'left'/)
   }
   put('shared', '(library "common" (depend parent (path "../app")))')
-  for (const args of [[], granted]) {
+  for (const args of cross ? [[], granted] : [granted]) {
     assert.match(deps(1, ...args), /library dependency cycle: app -> right -> common -> app/)
   }
-  for (const text of [
-    '(library "std")',
-    '(library "a" (source "src") (source "."))',
-    '(library "a" (expose x x))',
-    '(library "a" (expose x/a) (depend x (path "sub")))',
-    '(library "a" (depend x (path "a")) (depend x (path "b")))',
-    '; header\n(library "🙂") ]',
+  const repeated = 'invalid or repeated library field (expected source, expose, depend or allow-git)'
+  const diagnostic = message => message.slice(message.indexOf('dx.lib:'))
+  for (const [text, reason] of [
+    ['(library "std")', 'expected (library "name" ...)'],
+    ['(library "a" (source "src") (source "."))', repeated],
+    ['(library "a" (expose x x))', 'expected unique namespace paths in expose'],
+    ['(library "a" (expose x/a) (depend x (path "sub")))', "exposed namespace 'x/a' overlaps a dependency prefix"],
+    ['(library "a" (depend x (path "a")) (depend x (path "b")))', repeated],
+    ['; header\n(library "🙂") ]', 'manifest:2:15: unexpected closing delimiter ]'],
   ]) {
     put('app', text)
-    const diagnostic = message => message.slice(message.indexOf('dx.lib:'))
-    const expected = diagnostic(deps(1))
-    assert.match(expected, /^dx\.lib:/)
-    assert.equal(diagnostic(deps(1, ...compiler)), expected)
+    const actual = diagnostic(deps(1, ...compiler))
+    assert.equal(actual, 'dx.lib: ' + reason + '\n')
+    if (cross) assert.equal(actual, diagnostic(deps(1)))
   }
   put('app', '(library "app" (depend x (git "repo" "commit")))')
   assert.match(deps(1, ...compiler), /full lowercase commit ID/)

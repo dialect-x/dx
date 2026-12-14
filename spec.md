@@ -477,7 +477,7 @@ This also works for inherited items, default methods and the whole receiver thro
 A later argument can determine an earlier callback's input.
 Declaration checks also cover unused traits and projections on `Self` through a parent.
 
-`dx check` and `dx type` recognize registered standard library files by their `std/NAME.dx` path.
+The bootstrap versions of `dx check` and `dx type` recognize registered standard library files by their `std/NAME.dx` path.
 They check the edited file in its own namespace, so a name such as `get` can coexist with field access.
 Imports continue to use embedded sources.
 
@@ -1050,8 +1050,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Make dependency diagnostics and command export checks independently runnable from a clean checkout with a standalone compiler.
-Keep the comparisons against bootstrap output as a separate cross-compiler check.
+Preserve type queries on local callbacks when the checker simplifies a call to a projection.
+Check the inferred binding, lambda parameter and individual calls before and after editing the body.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1251,6 +1251,8 @@ Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
+Select `command-exports deps type-query` for standalone export, dependency and editor checks.
+The self-host suite adds `--cross` to each of these three scripts to compare against bootstrap output.
 Use `--list` with the same selection to see which groups run.
 On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.

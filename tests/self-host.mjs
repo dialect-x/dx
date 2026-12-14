@@ -368,9 +368,9 @@ try {
   checkScripts(command, cwd)
   execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
     'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
-  // These compare against the default compiler and need a shell without DX_COMPILER.
-  for (const tool of ['command-exports', 'deps']) {
-    execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})
+  // Exercise the bootstrap as an independent reference alongside the standalone assertions.
+  for (const tool of ['command-exports', 'deps', 'type-query']) {
+    execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command, '--cross'], {stdio: 'inherit'})
   }
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>

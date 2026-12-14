@@ -21,7 +21,7 @@ if (standalone) {
     process.exit(2)
   }
   process.env.DX_COMPILER = resolve(values.compiler)
-  for (const name of ['launcher', 'build-session', 'source-map', 'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries']) {
+  for (const name of ['type-query', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {
@@ -74,7 +74,7 @@ const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 // Timed runs report groups on completion and ordinary runs preserve request order.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
-  const heavy = new Set(['files', 'proposals', 'process-host', 'lines'])
+  const heavy = new Set(['type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines'])
   queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
 }
 const libraryGroups = new Set(['git-graph', 'git-libraries', 'libraries'])

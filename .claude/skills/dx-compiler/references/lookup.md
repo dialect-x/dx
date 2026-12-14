@@ -90,7 +90,10 @@ Test with a loader that counts reads and refuses access to files outside the inv
 ## Checking position queries
 
 Use `./dx test compiler/position.test.dx` for the focused checks.
-Run `node tests/type-query.mjs --compiler dx.wasm` for a broader comparison of types, source locations and missing answers across both compilers.
+Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers without MoonBit.
+Run `node tests/type-query.mjs --compiler dx.wasm --cross` to compare those answers with the bootstrap compiler.
+For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
+An unrelated project directory named `std` must remain local.
 Compare `./dx definition --compiler dx.wasm examples/hello.dx 6 6` with the same command without the compiler flag.
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
