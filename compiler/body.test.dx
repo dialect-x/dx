@@ -602,3 +602,17 @@
     (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "cannot infer type argument"))
       (_ false))))
+
+(test "loop labels are visible only inside the current function and loop body"
+  (and
+    (reports "(fn f [] unit/T (break))" "'break' outside a loop")
+    (reports "(fn f [] unit/T (while true (break 1)))" "expected a loop label")
+    (reports "(fn f [] unit/T (while :out (do (break :out) true) ()))" "unknown loop label :out")
+    (reports "(fn f [] unit/T (while :out true (apply (lambda [] unit/T (continue :out)))))"
+      "unknown loop label :out")
+    (reports "(fn f [] unit/T (block :done unit/T (break :done)))" "unknown loop label :done")))
+
+(test "a loop label counts toward the argument position"
+  (and
+    (reports "(fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
+    (reports "(fn f [] unit/T (while :loop true 0))" "argument 3 of 'while' expects unit/T, got i32/T")))

@@ -94,3 +94,8 @@
       (at code 2 22 "(-> i32/T i32/T)" false)
       (at code 2 25 "sample.dx:2:15")
       (at code 2 28 "i32/T" false))))
+
+(test "loop transfers navigate to the nearest matching label or unnamed loop"
+  (let code "(fn f [] unit/T\n  (while :x true\n    (while :x true\n      (while true (if true (continue :x) (break))))))"
+    (and (at code 4 36 "sample.dx:3:12")
+      (at code 4 42 "sample.dx:4:8"))))

@@ -1,4 +1,5 @@
 import {checkBranchHints} from './branch-hint.mjs'
+import {checkLoops} from './loop.mjs'
 import {checkBooleans} from './boolean.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
@@ -4083,27 +4084,7 @@ assert.equal(indexedArrays.seek(indexedArrays.build(0), 0), -1)
 assert.equal(indexedArrays.count(), 0)
 assert.equal(indexedArrays.snapshot(), 41)
 
-const loops = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(global (mut visits) i32/T 0)
-(global (mut guards) i32/T 0)
-(fn condition [] bool/T (do (global/set guards (+ (global/get guards) 1)) true))
-(fn run [] i32/T
-  (do (while :outer (condition)
-    (do (while :inner true
-      (do (global/set visits (+ (global/get visits) 1))
-        (if (> (global/get visits) 4) (trap) ())
-        (if (< (global/get visits) 3) (continue :outer) (break :outer))))
-      (trap)))
-    (+ (* 10 (global/get guards)) (global/get visits))))
-(fn shadow [] i32/T
-  (do (global/set visits 0)
-    (while :target true
-      (do (while :target true (break :target))
-        (global/set visits 42)
-        (while :inner (do (break :target) true) (trap))))
-    (global/get visits)))`))).exports
-assert.equal(loops.run(), 33)
-assert.equal(loops.shadow(), 42)
+checkLoops(compile)
 
 const guarded = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option :as opt)

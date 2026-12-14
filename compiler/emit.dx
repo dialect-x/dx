@@ -55,6 +55,9 @@
       (_ (with state {depth (if (< depth 0) depth (+ 1 depth))
         labels (list/prepend (variant _ None) (get state labels))})))))
 
+(fn/private labeled [(state State) (token reader/Form)] State
+  (with (nested state) {labels (list/prepend (variant _ Some token) (get state labels))}))
+
 (fn/private label-depth [(labels (list/T (option/T reader/Form))) (token reader/Form) (depth i32/T)] i32/T
   (match labels
     ((Link (Some target) _) :when (ref/same token target) depth)
@@ -1367,7 +1370,7 @@
         (do (try/result (expression state arg false))
           (variant _ Ok (vector/push out 10))))
       ((Block label value)
-        (let inner (with (nested state) {labels (list/prepend (variant _ Some label) (get state labels))})
+        (let inner (labeled state label)
           (do (vector/push out 2)
             (binary/value out (try/result (layout state (get expr type))))
             (try/result (expression inner value tail))
@@ -1379,8 +1382,14 @@
       ((Return arg)
         (do (try/result (expression state arg (and (< (get state depth) 0) (! (get state protected)))))
           (variant _ Ok (exit state))))
+      ((Continue target)
+        (do (vector/push out 12)
+          (variant _ Ok (binary/unsigned out (label-depth (get state labels) target 0)))))
+      ((Break target)
+        (do (vector/push out 12)
+          (variant _ Ok (binary/unsigned out (label-depth (get state labels) target 1)))))
       ((While condition action)
-        (let inner (nested (nested state))
+        (let inner (labeled (nested state) (get expr form))
           (do
             ; The outer block exits the loop and the inner loop restarts the condition.
             (vector/push out 2) (vector/push out 64)

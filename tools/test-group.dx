@@ -30,6 +30,7 @@
       (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "loops" (variant Area Wasm) "Loop labels, nested transfers and early exits")
       (new Row "booleans" (variant Area Wasm) "Boolean operators and short-circuit evaluation")
       (new Row "trait-objects" (variant Area Wasm) "Packed receivers, trait views and inherited method dispatch")
       (new Row "branch-hints" (variant Area Wasm) "Wasm branch prediction metadata and nested conditionals")

@@ -23,6 +23,7 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/equal)
 (import std/iter)
 (import std/list)
 (import std/option)
@@ -77,7 +78,8 @@
   (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
   (Try Expr Handler Expr) (Throw Tag (array/T Expr)) (Rethrow Expr)
   (Block reader/Form Expr) (Leave reader/Form Expr)
-  (Trap) (Return Expr) (While Expr Expr) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
+  (Trap) (Return Expr) (While Expr Expr) (Break reader/Form) (Continue reader/Form)
+  (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)) (Interrupted signature/Type (array/T Expr)))
@@ -105,8 +107,9 @@
 (struct/private Probe [(guide (option/T signature/Constructor)) (returns (vector/T Branch))
   (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
 (struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
+(enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
 (struct/private Scope [(caller function/T) (index symbol/T) (owner text/T) (source source/Source) (context signature/Context) (locals (list/T Local))
-  (output (option/T signature/Type)) (in-lambda bool/T) (path (list/T symbol/Definition)) (probe (option/T Probe)) (labels (list/T Label))])
+  (output (option/T signature/Type)) (in-lambda bool/T) (path (list/T symbol/Definition)) (probe (option/T Probe)) (labels (list/T Control))])
 
 (fn/private error [(scope Scope) (token reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) token message))
@@ -405,6 +408,18 @@
   (let arm (new Arm (get binding pattern) (variant _ None) result)
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
+; An annotation supplies a type for checking unreachable uses without making the value reachable.
+(fn/private declared-type [(value Expr)] signature/Type
+  (match (get value op)
+    ((Interrupted type _) type)
+    (_ (get value type))))
+
+(fn/private ascribed [(value Expr) (type signature/Type)] Expr
+  (if (and (signature/exits (get value type)) (! (signature/exits type)))
+    (let exit (with (get value type) {head (variant _ Exit type)})
+      (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
+    value))
+
 (fn/private annotated [(scope Scope) (annotation reader/Form) (init reader/Form) (label text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -414,7 +429,7 @@
     (if (= (array/length slots) 0)
       (let value (try/result (infer scope init (variant _ Some pattern)))
         (do (try/result (require-type scope pattern value label))
-          (variant _ Ok (if (signature/exits (get value type)) (with value {type pattern}) value))))
+          (variant _ Ok (ascribed value pattern))))
       (let/* [
         (_ (match (get scope caller)
           ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}}
@@ -442,19 +457,15 @@
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
           (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
-      (_ (let value (try/result (infer scope init))
-        ; Unreachable local uses still need the declared result of an interrupted call.
-        (variant _ Ok (new Binding binder (match (get value op)
-          ((Interrupted type _) (with value {:type}))
-          (_ value)))))))))
+      (_ (variant _ Ok (new Binding binder (try/result (infer scope init))))))))
 
 (fn/private destructure [(scope Scope) (form reader/Form) (item Binding)
   (rest (-> Scope (result/T Expr signature/Error)))] (result/T Expr signature/Error)
   (let/* [
     (value (get item value))
-    (binding (try/result (pattern/binding (get scope context) (get scope source) (get value type) (get item token) (set/create))))
+    (binding (try/result (pattern/binding (get scope context) (get scope source) (declared-type value) (get item token) (set/create))))
     (result (try/result (apply rest (enter scope (get binding parameters)))))]
-    (variant _ Ok (projected form value binding result))))
+    (variant _ Ok (if (signature/exits (get value type)) value (projected form value binding result)))))
 
 ; Map parameter names to the target's input types without reordering caller expressions.
 ; The ordinary body checker validates every use of a repeated parameter.
@@ -715,9 +726,14 @@
             ((Err problem) (raise problem))
             ((Ok entry) (match (get (get entry token) value)
               ((Symbol _)
-                (do (vector/push out entry)
-                  (bindings (bind scope (get entry token) (get (get entry value) type))
-                    form items (+ i 1) out body expected guide)))
+                (let/* [
+                  (value (get entry value))
+                  (inner (bind scope (get entry token) (declared-type value)))]
+                  (if (signature/exits (get value type))
+                    (do (try/result (bindings inner form items (+ i 1) (vector/create) body expected guide))
+                      (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
+                    (do (vector/push out entry)
+                      (bindings inner form items (+ i 1) out body expected guide)))))
               ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
                 (let result (try/result (destructure scope item entry
                   (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
@@ -1377,14 +1393,15 @@
 
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (target Expr)] (result/T Expr signature/Error)
-  (let type (signature/underlying (get target type))
+  (let type (signature/underlying (declared-type target))
     (match type
       ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
           (count (- (array/length types) 1))
           (args (try/result (arguments scope items start name count (lambda [i] (array/get types i)) true)))]
-          (let expr (invocation form target args)
-            (variant _ Ok (with expr {type (try/result (signature/packed (get scope index) (get expr type)))})))))
+          (let result (try/result (signature/packed (get scope index) (array/get types count)))
+            (variant _ Ok (if (signature/exits (get target type)) (ascribed target result)
+              (with (invocation form target args) {type result}))))))
       (_ (raise (error scope (get target form) (text/format "expected a function, got " (signature/render-type type))))))))
 
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
@@ -2840,17 +2857,20 @@
   (result/T Expr signature/Error)
   (let/* [
     (target (new Label name label hint false))
-    (inner (with scope {labels (list/prepend target (get scope labels))}))
+    (inner (with scope {labels (list/prepend (variant _ ValueBlock target) (get scope labels))}))
     (value (try/result (tail-value inner form body hint guide)))
     (type (option/value-or (get target result) (get value type)))]
     (do (try/result (require-type scope type value (text/format "block :" name)))
       (variant _ Ok (if (get target used)
-        (new Expr form type (variant Op Block label value)) value)))))
+        (new Expr form type (variant Op Block label value)) (ascribed value type))))))
 
 (fn/private leave-block [(scope Scope) (form reader/Form) (label reader/Form) (name text/T) (arg reader/Form)]
   (result/T Expr signature/Error)
   (let/* [
-    (target (match (list/find (get scope labels) (lambda [target] (text/= (get target name) name)))
+    (target (match (list/find-map (get scope labels) (lambda [entry]
+      (match entry
+        ((ValueBlock target) :when (text/= (get target name) name) (variant _ Some target))
+        (_ (variant _ None)))))
       ((Some target) target)
       (_ (raise (error scope label (text/format "unknown block label :" name))))))
     (hint (get target result))
@@ -2861,6 +2881,46 @@
         (_ (set target result (variant _ Some (get value type)))))
         (set target used true)
         (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) value)))))))
+
+; The condition can transfer to an enclosing loop but cannot target its own loop.
+(fn/private while-loop [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (label (match items
+      ((:array _ {value (Keyword name)} :rest) (variant (option/T text/T) Some name))
+      ((:array _ token _ _) (raise (error scope token "expected a loop label")))
+      (_ (variant _ None))))
+    (start (match label ((Some _) 2) (_ 1)))
+    (_ (try/result (check-count scope items 1 "while" (+ start 1))))
+    (flag (builtin scope form "bool/T"))
+    (condition (try/result (infer scope (array/get items start) (variant _ Some flag))))
+    (_ (try/result (check-argument scope "while" (- start 1) flag condition)))
+    (inner (with scope {labels (list/prepend (variant _ Loop form label) (get scope labels))}))
+    (unit (builtin scope form "unit/T"))
+    (body (try/result (infer inner (array/get items (+ start 1)) (variant _ Some unit))))
+    (_ (try/result (check-argument inner "while" start unit body)))]
+    (variant _ Ok (if (signature/exits (get condition type)) condition
+      (new Expr form unit (variant Op While condition body))))))
+
+(fn/private loop-transfer [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (op text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (label (match items
+      ((:array _ {value (Keyword name)} :rest) (variant (option/T text/T) Some name))
+      ((:array _ token) (raise (error scope token "expected a loop label")))
+      (_ (variant _ None))))
+    (_ (try/result (check-count scope items 1 op (match label ((Some _) 1) (_ 0)))))
+    (target (list/find-map (get scope labels) (lambda [entry]
+      (match entry
+        ((Loop site name) :when (match label ((None) true) ((Some _) (equal/same name label)))
+          (variant _ Some site))
+        (_ (variant _ None))))))]
+    (match target
+      ((Some site) (variant _ Ok (new Expr form (exit-type scope form)
+        (if (text/= op "break") (variant Op Break site) (variant Op Continue site)))))
+      ((None) (raise (match label
+        ((Some name) (error scope (array/get items 1) (text/format "unknown loop label :" name)))
+        ((None) (error scope (array/get items 0) (text/format "'" op "' outside a loop")))))))))
 
 (fn/private simd-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (op simd/T)] (result/T Expr signature/Error)
@@ -3034,13 +3094,8 @@
           ((Some output)
             (let args (try/result (arguments scope items 1 name 1 (lambda [_] output)))
               (variant _ Ok (new Expr form (exit-type scope form) (variant Op Return (array/get args 0))))))))
-      ("while"
-        (let/* [
-          (args (try/result (arguments scope items 1 name 2 (lambda [i]
-            (builtin scope form (if (= i 0) "bool/T" "unit/T"))))))
-          (condition (array/get args 0))
-          (type (if (signature/exits (get condition type)) (exit-type scope form) (builtin scope form "unit/T")))]
-          (variant _ Ok (new Expr form type (variant Op While condition (array/get args 1))))))
+      ("while" (while-loop scope form items))
+      ((:or "break" "continue") (loop-transfer scope form items name))
       ("raise" (raise-error scope form items))
       ("try/option" (try-option scope form items expected))
       ("try/result" (try-value scope form items expected))
@@ -3214,14 +3269,16 @@
   (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)
   (let/* [
     (receiver (try/result (infer scope input)))
-    (field (try/result (record/lookup (get scope context) (get scope owner) (get receiver type)
+    (field (try/result (record/lookup (get scope context) (get scope owner) (declared-type receiver)
       (get scope source) label name (match write ((Some _) true) (_ false)))))]
     (match write
-      ((None) (variant _ Ok (new Expr form (get field type) (variant Op Get receiver label field))))
+      ((None) (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
+        (new Expr form (get field type) (variant Op Get receiver label field)))))
       ((Some token)
         (let value (try/result (infer scope token (variant _ Some (get field type))))
           (do (try/result (require-type scope (get field type) value (text/format "field '" name "'")))
-            (variant _ Ok (literal scope form "unit/T" (variant Op Set receiver label field value)))))))))
+            (variant _ Ok (strict-operation form (builtin scope form "unit/T")
+              (variant Op Set receiver label field value) (array/literal Expr receiver value)))))))))
 
 ; An unreachable suffix can borrow a hint for holes without constraining a reachable sibling.
 (fn/private sequence [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (i i32/T)
@@ -3297,8 +3354,11 @@
         ((Err problem) (raise problem))
         ((Ok entry) (match (get (get entry token) value)
           ((Symbol _)
-            (let result (try/result (tail-value (bind scope (get entry token) (get (get entry value) type)) form body expected guide))
-              (variant _ Ok (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result)))))
+            (let/* [
+              (value (get entry value))
+              (result (try/result (tail-value (bind scope (get entry token) (declared-type value)) form body expected guide)))]
+              (variant _ Ok (if (signature/exits (get value type)) value
+                (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result))))))
           ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
             (destructure scope form entry (lambda [local] (tail-value local form body expected guide))))
           (_ (raise (error scope binder "unsupported let binding")))))))

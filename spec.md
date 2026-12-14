@@ -952,12 +952,15 @@ Each operand is checked even when short-circuit evaluation skips it.
 The standalone writer emits `metadata.code.branch_hint` before the code section when at least one hinted conditional survives.
 Ordinary conditionals add no metadata.
 
+Both compilers support [labeled loops](tests/loop.mjs).
+The standalone compiler resolves `break` and `continue` to the enclosing loop even when a value block shares its name.
+A typed block that always exits keeps its declared type for checking later bindings without making those bindings reachable.
+
 ## Next small milestone
 
-Port labeled `while`, `break` and `continue` to the standalone checker and emitter.
-Reuse the existing block depth tracking and keep loop labels separate from value blocks.
-Check nested labels, shadowing, exits from conditions and discarded operands against the runtime suite.
-Then extend ordered exception handlers and revisit stack usage on deeply nested expressions.
+Extend standalone exception handling to multiple ordered arms.
+Check first-match dispatch, payloads, rethrows and the placement of a final catch-all against the runtime suite.
+Then revisit stack usage on deeply nested expressions.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1589,7 +1592,9 @@ This can lose precision for nested patterns or overlapping prefixes.
 
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
-Unlabeled `while` loops require a boolean condition and a unit body.
+A `while` loop requires a boolean condition and a unit body.
+Its optional label is visible in the body and can shadow an outer loop label.
+A transfer in the condition still targets an enclosing loop.
 A `return` exits the nearest function or lambda.
 A `leave` targets the nearest matching `block` in the same function or lambda.
 Its value and the ordinary fallthrough must agree with the block result type.

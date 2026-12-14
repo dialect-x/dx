@@ -273,7 +273,22 @@ If an exit supplies an existing pair where the pattern opens it, the whole block
 Use `(while :outer condition body)` when a nested loop needs to `(break :outer)` or `(continue :outer)`.
 An unlabeled transfer targets the innermost loop.
 Loop names have lexical scope in the body and can be shadowed.
-See [loops.mbt](../../../../src/loops.mbt) for target resolution and Wasm lowering.
+The condition runs outside the new label’s scope.
+A `continue` evaluates the target loop’s condition again.
+A `break` resumes after that loop.
+A value `block` with the same name only receives `leave`.
+
+```dx
+(test "continue skips the rest of the outer body"
+  (let count (array/literal _ 0)
+    (do
+      (while :outer (< (array/get count 0) 3)
+        (do
+          (array/set count 0 (+ (array/get count 0) 1))
+          (while true (continue :outer))
+          (trap)))
+      (= (array/get count 0) 3))))
+```
 
 ## Bindings and conditionals
 

@@ -290,6 +290,11 @@ Use `binary/unsigned` for a raw import index.
 Check direct calls, tail calls, callback references, the start function and a shift across index 127.
 For memory instructions, check a nonzero memory index, bounds and the host export separately.
 
+For loop transfers, use the resolved loop form as the target identity.
+Count both the loop and its surrounding exit block when crossing a nested loop.
+Run `tests/run-wasm.sh loops` and repeat with `--compiler FILE.wasm` before the group name.
+When a typed initializer always exits, check later bindings against its declared type and verify that only earlier effects run.
+
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.
 Test ranges spanning the signed boundary and the full integer domain.
 To probe a private helper, expose it only in a test copy or add a public wrapper there.
