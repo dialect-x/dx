@@ -3056,6 +3056,30 @@ A nested projection such as `(Item (array/T (type/of Source Item X)))` checks th
 It cannot infer `X` from the element.
 See the [transfer tests](../../../../tests/transfer.test.dx).
 
+### Binding an instance method
+
+With the self-hosted compiler, use `(method/bind Trait label receiver)` to pass an instance method as a callback.
+The expression evaluates the receiver once, even if the callback is never called.
+The callback takes the remaining arguments in declaration order.
+
+```lisp
+(import std/array)
+(import std/equal)
+
+(fn matches [(target i32/T) (items (array/T i32/T))] (array/T bool/T)
+  (array/map items (method/bind equal/Eq equal target)))
+```
+
+Here the callback has type `(-> i32/T bool/T)`.
+Binding a method with only a receiver produces a zero-argument callback.
+For example, `(method/bind iter/Cursor next cursor)` advances the same cursor on successive calls.
+The method label links to its original declaration and `dx type` shows the callback signature at the binding site.
+
+The receiver fixes the associated types.
+A generic method also needs enough information from the expected callback type to resolve its method parameters.
+For example, `(let (pick (-> i32/T i32/T i32/T)) (method/bind Choose choose false) (pick 0 42))` selects the integer specialization in the [bound method tests](../../../../tests/fixtures/bound-method.dx).
+Use `method/static` for static methods.
+
 ### Static trait methods
 
 Use a static method to construct a value when the caller knows the destination type.

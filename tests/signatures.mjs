@@ -2265,6 +2265,11 @@ function checkViews() {
   const bytes = query(counter, 0, {kind: 'emit'})
   const {f} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
   for (const n of [39, -3, 2147483647]) assert.equal(f(n), (n + 3) | 0)
+  const bound = counter.replace('(method Counter advance (pack n) 1)',
+    '(apply (method/bind Counter advance (pack n)) 1)')
+  assert.notEqual(bound, counter)
+  const callback = new WebAssembly.Instance(new WebAssembly.Module(query(bound, 0, {kind: 'emit'}))).exports
+  for (const n of [39, -3, 2147483647]) assert.equal(callback.f(n), f(n))
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
     ['(read [Self] (array/T Self))', /Self is only allowed/],

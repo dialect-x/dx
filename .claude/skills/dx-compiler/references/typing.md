@@ -26,6 +26,10 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" packed-view
 Run `node tests/signatures.mjs --views` to compare the two generations of the dX emitter.
 When a previously rejected signature becomes valid, check the shared rejection cases for an obsolete expectation and keep a nearby invalid case.
 
+For [bound methods](../../dx/references/types.md#binding-an-instance-method), check the receiver binding outside the lambda and one distinct token per forwarded parameter.
+Keep synthetic tokens at zero width so editor queries reach the source label.
+Run `./dx test --filter 'bound method' compiler/body.test.dx` for binder identity and the `packed-view` command group for runtime behavior, bounds and imported method queries.
+
 For [type projections](../../dx/references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result.
 Early unification can leave a nested projection unchecked.
 Require a mismatched callback input to fail after substitution and check source order with `./dx test tests/projections.test.dx`.

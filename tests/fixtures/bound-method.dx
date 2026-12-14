@@ -1,0 +1,50 @@
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/lookup)
+(import std/option)
+(import std/pair)
+
+(test "a bound cursor captures one receiver and advances it on every call"
+  (let/* [
+    (count (array/literal _ 0))
+    (pull (method/bind iter/Cursor next
+      (do (array/set count 0 (+ 1 (array/get count 0))) (iter/range 20 22))))]
+    (and (= (array/get count 0) 1)
+      (= (option/value-or (pull) 0) 20)
+      (= (option/value-or (pull) 0) 21)
+      (= (option/value-or (pull) 0) 0)
+      (= (array/get count 0) 1))))
+
+(fn/private (getter K V (A (lookup/Lookup (Key K) (Value V)))) [(x A)] (-> K (option/T V))
+  (method/bind lookup/Lookup get x))
+
+(test "an escaping lookup retains the associated key and value types"
+  (let find (getter (array/literal _ (pair/make "answer" 42)))
+    (and (= (option/value-or (find "answer") 0) 42)
+      (= (option/value-or (find "missing") 0) 0))))
+
+(trait/object Step :type Cursor :pack cursor
+  (advance [Self i32/T i32/T] Self)
+  (position [Self] i32/T))
+
+(fn/private advance-by [(n i32/T) (a i32/T) (b i32/T)] i32/T (+ n (- a b)))
+(fn/private identity [(n i32/T)] i32/T n)
+(impl Step i32/T (advance advance-by) (position identity))
+
+(test "a bound packed method preserves argument order and returns the same view"
+  (let shift (method/bind Step advance (cursor 40))
+    (and (= (position (shift 7 5)) 42)
+      (= (position (shift 5 7)) 38))))
+
+(trait Choose ((choose A) [Self A A] A))
+(fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
+(impl Choose bool/T (choose pick))
+
+(test "the expected callback specializes a generic method"
+  (let (select-value (-> i32/T i32/T i32/T)) (method/bind Choose choose false)
+    (= (select-value 0 42) 42)))
+
+(test "a bound predicate works directly in a higher order call"
+  (let flags (array/map (array/literal _ 1 2) (method/bind equal/Eq equal 2))
+    (and (! (array/get flags 0)) (array/get flags 1))))

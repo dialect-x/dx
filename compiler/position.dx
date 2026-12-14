@@ -223,11 +223,13 @@
       ((Method item name _ _ inputs args)
         (do
           (match (get form value)
-            ((Group 40 (:array {value (Symbol (:or "method" "method/static"))} label token :rest))
+            ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind") kind))} label token :rest))
               (do
                 (follow q label (variant _ Trait))
                 (if (and (! (get q definition)) (hit q token))
-                  (set q answer (arrow q inputs type))
+                  (let params (if (text/= kind "method/bind")
+                    (array/init (- (array/length inputs) 1) (lambda [i] (array/get inputs (+ i 1)))) inputs)
+                    (set q answer (arrow q params type)))
                   (follow-method q token item name))))
             (_ ()))
           (array/for-each args child)))

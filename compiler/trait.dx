@@ -705,7 +705,7 @@
 ; Resolves parameters and the result in the trait namespace.
 (fn method-signature [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
   (name text/T) (receiver signature/Type) (arity i32/T) (static bool/T)
-  (operation text/T :default "")] (result/T Method signature/Error)
+  (operation text/T :default "") (bind bool/T :default false)] (result/T Method signature/Error)
   (let/* [
     (self (signature/underlying receiver))
     (source (get (get caller definition) source))
@@ -729,7 +729,7 @@
               (match params
                 ((:array _ {value (Symbol "Self")} :rest) ())
                 (_ (raise (signature/problem source site "expected a Self receiver")))))))
-          (_ (if (= (array/length params) (+ arity 1)) ()
+          (_ (if (or bind (= (array/length params) (+ arity 1))) ()
             (raise (signature/problem source site (text/format "method " name " expects "
               (- (array/length params) 1) " arguments, got " arity)))))
           (items (try/result (method-items index caller site trait self)))]

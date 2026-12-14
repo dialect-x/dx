@@ -479,6 +479,11 @@ The generated closure packs the returned concrete value in the original view, in
 Additional parameters and nested result types cannot contain `Self`.
 The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults and repeated calls.
 
+The self-hosted compiler supports [bound instance methods](.claude/skills/dx/references/types.md#binding-an-instance-method) with `(method/bind Trait label receiver)`.
+It evaluates the receiver once and returns a closure over the remaining arguments.
+The receiver determines associated types and the expected callback signature can specialize generic methods.
+The [binding tests](tests/fixtures/bound-method.dx) cover shared cursor state, escaping callbacks, packed results and argument order.
+
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
@@ -1262,10 +1267,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `(method/bind Trait name receiver)` as a callback for an instance method with a fixed signature.
-Evaluate the receiver once at binding time and expose only the remaining parameters.
-Test a cursor with no extra arguments, a lookup with an associated key type and a packed method returning its own view.
-Reject static methods and unresolved method parameters at the method label.
+Infer generic method arguments from immediate applications such as `(apply (method/bind Keep keep x) 42)`.
+Compare this form with `(method Keep keep x 42)` for evaluation order, return type and trait bounds.
+Keep the receiver evaluation before the arguments and preserve the bound signature in editor queries.
+An unconstrained binding still needs an expected callback type.
 
 ## Design goals
 

@@ -8,10 +8,11 @@ import {fileURLToPath} from 'node:url'
 const [flag, compiler] = process.argv.slice(2)
 if (flag !== '--compiler' || !compiler) throw new Error('Expected --compiler FILE.wasm')
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
-const fixture = fileURLToPath(new URL('./fixtures/packed-view.dx', import.meta.url))
-const suite = spawnSync(launcher, ['test', '--compiler', compiler, fixture], {encoding: 'utf8'})
+const fixtures = ['packed-view', 'bound-method'].map(name =>
+  fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
+const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /4 passed, 0 failed/)
+assert.match(suite.stdout, /9 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
@@ -26,16 +27,22 @@ try {
 (impl c/Read i32/T (type Item i32/T) (read identity))
 (test "imported child"
   (let next (method c/Step step (c/cursor 41))
-    (= (method c/Read read next) 42)))`, {flag: 'wx'})
+    (= (method c/Read read next) 42)))
+(test "bound parent method"
+  (let advance (method/bind c/Step step (c/cursor 41))
+    (= (method c/Read read (advance)) 42)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /1 passed, 0 failed/)
+  assert.match(query('test'), /2 passed, 0 failed/)
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
   assert.equal(query('type', '7', '29'), '(-> (c/Cursor i32/T) (c/Cursor i32/T))')
   assert.equal(query('definition', '7', '29'), join(cwd, 'api.dx') + ':1:14')
+  assert.equal(query('type', '10', '8'), '(-> (c/Cursor i32/T))')
+  assert.equal(query('type', '10', '36'), '(-> (c/Cursor i32/T))')
+  assert.equal(query('definition', '10', '36'), join(cwd, 'api.dx') + ':1:14')
 
   function reject(name, source, diagnostic) {
     const file = join(cwd, name + '.dx')
@@ -44,6 +51,19 @@ try {
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, diagnostic)
   }
+  reject('generic', `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [(x T)] unit/T (do (method/bind Keep keep x) ()))`,
+    /:2:57: cannot infer method type argument 'A'/)
+  reject('static', `(trait Make (make [] Self :static))
+(fn (bad (T Make)) [(x T)] (-> T) (method/bind Make make x))`,
+    /:2:53: use method\/static for a static method/)
+  reject('extra', `(trait Keep (keep [Self] Self))
+(fn (bad (T Keep)) [(x T)] (-> T) (method/bind Keep keep x x))`,
+    /'method\/bind' expects 3 arguments, got 4/)
+  reject('bounds', `(trait Read (value [Self] i32/T))
+(trait Convert ((convert (A Read)) [Self A] i32/T))
+(fn (bad (T Convert)) [(x T)] (-> bool/T i32/T) (method/bind Convert convert x))`,
+    /:3:70: 'convert' requires bool\/T to implement Read/)
   reject('hidden', `(trait/object Step :type Cursor :pack cursor (step [Self] Self))
 (fn increment [(n i32/T)] i32/T (+ n 1))
 (impl Step i32/T (step increment))

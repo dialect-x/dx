@@ -493,6 +493,17 @@
             (signature/same receiver (get (array/get (get sig parameters) 0) type))))
         (_ false)))))
 
+(test "a bound method captures its receiver and forwards distinct arguments"
+  (let index (index-of "(trait Mix (mix [Self i32/T i32/T] Self)) (fn (f (T Mix)) [(x T)] (-> i32/T i32/T T) (method/bind Mix mix x))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Let (:array {token captured}) {op (Lambda (:array a b) {op (Method _ "mix" _ _ _
+        (:array {op (Local receiver)} {op (Local left)} {op (Local right)}))})})})
+        (and (ref/same captured receiver)
+          (ref/same (get a token) left)
+          (ref/same (get b token) right)
+          (! (ref/same left right))))
+      (_ false))))
+
 (test "a static method has a receiver type without a runtime receiver"
   (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")
