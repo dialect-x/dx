@@ -47,6 +47,7 @@ The standalone compiler supports `v128/T` in function signatures, arrays, global
 The [six standard lane modules](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) expose `T` as an alias of `v128/T` together with `pack`, `init`, `lane` and `maybe-lane`.
 The two narrow integer modules also provide `lane-unsigned`.
 A standard lane import brings its built-in operations under the same alias as its helpers.
+The [technical analysis package](pkg/technical-analysis) processes two independent time series with standard binary64 SIMD and exposes an import-free Wasm module.
 Use `v128/literal` with sixteen bytes in memory order.
 The [SIMD instruction table](compiler/simd.dx) covers whole-vector bit operations, lane splats, extraction and replacement for all six shapes, byte shuffles and swizzles.
 Both compilers support lane comparisons, integer reductions, shifts, arithmetic, widening, narrowing and vector conversions.

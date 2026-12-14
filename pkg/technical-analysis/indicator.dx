@@ -1,0 +1,90 @@
+; @module
+; Computes indicators for two independent price series in parallel.
+; Supply one pair of finite closing prices per timestamp in chronological order.
+; Each function writes only complete windows starting at output index zero.
+; The output can be the input array and any unused suffix stays untouched.
+
+(import std/f64x2)
+
+; Holds one pair of binary64 values per observation.
+(type/alias Series (array/T f64x2/T))
+
+(fn/private splat [(n i32/T)] f64x2/T (f64x2/splat (f64/from-i32 n)))
+
+(fn/private capacity [(input Series) (period i32/T) (output Series) (extra i32/T)] i32/T
+  (if (< period 2) -1
+    (let count (+ (- (array/length input) period) extra)
+      (if (< count 1) 0 (if (> count (array/length output)) -1 count)))))
+
+(fn/private sum [(input Series) (n i32/T) (i i32/T) (total f64x2/T)] f64x2/T
+  (if (= i n) total (sum input n (+ i 1) (f64x2/+ total (array/get input i)))))
+
+(fn/private slide [(input Series) (output Series) (i i32/T) (start i32/T)
+  (total f64x2/T) (divisor f64x2/T)] unit/T
+  (if (= i (array/length input)) ()
+    (let/* [
+      (full (f64x2/+ total (array/get input i)))
+      (rest (f64x2/- full (array/get input start)))]
+      (do
+        (array/set output start (f64x2// full divisor))
+        (slide input output (+ i 1) (+ start 1) rest divisor)))))
+
+; Computes simple moving averages starting at observation `period - 1`.
+; @returns the count written or -1 for a period below two or insufficient space.
+(fn sma [(input Series) (period i32/T) (output Series)] i32/T
+  (let count (capacity input period output 1)
+    (if (<= count 0) count
+      (do
+        (slide input output (- period 1) 0 (sum input (- period 1) 0 (i32x4/splat 0)) (splat period))
+        count))))
+
+(fn/private smooth [(input Series) (output Series) (i i32/T) (j i32/T)
+  (mean f64x2/T) (alpha f64x2/T)] unit/T
+  (do
+    (array/set output j mean)
+    (if (= i (array/length input)) ()
+      (smooth input output (+ i 1) (+ j 1)
+        (f64x2/+ mean (f64x2/* alpha (f64x2/- (array/get input i) mean))) alpha))))
+
+; Seeds the exponential moving average with the first period's arithmetic mean.
+; Weights each subsequent price by `2 / (period + 1)`.
+; @returns the count written or -1 for a period below two or insufficient space.
+(fn ema [(input Series) (period i32/T) (output Series)] i32/T
+  (let count (capacity input period output 1)
+    (if (<= count 0) count
+      (do
+        (smooth input output period 0
+          (f64x2// (sum input period 0 (i32x4/splat 0)) (splat period))
+          (f64x2// (splat 2) (splat (+ period 1))))
+        count))))
+
+(fn/private relative [(input Series) (output Series) (i i32/T) (j i32/T)
+  (gain f64x2/T) (loss f64x2/T) (weight f64x2/T) (scale f64x2/T)] unit/T
+  (let total (f64x2/+ gain loss)
+    (do
+      (array/set output j (v128/bit-select (f64x2/splat (f64/from-i32 50))
+        (f64x2/* (f64x2/splat (f64/from-i32 100)) (f64x2// gain total)) (f64x2/= total (i32x4/splat 0))))
+      (if (= i (array/length input)) ()
+        (let delta (f64x2/- (array/get input i) (array/get input (- i 1)))
+          (relative input output (+ i 1) (+ j 1)
+            (f64x2/* scale (f64x2/+ (f64x2/* gain weight) (f64x2/pseudo-max (i32x4/splat 0) delta)))
+            (f64x2/* scale (f64x2/+ (f64x2/* loss weight) (f64x2/pseudo-max (i32x4/splat 0) (f64x2/neg delta))))
+            weight scale))))))
+
+(fn/private initial [(input Series) (period i32/T) (output Series) (i i32/T)
+  (gain f64x2/T) (loss f64x2/T)] unit/T
+  (if (> i period)
+    (let scale (f64x2// (splat 1) (splat period))
+      (relative input output i 0 (f64x2/* gain scale) (f64x2/* loss scale) (splat (- period 1)) scale))
+    (let delta (f64x2/- (array/get input i) (array/get input (- i 1)))
+      (initial input period output (+ i 1)
+        (f64x2/+ gain (f64x2/pseudo-max (i32x4/splat 0) delta))
+        (f64x2/+ loss (f64x2/pseudo-max (i32x4/splat 0) (f64x2/neg delta)))))))
+
+; Computes Wilder's relative strength index starting after `period` price changes.
+; Returns 50 in a lane with zero average gain and loss.
+; @returns the count written or -1 for a period below two or insufficient space.
+(fn rsi [(input Series) (period i32/T) (output Series)] i32/T
+  (let count (capacity input period output 0)
+    (if (<= count 0) count
+      (do (initial input period output 1 (i32x4/splat 0) (i32x4/splat 0)) count))))

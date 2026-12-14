@@ -1,0 +1,127 @@
+(import ta/indicator)
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/f64x2)
+(import std/text)
+
+(type/alias/private Series (array/T f64/T))
+(type/alias/private Pairs (array/T f64x2/T))
+
+; Generates reproducible walks in whole cents before converting each price to binary64.
+(fn/private walk [(prices Series) (i i32/T) (cents i32/T) (seed i32/T)] Series
+  (if (= i (array/length prices)) prices
+    (let/* [
+      (next (+ (* 1664525 seed) 1013904223))
+      (value (+ cents (- (i32/% (i32/>>> next 8) 51) 25)))]
+      (do
+        (array/set prices i (f64// (f64/from-i32 value) (f64/literal 100)))
+        (walk prices (+ i 1) value next)))))
+
+(fn/private sum [(input Series) (i i32/T) (stop i32/T) (total f64/T)] f64/T
+  (if (= i stop) total
+    (sum input (+ i 1) stop (f64/+ total (array/get input i)))))
+
+(fn/private roll [(input Series) (out Series) (i i32/T) (j i32/T) (total f64/T) (n f64/T)] unit/T
+  (if (= i (array/length input)) ()
+    (let current (f64/+ total (array/get input i))
+      (do
+        (array/set out j (f64// current n))
+        (roll input out (+ i 1) (+ j 1) (f64/- current (array/get input j)) n)))))
+
+(fn/private sma [(input Series) (period i32/T) (out Series)] unit/T
+  (roll input out (- period 1) 0 (sum input 0 (- period 1) (f64/literal 0)) (f64/from-i32 period)))
+
+(fn/private smooth [(input Series) (out Series) (i i32/T) (j i32/T) (mean f64/T) (alpha f64/T)] unit/T
+  (do
+    (array/set out j mean)
+    (if (= i (array/length input)) ()
+      (smooth input out (+ i 1) (+ j 1)
+        (f64/+ mean (f64/* (f64/- (array/get input i) mean) alpha)) alpha))))
+
+(fn/private ema [(input Series) (period i32/T) (out Series)] unit/T
+  (smooth input out period 0
+    (f64// (sum input 0 period (f64/literal 0)) (f64/from-i32 period))
+    (f64// (f64/literal 2) (f64/from-i32 (+ period 1)))))
+
+(fn/private strength [(input Series) (out Series) (i i32/T) (j i32/T)
+  (gain f64/T) (loss f64/T) (weight f64/T) (scale f64/T)] unit/T
+  (let total (f64/+ gain loss)
+    (do
+      (array/set out j (if (f64/= total (f64/literal 0)) (f64/literal 50)
+        (f64/* (f64/literal 100) (f64// gain total))))
+      (if (= i (array/length input)) ()
+        (let/* [
+          (delta (f64/- (array/get input i) (array/get input (- i 1))))
+          (up (if (f64/> delta (f64/literal 0)) delta (f64/literal 0)))
+          (down (if (f64/< delta (f64/literal 0)) (f64/neg delta) (f64/literal 0)))]
+          (strength input out (+ i 1) (+ j 1)
+            (f64/* (f64/+ (f64/* gain weight) up) scale)
+            (f64/* (f64/+ (f64/* loss weight) down) scale) weight scale))))))
+
+(fn/private seed [(input Series) (out Series) (period i32/T) (i i32/T) (gain f64/T) (loss f64/T)] unit/T
+  (if (> i period)
+    (let scale (f64// (f64/literal 1) (f64/from-i32 period))
+      (strength input out i 0 (f64/* gain scale) (f64/* loss scale) (f64/from-i32 (- period 1)) scale))
+    (let delta (f64/- (array/get input i) (array/get input (- i 1)))
+      (if (f64/> delta (f64/literal 0))
+        (seed input out period (+ i 1) (f64/+ gain delta) loss)
+        (seed input out period (+ i 1) gain (f64/- loss delta))))))
+
+(fn/private rsi [(input Series) (period i32/T) (out Series)] unit/T
+  (seed input out period 1 (f64/literal 0) (f64/literal 0)))
+
+(fn/private repeat [(count i32/T) (run (-> unit/T))] unit/T
+  (if (= count 0) () (do (apply run) (repeat (- count 1) run))))
+
+(fn/private time [(run (-> unit/T))] duration/T
+  (let start (clock/now)
+    (do (repeat 16 run) (clock/since start))))
+
+(fn/private close [(a f64/T) (b f64/T)] bool/T
+  (f64/<= (f64/abs (f64/- a b)) (f64/literal 0.000000000001)))
+
+(fn/private check [(name text/T) (a Series) (b Series) (packed Pairs) (i i32/T)] unit/T
+  (if (= i (array/length packed)) ()
+    (let pair (array/get packed i)
+      (if (and (close (array/get a i) (f64x2/extract-lane pair 0))
+        (close (array/get b i) (f64x2/extract-lane pair 1)))
+        (check name a b packed (+ i 1))
+        (do (cli/eprintln (text/format name " mismatch at output " i)) (cli/exit 1))))))
+
+(struct/private Sample [(scalar duration/T) (simd duration/T)])
+
+(fn/private measure [(name text/T) (period i32/T) (count i32/T) (left Series) (right Series) (pairs Pairs)
+  (scalar (-> Series i32/T Series unit/T)) (simd (-> Pairs i32/T Pairs i32/T))] unit/T
+  (let/* [
+    (a (array/new-default f64/T count))
+    (b (array/new-default f64/T count))
+    (packed (array/new-default v128/T count))
+    (one (lambda [] (do (apply scalar left period a) (apply scalar right period b))))
+    (two (lambda [] (if (= (apply simd pairs period packed) count) () (trap))))
+    (sample (lambda [(i i32/T)]
+      (let result (if (= (i32/& i 1) 0)
+        (new Sample (time one) (time two))
+        (let t (time two) (new Sample (time one) t)))
+        (do (check name a b packed 0) result))))
+    (_ (apply sample 0))
+    (_ (apply sample 1))
+    (samples (array/init 9 sample))
+    (first (array/get (array/sorted (array/map samples (lambda [s] (get s scalar)))) 4))
+    (second (array/get (array/sorted (array/map samples (lambda [s] (get s simd)))) 4))]
+    (cli/println (text/format name " period " period ", scalar " first ", SIMD " second))))
+
+; Compares two scalar passes with paired SIMD on 65,536 observations per series.
+(fn main [] unit/T
+  (let/* [
+    (size 65536)
+    (period 20)
+    (left (walk (array/new-default f64/T size) 0 15000 17))
+    (right (walk (array/new-default f64/T size) 0 36000 203))
+    (pairs (array/init size (lambda [i] (f64x2/pack (array/get left i) (array/get right i)))))
+    (count (+ (- size period) 1))]
+    (do
+      (measure "SMA" period count left right pairs sma indicator/sma)
+      (measure "EMA" period count left right pairs ema indicator/ema)
+      (measure "RSI" period (- size period) left right pairs rsi indicator/rsi))))

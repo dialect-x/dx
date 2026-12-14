@@ -14,6 +14,7 @@ Run `./dx test pkg` from the repository root.
 To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language.md#local-libraries).
 Pass their shared parent to `--workspace` when using a standalone compiler.
 
+- [Technical analysis](technical-analysis) computes paired moving averages and relative strength indices using SIMD.
 - [Physics](physics/motion.dx) advances independent points under gravity with a floor and fixed time steps.
 - [HTML](html) builds escaped fragments, local links and standalone documents.
 - [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.

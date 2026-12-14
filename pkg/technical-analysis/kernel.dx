@@ -1,0 +1,42 @@
+; @module
+; Exposes an in-place Wasm interface for interleaved little-endian f64 price pairs.
+; Each call consumes the first `count` rows and replaces the prefix with complete results.
+
+(import indicator)
+
+; Starts with 4096 pairs and allows the host to grow the buffer to 1048576 pairs.
+(memory buffer 1 256)
+; Shares input and output pairs with the host.
+(export "memory" (memory buffer))
+
+(fn/private read [(rows indicator/Series) (i i32/T)] unit/T
+  (if (= i (array/length rows)) ()
+    (do
+      (array/set rows i (memory/load-v128 buffer (* i 16)))
+      (read rows (+ i 1)))))
+
+(fn/private write [(rows indicator/Series) (count i32/T) (i i32/T)] i32/T
+  (if (>= i count) count
+    (do
+      (memory/store-v128 buffer (* i 16) (array/get rows i))
+      (write rows count (+ i 1)))))
+
+(fn/private run [(count i32/T) (period i32/T) (code i32/T)] i32/T
+  (if (or (< period 2) (i32/greater-unsigned count (* (memory/size buffer) 4096))) -1
+    (let rows (array/new-default v128/T count)
+      (do
+        (read rows 0)
+        (write rows
+          (match code
+            (0 (indicator/sma rows period rows))
+            (1 (indicator/ema rows period rows))
+            (_ (indicator/rsi rows period rows))) 0)))))
+
+; Replaces the price pairs with simple moving averages and returns the result count or -1.
+(fn sma [(count i32/T) (period i32/T)] i32/T (run count period 0))
+
+; Replaces the price pairs with exponential moving averages and returns the result count or -1.
+(fn ema [(count i32/T) (period i32/T)] i32/T (run count period 1))
+
+; Replaces the price pairs with relative strength indices and returns the result count or -1.
+(fn rsi [(count i32/T) (period i32/T)] i32/T (run count period 2))

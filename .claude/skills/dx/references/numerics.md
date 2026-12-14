@@ -202,6 +202,10 @@ Keep a batch packed across steps and extract lanes at the boundary.
 Mask or exclude unused lanes before a reduction.
 Use standard SIMD operations for reproducible simulations and compare against scalar results at every step.
 
+For a recurrence over time, put independent series in adjacent lanes as in the [indicator package](../../../../pkg/technical-analysis).
+Inspect the emitted loop with `wasm-tools print` before assuming small helpers were inlined.
+Compare [resident computation and calls through the host adapter](../../../../bench/README.md#paired-indicators) separately to identify allocation and copy costs.
+
 Use `i32x4/splat` to construct a `v128/T`, `i32x4/extract-lane` to read a lane and `i32x4/replace-lane` to produce a modified vector.
 All SIMD shapes support `+` and `-`.
 Integer arithmetic wraps at lane width.
