@@ -942,6 +942,11 @@ Use `./dx test --filter deriv compiler/program.test.dx` to cover recursive decla
 Follow `trait/constructor-bounds` into `derive/require` for the traits a container demands of each argument.
 The checker records each parameter slot and trait once in `derive/mark` and replays the requirements at actual type arguments in `derive/derived-bound`.
 Use `derive/check-parents` for inherited obligations on the receiver.
+For missing bounds, follow `derive/through` and `derive/explain`.
+Keep the first path for each parameter and trait and substitute concrete types only when rendering a failure.
+A finite proof can still produce exponentially many lines when two applications share a nested requirement.
+Reserve space for the outer field before expanding children and test the omission marker with the repeated-layer case.
+Run `node tests/check-session.mjs --compiler FILE.wasm --cross --derivations` to verify field edits in an imported record while the caller stays unchanged.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` for defaults, set equality, nested maps and missing bounds.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.

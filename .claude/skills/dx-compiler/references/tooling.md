@@ -176,6 +176,11 @@ A failed group reports its name and exit code and the suite returns a failure af
 When limiting output, save both streams to a temporary log and check the exit status.
 A trailing timing summary can hide the failing group and its diagnostics.
 
+For isolated integration work, unpack `git archive HEAD` into a fresh temporary directory and overlay the intended edits.
+Include new files and the trusted seed explicitly.
+A partial copy can miss build inputs such as the scanner corpora or the example programs read by documentation checks.
+Compare the candidate sources or compiler bytes with the main checkout before relying on the result.
+
 Keep tests that consume one another’s files in the same group.
 Each [shell group](../../../../tests/commands) creates a fresh working directory.
 Parallel runs use a suite-local `flock` for `moon run` and `moon build` so lock messages cannot change stderr assertions.

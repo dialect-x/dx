@@ -2271,6 +2271,26 @@ async function checkDerivations() {
       })
     }
   }
+  // Keep the call unchanged while the field responsible for its bound moves.
+  writeFileSync(file, [
+    '(import dep :as r)',
+    '(import std/equal :as e)',
+    '(struct Key [])',
+    '(fn bad [(x (r/Outer Key))] bool/T (e/same x x))',
+  ].join('\n'))
+  const cause = `${file}:4:37: 'e/same' requires Key to implement e/Eq`
+  const outer = '  required by e/Eq for (r/Outer Key)'
+  for (const field of ['old', 'renamed', null, 'old']) {
+    writeFileSync(dep, [
+      '(import std/equal :as eq)',
+      `(struct (Inner A) [${field ? '(' + field + ' A)' : ''}] :derive [eq/Eq])`,
+      '(struct (Outer A) [(nested (Inner A))] :derive [eq/Eq])',
+    ].join('\n'))
+    await compare(!field, false, field ? {
+      bootstrap: [cause, outer].join('\n'),
+      standalone: [cause, `  required by e/Eq for (r/Inner Key) (field ${field})`, outer + ' (field nested)'].join('\n'),
+    } : undefined)
+  }
   // A single specialization cannot supply the parent for every receiver.
   const key = '(struct (Key A) [(id A)] :derive [h/Hash])'
   for (const generic of [false, true]) {
@@ -3076,12 +3096,13 @@ async function checkAll() {
       `(fn same [(v (xs/T (p/T i32/T ${model}/Key)))] bool/T`,
       `  (${eq}/same v v))`,
     ].join('\n'))
-    await compare(false)
-    assert.deepEqual(await request(), {ok: false, diagnostic: [
+    const failure = suffix => [
       `${file}:6:4: '${eq}/same' requires ${model}/Key to implement ${eq}/Eq`,
-      `  required by ${eq}/Eq for (p/T i32/T ${model}/Key)`,
+      `  required by ${eq}/Eq for (p/T i32/T ${model}/Key)${suffix}`,
       `  required by ${eq}/Eq for (xs/T (p/T i32/T ${model}/Key))`,
-    ].join('\n')})
+    ].join('\n')
+    await compare(false, false, {bootstrap: failure(''), standalone: failure(' (field second)')})
+    assert.deepEqual(await request(), {ok: false, diagnostic: failure(standalone ? ' (field second)' : '')})
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }

@@ -1087,7 +1087,10 @@ An inner binding hides its outer namesake even if it cannot be called.
 
 The standalone checker validates derived implementations even on unused records and enums.
 It rejects empty lists of traits, unsupported derivations and overlaps with explicit implementations.
-A nested failure reports the missing element trait and the container that requires it.
+A nested failure reports the missing trait and the chain of instantiated containers and fields that require it.
+The diagnostic uses the caller’s imports and retains the position of the failing call or field declaration.
+Repeated requirements keep the first proof discovered for each parameter and trait.
+Each inferred explanation shows up to 16 steps with a marker for omitted detail.
 
 When a namespace fails validation, the standalone checker checks its remaining dependencies before reporting the caller error.
 Imports are visited once in dependency order even across cycles.
@@ -1215,10 +1218,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Explain inferred trait requirements through nested generic records in the self-hosted checker.
-When a map key lacks hashing, identify the field that introduced the bound and show the chain from the enclosing record to the map.
-Retain the original call or declaration position and use the caller’s visible names.
-Keep recursive explanations finite and test aliases, repeated requirements and two independent missing bounds.
+Extend short-circuiting searches to lists, iterators and generic collections.
+Count positions relative to the start of each search and preserve the unconsumed cursor tail.
+Use `fold/TryFold` to support user-defined collections without requiring a new trait.
+Exercise empty inputs, long traversals, nested options and callbacks that must never run after a match.
 
 ## Design goals
 
@@ -1790,6 +1793,7 @@ Equality may be handwritten or derived in either order.
 A single specialization cannot satisfy a requirement for every instantiation.
 Each derived implementation tracks distinct pairs of type parameter and required trait.
 Requirements propagate through fields and payloads until recursive declarations stop adding pairs.
+The [diagnostic tests](tests/derived-traits.mjs) cover recursive payloads, reordered aliases, repeated fields, independent missing bounds and bounded output for deeply nested applications.
 A container can require a different trait than the one being derived, as when equality on a set requires hashing for its elements.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" derived-traits` to check executable cases and rejection diagnostics.
 Phantom parameters need no bound.

@@ -1,3 +1,4 @@
+(import inference)
 (import reader)
 (import record)
 (import signature)
@@ -14,7 +15,11 @@
 ; Infer requirements on declaration parameters, without expanding recursive applications.
 ; Each pass can discover another declaration or add a trait requirement to a parameter.
 (struct/private Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T) (required bool/T)])
-(struct/private Requirement [(slot i32/T) (trait symbol/Definition)])
+; Keep the first proof for each slot and trait.
+; Each step points only to earlier proofs so recursive declarations have finite explanations.
+(struct/private Step [(trait symbol/Definition) (type signature/Type) (bound (option/T Requirement))])
+(struct/private Requirement [(slot i32/T) (trait symbol/Definition) (variables (array/T reader/Form))
+  (field text/T) (steps (list/T Step))])
 (struct/private Rule [(token reader/Form) (trait symbol/Definition) (needed (vector/T Requirement))])
 (struct/private Schema [(item symbol/Definition) (receiver signature/Type) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))
@@ -111,7 +116,49 @@
 
 ; When checking a field, variable occurrences refer to that declaration's binders.
 ; At the call site the caller's own bounds supply the evidence.
-(struct/private Target [(entry Schema) (rule Rule)])
+(struct/private Target [(entry Schema) (rule Rule) (field text/T) (steps (list/T Step))])
+
+(fn/private through [(target (option/T Target)) (trait symbol/Definition) (type signature/Type)
+  (bound (option/T Requirement))] (option/T Target)
+  (match target
+    ((None) target)
+    ((Some from)
+      (variant _ Some (with from {steps (list/prepend (new Step trait type bound) (get from steps))})))))
+
+; Nested applications can reuse one proof twice at each level.
+; Reserve the outer frame before descending and mark the first omitted step.
+(struct/private Trace [(lines (vector/T text/T)) (mut remaining i32/T)])
+
+; Substitute the caller’s arguments only when reporting an unmet bound.
+(fn/private explain [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
+  (bound (option/T Requirement)) (trace Trace)] unit/T
+  (let/* [
+    (_ (set trace remaining (- (get trace remaining) 1)))
+    (field (match bound
+      ((None) "")
+      ((Some reason)
+        (let bindings (inference/of-arguments (get reason variables) (get type args))
+          (do
+            (list/fold (get reason steps) () (lambda [_ step]
+              (match (get trace remaining)
+                (-1 ())
+                (0 (do
+                  (vector/push (get trace lines) "\n  ... additional requirements omitted")
+                  (set trace remaining -1)))
+                (_ (explain index owner (get step trait) (inference/substitute bindings (get step type))
+                  (get step bound) trace)))))
+            (get reason field))))))]
+    (vector/push (get trace lines) (text/format "\n  required by " (symbol/display-name index owner trait)
+      " for " (signature/render-in index owner type)
+      (if (text/= field "") "" (text/format " (field " field ")"))))))
+
+(fn/private because [(state State) (owner text/T) (why text/T)
+  (trait symbol/Definition) (type signature/Type) (reason (option/T Requirement))] (option/T text/T)
+  (let out ((vector/create text/T))
+    (do
+      (vector/push out why)
+      (explain (get state index) owner trait type reason (new Trace out 16))
+      (variant _ Some (text/join (array/of-vector out) "")))))
 
 ; A container can require a different trait on each parameter or several on one.
 (fn/private mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)] bool/T
@@ -122,15 +169,16 @@
         (do
           (if (vector/any needed (lambda [bound]
             (and (= slot (get bound slot)) (ref/same trait (get bound trait))))) ()
-            (do (vector/push needed (new Requirement slot trait)) (set state changed true)))
+            (do
+              (vector/push needed (new Requirement slot trait (get (get target entry) variables)
+                (get target field) (get target steps)))
+              (set state changed true)))
           true)))))
 
 (fn/private require [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (raw signature/Type)] (result/T (option/T text/T) signature/Error)
   (let/* [
     (type (signature/underlying raw))
-    (index (get state index))
-    (name (symbol/display-name index owner trait))
     (failures ((vector/create (result/T text/T signature/Error))))]
     (match (get type head)
       ((Variable binder _) :when (match target
@@ -140,7 +188,7 @@
       ; A container bound can lead back to this schema through its element type.
       ; Keep the current fixed point and carry any element requirements back to the field.
       (_ :when (apply (get state accept) trait type (lambda [required element]
-        (match (require state owner target required element)
+        (match (require state owner (through target trait type (variant _ None)) required element)
           ((Ok (None)) true)
           ((Ok (Some why)) (do (vector/push failures (variant _ Ok why)) false))
           ((Err problem) (do (vector/push failures (variant _ Err problem)) false)))))
@@ -148,13 +196,25 @@
       (_ (match (vector/maybe-get failures 0)
         ; Preserve the innermost missing bound when an explicit container implementation fails.
         ((Some failure)
-          (let why (try/result failure)
-            (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type))))))
-        ((None)
-          (derived-bound state owner target trait type name)))))))
+          (variant _ Ok (because state owner (try/result failure) trait type (variant _ None))))
+        ((None) (derived-bound state owner target trait type)))))))
+
+(fn/private check-arguments [(state State) (owner text/T) (target (option/T Target))
+  (trait symbol/Definition) (type signature/Type) (bounds (array/T Requirement)) (i i32/T)]
+  (result/T (option/T text/T) signature/Error)
+  (if (= i (array/length bounds)) (variant _ Ok (variant _ None))
+    (let/* [
+      (bound (array/get bounds i))
+      (reason (variant (option/T Requirement) Some bound))
+      (next (through target trait type reason))
+      (argument (array/get (get type args) (get bound slot)))
+      (gap (try/result (require state owner next (get bound trait) argument)))]
+      (match gap
+        ((Some why) (variant _ Ok (because state owner why trait type reason)))
+        ((None) (check-arguments state owner target trait type bounds (+ i 1)))))))
 
 (fn/private derived-bound [(state State) (owner text/T) (target (option/T Target))
-  (trait symbol/Definition) (type signature/Type) (name text/T)] (result/T (option/T text/T) signature/Error)
+  (trait symbol/Definition) (type signature/Type)] (result/T (option/T text/T) signature/Error)
   (let needed (match (get type head)
     ((Named item)
       (let entry (try/result (schema state item))
@@ -167,19 +227,14 @@
             (if (ref/same trait (get rule trait)) (variant _ Some (array/of-vector (get rule needed))) (variant _ None)))))))
     ((Builtin) :when (and (text/= (get type name) "array/T")
       (match trait ({owner (:or "std/equal" "std/order")} (standard trait)) (_ false)))
-      (variant _ Some (array/literal Requirement (new Requirement 0 trait))))
+      (variant _ Some (array/literal Requirement (new Requirement 0 trait (array/literal reader/Form) "" (list/empty)))))
     (_ (variant _ None)))
     (match needed
-      ((None) (variant _ Ok (variant _ Some (text/format (signature/render-type type) " to implement " name))))
-      ((Some bounds)
-        (let gap (try/result (array/try-fold bounds (variant (option/T text/T) None)
-          (lambda [(previous (option/T text/T)) (bound Requirement)] (result/T (option/T text/T) signature/Error)
-            (match previous
-              ((None) (require state owner target (get bound trait) (array/get (get type args) (get bound slot))))
-              (_ (variant _ Ok previous))))))
-          (match gap
-            ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
-            (_ (variant _ Ok (variant _ None)))))))))
+      ((None)
+        (let index (get state index)
+          (variant _ Ok (variant _ Some (text/format (signature/render-in index owner type)
+            " to implement " (symbol/display-name index owner trait))))))
+      ((Some bounds) (check-arguments state owner target trait type bounds 0)))))
 
 ; Deriving a trait also requires each parent on the same receiver.
 ; Use the current inference pass so generic bounds flow back to the right parameters.
@@ -204,7 +259,7 @@
     (name (symbol/spelling (get state index) owner item))
     (_ (set entry eager (list/empty)))]
     (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signature/Error)
-      (let target (new Target entry rule)
+      (let target (new Target entry rule "" (list/empty))
         (do (try/result (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signature/Error)
           (let/* [
             (type (get field type))
@@ -221,7 +276,7 @@
                   " for " name ": mutable field " label))) ()))
             (gap (if (and (text/= (get trait owner) "std/default") (! (get field required)))
               (variant (option/T text/T) None)
-              (try/result (require state owner (variant _ Some target) trait type))))]
+              (try/result (require state owner (variant _ Some (with target {field label})) trait type))))]
             (match gap
               ((None) (variant _ Ok ()))
               ((Some why) (raise (signature/problem (get item source) (get type token)

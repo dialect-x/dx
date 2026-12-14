@@ -113,6 +113,20 @@ A nested failure names the missing trait and type, then lists the requirements l
 An enum diagnostic identifies the constructor and the one-based payload index, such as `Pair[2]`.
 If a trait name in `:derive` is unsupported, the compiler points to that name within the list.
 
+The self-hosted checker shows the field that introduced each inferred bound.
+For example, an index containing a map can require hashing even when the outer call only asks for a default.
+
+```text
+'d/value' requires Key to implement h/Hash
+  required by d/T for (m/T Key i32/T)
+  required by d/T for (store/Index Key i32/T) (field entries)
+  required by d/T for (store/Catalog i32/T Key) (field index)
+```
+
+Read from the last line upward to follow `Catalog.index` through `Index.entries` to the map.
+The names use the caller’s imports, so `h/Hash` is the trait from `std/hash` imported as `h` here.
+An omission marker limits long explanations while keeping the missing trait and the outer record visible.
+
 The self-hosted compiler infers each trait required by each generic parameter independently.
 For example, deriving `equal/Eq` on a record containing `(set/T A)` requires `hash/Hash` on `A` because set membership uses hashing.
 A second derived trait can impose different bounds on the same parameter.
