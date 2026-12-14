@@ -1,3 +1,4 @@
+import {checkBranchHints} from './branch-hint.mjs'
 import {checkBooleans} from './boolean.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
@@ -864,23 +865,7 @@ checkBooleans(compile)
   }
 }
 
-{
-  const plain = '(fn choose [(b bool/T)] i32/T (if (if b false true) 1 2))'
-  const hinted = '(fn choose [(b bool/T)] i32/T (if/likely (if/unlikely b false true) 1 2))'
-  const base = new WebAssembly.Module(compile(plain))
-  const mod = new WebAssembly.Module(compile(hinted))
-  const section = 'metadata.code.branch_hint'
-  assert.equal(WebAssembly.Module.customSections(base, section).length, 0)
-  const annotations = WebAssembly.Module.customSections(mod, section)
-  assert.equal(annotations.length, 1)
-  // Function 0 has two if opcodes at body offsets 3 and 11.
-  assert.deepEqual([...new Uint8Array(annotations[0])], [1, 0, 2, 3, 1, 0, 11, 1, 1])
-  for (const module of [base, mod]) {
-    const {choose} = new WebAssembly.Instance(module).exports
-    assert.equal(choose(0), 1)
-    assert.equal(choose(1), 2)
-  }
-}
+checkBranchHints(compile)
 
 {
   const event = new WebAssembly.Tag({parameters: []})

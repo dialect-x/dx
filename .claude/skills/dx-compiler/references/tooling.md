@@ -65,6 +65,9 @@ Run `tests/commands.sh --native arithmetic-map source-map run-map run-cache` and
 When changing function order, check a module containing a zero-result or multi-result export, an argument adapter and a lambda.
 Count each emitted body once, leave generated adapters unmapped and verify the lambda still resolves to its own source.
 The Wasm name section uses absolute function indices including imports, while source maps use defined body ordinals.
+Branch hints use absolute function indices and count local declarations in their byte offsets.
+Resolve them after expanding call indices, alongside source markers whose offsets start at the first instruction.
+Run `tests/run-wasm.sh --compiler dx.wasm branch-hints` for nested conditionals and `node tests/source-map.mjs --compiler dx.wasm` for mapped output.
 When names are present, `wasm-tools print` can use symbolic call targets and export references.
 Follow the printed reference to its definition before comparing instruction offsets.
 

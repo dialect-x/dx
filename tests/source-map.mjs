@@ -137,7 +137,7 @@ function checkClosures(file, helper, wasm, map) {
     '(fn main [] unit/T', '  (let/* [(a (plain)) (b (u/capture 10)) (c (u/adapter)) (t (u/capture "OK"))]',
     '    (do (cli/println (a (c (b 0)))) (cli/println (t "unused")))))',
     '(export "plain" plain)', '(export "adapter" u/adapter)',
-    '(fn check [(flag bool/T)] unit/T', '  (if flag (trap) ()))',
+    '(fn check [(flag bool/T)] unit/T', '  (if/likely flag (trap) ()))',
     '(global callback funcref (ref/values check))', '(export "callback" (global callback))']
   writeFileSync(file, factorySource.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
@@ -163,10 +163,11 @@ function checkClosures(file, helper, wasm, map) {
   const adapterStart = firstInstruction(adapter[3])
   assert.notEqual(decoded.findEntry(0, adapterStart).generatedColumn, adapterStart)
   const callback = definitions.find(def => def[1] === (standalone ? '$check' : adapter[1].replace('hostValues', 'values')))
+  assert.match(callback[3], /@metadata\.code\.branch_hint "\\01"\)\s+\(;@[\da-f]+\s+;\)\s+if\b/)
   const callbackStart = firstInstruction(callback[3])
   const checked = decoded.findEntry(0, callbackStart)
   assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
-    [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if flag (trap) ()))'), 2])
+    [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if/likely flag (trap) ()))'), 2])
   const closures = []
   for (const [, , index, body] of definitions) {
     const pos = decoded.findEntry(0, firstInstruction(body))

@@ -414,15 +414,55 @@
           (value out type)
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
+(struct/private Hint [(offset i32/T) (value i32/T)])
+(type/alias/private Hints (map/T i32/T (vector/T Hint)))
+
+; Marks the next conditional instruction for the Wasm branch hint section.
+; The marker stays with the opcode through capture insertion and function index encoding.
+(fn branch-hint [(out (vector/T i32/T)) (likely bool/T)] unit/T
+  (vector/push out (if likely 258 257)))
+
+(fn/private record-hint [(hints Hints) (index i32/T) (offset i32/T) (word i32/T)] unit/T
+  (let entries (option/value-or-else (map/get hints index) (lambda []
+    (let rows ((vector/create Hint))
+      (do (map/put hints index rows) rows))))
+    (vector/push entries (new Hint offset (- word 257)))))
+
+(fn/private hint-section [(out (vector/T i32/T)) (hints Hints)] unit/T
+  (if (= (map/size hints) 0) ()
+    (let data ((vector/create i32/T))
+      (do
+        (label data "metadata.code.branch_hint")
+        (unsigned data (map/size hints))
+        (array/for-each (map/keys hints) (lambda [index]
+          (match (map/get hints index)
+            ((None) (trap))
+            ((Some entries)
+              (do
+                (unsigned data index)
+                (unsigned data (vector/length entries))
+                (vector/fold entries () (lambda [_ hint]
+                  (do (unsigned data (get hint offset))
+                    (vector/push data 1)
+                    (vector/push data (get hint value))))))))))
+        (section out 0 data)))))
+
 (fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (base i32/T)
-  (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)] unit/T
+  (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)
+  (hints (option/T Hints) :default (variant _ None))] unit/T
   (let start (vector/length out)
     (array/for-each words (lambda [word]
       (if (< word 0) (unsigned out (+ base (- -1 word)))
         (if (< word 256) (vector/push out word)
-          (match mapping
-            ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
-            ((None) (trap)))))))))
+          ; Hints count local declarations while source maps start at the first instruction.
+          (match word
+            ((:or 257 258)
+              (match hints
+                ((Some table) (record-hint table (+ base ordinal) (vector/length out) word))
+                ((None) (trap))))
+            (_ (match mapping
+              ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
+              ((None) (trap)))))))))))
 
 ; Carries a table offset and the constant expression for each initial entry.
 (struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
@@ -489,14 +529,14 @@
         (section out 9 data)))))
 
 (fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)
-  (mapping (option/T line-map/T)) (ordinal i32/T)] unit/T
+  (mapping (option/T line-map/T)) (ordinal i32/T) (hints Hints)] unit/T
   (let/* [
     (body ((vector/create i32/T)))
     (groups ((vector/create i32/T)))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/fold groups () (lambda [_ b] (vector/push body b)))
-      (instructions body (get item instructions) base mapping ordinal)
+      (instructions body (get item instructions) base mapping ordinal (variant _ Some hints))
       (vector/push body 11)
       (sized out body))))
 
@@ -765,6 +805,7 @@
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
+    (hints ((map/create i32/T (vector/T Hint))))
     (snapshots (get heap snapshots))
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))
@@ -868,7 +909,7 @@
       (element-section out active base declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
-      (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) base mapping i)))
+      (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) base mapping i hints)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
       (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
       ; WASI calls a nullary function with no result.
@@ -878,6 +919,7 @@
           (do (vector/push body 0) (vector/push body 16) (unsigned body (+ base (apply slot last)))
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
+      (hint-section out hints)
       (section out 10 code)
       (if (> data-count 0) (data-section out data-count data literals) ())
       (match module-name

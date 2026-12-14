@@ -949,10 +949,15 @@ An inferred array copy points at the element that conflicts with the first array
 The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
 Each operand is checked even when short-circuit evaluation skips it.
 
+The standalone writer emits `metadata.code.branch_hint` before the code section when at least one hinted conditional survives.
+Ordinary conditionals add no metadata.
+
 ## Next small milestone
 
-Preserve branch hints in the standalone Wasm writer.
-Check nested predictions, imported function indices and body offsets with and without source maps.
+Port labeled `while`, `break` and `continue` to the standalone checker and emitter.
+Reuse the existing block depth tracking and keep loop labels separate from value blocks.
+Check nested labels, shadowing, exits from conditions and discarded operands against the runtime suite.
+Then extend ordered exception handlers and revisit stack usage on deeply nested expressions.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1351,7 +1356,8 @@ For example, one branch can name a parameter type while the other uses that para
 For example, one choice can determine the success type of a result while another determines its error type.
 Named calls in later `let/*` initializers or the final expression can also constrain an earlier callback through a visible alias.
 The checker looks through simple arithmetic, conditionals and sequences for this evidence.
-The dX backend currently emits `if/likely` and `if/unlikely` as ordinary conditionals without branch metadata.
+The dX backend preserves `if/likely` and `if/unlikely` predictions on the emitted Wasm `if` instructions.
+[Branch offsets](compiler/binary.test.dx) include the local declarations and the final widths of call indices.
 An [array literal](tests/partial_arrays.test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
 
 An [immediately applied lambda](tests/immediate_apply.test.dx) infers inputs from its arguments, including discarded values and destructuring patterns.

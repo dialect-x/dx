@@ -1,3 +1,4 @@
+import {checkBranchHints} from './branch-hint.mjs'
 import {checkBooleans} from './boolean.mjs'
 import {cliGroups, runCliFiles} from './cli-files.mjs'
 import {checkBase64} from './base64.mjs'
@@ -35,6 +36,7 @@ let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
 const moduleGroups = {
+  'branch-hints': (work, compile) => checkBranchHints(compile, Boolean(selected)),
   booleans: (work, compile) => checkBooleans(compile),
   'trait-objects': (work, compile) => checkTraitObjects(compile),
   'module-name': (work, compile) => checkModuleName(compile),
