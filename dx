@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module [--stdio] FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] FILE.wasm [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module [--stdio] FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
@@ -173,7 +173,11 @@ fi
 if (( stdio )) && [[ -n $local_seed ]]; then
   standalone=$(node "$repo/tools/local-compiler.mjs")
 fi
-if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
+if [[ $mode == check ]]; then
+  if [[ $1 == --target ]]; then
+    [[ $# == 2 ]] || { usage; exit 2; }
+  elif [[ $# != 1 || $1 == --* ]]; then usage; exit 2; fi
+fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
 if [[ $mode == inspect || $prebuilt == 1 ]]; then
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }
@@ -238,16 +242,35 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   fi
   shift 2
 done
-entry=$1
-shift
+if [[ ${1-} == --target ]]; then
+  [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 && ${#module_flags[@]} == 0 ]] || { usage; exit 2; }
+  if [[ -z $standalone ]]; then
+    echo 'Named targets require a standalone dX compiler.' >&2
+    exit 2
+  fi
+  # Pin the same compiler generation for manifest resolution and compilation.
+  if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
+  entry=$(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+    --dir .::. "$standalone" target "$2" </dev/null)
+  if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
+    echo "dx.lib: expected a regular command entry beside the manifest: $entry" >&2
+    exit 1
+  fi
+  shift 2
+else
+  entry=$1
+  shift
+fi
 case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
 runner=("$repo/tools/standalone.mjs" "$standalone")
-if [[ -n $local_seed ]]; then runner=("$repo/tools/local-compiler.mjs" --invoke); fi
+if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
+  runner=("$repo/tools/local-compiler.mjs" --invoke)
+fi
 if [[ $mode == check ]]; then
   if [[ -n $standalone && $stdio == 1 ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
-  if [[ -n $local_seed ]]; then runner+=(""); fi
+  if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=(""); fi
   if [[ -n $standalone ]]; then exec node "${runner[@]}" "$workspace" "$entry"; fi
   cd "$repo"
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
@@ -424,7 +447,7 @@ assemble_command() {
 assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
-  if [[ -n $local_seed ]]; then runner+=("$output"); fi
+  if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=("$output"); fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" "${map_flags[@]}" "${module_flags[@]}")
   read -r clock process tcp <<< "$imports"
   set_host_flags "$clock" "$process" "$tcp"

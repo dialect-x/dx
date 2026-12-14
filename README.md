@@ -98,6 +98,16 @@ The [pkg directory](pkg) contains independently usable libraries developed along
 The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
+With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands.md#named-commands) in `dx.lib`.
+For example, put this manifest beside a copy of [hello.dx](examples/hello.dx).
+
+```lisp
+(library "demo"
+  (target greet (command "hello.dx")))
+```
+
+From that directory, run `dx run --target greet "Hello!"` or build it with `dx build --target greet -o greet.wasm`.
+
 Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`.
 Use `--json` before the directory to pipe it into another tool.
 

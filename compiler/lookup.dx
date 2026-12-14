@@ -22,7 +22,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -42,6 +42,7 @@
     ((TestList) "test-list")
     ((Deps) "deps")
     ((DepsJson) "deps-json")
+    ((Target) "target")
     ((FetchPlan) "fetch-plan")
     ((CheckLock) "check-lock")
     ((TypeAt) "type-at")
@@ -52,7 +53,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -176,6 +177,13 @@
       (match (get request entry) ((None) true) (_ false))))
       (raise "--test-block requires --entry and tests or test-list") ()))
     (_ (match query
+      ((Target)
+        (let/* [
+          (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
+            (raise "target expects one name")))
+          (data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why))))
+          (entry (try/result (manifest/target data (array/get names 0))))]
+          (return (variant _ Ok (variant _ Lines (array/literal text/T entry))))))
       ((:or (FetchPlan) (CheckLock))
         (let/* [
           (dir (option/value-or (get request entry) "."))
@@ -318,6 +326,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, build, build-inputs, module, tests, test-list or deps. Give public functions for emit.")
       run)))

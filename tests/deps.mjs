@@ -1,7 +1,7 @@
 import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -151,6 +151,45 @@ try {
   assert.match(deps(1, ...compiler), /full lowercase commit ID/)
   put('app', '(library "app" (depend x (git "repo" "' + 'a'.repeat(40) + '")))')
   assert.match(deps(1, ...compiler), /missing dx.lock/)
+  put('shared', '(library "common" (source "src") (expose item))')
+  put('app', diamond.slice(0, -1) + ' (target share (command "main.dx")))')
+  assert.match(invoke(1, 'check', ...compiler, '--target', 'share'), /outside the granted directory/)
+  assert.equal(invoke(0, 'run', ...granted, '--target', 'share'), 'shared!\n')
+
+  // Targets use the same library resolver and output path checks as direct files.
+  const named = [...compiler, '--target', 'greet']
+  const target = file => '(library "app"\n  (target greet (command "' + file + '")))'
+  const greeting = value => '(import std/cli) (fn main [] unit/T (cli/println "' + value + '"))'
+  write('app/first.dx', greeting('one'))
+  write('app/other name.dx', '(import std/cli) (fn main [] unit/T (match (cli/args) ((:array x) (cli/println x)) (_ ())))')
+  put('app', target('first.dx'))
+  invoke(0, 'check', ...named)
+  const output = join(app, 'target.wasm')
+  function parity(file) {
+    invoke(0, 'build', ...compiler, file, '-o', 'direct.wasm')
+    invoke(0, 'build', ...named, '-o', 'target.wasm')
+    assert.deepEqual(readFileSync(output), readFileSync(join(app, 'direct.wasm')))
+  }
+  parity('first.dx')
+  assert.equal(invoke(0, 'run', ...named), 'one\n')
+  writeFileSync(join(app, 'first.dx'), greeting('two'))
+  parity('first.dx')
+  assert.equal(invoke(0, 'run', ...named), 'two\n')
+  put('app', target('other name.dx'))
+  parity('other name.dx')
+  assert.equal(invoke(0, 'run', ...named, '--target'), '--target\n')
+  const good = readFileSync(output)
+  assert.match(invoke(1, 'check', ...compiler, '--target', 'unknown'), /dx.lib:1:1: unknown target/)
+  assert.match(invoke(2, 'build', ...compiler, '--module', '--target', 'greet'), /Usage/)
+  assert.match(invoke(2, 'check', ...compiler, '--stdio', '--target', 'greet'), /Usage/)
+  put('app', '(library "app" (target greet (command "first.dx"))\n  (target greet (command "other name.dx")))')
+  assert.match(invoke(1, 'check', ...named), /dx.lib:2:11: duplicate target/)
+  put('app', target('../left/api.dx'))
+  assert.match(invoke(1, 'build', ...named, '-o', output), /dx.lib:2:26: expected a .dx file/)
+  symlinkSync('../left/api.dx', join(app, 'link.dx'))
+  put('app', target('link.dx'))
+  assert.match(invoke(1, 'build', ...named, '-o', output), /regular command entry/)
+  assert.deepEqual(readFileSync(output), good)
   put('app', '(library "app")')
   writeFileSync(join(app, 'dx.lock'), '', {flag: 'wx'})
   assert.match(deps(1, ...compiler), /stale dx.lock/)

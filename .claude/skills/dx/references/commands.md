@@ -342,6 +342,29 @@ Some Wasmtime versions cannot execute continuations that use GC allocation.
 If Wasmtime reports this limitation, the standalone compiler can still validate a portable build with `wasm-tools` on the search path.
 The embedded runner used by native builds and directory grants has no stack-switching runtime in the pinned SDK.
 
+## Named commands
+
+Declare `(target greet (command "hello.dx"))` inside the library form in `dx.lib`.
+Use a unique symbol for the target and a regular sibling file for the entry.
+The library's source root applies to imports.
+A target cannot select a symlink or a path containing directories.
+Targets require a self-hosted compiler with the `target` query.
+
+Run these commands from the directory containing the manifest.
+
+```sh
+dx check --target greet
+dx build --target greet -o greet.wasm
+dx run --target greet "Hello!"
+```
+
+Place compiler selection, workspace and host options before `--target`.
+Arguments after the name go to the script for `run`.
+Build options and default output names follow the resolved file.
+Every invocation reads the manifest again.
+Use direct file paths for `--stdio` sessions and `--module` builds.
+Test named and direct invocations together with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" deps`.
+
 ## Inspecting library dependencies
 
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](language.md#local-libraries) declared by `DIR/dx.lib`.

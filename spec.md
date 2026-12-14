@@ -1562,11 +1562,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 The [payment benchmark](bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
 
-Start [named application targets](#1-named-targets-and-typed-data) with one local command in `dx.lib`.
-Resolve it once for checking, building and running through the self-hosted compiler.
-Check byte parity with a direct file build and matching behavior after an entry or manifest edit.
-Reject unknown names, duplicate targets and paths outside the workspace with source locations.
-Keep loose scripts working and defer component targets until the command path is proven.
+The self-hosted compiler supports [named commands](.claude/skills/dx/references/commands.md#named-commands) in the current directory's `dx.lib`.
+Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
+The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
+Keep loose scripts and direct file builds working.
+
+Move [runnable examples](examples) to `app/` and migrate tests, bootstrap inventories and guides together.
+Exercise named commands in a small application library with an imported package.
+Keep the shared script collection independent of a manifest until all its consumers can read target declarations.
+Then add target discovery for tools before starting component targets.
 
 ## Design goals
 
@@ -1821,8 +1825,8 @@ Revisit priorities when a real workload changes the tradeoffs.
 
 ### Applications, interfaces and runtime selection
 
-The [next small milestone](#next-small-milestone) starts this roadmap.
-The syntax below is a proposal.
+The [next small milestone](#next-small-milestone) continues this roadmap.
+The command target syntax is implemented and the component target is a proposal.
 Keep the compiler focused on WasmGC and share artifacts across compatible hosts.
 An application should describe what it needs without naming a particular execution engine.
 
@@ -1831,7 +1835,7 @@ An application should describe what it needs without naming a particular executi
 Extend the existing [manifest](compiler/manifest.dx) and [lockfile](compiler/lock.dx) in small steps.
 Start with local command and module targets in `dx.lib`.
 Keep direct file invocation for scripts.
-Move runnable examples to `app/` when introducing the first application manifest and migrate tests, bootstrap inventories and guides together.
+Group runnable examples under `app/` and keep reusable code in libraries.
 Keep reusable domain libraries in `pkg/` and generic data support in `std/`.
 
 ```lisp

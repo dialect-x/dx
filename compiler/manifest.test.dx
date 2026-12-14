@@ -49,3 +49,13 @@
   (array/all (array/literal text/T "https://" "https:///" "https://example.org" "https://example.org///")
     (lambda [url]
       (rejects (text/format "(library \"a\" (allow-git \"" url "\"))") "invalid public HTTPS repository"))))
+
+(test "command targets select sibling files independently of the source root"
+  (match (manifest/target "(library \"app\" (source \"src\") (target tool (command \"tool file.dx\")))" "tool")
+    ((Ok "tool file.dx") true)
+    (_ false)))
+
+(test "target paths cannot escape the library or introduce additional output lines"
+  (array/all (array/literal text/T "../tool.dx" "src/tool.dx" "/tool.dx" ".dx" "tool" "a\\nb.dx" "a\\\\b.dx")
+    (lambda [file] (rejects (text/format "(library \"app\" (target tool (command \"" file "\")))")
+      "expected a .dx file beside dx.lib"))))

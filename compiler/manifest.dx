@@ -15,13 +15,17 @@
 ; Binds a dependency nickname to an exact Git revision.
 (struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
 
+; Names a command entry beside its declaring manifest.
+(struct Target [(name text/T) (entry text/T)])
+
 ; Describes a library before following its dependencies.
 (struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))
-  (git (array/T Pin)) (allowed (array/T text/T))])
+  (git (array/T Pin)) (allowed (array/T text/T)) (targets (array/T Target))])
 
 (struct/private Fields [(mut source text/T) (exposed (set/T text/T))
   (names (set/T text/T)) (dependencies (vector/T Dependency))
-  (origin text/T) (git (vector/T Pin)) (allowed (set/T text/T))])
+  (origin text/T) (git (vector/T Pin)) (allowed (set/T text/T))
+  (input text/T) (targets (vector/T Target)) (target-names (set/T text/T))])
 
 (fn/private name-valid [(name text/T)] bool/T
   (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
@@ -82,9 +86,26 @@
         (expose fields items (+ i 1)))
       (_ (raise "expected unique namespace paths in expose")))))
 
+(fn/private command [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
+  (let error (lambda [(at i32/T) (message text/T)]
+    (reader/diagnostic "dx.lib" (get fields input) at message))
+    (match (get item value)
+      ((Group 40 (:array _ {value (Symbol name) start pos}
+        {value (Group 40 (:array {value (Symbol "command")} {value (Text file) start at}))}))
+        (if (or (! (name-valid name)) (text/starts-with name "-"))
+          (raise (error pos "invalid target name"))
+          (if (! (set/insert (get fields target-names) name))
+            (raise (error pos (text/format "duplicate target '" name "'")))
+            (if (and (module/valid-path file) (! (text/contains file "/")) (text/ends-with file ".dx")
+              (> (text/code-unit-length file) 3) (! (text/contains file "\n")) (! (text/contains file "\r")))
+              (variant _ Ok (vector/push (get fields targets) (new Target name file)))
+              (raise (error at "expected a .dx file beside dx.lib"))))))
+      (_ (raise (error (get item start) "expected (target NAME (command \"FILE.dx\"))"))))))
+
 (fn/private field [(fields Fields) (item reader/Form)] (result/T unit/T text/T)
   (let invalid "invalid or repeated library field (expected source, expose, depend or allow-git)"
     (match (get item value)
+      ((Group 40 (:array {value (Symbol "target")} :rest)) (command fields item))
       ((Group 40 (:array {value (Symbol "source")} {value (Text dir)})) :when (text/= (get fields source) "")
         (let clean (text/slice dir 0 (source-end dir (text/code-unit-length dir)))
           (if (or (text/= clean ".") (module/valid-path clean))
@@ -122,15 +143,23 @@
       ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
         :when (name-valid name)
         (let/* [
-          (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)))
+          (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)
+            input (vector/create) (set/create)))
           (_ (try/result (collect fields items 2)))
           (exposed (set/values (get fields exposed)))
           (dir (get fields source))]
           (match (array/find exposed (lambda [path] (set/contains (get fields names) (array/get (text/split path "/") 0))))
             ((Some path) (raise (text/format "exposed namespace '" path "' overlaps a dependency prefix")))
             (_ (variant _ Ok (new T name (if (text/= dir "") "." dir) exposed (array/of-vector (get fields dependencies))
-              (array/of-vector (get fields git)) (set/values (get fields allowed))))))))
+              (array/of-vector (get fields git)) (set/values (get fields allowed)) (array/of-vector (get fields targets))))))))
       (_ (raise "expected (library \"name\" ...)")))))
+
+; Resolves a command target without reading its source.
+(fn target [(input text/T) (name text/T)] (result/T text/T text/T)
+  (let data (try/result (read input))
+    (match (array/find (get data targets) (lambda [item] (text/= (get item name) name)))
+      ((Some item) (variant _ Ok (get item entry)))
+      (_ (raise (reader/diagnostic "dx.lib" input 0 (text/format "unknown target '" name "'")))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.
 (fn fetch-plan [(data T)] text/T
