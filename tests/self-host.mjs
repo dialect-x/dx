@@ -98,6 +98,10 @@ function checkScripts(command, cwd) {
   invoke('build', ['main.dx'], 0)
   assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))
   assert.equal(invoke('run', ['main.dx', '--two words'], 17).stdout, '--two words\nstream\n')
+  write('typo.dx', '(fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
+  write('consumer.dx', '(import typo) (fn answer [] i32/T (typo/n))')
+  assert.match(invoke('check', ['consumer.dx'], 1).stderr.trim(),
+    /typo\.dx:2:32: unbound name 'amout'\. Did you mean 'amount'\?$/)
   write('checks.dx', '(fn main [] unit/T ())\n(test "bad" missing)')
   const diagnostic = invoke('check', ['checks.dx'], 1).stderr.trim()
   assert.match(diagnostic, /checks\.dx:2:13: unbound name 'missing'/)
@@ -270,6 +274,19 @@ for (const invalid of [
   '(fn answer [] i32/T false)',
   '(fn answer [] i32/T (+ 1 nope))',
   '(fn answer [] i32/T 1]',
+  '(fn answer [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))',
+  '(fn answer [(a𐐀b i32/T)] i32/T a🙂b)',
+  '(fn answer [(count i32/T) (court i32/T)] i32/T coust)',
+  '(fn answer [] i32/T (do (let count 1 count) cont))',
+  '(fn answer [] i32/T (let/* [(total 1) (count ttoal)] count))',
+  '(fn answer [(count i32/T)] (-> i32/T) (lambda [] cont))',
+  '(fn answer [(count i32/T)] (-> i32/T i32/T) (lambda [count] cont))',
+  '(fn answer [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))',
+  '(fn answer [(count (FnRef i32/T))] i32/T (cont))',
+  '(fn answer [(count (-> i32/T))] i32/T ((cont)))',
+  '(fn answer [(count (-> i32/T))] i32/T ((cont i32/T)))',
+  '(fn (id A) [(x A)] A x) (fn answer [] i32/T (let identity id ((identty i32/T) 42)))',
+  '(fn answer [(count i32/T)] i32/T (apply cont))',
   '; 🙂\n(fn answer [] i32/T false)',
 ]) {
   assert.throws(() => bootstrap.compile(invalid, '{}'), diagnostic => {

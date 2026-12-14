@@ -22,6 +22,29 @@
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
+(fn/private reports [(input text/T) (expected text/T)] bool/T
+  (let index (index-of input)
+    (match (body/check index (signature index "f"))
+      ((Err problem) (text/= (get problem message) expected))
+      (_ false))))
+
+(test "local suggestions use the innermost visible binding before filtering calls"
+  (and
+    (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))"
+      "unbound name 'cont'")
+    (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] cont))"
+      "unbound name 'cont'. Did you mean 'count'?")
+    (reports "(fn f [(count (FnRef i32/T)) (court i32/T)] i32/T (coust))"
+      "unbound name 'coust'. Did you mean 'count'?")
+    (reports "(fn f [(count (FnRef i32/T)) (court i32/T)] i32/T coust)"
+      "unbound name 'coust'")))
+
+(test "explicit type arguments restrict suggestions to generic aliases"
+  (and
+    (reports "(fn f [(count (-> i32/T))] i32/T ((cont i32/T)))" "unbound name 'cont'")
+    (reports "(fn (id A) [(x A)] A x) (fn f [] i32/T (let identity id ((identty i32/T) 42)))"
+      "unbound name 'identty'. Did you mean 'identity'?")))
+
 (test "named scalar operators lower to the same primitive as symbolic calls"
   (let index (index-of "(fn f [(x i64/T)] i64/T (i64/mul x x))")
     (match (body/check index (signature index "f"))

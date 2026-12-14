@@ -903,12 +903,14 @@ The standalone compiler writes the entry file's `module/name` into the Wasm name
 An anonymous entry stays anonymous even when it imports a named dependency.
 Run `tests/run-wasm.sh module-name` and `tests/run-wasm.sh --compiler FILE.wasm module-name` to check both compilers.
 
+Standalone diagnostics now suggest a unique visible local after a one-character edit or an adjacent swap.
+A direct call considers callable bindings and a call with explicit type arguments considers only generic aliases.
+An inner binding hides its outer namesake even if it cannot be called.
+
 ## Next small milestone
 
-Match suggestions for misspelled locals in standalone diagnostics.
-Start with the `amout` fixture in `tests/cli-diagnostics.mjs` and compare the exact location and suggested spelling.
-Resolve shadowing before filtering by callability and omit suggestions when several visible names match.
-Use the Unicode and lexical scope cases in `src/diagnostics_test.mbt` to check the result.
+Check requested trait derivations at declaration time, including unused records and enums in imported files.
+Cover unknown traits, missing field implementations and conflicting explicit implementations.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

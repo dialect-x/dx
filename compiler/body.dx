@@ -18,6 +18,7 @@
 (import signature)
 (import simd)
 (import source)
+(import suggestion)
 (import symbol)
 (import trait)
 (import variant)
@@ -682,8 +683,36 @@
     (array/init (+ count 1) (lambda [i]
       (if (= i count) (get signature result) (get (array/get params i) type))))))
 
-(fn/private unbound [(scope Scope) (token reader/Form) (name text/T)] signature/Error
-  (error scope token (text/format "unbound name '" name "'")))
+(enum/private NameUse (Value) (Call) (GenericCall))
+
+(fn/private accepts-local [(usage NameUse) (binding LocalType)] bool/T
+  (match usage
+    ((Value) true)
+    ((GenericCall) (match binding ((Generic _) true) (_ false)))
+    ((Call)
+      (match binding
+        ((Known type)
+          (match (signature/underlying type)
+            ({head (Builtin) name (:or "->" "FnRef")} true)
+            (_ false)))
+        ((:or (Generic _) (Await _)) true)))))
+
+(fn/private unbound [(scope Scope) (token reader/Form) (name text/T) (hint text/T :default "")] signature/Error
+  (error scope token (text/format "unbound name '" name "'" hint)))
+
+; Visit the innermost binding first so even a non-callable local hides an outer function.
+; Inspect bindings without resolving references or specializing delayed callbacks.
+(fn/private unbound-local [(scope Scope) (token reader/Form) (name text/T) (usage NameUse)] signature/Error
+  (let/* [
+    (seen ((set/create text/T)))
+    (names ((vector/create text/T)))
+    (_ (list/fold (get scope locals) () (lambda [_ item]
+      (if (and (set/insert seen (get item name)) (accepts-local usage (get item type)))
+        (vector/push names (get item name)) ()))))
+    (hint (match (suggestion/unique name (array/of-vector names))
+      ((Some candidate) (text/format ". Did you mean '" candidate "'?"))
+      ((None) "")))]
+    (unbound scope token name hint)))
 
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)
   (declared-only bool/T :default false)] (result/T Target signature/Error)
@@ -2807,7 +2836,7 @@
           ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
           (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
             ((Some op) (invoke scope form items op expected guide))
-            (_ (raise (unbound scope token name))))))))))
+            (_ (raise (unbound-local scope token name (variant _ Call)))))))))))
 
 ; Retain the original call token for diagnostics while lowering both spellings to one operation.
 (fn/private scalar-operator [(prefix text/T) (written text/T)] text/T
@@ -2988,7 +3017,7 @@
                 ((DelayedLocal token pending) (delayed-call scope form items name 2 token pending expected guide))
                 ((Bound expr) (call scope form items name 2 expr))
                 ((Declared sig) (named-call scope form items id 2 sig expected guide))
-                ((Missing) (raise (unbound scope callee id)))))
+                ((Missing) (raise (unbound-local scope callee id (variant _ Value))))))
             (_ (let/* [
               (annotation (match (get callee value)
                 ((Group 40 (:array {value (Symbol "as")} token _)) (variant option/T Some token))
@@ -3166,7 +3195,7 @@
         ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide))
         ((Bound expr) (variant _ Ok expr))
         ((Declared sig) (reference scope form name sig expected guide))
-        ((Missing) (raise (unbound scope form name)))))
+        ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))
         (annotated scope (array/get items 1) (array/get items 2) "ascription")))
@@ -3223,7 +3252,8 @@
         ((Bound expr)
           (do (try/result (type-count scope token name 0 (- (array/length parts) 1)))
             (call scope form items name 1 expr)))
-        ((Missing) (raise (unbound scope token name)))))
+        ((Missing) (raise (unbound-local scope token name
+          (if (> (array/length parts) 1) (variant _ GenericCall) (variant _ Call)))))))
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
       (invoke scope form items name expected guide))
     (_ (raise (error scope form "unsupported expression in body check")))))
