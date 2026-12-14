@@ -276,6 +276,7 @@ fn standard_source(name : String) -> String? {
       "std/f32" => f32_source
       "std/f64" => f64_source
       "std/gen" => gen_source
+      "std/glob" => glob_source
       "std/equal" => equal_source
       "std/wasm" => wasm_source
       "std/source-map" => source_map_source

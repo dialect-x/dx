@@ -604,11 +604,11 @@ For example, try these positions in [the file finder](../../../../tools/find-fil
 
 | Line | Column | Identifier | Output |
 |---|---|---|---|
-| 7 | 14 | `show` | `(-> (result/T directory/Visit directory/WalkError) unit/T)` |
-| 9 | 7 | `Err` | `(-> directory/WalkError (result/T directory/Visit directory/WalkError))` |
-| 9 | 13 | `problem` | `directory/WalkError` |
-| 11 | 39 | `path` | `text/T` |
-| 19 | 6 | `main` | `(-> unit/T)` |
+| 9 | 14 | `show` | `(-> (result/T directory/Visit directory/WalkError) unit/T)` |
+| 11 | 7 | `Err` | `(-> directory/WalkError (result/T directory/Visit directory/WalkError))` |
+| 11 | 13 | `problem` | `directory/WalkError` |
+| 13 | 39 | `path` | `text/T` |
+| 36 | 6 | `main` | `(-> unit/T)` |
 
 Local bindings include parameters, captures, destructuring and match variables.
 A local callback shadows a named function.
@@ -657,7 +657,7 @@ Literals and arbitrary expressions are outside this query.
 
 Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field, enum case, named type, trait or trait member.
 It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`.
-For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:19:5`.
+For example, `./dx definition tools/find-files.dx 19 20` follows `repository/files` to `tools/repository.dx:20:5`.
 The same one-based coordinates apply to both commands.
 Imported aliases, generic functions, inline namespaces and source-backed standard library functions work.
 A primitive instruction or a position without a target exits with status 1.
@@ -667,7 +667,7 @@ A binding initializer sees the preceding scope.
 A closure keeps the bindings visible where it was defined.
 A call through an alias points to that alias, even when the compiler inlines the call.
 An explicit `ref/func` or `ref/values` names the top-level declaration even when a local has the same spelling.
-Try `./dx definition tools/find-files.dx 8 10` for the parameter `step` and `./dx definition tools/find-files.dx 10 69` for the pattern variable `problem`.
+Try `./dx definition tools/find-files.dx 10 10` for the parameter `step` and `./dx definition tools/find-files.dx 12 69` for the pattern variable `problem`.
 
 Field labels in `get`, `set`, named `new`, `with` and record patterns lead to the field on the checked record type.
 In `{value value}` the first name leads to the field and the second to the local.
@@ -679,9 +679,9 @@ Try these positions with `./dx definition tools/find-files.dx LINE COLUMN`.
 
 | Line | Column | Reference | Declaration |
 |---|---|---|---|
-| 9 | 8 | `Err` | [Result case](../../../../std/result.dx#L8) |
-| 10 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L99) |
-| 11 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L95) |
+| 11 | 8 | `Err` | [Result case](../../../../std/result.dx#L8) |
+| 12 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L99) |
+| 13 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L95) |
 
 Type annotations lead to the written struct, enum, type alias or generic parameter.
 Each name in a nested type has its own target.
@@ -689,7 +689,7 @@ A type parameter shadows a same-named declaration.
 Built-in types such as `i32/T` have no dX declaration and return a miss.
 
 Follow an alias one step at a time.
-In the file finder, `./dx definition tools/find-files.dx 7 28` leads to the [Step alias](../../../../std/directory.dx#L103).
+In the file finder, `./dx definition tools/find-files.dx 9 28` leads to the [Step alias](../../../../std/directory.dx#L103).
 Query its right-hand side with `./dx definition std/directory.dx 103 19` for the [result enum](../../../../std/result.dx#L8), `103 28` for `Visit` or `103 36` for `WalkError`.
 
 Trait names in bounds, `:extends`, `:derive`, `impl`, method calls and `type/of` lead to the named trait.
@@ -995,6 +995,9 @@ The fallback comes immediately after the long name, followed by optional short n
 The last explicit value wins, including an empty string.
 A bare option at the end of the command still requires a value.
 The [file finder](../../../../tools/find-files.dx) uses `(cli/options "suffix" "s")` to match any supplied suffix in a single walk.
+Add `--glob 'src/**/?.dx'` to filter the printed paths, including the root prefix when present.
+The finder compiles the [pattern](standard-library.md#path-patterns) once and applies both filters before `--first`.
+An invalid escape exits with status 2 and reports a zero-based UTF-16 offset.
 
 For `-vvv`, use `(cli/counted-flag "verbose" "v")` to receive 3.
 Use `(cli/options "include" "I" "DIR")` to collect `-Ia --include= -I a` as three strings, including the empty middle value.

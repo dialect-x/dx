@@ -1,0 +1,72 @@
+(import std/glob :as pattern)
+(import std/gen)
+(import std/text)
+
+(fn/private hit [(source text/T) (path text/T)] bool/T
+  (match (pattern/try-compile source)
+    ((Ok compiled) (pattern/matches compiled path))
+    (_ false)))
+
+(test "wildcards respect components and match whole paths"
+  (and
+    (hit "" "")
+    (! (hit "" "a"))
+    (hit "*" "")
+    (hit "*" ".hidden")
+    (! (hit "*" "a/b"))
+    (hit "a*b" "ab")
+    (! (hit "a**b" "a/b"))
+    (! (hit "*.dx" "x.dx.bak"))
+    (! (hit "*.dx" "x.DX"))
+    (! (hit "a/b" "a//b"))
+    (hit "a/*/b" "a//b")))
+
+(test "one question mark consumes one Unicode scalar"
+  (and
+    (hit "λ/?.dx" "λ/🙂.dx")
+    (! (hit "??" "🙂"))
+    (! (hit "?" "/"))
+    (hit "??" "é")
+    (hit "?🙂*" "🙂🙂")))
+
+(test "a compiled recursive pattern matches zero or more directories"
+  (match (pattern/try-compile "src/**/a/**/?.dx")
+    ((Ok g)
+      (and
+        (pattern/matches g "src/a/x.dx")
+        (pattern/matches g "src/b/c/a/d/β.dx")
+        (! (pattern/matches g "src/b/c/a/d/ab.dx"))
+        (! (pattern/matches g "src/x.dx"))))
+    (_ false)))
+
+(test "escaped punctuation is literal and bad escapes retain source offsets"
+  (and
+    (hit "\\*\\?\\\\" "*?\\")
+    (! (hit "\\*" "x"))
+    (match (pattern/try-compile "🙂/a\\x") ((Err (InvalidEscape 4)) true) (_ false))
+    (match (pattern/try-compile "a\\") ((Err (InvalidEscape 1)) true) (_ false))
+    (match (pattern/try-compile "a\\/b") ((Err (InvalidEscape 1)) true) (_ false))))
+
+(test "repeated stars fail without enumerating wildcard assignments"
+  (and
+    (hit "**/**" "")
+    (hit "x/**" "x")
+    (! (hit "*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))))
+
+; Exhaustively try both choices for each star on short ASCII inputs.
+(fn/private slow [(p text/T) (s text/T) (i i32/T) (j i32/T)] bool/T
+  (let end (= j (text/code-unit-length s))
+    (if (= i (text/code-unit-length p)) end
+      (let c (text/code-unit-at p i)
+        (if (= c 42)
+          (or (slow p s (+ i 1) j) (and (! end) (slow p s i (+ j 1))))
+          (and (! end) (or (= c 63) (= c (text/code-unit-at s j))) (slow p s (+ i 1) (+ j 1))))))))
+
+(test "short patterns agree with exhaustive matching" [seed]
+  (let/* [
+    (alphabet (array/literal _ "a" "b" "?" "*"))
+    (word (lambda [(size i32/T)]
+      (gen/map (gen/array (gen/map (gen/below size) (lambda [n] (array/get alphabet n))) 8)
+        (lambda [xs] (text/join xs "")))))
+    ([p s] (gen/sample (gen/both (word 4) (word 2)) seed))]
+    (if (hit p s) (slow p s 0 0) (! (slow p s 0 0)))))

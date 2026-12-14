@@ -1354,14 +1354,17 @@ The [file summary command](examples/file-summary.dx) walks a granted directory a
 It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
 The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
 
+[Path patterns](.claude/skills/dx/references/standard-library.md#path-patterns) compile once with `glob/try-compile`.
+The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
+The [file finder](tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
+
 ## Next small milestone
 
-Continue the [standard library milestone](#delivery-order) with a pure path matcher in `std/glob`.
-Compile a pattern once and reuse it across the paths visited by [find-files](tools/find-files.dx).
-Within a component let `?` match one Unicode scalar and `*` match zero or more scalars.
-Allow a whole `**` component to match zero or more path components.
-Keep traversal and hidden-file policy in the caller.
-Test invalid escapes, empty matches, Unicode paths and repeated wildcards without exponential backtracking.
+Continue the [standard library milestone](#delivery-order) with semantic version parsing and precedence in `std/semver`.
+Preserve build metadata for display and ignore it for precedence.
+Compare long numeric identifiers without machine integer overflow and report invalid input with an offset.
+Exercise the API in a small command that selects the highest version from a stream of release candidates.
+Keep dependency resolution and range syntax separate.
 
 ## Design goals
 

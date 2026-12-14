@@ -15089,6 +15089,19 @@ test "directory decoding is independent of the WASI directory reader" {
 }
 
 ///|
+test "glob patterns compile without filesystem imports" {
+  let source =
+    #|(import std/glob :as g)
+    #|(fn accepts [(path text/T)] bool/T
+    #|  (match (g/try-compile "**/*.dx")
+    #|    ((Ok pattern) (g/matches pattern path))
+    #|    (_ false)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(export \"accepts\")"))
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "directory traversal takes an injected reader without host imports" {
   let source =
     #|(import std/directory :as dir)

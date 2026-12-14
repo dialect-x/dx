@@ -119,9 +119,19 @@ find_files > found
 cmp search found
 find_files -s .dx a > found
 printf '%s\n' 'a/sub/β.dx' a/z.dx | cmp - found
+find_files --glob 'a/**/?.dx' a > found
+printf '%s\n' 'a/sub/β.dx' a/z.dx | cmp - found
+find_files --first -g 'a/?.dx' > found
+printf '%s\n' a/z.dx | cmp - found
+find_files -s .txt -g 'a/**' > found
+printf '%s\n' a/α.txt | cmp - found
+status=0
+find_files -g '🙂/\q' > found 2> err || status=$?
+[[ $status == 2 && ! -s found ]]
+grep -Fxq 'find-files: invalid glob escape at offset 3' err
 find_files -h > found
 grep -E '^  -' found | cut -c3-4 > flags
-printf '%s\n' -f -s -h | cmp - flags
+printf '%s\n' -f -s -g -h | cmp - flags
 grep -Fq -- '--suffix <TEXT> (repeatable)' found
 grep -Fq "Relative directory. (default: .)" found
 find_files --help | cmp found -

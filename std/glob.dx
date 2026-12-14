@@ -1,0 +1,93 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; A star repeats at its own level, over either scalars or whole components.
+(enum/private (Step A) (Many) (Single A))
+(enum/private Atom (Any) (Literal i32/T))
+(type/alias/private Component (array/T (Step Atom)))
+
+; Stores a compiled pattern for repeated case-sensitive path matches.
+(struct/opaque T [(steps (array/T (Step Component)))])
+
+; Identifies an invalid backslash escape by its zero-based UTF-16 offset.
+(enum Error (InvalidEscape i32/T))
+
+(fn/private parse [(s text/T) (base i32/T) (at i32/T) (out (vector/T (Step Atom)))]
+  (result/T (Step Component) Error)
+  (match (text/scalar-at s at)
+    ((None) (variant _ Ok (variant _ Single (array/of-vector out))))
+    ((Some 92)
+      (match (text/scalar-at s (+ at 1))
+        ((Some (:or 42 63 92))
+          (do
+            (vector/push out (variant _ Single (variant _ Literal (text/code-unit-at s (+ at 1)))))
+            (parse s base (+ at 2) out)))
+        (_ (raise (variant _ InvalidEscape (+ base at))))))
+    ((Some scalar)
+      (do
+        (vector/push out (match scalar
+          (42 (variant _ Many))
+          (63 (variant _ Single (variant _ Any)))
+          (_ (variant _ Single (variant _ Literal scalar)))))
+        (parse s base (+ at (if (< scalar 65536) 1 2)) out)))))
+
+; Compiles a slash-separated pattern with ?, * and whole-component ** wildcards.
+; A backslash quotes a question mark, star or backslash.
+(fn try-compile [(source text/T)] (result/T T Error)
+  (let/* [
+    (steps ((vector/create (Step Component))))
+    (parts (text/split source "/"))
+    (_ (try/result (array/try-fold parts 0
+      (lambda [base s] (result/T i32/T Error)
+        (let step (if (text/= s "**") (variant (Step Component) Many)
+          (try/result (parse s base 0 ((vector/create (Step Atom))))))
+          (do
+            (vector/push steps step)
+            (variant _ Ok (+ base (+ 1 (text/code-unit-length s))))))))))]
+    (variant _ Ok (new T (array/of-vector steps)))))
+
+; Row j records whether the first j steps match the input consumed so far.
+; Keep the old diagonal before overwriting each cell.
+(fn/private (advance A B) [(steps (array/T (Step A))) (row (array/T bool/T))
+  (item (option/T B)) (accept (-> A B bool/T)) (i i32/T) (diagonal bool/T)] unit/T
+  (if (= i (array/length steps)) ()
+    (let/* [
+      (next (+ i 1))
+      (above (array/get row next))
+      (hit (match (array/get steps i)
+        ((Many) (or above (array/get row i)))
+        ((Single atom)
+          (and diagonal (match item
+            ((None) false)
+            ((Some value) (apply accept atom value)))))))]
+      (do
+        (array/set row next hit)
+        (advance steps row item accept next above)))))
+
+(fn/private (run A B) [(steps (array/T (Step A))) (items (iter/T B)) (accept (-> A B bool/T))] bool/T
+  (let row (array/repeat false (+ 1 (array/length steps)))
+    (do
+      (array/set row 0 true)
+      (advance steps row (variant _ None) accept 0 false)
+      (iter/for-each items (lambda [item]
+        (let start (array/get row 0)
+          (do
+            (array/set row 0 false)
+            (advance steps row (variant _ Some item) accept 0 start)))))
+      (array/get row (array/length steps)))))
+
+(fn/private accepts [(atom Atom) (scalar i32/T)] bool/T
+  (match atom
+    ((Any) true)
+    ((Literal expected) (= scalar expected))))
+
+(fn/private component [(steps Component) (s text/T)] bool/T
+  (run steps (iter/of-text s) accepts))
+
+; Matches the entire path without normalizing separators or excluding hidden names.
+(fn matches [(pattern T) (path text/T)] bool/T
+  (run (get pattern steps) (iter/of-array (text/split path "/")) component))

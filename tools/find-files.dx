@@ -1,7 +1,9 @@
 (import repository)
 (import std/cli)
 (import std/directory)
+(import std/glob)
 (import std/iter)
+(import std/option)
 (import std/text)
 
 (fn/private show [(step directory/Step)] unit/T
@@ -10,16 +12,32 @@
       (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1)))
     ((Ok item) (cli/println (get item path)))))
 
-(fn/private run [(first bool/T) (suffixes (array/T text/T)) (root text/T)] unit/T
-  (let files (repository/files root cli/read-directory :suffixes suffixes)
-    (iter/for-each (if first (iter/take files 1) files) show)))
+(fn/private list-files [(first bool/T) (files (iter/T directory/Step))] unit/T
+  (iter/for-each (if first (iter/take files 1) files) show))
 
-; Locates repository files by suffix.
+(fn/private run [(first bool/T) (suffixes (array/T text/T)) (source (option/T text/T)) (root text/T)] unit/T
+  (let files (repository/files root cli/read-directory :suffixes suffixes)
+    (match source
+      ((None) (list-files first files))
+      ((Some s)
+        (match (glob/try-compile s)
+          ((Err (InvalidEscape at))
+            (do
+              (cli/eprintln (text/format "find-files: invalid glob escape at offset " at))
+              (cli/exit 2)))
+          ((Ok pattern)
+            (list-files first (iter/filter files (lambda [step]
+              (match step
+                ((Err _) true)
+                ((Ok item) (glob/matches pattern (get item path)))))))))))))
+
+; Locates repository files by suffix and path pattern.
 ; Prints matching paths under the chosen root and optionally stops after the first.
 (fn main [] unit/T
   (cli/parse-as "find-files" "List repository files under a granted directory."
-    (cli/combine3
+    (cli/combine4
       (cli/flag "first" "f" "Stop at the first matching file.")
       (cli/options "suffix" "s" :help "Match files ending in any supplied suffix.")
+      (cli/option "glob" "g" "PATTERN" "Match the printed path using ?, * or **.")
       (cli/optional-or "root" "." "Relative directory.")
       run)))

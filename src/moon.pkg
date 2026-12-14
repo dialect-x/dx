@@ -332,6 +332,17 @@ rule(
 dev_build(rule: "embed-gen", input: "../std/gen.dx", output: "gen_source.mbt")
 
 rule(
+  name: "embed-glob",
+  command: "moon tool embed --text --name glob_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-glob",
+  input: "../std/glob.dx",
+  output: "glob_source.mbt",
+)
+
+rule(
   name: "embed-text",
   command: "moon tool embed --text --name text_source -i $input -o $output",
 )

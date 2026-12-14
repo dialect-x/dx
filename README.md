@@ -143,11 +143,11 @@ See the [test reference](.claude/skills/dx/references/commands.md#running-tests)
 
 ## Finding and editing code
 
-Run `./dx definition tools/find-files.dx 14 20` to find the declaration of `repository/files` in `tools/repository.dx`.
+Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
 Try `10 69` to trace `problem` back to the match pattern on line 9.
 Compare `10 78` and `11 39` to see which record declares each `path` field.
 
-Run `./dx type tools/find-files.dx 7 14` for the signature of `show`, `9 13` for the type of the pattern variable `problem` or `11 39` for the field `path`.
+Run `./dx type tools/find-files.dx 9 14` for the signature of `show`, `11 13` for the type of the pattern variable `problem` or `13 39` for the field `path`.
 For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
 
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
@@ -395,6 +395,8 @@ The [report](examples/file-summary.dx) walks subdirectories, skips symlinks and 
 A blank extension groups files such as `README` and `.env`.
 
 For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
+For a [path pattern](.claude/skills/dx/references/standard-library.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
+Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
 The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
 

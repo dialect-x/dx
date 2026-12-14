@@ -285,6 +285,10 @@ Import `std/array` to collect a snapshot.
 `array/of-vector` copies the occupied slots into a fresh fixed-length array.
 The snapshot shares its elements with the vector and can be edited independently.
 
+`(vector/fold xs initial step)` visits the elements present at entry in insertion order.
+A callback can append to the vector.
+Those additions are visible to the next fold.
+
 Use `vector/any` or `vector/all` to test a condition and stop as soon as the answer is known.
 On an empty vector, `any` returns false and `all` returns true.
 Use `vector/find` for the first matching item, `vector/find-index` for its zero-based position or `vector/find-map` for the first successful conversion.
@@ -1933,9 +1937,35 @@ The operation preserves case and ignores dots in parent directories.
 
 For example, `(path/parent "src//lib/λ.dx/")` yields `"src//lib"` and `(path/join "src" "../lib")` yields `"src/../lib"`.
 
-`(vector/fold xs initial step)` visits the elements present at entry in insertion order.
-A callback can append to the vector.
-Those additions are visible to the next fold.
+### Path patterns
+
+Compile once with `(glob/try-compile pattern)` and reuse the resulting `glob/T` with `(glob/matches compiled path)`.
+Matching is case-sensitive and covers the entire slash-separated path.
+The matcher preserves empty components and treats leading dots like any other character.
+Keep normalization, directory traversal and hidden-file rules in the caller.
+
+| Pattern | Meaning |
+|---|---|
+| `?` | One Unicode scalar other than slash |
+| `*` | Zero or more scalars within one component |
+| `**` as a complete component | Zero or more whole components |
+| `\?`, `\*` and `\\` | Literal question mark, star and backslash |
+
+Other characters are literal.
+An unsupported or trailing backslash gives `(Err (InvalidEscape offset))` at the zero-based UTF-16 position of the backslash.
+
+```dx
+(import std/glob)
+
+(test "recursive patterns match direct and nested files"
+  (match (glob/try-compile "src/**/?.dx")
+    ((Ok pattern)
+      (and
+        (glob/matches pattern "src/a.dx")
+        (glob/matches pattern "src/lib/🙂.dx")
+        (! (glob/matches pattern "src/lib/ab.dx"))))
+    (_ false)))
+```
 
 ## CSV
 
