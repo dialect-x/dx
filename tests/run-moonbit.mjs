@@ -19,6 +19,7 @@ import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWa
 import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkStreamingUtf8, checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
+import {checkModuleName} from './module-name.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
@@ -229,22 +230,7 @@ const compile = fixtureCompiler(work)
     [-1073741824, -7, -1, 0, 12, 1073741823])
 }
 
-{
-  const label = '計算 "example" \\ 🙂'
-  const quoted = JSON.stringify(label)
-  const binary = compile(`(module/name ${quoted}) (import sample) (fn answer [] i32/T (sample/value))`,
-    new Map([['sample', '(module/name "dependency") (fn value [] i32/T 42)']]))
-  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.answer(), 42)
-  const reader = compile(`(import std/wasm)
-    (fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
-    (fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
-    (fn matches [(b byte-array/T)] bool/T
-      (match (wasm/module-name b) ((Ok (Some n)) (text/= n ${quoted})) (_ false)))`)
-  const {buffer, put, matches} = new WebAssembly.Instance(new WebAssembly.Module(reader)).exports
-  const input = buffer(binary.length)
-  binary.forEach((byte, i) => put(input, i, byte))
-  assert.equal(matches(input), 1)
-}
+checkModuleName(compile)
 
 {
   const binary = compile(`

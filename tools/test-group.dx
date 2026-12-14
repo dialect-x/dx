@@ -30,6 +30,7 @@
       (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "module-name" (variant Area Wasm) "Wasm entry names and anonymous modules")
       (new Row "packed-refs" (variant Area Wasm) "Packed text and bytes across casts and module boundaries")
       (new Row "extern-refs" (variant Area Wasm) "Opaque host references and nullability")
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")

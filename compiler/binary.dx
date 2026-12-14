@@ -699,7 +699,8 @@
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
   (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
-  (active (array/T Elements) :default (array/literal _))] byte-array/T
+  (active (array/T Elements) :default (array/literal _))
+  (module-name (option/T text/T) :default (variant _ None))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -833,4 +834,15 @@
             (sized code body))) ())
       (section out 10 code)
       (if (> data-count 0) (data-section out data-count data literals) ())
+      (match module-name
+        ((None) ())
+        ((Some name)
+          (let/* [
+            (custom ((vector/create i32/T)))
+            (payload ((vector/create i32/T)))]
+            (do
+              (label custom "name")
+              (label payload name)
+              (section custom 0 payload)
+              (section out 0 custom)))))
       (bytes out))))

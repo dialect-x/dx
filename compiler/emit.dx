@@ -2085,4 +2085,5 @@
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices startup slots data
-      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements))))
+      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
+      (get (get (get checked-graph entry) body) name)))))
