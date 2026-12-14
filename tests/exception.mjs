@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 
 /** Checks ordered catches, payload binding and the identity of rethrown exceptions. */
-export function checkExceptions(compile) {
+export function checkExceptions(compile, standalone) {
+  if (standalone) checkHandlerPatterns(compile)
   for (const expr of [
     '(try 0)',
     '(try 0 (catch/all 1) (catch stop [] 2))',
@@ -147,4 +148,50 @@ ${tags.map(tag => `(tag ${tag} [])`).join('\n')}
   assert.equal(local['leave-arm'](), 42)
   assert.equal(local['exit-loop'](), 42)
   assert.equal(local['from-body'](), 42)
+}
+
+function checkHandlerPatterns(compile) {
+  const bytes = compile(`
+(import std/pair)
+(import/fn foreign "host" "foreign" [] i32/T)
+(struct Cell [(mut value i32/T)])
+(tag failed [(pair/T Cell i32/T) Cell])
+(fn fail [] i32/T
+  (let cell (new Cell 20)
+    (throw failed (pair/make cell 2) cell)))
+(fn forward [] i32/T
+  (try (foreign)
+    (catch/ref failed [[{:value} delta] (:as {value before} cell) caught]
+      (do
+        (set cell value (+ before delta))
+        (if (= value before) (rethrow caught) (trap))))))
+(fn observe [] i32/T
+  (try (foreign)
+    (catch failed [[{:value} delta] {value other}]
+      (if (= value other) (+ value delta) (trap)))))
+(fn capture [] i32/T
+  (let read (try (do (fail) (lambda [] 0))
+    (catch failed [[(:as {:value} cell) delta] other]
+      (do
+        (set other value (+ value delta))
+        (lambda [] (+ value (get cell value))))))
+    (read)))
+(fn inferred [] i32/T
+  (let xs (try (do (fail) (array/literal i32/T))
+    (catch failed [[_ delta] _] (array/literal _ delta)))
+    (array/get xs 0)))`)
+  let original
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    host: {foreign() { throw original }},
+  }).exports
+  assert.throws(() => api.fail(), error => {
+    assert.ok(error instanceof WebAssembly.Exception)
+    original = error
+    return true
+  })
+  assert.equal(api.observe(), 22)
+  assert.throws(() => api.forward(), error => error === original)
+  assert.equal(api.observe(), 24)
+  assert.equal(api.capture(), 42)
+  assert.equal(api.inferred(), 2)
 }

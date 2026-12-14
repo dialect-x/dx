@@ -138,6 +138,8 @@ Declare the payload with `tag` and pass matching arguments to `cont/suspend`.
 A resume can end with one or more `(:on tag [payload ... rest] body)` clauses.
 The first matching clause runs.
 Its binders receive the payload in declaration order followed by the suspended continuation.
+In the self-hosted compiler, each payload position accepts a [handler pattern](#handler-patterns).
+The final continuation position takes a name or `_`.
 Use `_` to discard a binding.
 
 ```dx
@@ -1259,6 +1261,29 @@ Wasm traps still propagate.
 The first matching tag wins, even if different imports share a tag.
 A throw from a handler propagates outward past its siblings.
 Use `raise` for a function returning the standard result type.
+
+### Handler patterns
+
+In the self-hosted compiler, use a record or pair pattern for a payload in `catch`, `catch/ref` or `:on`.
+Each pattern occupies one position in the tag signature.
+The pattern must match every value of that type.
+Use `:as` to keep the original value alongside the fields read on entry.
+
+```dx
+(struct Request [(code i32/T)])
+(tag retry [Request])
+
+(fn recover [(request Request)] i32/T
+  (try (throw retry request)
+    (catch/ref retry [{:code} caught]
+      (if (< code 0) (rethrow caught) code))))
+```
+
+The last binding in `catch/ref` receives the original exception and must be a name or `_`.
+All names in a handler must be distinct, including nested fields and the trailing reference.
+The names are local to that handler.
+
+### Rethrowing exceptions
 
 ```dx
 (tag retry [i32/T])

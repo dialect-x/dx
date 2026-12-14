@@ -3231,21 +3231,41 @@
     (result (try/result (signature/packed (get scope index) (native-reply scope form (get tag replies)))))]
     (variant _ Ok (strict-operation form result (variant Op Suspend tag args) args))))
 
+; Keep the original payload slots until the handler result type has been inferred.
+(struct/private (HandlerPlan A) [(value A) (bindings (list/T pattern/Alternative))])
+
+; Prepending each binding lets the fold wrap the body in payload order.
+(fn/private project-handler [(bindings (list/T pattern/Alternative)) (body Expr)] Expr
+  (list/fold bindings body (lambda [inner binding]
+    (let/* [
+      (pattern (get binding pattern))
+      (token (get pattern form))
+      (value (new Expr token (get pattern type) (variant Op Local token)))]
+      (projected (get body form) value binding inner)))))
+
 (fn/private handler-scope [(scope Scope) (form reader/Form) (names (array/T reader/Form))
-  (payload (array/T signature/Type)) (extra (option/T signature/Type))] (result/T Scope signature/Error)
+  (payload (array/T signature/Type)) (extra (option/T signature/Type))] (result/T (HandlerPlan Scope) signature/Error)
   (let/* [
     (count (array/length payload))
     (seen ((set/create text/T)))
     (_ (if (= (array/length names) (+ count (match extra ((Some _) 1) (_ 0)))) ()
-      (raise (error scope form "handler bindings must match the tag payload"))))
-    (local (try/result (iter/try-fold (iter/range 0 (array/length names)) scope
-      (lambda [(local Scope) (i i32/T)] (result/T Scope signature/Error)
-        (let token (array/get names i)
+      (raise (error scope form "handler bindings must match the tag payload"))))]
+    (iter/try-fold (iter/range 0 (array/length names)) (new (HandlerPlan Scope) scope (list/empty))
+      (lambda [(plan (HandlerPlan Scope)) (i i32/T)] (result/T (HandlerPlan Scope) signature/Error)
+        (let/* [
+          (token (array/get names i))
+          (type (if (= i count) (match extra ((Some type) type) (_ (trap))) (array/get payload i)))
+          (local (get plan value))]
           (match (get token value)
             ((Symbol name) :when (or (text/= name "_") (set/insert seen name))
-              (variant _ Ok (bind local token (if (= i count) (match extra ((Some type) type) (_ (trap))) (array/get payload i)))))
-            (_ (raise (error scope token "expected a distinct handler binding")))))))))]
-    (variant _ Ok local)))
+              (variant _ Ok (with plan {value (bind local token type)})))
+            ((Group _ _) :when (and (< i count) (pattern/binding-form token))
+              (let/* [
+                (_ (try/result (pattern/validate (get scope source) token)))
+                (binding (try/result (pattern/binding (get scope context) (get scope source) type token seen)))]
+                (variant _ Ok (new HandlerPlan (enter local (get binding parameters))
+                  (list/prepend binding (get plan bindings))))))
+            (_ (raise (error scope token "expected a distinct handler binding")))))))))
 
 (fn/private suspension [(scope Scope) (clause reader/Form) (output signature/Type) (result signature/Type)]
   (result/T Clause signature/Error)
@@ -3264,10 +3284,10 @@
         (parts (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get replies i)))))
         (rest (with (builtin scope clause "cont/T") {args parts}))
         (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
-        (local (try/result (handler-scope scope clause names (get tag payload) (variant _ Some rest))))
-        (value (try/result (infer local body (variant _ Some result))))]
+        (plan (try/result (handler-scope scope clause names (get tag payload) (variant _ Some rest))))
+        (value (try/result (infer (get plan value) body (variant _ Some result))))]
         (do (try/result (require-type scope result value "suspension handler"))
-          (variant _ Ok (variant _ Handle (new Suspension tag names rest value))))))
+          (variant _ Ok (variant _ Handle (new Suspension tag names rest (project-handler (get plan bindings) value)))))))
     (_ (raise (error scope clause "expected (:on tag [payload ... rest] body)")))))
 
 (fn/private resume-throw [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -3341,21 +3361,21 @@
     (count (- (array/length items) 2))
     (_ (if (< count 1) (raise (error scope form "try expects a body and at least one handler")) ()))
     (normal (try/result (branch scope (array/get items 1) expected guide)))
-    (arms (try/result (array/try-init count (lambda [(i i32/T)] (result/T (Handler Branch) signature/Error)
+    (arms (try/result (array/try-init count (lambda [(i i32/T)] (result/T (Handler (HandlerPlan Branch)) signature/Error)
       (let/* [
         (clause (array/get items (+ 2 i)))
         (arm (try/result (catch-arm scope clause (= (+ i 1) count))))
         (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
         (capture (if (get arm capture) (variant option/T Some (builtin scope clause "exception")) (variant _ None)))
-        (local (try/result (handler-scope scope clause (get arm binders) payload capture)))
-        (part (try/result (branch local (get arm body) expected guide)))]
-        (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture) part)))))))
-    (parts (array/init (+ count 1) (lambda [i] (if (= i 0) normal (get (array/get arms (- i 1)) body)))))
+        (plan (try/result (handler-scope scope clause (get arm binders) payload capture)))
+        (part (try/result (branch (get plan value) (get arm body) expected guide)))]
+        (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture) (new HandlerPlan part (get plan bindings)))))))))
+    (parts (array/init (+ count 1) (lambda [i] (if (= i 0) normal (get (get (array/get arms (- i 1)) body) value)))))
     (hint (try/result (sibling-hint parts :site (variant _ Some form))))
     (value (try/result (resolve-branch normal hint)))
-    (handlers (try/result (array/try-map arms (lambda [(arm (Handler Branch))] (result/T (Handler Expr) signature/Error)
+    (handlers (try/result (array/try-map arms (lambda [(arm (Handler (HandlerPlan Branch)))] (result/T (Handler Expr) signature/Error)
       (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture)
-        (try/result (resolve-branch (get arm body) hint))))))))
+        (project-handler (get (get arm body) bindings) (try/result (resolve-branch (get (get arm body) value) hint)))))))))
     (type (try/result (array/try-fold handlers (get value type)
       (lambda [(type signature/Type) (arm (Handler Expr))] (result/T signature/Type signature/Error)
         (join-result scope form type (get arm body) (match (get arm tag)

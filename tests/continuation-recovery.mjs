@@ -13,7 +13,7 @@ export const boundContinuationWat = `(module
 
 // Use Wasmtime for stack switching.
 // The Node engine hosting the reader need not implement the instructions in the input or recovered module.
-export function checkContinuations(path, reverse, compile) {
+export function checkContinuations(path, reverse, compile, standalone) {
   // Execute the exact standalone bytes and print them only for instruction assertions.
   const inspect = input => typeof input === 'string' ? input :
     execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
@@ -22,7 +22,7 @@ export function checkContinuations(path, reverse, compile) {
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
   const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
-  // Wasmtime currently rejects GC allocation alongside stack switching.
+  // Continuations stored in GC arrays need a runtime that supports both features together.
   // Keep validation unconditional and execute these cases on capable V8 builds.
   const wasmfx = execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'})
     .includes('--experimental-wasm-wasmfx')
@@ -39,6 +39,16 @@ export function checkContinuations(path, reverse, compile) {
     `
     assert.equal(execFileSync(process.execPath,
       ['--experimental-wasm-wasmfx', '-e', invoke, path, name], {encoding: 'utf8'}), expected)
+  }
+  if (standalone) {
+    assemble(compile(`(struct Request [(value i32/T)])
+      (tag ask [Request] i32/T)
+      (fn/private work [] i32/T (+ 1 (cont/suspend ask (new Request 40))))
+      (fn run [] i32/T
+        (cont/resume (cont/new (ref/func work))
+          (:on ask [{:value} rest] (cont/resume rest (+ value 1)))))`))
+    validate()
+    assert.equal(run('run'), '42')
   }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)

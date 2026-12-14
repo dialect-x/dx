@@ -92,6 +92,28 @@ try {
   assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('definition 5 7'), {ok: true, definition: 'app.dx:4:19'})
   writeFileSync(file, `(struct Row [(n i32/T)])
+(tag bad [Row])
+(fn run [(row Row)] i32/T
+  (try (throw bad row)
+    (catch/ref bad [(:as {n value} row) caught]
+      (if (= value 0) (rethrow caught) (get row n)))))`)
+  await compare(true)
+  assert.deepEqual(await request('definition 4 19'), {ok: true, definition: 'app.dx:3:11'})
+  assert.deepEqual(await request('type 5 36'), {ok: true, type: 'Row'})
+  assert.deepEqual(await request('type 5 41'), {ok: true, type: 'exception'})
+  assert.deepEqual(await request('definition 6 14'), {ok: true, definition: 'app.dx:5:29'})
+  assert.deepEqual(await request('definition 6 32'), {ok: true, definition: 'app.dx:5:41'})
+  assert.deepEqual(await request('definition 6 45'), {ok: true, definition: 'app.dx:5:36'})
+  writeFileSync(file, `(tag ask [i32/T] i32/T)
+(fn work [] i32/T (cont/suspend ask 42))
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [n rest] (cont/resume rest n))))`)
+  await compare(true)
+  assert.deepEqual(await request('type 5 15'), {ok: true, type: 'i32/T'})
+  assert.deepEqual(await request('type 5 17'), {ok: true, type: '(cont/T i32/T i32/T)'})
+  assert.deepEqual(await request('definition 5 36'), {ok: true, definition: 'app.dx:5:17'})
+  writeFileSync(file, `(struct Row [(n i32/T)])
 (fn run [(row Row)] i32/T
   (let (:as {n value} row) row
     (+ value (get row n))))`)

@@ -727,6 +727,19 @@
     (reports "(fn f [] unit/T (while :loop 0 ()))" "argument 2 of 'while' expects bool/T, got i32/T")
     (reports "(fn f [] unit/T (while :loop true 0))" "argument 3 of 'while' expects unit/T, got i32/T")))
 
+(test "handler patterns share names with the other payloads and the exception reference"
+  (and
+    (reports "(struct R [(n i32/T)]) (tag a [i32/T R]) (fn f [] i32/T (try 0 (catch a [x {n\n  x}] x)))"
+      "input.dx:2:3: duplicate binding 'x'" true)
+    (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch/ref a [{:n} n] n)))"
+      "expected a distinct handler binding")
+    (reports "(tag a []) (fn f [] i32/T (try 0 (catch/ref a [{:n}] n)))"
+      "expected a distinct handler binding")
+    (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch a [{:n}] n) (catch/all n)))"
+      "unbound name 'n'")
+    (reports "(tag a [i32/T]) (fn f [] i32/T (try 0 (catch a [[x y]] x)))"
+      "pattern expects pair/T, got i32/T")))
+
 (test "catch/all is final and each handler owns its bindings"
   (and
     (reports "(fn f [] i32/T (try 1 (catch/all 2) (catch/all 3)))"

@@ -12,6 +12,7 @@
 (import variant)
 (import trait)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -93,6 +94,21 @@
       (match (get param projection)
         ((Some plan) (inspect-pattern q (get plan pattern)))
         ((None) (local q (get param token) (get param type))))))))
+
+; Pattern projections are visited in the body, while plain slots have no expression at their declaration.
+(fn/private handler-locals [(q Query) (names (array/T reader/Form)) (payload (array/T signature/Type))
+  (rest (option/T signature/Type)) (i i32/T)] unit/T
+  (if (= i (array/length names)) ()
+    (let token (array/get names i)
+      (if (hit q token)
+        (match (array/maybe-get payload i)
+          ((Some type) (local q token type))
+          ((None)
+            (match rest
+              ((Some type) (local q token type))
+              ((None) (set q answer (if (get q definition)
+                (source/location (get q source) (get token start)) "exception"))))))
+        (handler-locals q names payload rest (+ i 1))))))
 
 (fn/private initializers [(q Query) (items (array/T body/Initializer))] unit/T
   (array/for-each items (lambda [item]
@@ -194,7 +210,10 @@
             (_ ())) ()))
       ((While a b) (do (visit q a) (visit q b)))
       ((Try value arms)
-        (do (visit q value) (array/for-each arms (lambda [arm] (visit q (get arm body))))))
+        (do (visit q value) (array/for-each arms (lambda [arm]
+          (let payload (match (get arm tag) ((Some tag) (get tag payload)) (_ (array/literal signature/Type)))
+            (do (handler-locals q (get arm binders) payload (variant _ None) 0)
+              (visit q (get arm body))))))))
       ((:or (TryOption _ value handler) (TryResult _ value handler))
         (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
       ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
@@ -211,7 +230,11 @@
             (_ ()))
           (array/for-each args child)))
       ((Resume value arms) (do (visit q value) (array/for-each arms (lambda [clause]
-        (match clause ((Handle arm) (visit q (get arm body))) ((Switch _) ()))))))
+        (match clause
+          ((Handle arm)
+            (do (handler-locals q (get arm names) (get (get arm tag) payload) (variant _ Some (get arm rest)) 0)
+              (visit q (get arm body))))
+          ((Switch _) ()))))))
       ((Indirect _ _ args) (array/for-each args child))
       ; Follow the operand under the cursor in tail position, including interrupted arithmetic.
       ((Do steps)

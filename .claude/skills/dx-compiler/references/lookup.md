@@ -467,6 +467,10 @@ In `emit.dx`, save the callee before evaluating arguments and reload it last for
 Trace `body/resolve-tag` for the payload and reply signatures of local and imported tags.
 A tag with replies cannot be thrown or caught as an exception.
 A suspension handler binds the payload followed by the captured continuation.
+In `body.dx`, `handler-scope` checks payload patterns and reserves all names before checking the body.
+Keep one original token per payload for the emitter and wrap the resolved body with `project-handler` after sibling inference.
+Run the `exceptions` and `continuation-recovery` groups with the standalone compiler to check rethrow identity and resumption.
+Use Wasmtime for the record payload test because the experimental V8 stack switching optimizer can abort on a field read followed by resumption.
 In `emit.dx`, `resume-arms` creates blocks in reverse clause order so the first ordinary handler targets the innermost block.
 Switch clauses appear in the Wasm handler table without introducing a block.
 

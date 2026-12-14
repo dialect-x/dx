@@ -341,6 +341,10 @@ An [irrefutable alias](.claude/skills/dx/references/language.md#bindings-and-con
 The self-hosted compiler accepts `(:as pattern name)` in local bindings and parameter lists.
 The [call tests](tests/call.mjs) check identity, closure capture and single evaluation.
 
+The self-hosted compiler accepts [handler patterns](.claude/skills/dx/references/wasm-interop.md#handler-patterns) in `catch`, `catch/ref` and suspension handlers.
+Each tag payload retains one Wasm slot and the handler projects fields before executing its body.
+[Exception tests](tests/exception.mjs) check captured field values, sibling inference and the identity of a rethrown exception.
+
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
 The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
@@ -1187,10 +1191,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support irrefutable pair and record bindings for tag payloads in `catch` and `catch/ref`.
-Keep one Wasm slot per payload and preserve the trailing exception reference for rethrow.
-Reuse parameter projection and verify duplicate names, editor locations and branch inference.
-Exercise a handler that captures both a mutable record and a projected field.
+Show native tag signatures in `dx type` and editor queries at declarations and references.
+Include parameter types and zero, one or several replies using the same notation as tag declarations.
+Keep imported names relative to the querying namespace and preserve definition links.
+Compare fresh and resident queries before and after a payload edit.
 
 ## Design goals
 

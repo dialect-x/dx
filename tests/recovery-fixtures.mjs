@@ -36,7 +36,8 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
     return readFileSync(binaryPath)
   }
   return {reverse, recoveredModules, checkContinuations: () =>
-    checkContinuations(binaryPath, reverse, selectedCompiler ? compileModule : source => compiler.compile(source, '{}'))}
+    checkContinuations(binaryPath, reverse, selectedCompiler ? compileModule : source => compiler.compile(source, '{}'),
+      Boolean(selectedCompiler))}
 }
 
 export function checkFloatRecovery(root, recoveredModules) {
