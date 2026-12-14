@@ -1,6 +1,7 @@
 (import binary)
 (import body)
 (import demand)
+(import fold)
 (import function)
 (import global :as cell)
 (import layout :as storage)
@@ -38,7 +39,7 @@
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
-(struct/private Plan [(hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
@@ -1559,7 +1560,11 @@
 ; True means this operand already emitted an unconditional exit.
 ; Only strict parents may discard their remaining work on that evidence.
 (fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
-  (let stopped (try/result (emit state expr tail))
+  (let stopped (try/result (if (get (get state plan) command)
+    (match (fold/scalar expr)
+      ((Some value) (do (constant (get state out) value) (variant (result/T bool/T signature/Error) Ok false)))
+      (_ (emit state expr tail)))
+    (emit state expr tail)))
     (do
       ; Wasm resumes validation after the end of a nested block.
       ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -1716,7 +1721,9 @@
         (do (try/result (expression state base false))
           (variant _ Ok (access out 2 (try/result (shape state base)) field))))
       ((Set base _ field value) (assignment state base field value (list/empty)))
-      ((Match subject arms) (branches state (get expr type) subject arms tail))
+      ((Match subject arms)
+        (branches state (get expr type) subject
+          (if (get (get state plan) command) (fold/candidates subject arms) arms) tail))
       ((Text value) (variant _ Ok (literal state value)))
       ((Int n) (variant _ Ok (constant out n)))
       ((Vector128 bytes)
@@ -2479,7 +2486,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
+    (plan (new Plan command (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (try/result (array/try-for-each first (lambda [type]
       (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))

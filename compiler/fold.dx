@@ -1,0 +1,132 @@
+(import body)
+(import pattern)
+(import reader)
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/text)
+
+; Keep a closure's lexical environment even if a later binding shadows one of its names.
+(enum/private Value (Int i32/T) (Bool bool/T) (Text text/T) (Closure body/Expr (list/T Binding)) (Unknown))
+(struct/private Binding [(token reader/Form) (value Value)])
+(struct/private Budget [(mut remaining i32/T)])
+
+(fn/private compare [(name text/T) (a i32/T) (b i32/T)] Value
+  (variant _ Bool (match name
+    ((:or "=" "i32/=") (= a b))
+    ((:or "!=" "i32/!=") (!= a b))
+    ((:or "<" "i32/<") (< a b))
+    ((:or ">" "i32/>") (> a b))
+    ((:or "<=" "i32/<=") (<= a b))
+    ((:or ">=" "i32/>=") (>= a b))
+    ("i32/less-unsigned" (i32/less-unsigned a b))
+    ("i32/greater-unsigned" (i32/greater-unsigned a b))
+    ("i32/less-equal-unsigned" (i32/less-equal-unsigned a b))
+    ("i32/greater-equal-unsigned" (i32/greater-equal-unsigned a b))
+    (_ (return (variant _ Unknown))))))
+
+; A negative or out-of-range index must still trap at runtime.
+(fn/private binary [(name text/T) (a Value) (b Value)] Value
+  (match a
+    ((Int x) (match b ((Int y) (compare name x y)) (_ (variant _ Unknown))))
+    ((Text x)
+      (match b
+        ((Int i) :when (and (text/= name "text/code-unit-at") (i32/less-unsigned i (text/code-unit-length x)))
+          (variant _ Int (text/code-unit-at x i)))
+        ((Text y) :when (text/= name "text/=") (variant _ Bool (text/= x y)))
+        (_ (variant _ Unknown))))
+    (_ (variant _ Unknown))))
+
+; An unknown pattern leaves the entire test to the runtime.
+(fn/private matches [(value text/T) (item pattern/T)] (option/T bool/T)
+  (match (get item op)
+    ((Text literal) (variant _ Some (text/= value literal)))
+    ((:or (Wildcard) (Bind)) (variant _ Some true))
+    ((Alias inner _) (matches value inner))
+    ((Or choices) (alternatives value choices 0))
+    (_ (variant _ None))))
+
+(fn/private alternatives [(value text/T) (choices (array/T pattern/Alternative)) (i i32/T)] (option/T bool/T)
+  (if (= i (array/length choices)) (variant _ Some false)
+    (match (matches value (get (array/get choices i) pattern))
+      ((Some false) (alternatives value choices (+ i 1)))
+      ((Some true) (variant _ Some true))
+      ((None) (variant _ None)))))
+
+; Removes only impossible text patterns before emitting their guards.
+; Surviving arms keep their source order and original bindings.
+(fn candidates [(subject body/Expr) (arms (array/T body/Arm))] (array/T body/Arm)
+  (match (get subject op)
+    ((Text value) (array/filter arms (lambda [arm]
+      (option/value-or (matches value (get arm pattern)) true))))
+    (_ arms)))
+
+(fn/private choose [(budget Budget) (env (list/T Binding)) (value text/T) (arms (array/T body/Arm)) (i i32/T)] Value
+  (if (= i (array/length arms)) (variant _ Unknown)
+    (let/* [
+      (arm (array/get arms i))
+      (item (get arm pattern))]
+      (match (matches value item)
+        ((Some false) (choose budget env value arms (+ i 1)))
+        ((Some true) :when (match (get arm guard) ((None) true) (_ false))
+          (let scope (match (get item op)
+            ((Alias _ token) (list/prepend (new Binding token (variant _ Text value)) env))
+            ((Bind) (list/prepend (new Binding (get item form) (variant _ Text value)) env))
+            (_ env))
+            (evaluate budget scope (get arm body))))
+        (_ (variant _ Unknown))))))
+
+(fn/private bindings [(budget Budget) (env (list/T Binding)) (items (array/T body/Binding)) (i i32/T) (body body/Expr)] Value
+  (if (= i (array/length items)) (evaluate budget env body)
+    (let/* [
+      (item (array/get items i))
+      (value (evaluate budget env (get item value)))]
+      (match value
+        ((Unknown) (variant _ Unknown))
+        (_ (bindings budget (list/prepend (new Binding (get item token) value) env) items (+ i 1) body))))))
+
+; Only closed computations with no effects or traps can produce a known value.
+(fn/private evaluate [(budget Budget) (env (list/T Binding)) (expr body/Expr)] Value
+  (do
+    (if (= (get budget remaining) 0) (return (variant _ Unknown)) ())
+    (set budget remaining (- (get budget remaining) 1))
+    (match (get expr op)
+      ((Int n) (variant _ Int n))
+      ((Bool flag) (variant _ Bool flag))
+      ((Text s) (variant _ Text s))
+      ((Local token)
+        (match (list/find env (lambda [item] (ref/same token (get item token))))
+          ((Some item) (get item value))
+          (_ (variant _ Unknown))))
+      ((Let items body) (bindings budget env items 0 body))
+      ((Lambda (:array) body) (variant _ Closure body env))
+      ((Call target (:array))
+        (match (evaluate budget env target)
+          ((Closure body captured) (evaluate budget captured body))
+          (_ (variant _ Unknown))))
+      ((If test yes no)
+        (match (evaluate budget env test)
+          ((Bool flag) (evaluate budget env (if flag yes no)))
+          (_ (variant _ Unknown))))
+      ((Match subject arms)
+        (match (evaluate budget env subject)
+          ((Text value) (choose budget env value arms 0))
+          (_ (variant _ Unknown))))
+      ((Primitive "text/code-unit-length" (:array arg))
+        (match (evaluate budget env arg)
+          ((Text value) (variant _ Int (text/code-unit-length value)))
+          (_ (variant _ Unknown))))
+      ((Primitive name (:array left right))
+        (binary name (evaluate budget env left) (evaluate budget env right)))
+      (_ (variant _ Unknown)))))
+
+; Computes an immediate Wasm i32 for a small pure expression.
+; Bounds speculative work across nested calls and falls back to normal emission on exhaustion.
+(fn scalar [(expr body/Expr)] (option/T i32/T)
+  (match (get expr op)
+    ((:or (Let _ _) (If _ _ _) (Match _ _) (Call _ (:array)) (Primitive _ _))
+      (match (evaluate (new Budget 64) (list/empty) expr)
+        ((Int n) (variant _ Some n))
+        ((Bool flag) (variant _ Some (if flag 1 0)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))

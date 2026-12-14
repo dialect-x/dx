@@ -446,6 +446,10 @@ For a runtime input the bootstrap can call a literal lambda directly on failure,
 Both compilers eliminate the failure branch of [immediate successful propagation](tests/known-branch.mjs) through `try/option` and `try/result`.
 The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
 Both compilers also omit the unused arm of a literal `if` after checking both paths.
+[Literal command tests](tests/literal.mjs) compare signed and unsigned i32 comparisons, UTF-16 code unit lookups and text matches with their constant results.
+The standalone compiler bounds evaluation of closed expressions and emits ordinary code when it cannot prove a result.
+An out-of-bounds lookup still traps at runtime.
+A text match omits guards for impossible patterns and evaluates remaining guards in order.
 A command can omit imports used only on these unreachable paths.
 The operands of `select` remain eager even with a constant condition.
 Both compilers can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
@@ -1025,9 +1029,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Fold constant integer comparisons and UTF-16 text operations in standalone commands.
-Use the [command reachability tests](tests/command-reachability.mjs) to compare the complete module with literal results.
-Skip guards on impossible text patterns while preserving runtime guard order, captures, side effects and out-of-range traps.
+Exercise the portable command groups with a standalone compiler.
+Keep the memory export required by WASI Preview 1 when `cli/exit` is the only live host call.
+Compare packaging diagnostics, Wasm round trips and parser reachability with the default launcher.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1236,7 +1240,8 @@ Check the full conformance suite including failing programs, diagnostic location
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
 A separate job downloads the candidate and verifies its checksum in a fresh checkout.
-The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes before running the dX suites and a mapped command without MoonBit.
+The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.
+It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
 The published `dx.wasm` is the tested standalone compiler command.
 The in-memory compiler module has a different entry point and cannot serve as this seed.
 

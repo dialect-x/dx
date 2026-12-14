@@ -1,5 +1,6 @@
 import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
+import {checkLiterals} from './literal.mjs'
 import {checkDiscard} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
@@ -704,6 +705,7 @@ const checks = new Map([
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(checkKnownBranches)],
+  ['literal', () => residentBuilds(checkLiterals)],
   ['discard', () => residentBuilds(checkDiscard)],
   ['order', () => {
     for (const args of [[], selected]) {

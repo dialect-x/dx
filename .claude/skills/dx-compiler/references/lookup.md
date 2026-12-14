@@ -649,6 +649,10 @@ For deep bindings, trace `descend-value` and `finish-values` in `compiler/body.d
 Keep the initializer’s scope on its pending frame and propagate partial type evidence only from result positions.
 Follow `local-steps` in `compiler/emit.dx` for evaluation order and `visit` in `compiler/position.dx` for cursor lookup.
 
+For a constant command result, follow `fold/scalar` from `emit/strict`.
+An unknown expression, a potentially trapping operation or an exhausted evaluation budget must fall back to ordinary emission.
+Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte comparisons, UTF-16 bounds and guard traces.
+
 For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.

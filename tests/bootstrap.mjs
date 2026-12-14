@@ -47,12 +47,23 @@ try {
   assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
   console.log('Compiler reproduced byte for byte without MoonBit')
   env.DX_COMPILER = compiler
+  // Build from the clean tree before the test runner can populate any caches.
+  const examples = readdirSync(join(cwd, 'examples'), {recursive: true})
+    .filter(name => name.endsWith('.dx')).sort()
+  for (const [index, name] of examples.entries()) {
+    const output = join(work, 'example-' + index + '.wasm')
+    const flags = name === 'hello.dx' ? ['--source-map'] : []
+    run('./dx', 'build', ...flags, join('examples', name), '-o', output)
+    if (name === 'hello.dx') {
+      const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
+      assert.equal(greeting, 'bootstrap\n')
+    }
+  }
+  assert.ok(examples.includes('hello.dx'))
+  console.log(`Built ${examples.length} examples without MoonBit`)
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
-  run('./dx', 'build', '--source-map', 'examples/hello.dx', '-o', join(work, 'hello.wasm'))
-  const greeting = execFileSync('wasmtime', [join(work, 'hello.wasm'), 'bootstrap'], {cwd, env, encoding: 'utf8'})
-  assert.equal(greeting, 'bootstrap\n')
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
