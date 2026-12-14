@@ -1086,7 +1086,7 @@
           (variant _ Ok (if (array/any args (lambda [arg] (text/= (get (concrete state (get arg type)) name) "text/T")))
             (call state (variant _ Validate) tail) ()))))))))
 
-(fn/private text-operation [(state State) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
+(fn/private text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -1096,7 +1096,7 @@
           ("text/from-code-units" (call state (variant _ FromUnits) tail))
           ("text/slice" (call state (variant _ Slice) tail))
           ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15)))
-          (_ (gc out 13 (binary/text-type (get (get state plan) heap)))))))))
+          (_ (indexed-access state expr 251 13 (binary/text-type (get (get state plan) heap)))))))))
 
 (fn/private shape [(state State) (expr body/Expr)] (result/T storage/Record signature/Error)
   (storage/record-layout (get (get state plan) types) (concrete state (get expr type))))
@@ -2006,8 +2006,12 @@
             (indexed-access state expr 251 code index slot)
             (variant _ Ok (if allocate () (constant out 0))))))
       ((Bulk op args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out)))
+        (let bounds (match op ((Drop _) false) (_ true))
+          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (if bounds (mark state out (get expr form)) ())
+            (try/result (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out))
+            (if bounds (restore state) ())
+            (variant _ Ok (constant out 0)))))
       ((Primitive "cont/new" (:array callback))
         (do (try/result (expression state callback false))
           (vector/push out 224)
@@ -2027,8 +2031,12 @@
           (binary/unsigned out code)
           (variant _ Ok (array/for-each bytes (lambda [byte] (vector/push out byte))))))
       ((Memory item op args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (memory/access (get (get state plan) memories) (get (get state plan) symbols) item op out)))
+        (let bounds (match (get (get op operation) kind) ((Indexed) false) (_ true))
+          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (if bounds (mark state out (get expr form)) ())
+            (try/result (memory/access (get (get state plan) memories) (get (get state plan) symbols) item op out))
+            (if bounds (restore state) ())
+            (variant _ Ok (if (get (get op operation) store) (constant out 0) ())))))
       ((Primitive (:as (:or "i64/from-bits" "f64/from-bits") name) (:array high low))
         (do (try/result (expression state high false))
           (vector/push out 173)
@@ -2052,7 +2060,7 @@
       ((Primitive "and" args) (logical state args 0 true tail))
       ((Primitive "or" args) (logical state args 0 false tail))
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
-        (text-operation state name args tail))
+        (text-operation state expr name args tail))
       ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
         "array/set" "array/fill" "array/copy" "byte-array/literal" "byte-array/repeat" "byte-array/length"
         "byte-array/get" "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy") name) args)
@@ -2070,7 +2078,9 @@
       ((Primitive (:or "ref/nullable" "eq/of-ref") (:array arg)) (expression state arg tail))
       ((Cast test-only target arg)
         (do (try/result (expression state arg false))
-          (variant _ Ok (cast out test-only (try/result (layout state target))))))
+          (if test-only () (mark state out (get expr form)))
+          (cast out test-only (try/result (layout state target)))
+          (variant _ Ok (if test-only () (restore state)))))
       ((Primitive name args)
         (let op (opcode name)
           (do (match op

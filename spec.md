@@ -165,9 +165,11 @@ Goals and milestones below describe work in progress.
 
 [Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
 With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
-The self-hosted compiler also maps bounds checks for array, byte-array and table accesses, including bulk operations and passive segment reads.
-Each location spans the instruction prefix, opcode and all encoded indices.
+The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
+Each location spans the opcode and any prefix, indices, alignment, offset and SIMD lane immediates.
 Nested accesses on the same line have independent locations.
+Text code unit reads and checked reference casts point to the written operation.
+A failed `ref/cast` and a failed `ref/require-non-null` have separate locations even when one consumes the other's result directly.
 
 [`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps.
 A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure.
@@ -1168,9 +1170,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend trap locations to linear memory loads, stores, fills, copies and initialization.
-Exercise nonzero memory indices and offsets that span multiple bytes.
-Check that stores restore the enclosing location before the generated unit result and that ordinary builds keep their encoding.
+Support `(if/let pattern value then else)` through the self-hosted compiler's existing match checker.
+Evaluate the subject once and expose pattern bindings only in the successful branch.
+Preserve branch inference, coverage diagnostics and editor locations for the written pattern.
+Compare behavior with a two-arm match on options, record payloads and array prefixes.
 
 ## Design goals
 

@@ -362,7 +362,7 @@
     ((Some _) (data-slot state item (+ i 1)))
     ((None) (raise (signature/problem (get item source) (get item token) "missing data segment")))))
 
-; Emits the bulk instruction after its operands and leaves unit on the stack.
+; Emits the bulk instruction and its indices before the caller supplies the unit result.
 (fn bulk [(state T) (symbols symbol/T) (op Bulk) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (do (vector/push out 252)
     (match op
@@ -380,8 +380,7 @@
       ((Fill target)
         (do (vector/push out 11)
           (binary/unsigned out (try/result (register state symbols target 0))))))
-    (vector/push out 65)
-    (variant _ Ok (vector/push out 0))))
+    (variant _ Ok ())))
 
 ; Retains the memory targeted by an active segment even when no function reads it.
 (fn segment-slot [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T i32/T signature/Error)
@@ -457,7 +456,7 @@
   (result/T Access signature/Error)
   (options (new Address symbols owner file wide) items op 2 end -1 (i64/literal "0") false lane))
 
-; Emits the memory index and immediates after the operands and produces unit after a store.
+; Emits one memory instruction with its index, offset and optional lane.
 (fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -474,8 +473,7 @@
         (do (if (= index 0) (vector/push out alignment)
           (do (vector/push out (+ 64 alignment)) (binary/unsigned out index)))
           (binary/unsigned64 out (get op offset))
-          (if (> (get instruction lanes) 0) (vector/push out (get op lane)) ())
-          (if (get instruction store) (do (vector/push out 65) (vector/push out 0)) ())))
+          (if (> (get instruction lanes) 0) (vector/push out (get op lane)) ())))
       (variant _ Ok ()))))
 
 ; Writes the memory section.

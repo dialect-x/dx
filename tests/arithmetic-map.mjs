@@ -61,6 +61,9 @@ try {
     '(export "apply-rem" apply-rem)')
   const bounds = []
   const nestedRead = '  (do "🙂" (array/get (array/literal _ 42) (byte-array/get (byte-array/literal n) i))))'
+  const nestedStore = '  (do "🙂" (memory/store-i32 dst i (memory/load-i32 src j))))'
+  const nestedCast = '  (do "🙂" (ref/require-non-null (ref/cast (Nullable arrayref) x))))'
+  const textRead = '  (do "🙂" (text/code-unit-at "abc" i)))'
   if (standalone) {
     source.push('(passive-data raw [1 2 3 4])', '(passive-elements callbacks [nested])',
       '(fn reads [(n i32/T) (i i32/T)] i32/T', nestedRead, '(export "reads" reads)')
@@ -94,6 +97,28 @@ try {
       bounds.push({label, opcode, width, line: source.length + 1, column: body.indexOf('(table/')})
       source.push(`(fn ${label} [(i i32/T)] unit/T`, body, `(export "${label}" ${label})`)
     }
+    source.push('(memory src 1)', '(memory dst 1)', '(memory shared 1 1 :shared)', '(memory wide i64/T 1)')
+    // Check every immediate, including the memory index, multibyte offsets and lane number.
+    for (const [op, args, opcode] of [
+      ['fill', 'src i 42 1', [0xfc, 11, 0]],
+      ['copy', 'dst src i 0 1', [0xfc, 10, 1, 0]],
+      ['init', 'dst raw 0 i 1', [0xfc, 8, 0, 1]],
+      ['load-i32', 'dst :offset 130 i', [0x28, 0x42, 1, 0x82, 1]],
+      ['store-i32', 'dst :offset 130 i 7', [0x36, 0x42, 1, 0x82, 1]],
+      ['load8-lane', 'dst :offset 130 i (i32x4/splat 0) 15', [0xfd, 84, 0x40, 1, 0x82, 1, 15]],
+      ['store8-lane', 'dst :offset 130 i (i32x4/splat 0) 15', [0xfd, 88, 0x40, 1, 0x82, 1, 15]],
+      ['atomic-load-i32', 'shared :offset 128 i', [0xfe, 16, 0x42, 2, 0x80, 1]],
+      ['atomic-store-i32', 'shared :offset 128 i 7', [0xfe, 23, 0x42, 2, 0x80, 1]],
+      ['load-byte', 'wide :offset 16384 (i64/from-i32 i)', [0x2d, 0x40, 3, 0x80, 0x80, 1]],
+    ]) {
+      const label = 'memory-' + op
+      const body = `  (do "🙂" (memory/${op} ${args}) ()))`
+      bounds.push({label, opcode, width: opcode.length, line: source.length + 1, column: body.indexOf('(memory/')})
+      source.push(`(fn ${label} [(i i32/T)] unit/T`, body, `(export "${label}" ${label})`)
+    }
+    source.push('(fn transfer [(i i32/T) (j i32/T)] unit/T', nestedStore, '(export "transfer" transfer)')
+    source.push('(fn narrow [(x (Nullable eq/T))] arrayref', nestedCast, '(export "narrow" narrow)',
+      '(fn unit-at [(i i32/T)] i32/T', textRead, '(export "unit-at" unit-at)')
   }
   writeFileSync(file, source.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
@@ -150,6 +175,15 @@ try {
     const inner = trap('reads', [0, 1], line, nestedRead.indexOf('(byte-array/get'))
     assert.equal(trap('reads', [1, 0], line, nestedRead.indexOf('(array/get')), inner + 3)
     assert.equal(api.reads(0, 0), 42)
+    const storeLine = source.indexOf(nestedStore)
+    const load = trap('transfer', [0, -1], storeLine, nestedStore.indexOf('(memory/load'))
+    assert.equal(trap('transfer', [-1, 0], storeLine, nestedStore.indexOf('(memory/store')), load + 3)
+    const castLine = source.indexOf(nestedCast)
+    const cast = trap('narrow', [42], castLine, nestedCast.indexOf('(ref/cast'))
+    assert.deepEqual([...bytes.subarray(cast, cast + 2)], [0xfb, 23])
+    assert.equal(trap('narrow', [null], castLine, nestedCast.indexOf('(ref/require-non-null')), cast + 3)
+    assert.equal(api['unit-at'](1), 98)
+    trap('unit-at', [3], source.indexOf(textRead), textRead.indexOf('(text/code-unit-at'))
     for (const {label, opcode, width, line, column} of bounds) {
       api[label](0)
       const offset = trap(label, [-1], line, column)

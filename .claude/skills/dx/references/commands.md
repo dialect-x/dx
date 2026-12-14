@@ -139,6 +139,11 @@ This includes reads, writes, fills, copies and loads from passive segments.
 In `(array/get xs (byte-array/get indices i))`, an invalid `i` points to `byte-array/get`.
 If the byte read succeeds but its value is outside `xs`, the location points to `array/get`.
 
+Linear memory loads, stores, fills, copies and initialization follow the same rule, including atomic and SIMD accesses.
+In `(memory/store-i32 dst i (memory/load-i32 src j))`, the location distinguishes an invalid source address from an invalid destination.
+The self-hosted compiler also maps `text/code-unit-at` and `ref/cast`.
+If a nullable cast succeeds on `null` and the enclosing `ref/require-non-null` traps, the location points to the outer operation.
+
 An `export/values` entry can contain a second compiled copy of a function body.
 Both copies refer to the same dX source.
 Generated argument adapters carry no source location.

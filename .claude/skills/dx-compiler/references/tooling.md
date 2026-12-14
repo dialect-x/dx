@@ -92,6 +92,8 @@ Test two adjacent instances of the same opcode with different source locations.
 For instructions with immediates, force an index of at least 128.
 Use distinct field layouts to force wide heap type indices because the compiler can intern identical layouts.
 In `emit/indexed-access`, mark the operation after emitting its operands and restore the enclosing location before emitting a unit result.
+Keep `memory/access` and `memory/bulk` limited to one Wasm instruction so the emitter can restore the location before producing unit.
+Include a nonzero memory index, a multibyte offset and a lane immediate when checking memory instruction boundaries.
 Inspect the bytes at the runtime offset because printed WAT can substitute a symbolic name.
 Check every encoded byte and the next instruction with `dx locate`.
 Run `tests/commands.sh --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.
