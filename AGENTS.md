@@ -65,6 +65,7 @@ Later CLI checks rebuild from the working tree, so overlapping edits can mix com
 When a step repeatedly dominates iteration time, measure it, share setup or isolate the relevant assertions, then verify the same behavior and diagnostics.
 
 For standalone numeric and SIMD changes, start with `node tests/signatures.mjs --numeric --quick`.
+For standalone array operations, use `node tests/signatures.mjs --arrays --quick`.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
 Run `tests/commands.sh signatures` at integration to include the self-built compiler comparison.
 

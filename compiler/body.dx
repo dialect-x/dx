@@ -2002,22 +2002,32 @@
       ({head (Builtin) name "arrayref"} :when (text/= name "array/length")
         (return (variant _ Ok (literal scope form "i32/T" (variant Op Primitive name (array/literal Expr input))))))
       (_ ())))
-    (element (try/result (array-type/require-element (get input type) (get scope source) (get input form))))
+    (exiting (and (>= arity 3) (signature/exits (get input type))))
+    (element (if exiting (get input type)
+      (try/result (array-type/require-element (get input type) (get scope source) (get input form)))))
     (int (builtin scope form "i32/T"))
-    (type (match name ("array/length" int) ("array/get" element) (_ (builtin scope form "unit/T"))))
+    (type (match name
+      ("array/length" int)
+      ("array/get" element)
+      (_ (builtin scope form "unit/T"))))
     (args (try/result (array/try-init arity
       (lambda [(i i32/T)] (result/T Expr signature/Error)
         (if (= i 0) (variant _ Ok input)
           (let/* [
             (copy (and (= i 2) (text/= name "array/copy")))
-            (hint (if copy (get input type) (if (= i 2) element int)))
-            (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some hint))))]
-            (do (if copy
-              (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form)))
-                (if (reference/can-copy source element) () (try/result (check-argument scope name i hint arg))))
-              (try/result (check-argument scope name i hint arg)))
+            (hint (if (and (= i 2) exiting) (variant option/T None)
+              (variant _ Some (if copy (get input type) (if (= i 2) element int)))))
+            (arg (try/result (infer scope (array/get items (+ i 1)) hint)))]
+            (do
+              (if (and copy (! (signature/exits (get arg type))))
+                (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form)))
+                  (if (or exiting (reference/can-copy source element)) ()
+                    (try/result (check-argument scope name i (get input type) arg))))
+                (match hint
+                  ((Some expected) (try/result (check-argument scope name i expected arg)))
+                  (_ ())))
               (variant _ Ok arg))))))))]
-    (variant _ Ok (new Expr form type (variant Op Primitive name args)))))
+    (variant _ Ok (strict form type name args))))
 
 (fn/private resolved-field [(state inference/T) (field record/Field)] record/Field
   (with field {type (inference/substitute state (get field type))}))

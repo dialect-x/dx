@@ -10,8 +10,8 @@ import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 
 const quick = process.argv.includes('--quick')
-if (quick && (process.argv.length !== 4 || !['--numeric', '--tables', '--implementations'].includes(process.argv[2]))) {
-  throw new Error('Use --numeric, --tables or --implementations before --quick')
+if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--tables', '--implementations'].includes(process.argv[2]))) {
+  throw new Error('Use --numeric, --arrays, --tables or --implementations before --quick')
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
@@ -871,6 +871,22 @@ function checkTypeParams(pack) {
 }
 
 function checkReferenceArrays(pack, read) {
+  for (const body of [
+    '(array/get (mark xs) (return (global/get visits)))',
+    '(array/copy (mark xs) 0 (return (global/get visits)) (trap) 1)',
+    '(array/copy (return (global/get visits)) 0 (mark xs) 0 1)',
+    '(array/fill (mark xs) 0 (return (global/get visits)) (trap))',
+    '(array/set (return (global/get visits)) 0 (trap))',
+    '(byte-array/get (return (global/get visits)) (trap))',
+    '(array/length (array/new-default bool/T (return (global/get visits))))',
+  ]) {
+    compareEmission(`(global (mut visits) i32/T 0)
+(fn/private mark [(xs (array/T bool/T))] (array/T bool/T)
+  (do (global/set visits (+ (global/get visits) 1)) xs))
+(fn f [] i32/T
+  (let xs (array/literal bool/T false)
+    ${body}))`, [[], []])
+  }
   const a = pack('a')
   const b = pack('🙂')
   compareEmission(`(fn f [(a text/T) (b text/T) (i i32/T)] text/T
@@ -3152,6 +3168,10 @@ try {
     } else if (process.argv[2] === '--numeric') {
       checkNumericConversions()
       checkMemory()
+    } else if (process.argv[2] === '--arrays') {
+      const {pack, read} = textAdapter()
+      checkReferenceArrays(pack, read)
+      checkIntArrays(-2147483648, 2147483647, read)
     } else if (process.argv[2] === '--tables') {
       checkReferenceTables()
     } else {
@@ -3162,7 +3182,7 @@ try {
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

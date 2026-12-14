@@ -82,7 +82,7 @@ Resolve the alias body in the defining scope and display its expansion in the fu
 Compare declaration identity separately from rendered text.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
-For focused execution checks, add `--quick` after `--numeric`, `--tables` or `--implementations`.
+For focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--tables` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
 Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
 Run `node tests/signatures.mjs --types` for exact diagnostic comparisons and signature and body queries.

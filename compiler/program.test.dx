@@ -541,3 +541,17 @@
     (result/is-ok (check (text/format "(import std/i64 :as n) (import std/pair :as p) "
       "(fn product [(x n/T)] (p/T n/T n/T) (n/mul-wide x x)) "
       "(fn exit [] bool/T (n/add128 (n/literal \"0\") (return true) (trap) (trap)))") ""))))
+
+(test "exiting array operands leave no result and later operands still need valid types"
+  (and
+    (array/all (array/literal text/T
+      "(array/get xs (return 42))" "(array/set (return 42) 0 false)"
+      "(array/fill xs 0 (return 42) (trap))" "(array/copy xs 0 (return 42) (trap) 1)"
+      "(array/copy (return 42) 0 xs 0 1)" "(byte-array/copy (return 42) 0 (trap) 0 1)")
+      (lambda [call] (result/is-ok (check (text/format "(fn f [(xs (array/T bool/T))] i32/T " call ")") ""))))
+    (array/all (array/literal text/T
+      "(array/copy (return 42) 0 false 0 0)" "(array/copy xs 0 (return 42) false 0)"
+      "(array/fill xs 0 (return 42) true)" "(array/set (return 42) false 1)"
+      "(byte-array/copy (return 42) 0 1 0 0)")
+      (lambda [call] (! (result/is-ok (check (text/format
+        "(fn f [(xs (array/T bool/T))] i32/T (do " call " 0))") "")))))))

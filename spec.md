@@ -873,13 +873,15 @@ Type queries on written `_` annotations show the inferred type in private result
 A shorthand record label and its local can occupy the same source range.
 Definition queries on the shorthand select the field while later uses select the local binder.
 
+The standalone checker accepts early returns in array indices, write destinations and copy sources.
+Earlier effects run once and later operands still undergo type checking even when execution skips them.
+
 ## Next small milestone
 
-Check early exits consistently across array operations in the standalone compiler.
-A return in the source operand of `array/copy` currently fails the array check.
-Preserve earlier effects and skip the instruction and later operands at runtime.
-Continue checking later arguments for independent type errors.
-Exercise the same cases for mutation, indexing, construction and packed byte arrays.
+Handle early returns in array constructors when the surrounding result type is unrelated to arrays.
+For example, `(fn f [] i32/T (array/literal bool/T (return 42)))` should return 42.
+Preserve the array type for nested reads and reject ordinary array results in scalar contexts.
+Check explicit element annotations and inferred elements separately.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

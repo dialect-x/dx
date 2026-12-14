@@ -629,6 +629,10 @@ Use `./dx test --compiler FILE.wasm tests/array_literals.test.dx tests/contextua
 Use `signature/open-type` for nested holes in literal annotations.
 `reference/can-copy` checks widening of individual elements while the mutable arrays remain invariant.
 
+Use `node tests/signatures.mjs --arrays --quick` to compare array effects and results with the bootstrap.
+In `array-operation`, an exiting destination supplies no element hint for a write.
+Check the source array and remaining indices independently before calling `strict` to preserve effects through the first exit.
+
 Field reads such as `(get box value)` resolve through record aliases and generic applications.
 An opaque record allows field access only inside its defining namespace.
 A write such as `(set box value x)` requires a mutable field.
