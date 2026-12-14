@@ -3,7 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 modules_only=false
 compiler=
-if [[ ${1-} == --modules ]]; then
+if [[ ${1-} == --runtime ]]; then
+  shift
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  node tests/runtime.mjs "$work" "$@"
+  exit 0
+elif [[ ${1-} == --modules ]]; then
   modules_only=true
   shift
   if [[ $# == 2 && $1 == --compiler && -n $2 ]]; then
@@ -572,7 +578,7 @@ fi
 mkdir "$work/cli" "$work/runtime"
 node tests/cli-files.mjs "$work/cli" &
 cli_pid=$!
-node tests/run-moonbit.mjs "$work/runtime" &
+node tests/runtime.mjs "$work/runtime" &
 runtime_pid=$!
 status=0
 wait "$cli_pid" || status=$?

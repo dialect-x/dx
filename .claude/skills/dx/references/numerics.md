@@ -175,7 +175,7 @@ Move all 16 bytes through Wasm32 memory using `memory/load-v128` and `memory/sto
 All six shapes support splat, extraction and replacement.
 The lane argument follows the vector and must be a literal from zero through the lane count minus one.
 For i8x16 and i16x8, splat and replacement take i32, and `extract-lane-unsigned` gives the zero-extended result.
-Test from a host through a scalar-returning wrapper, as in [the runtime suite](../../../../tests/run-moonbit.mjs).
+Test from a host through a scalar-returning wrapper, as in [the runtime suite](../../../../tests/runtime.mjs).
 
 Under `f32x4/` and `f64x2/`, use `abs`, `neg`, `sqrt`, `ceil`, `floor`, `truncate` and `nearest` on a single vector.
 Each lane rounds independently.

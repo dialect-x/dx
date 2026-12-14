@@ -73,7 +73,9 @@ For standalone module changes, reuse the bootstrap host assertions with `tests/r
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
 
-When adding a focused Wasm group, register it in both `tests/focused.mjs` and `tools/test-group.dx`.
+Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and both runtime suites exercise them.
+Register bootstrap-only groups in `tests/focused.mjs`.
+List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
 Use `tests/commands.sh --list` for focused command checks.

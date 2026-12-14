@@ -102,7 +102,12 @@ export function checkModuleOperators(compile) {
 (fn through [(a i32/T)] i32/T (apply (ref/func +) a 2))
 (fn shadow [(+ (-> i32/T i32/T))] i32/T (i32/+ (+ 5) 1))`
   const source = `
+(module/exports explicit)
 (import demo/ops :as i64)
+(export "demo/ops/forward" i64/forward)
+(export "demo/ops/through" i64/through)
+(export "run" run)
+(export "shadowed" shadowed)
 (fn run [] i32/T (+ (i64/+ 8 3) (* 2 (i64/- 1 2))))
 (fn shadowed [] i32/T (i64/shadow (lambda [x] (* x 3))))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source, new Map([['demo/ops', ops]])))).exports

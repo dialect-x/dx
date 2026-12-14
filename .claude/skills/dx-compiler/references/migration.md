@@ -71,7 +71,10 @@ The standalone runner materializes inline sources and temporary source overrides
 For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
 For packed traits, collect `view/headers` before expanding method bodies so a parent can appear later in the graph.
 Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
-When a runtime case in `tests/run-moonbit.mjs` exposes a gap, share its assertions with the standalone runner and verify that both focused groups actually run.
+Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
+Omit the compiler flag for the bootstrap and its additional encoding checks.
+Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
+Check observable results on both compilers even when table indices or instruction offsets differ.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.

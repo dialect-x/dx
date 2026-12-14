@@ -24,7 +24,7 @@ The executable check runs the compiled functions at i32 boundaries and on WasmGC
 It observes both the selected record and the original tail by identity for empty and nonempty tails.
 These cases exercise the compiler and runtime separately from the source-level reduction.
 Run `tests/run-wasm.sh` for the executable checks.
-[Runtime cases](../tests/run-moonbit.mjs)
+[Runtime cases](../tests/runtime.mjs)
 
 ## Integer widening proof
 

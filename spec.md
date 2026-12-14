@@ -913,7 +913,9 @@ A boolean boundary needs normalization and an ordinary dX unit result needs a va
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
 
-The rebuilt compiler also runs the [shared module groups](tests/focused.mjs) against the same runtime assertions as the bootstrap.
+Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
+Omit `--compiler FILE.wasm` to run the bootstrap with additional checks for its binary encoding.
+The self-hosting check runs CLI diagnostics separately.
 Text literals and earlier immutable text globals can initialize wider reference types.
 An early exit during `text/format` preserves preceding display effects and skips later arguments.
 
@@ -996,9 +998,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Run the shared runtime suite with the standalone compiler.
-Keep exact assembler and binary layout assertions separate from observable runtime behavior.
-Check that the expanded run covers all the shared focused groups.
+Preserve declaration order across retained host imports in the standalone compiler.
+Two declarations for the same host field must each perform a lookup because a getter can return a different function each time.
+Interleave all five import kinds and call the functions in reverse order so a test can distinguish declaration order from first use.
+Verify that removing unused command imports preserves the order of the remaining lookups.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

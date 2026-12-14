@@ -338,7 +338,8 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
   execFileSync('tests/run-wasm.sh', ['--modules', '--compiler', command], {stdio: 'inherit'})
-  execFileSync('tests/run-wasm.sh', ['--compiler', command], {stdio: 'inherit'})
+  execFileSync('tests/run-wasm.sh', ['--runtime', '--compiler', command], {stdio: 'inherit'})
+  execFileSync('tests/run-wasm.sh', ['--compiler', command, 'cli-diagnostics'], {stdio: 'inherit'})
   checkScripts(command, cwd)
   for (const tool of ['launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})

@@ -1,57 +1,34 @@
-import {checkLink} from './link.mjs'
-import {checkConstants} from './constant.mjs'
-import {checkFunctionReferences} from './function-reference.mjs'
-import {checkDepth} from './depth.mjs'
-import {checkBranchHints} from './branch-hint.mjs'
-import {checkCalls} from './call.mjs'
-import {checkArithmetic} from './arithmetic.mjs'
-import {checkExceptions} from './exception.mjs'
-import {checkLoops} from './loop.mjs'
-import {checkBooleans} from './boolean.mjs'
+import {moduleGroups} from './module-group.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
-import {checkBase64} from './base64.mjs'
-import {checkProjectedArrays} from './projected-arrays.mjs'
-import {checkReferenceArrays} from './reference-arrays.mjs'
-import {checkIterators} from './iterators.mjs'
-import {checkTrees} from './trees.mjs'
-import {checkProcess} from './process.mjs'
-import {checkArgs} from './args.mjs'
-import {checkRandom} from './random.mjs'
 import assert from 'node:assert/strict'
 import {checkDataRuns} from './data-runs.mjs'
-import {checkTraitObjects} from './trait-objects.mjs'
 import {readdirSync, readFileSync} from 'node:fs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {moduleCompiler} from './fixture.mjs'
+import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
-import {checkStreamingUtf8, checkUtf8} from './utf8.mjs'
+import {checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
-import {checkModuleName} from './module-name.mjs'
-import {checkPackedReferences} from './packed-references.mjs'
-import {checkExternReferences} from './extern-references.mjs'
-import {checkByteFields} from './byte-fields.mjs'
 import {checkElementSegments} from './wasm-elements.mjs'
-import {checkCsv} from './csv.mjs'
-import {checkJsonRpc} from './jsonrpc.mjs'
-import {checkWebSocket} from './websocket.mjs'
-import {checkJson} from './json.mjs'
-import {checkTextFields} from './text-fields.mjs'
 import {checkScopedFile} from './scoped-file.mjs'
-import {checkDirectory} from './directory.mjs'
-import {checkStdinLines} from "./stdin-lines.mjs"
 
-const work = process.argv[2]
-const compile = fixtureCompiler(work)
+const [work, ...args] = process.argv.slice(2)
+const selected = takeCompiler(args)
+if (!work || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm]')
+const compile = moduleCompiler(work, selected)
+for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(selected))
 
 {
   const source = '(import example :as e) (fn run [] i32/T (e/read))'
   const inputs = body => new Map([['example', body]])
   const run = body => new WebAssembly.Instance(new WebAssembly.Module(compile(source, inputs(body)))).exports.run()
   assert.equal(run('(fn read [] i32/T 10)'), 10)
-  assert.throws(() => run('(fn read [] i32/T false)'), /example:1:19: function result expects i32\/T, got bool\/T/)
+  const file = selected ? 'example.dx' : 'example'
+  assert.throws(() => run('(fn read [] i32/T false)'), error =>
+    error.message.includes(file + ':1:19: function result expects i32/T, got bool/T'))
   assert.equal(run('(fn read [] i32/T 11)'), 11)
 }
 
@@ -239,8 +216,6 @@ const compile = fixtureCompiler(work)
   assert.deepEqual(Array.from({length: api.length(keys)}, (_, i) => api.at(keys, i)),
     [-1073741824, -7, -1, 0, 12, 1073741823])
 }
-
-checkModuleName(compile)
 
 {
   const binary = compile(`
@@ -457,8 +432,6 @@ checkModuleName(compile)
     assert.equal(roundtrip(signed), signed)
   }
 }
-
-checkTraitObjects(compile)
 
 checkDataRuns(compile)
 
@@ -689,8 +662,6 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   assert.equal(api.empty(), 1)
 }
 
-checkBooleans(compile)
-
 {
   const source = `
 (import/fn observe "host" "observe" [] unit/T)
@@ -872,8 +843,6 @@ checkBooleans(compile)
     assert.equal(list.rest(item, items), items)
   }
 }
-
-checkBranchHints(compile)
 
 {
   const event = new WebAssembly.Tag({parameters: []})
@@ -1069,8 +1038,6 @@ checkBranchHints(compile)
   assert.equal(api.flag(), 1)
 }
 
-checkLink(compile)
-
 {
   const library = `
 (import std/pair)
@@ -1258,9 +1225,6 @@ checkLink(compile)
     }
   }
 }
-
-checkProjectedArrays(compile)
-checkReferenceArrays(compile)
 
 {
   const binary = compile(`
@@ -1782,9 +1746,6 @@ ${types}
 (import/tag visit "p" "visit" [v128/T (FnRef i32/T i64/T) funcref non-null-funcref])`))
   assert.throws(() => new WebAssembly.Instance(mismatch, {p: provider}), WebAssembly.LinkError)
 }
-
-checkConstants(compile)
-checkFunctionReferences(compile)
 
 {
   const library = `
@@ -2877,9 +2838,6 @@ assert.equal(handlers.early(1), 41n)
 assert.equal(handlers.nested(), 4n)
 assert.equal(handlers.capture(), 23)
 
-checkArithmetic(compile)
-checkExceptions(compile)
-
 const laneCases = [0, 1, 2, 3]
 const laneFunctions = laneCases.map(replaced => `
 (fn/private replace${replaced} [(v v128/T) (n i32/T)] v128/T (i32x4/replace-lane v ${replaced} n))
@@ -3081,9 +3039,6 @@ checkRelaxedProducts(compile)
   assert.equal(api.discard(), 2)
   assert.equal(api.exit(), 42)
 }
-
-checkDepth(compile)
-checkCalls(compile)
 
 const constructors = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option)
@@ -3409,12 +3364,6 @@ checkPassiveElements((input, modules) => compile(input, modules))
   assert.equal(api.read(xs, 129), 42)
 }
 
-checkIterators(compile)
-checkTrees(compile)
-checkProcess(compile, work)
-checkArgs(compile, work)
-checkRandom(compile)
-
 {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/iter)
@@ -3586,8 +3535,6 @@ assert.equal(indexedArrays.count(), 50000)
 assert.equal(indexedArrays.seek(indexedArrays.build(0), 0), -1)
 assert.equal(indexedArrays.count(), 0)
 assert.equal(indexedArrays.snapshot(), 41)
-
-checkLoops(compile)
 
 const guarded = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/option :as opt)
@@ -4494,31 +4441,21 @@ ${types}
   assert.throws(() => api.read(), WebAssembly.RuntimeError)
 }
 
-// Section fixtures assert the exact Binaryen encodings.
-checkFunctionSections(compile)
+// These checks depend on bootstrap layout decisions or an explicit assembler.
+if (!selected) {
+  checkFunctionSections(compile)
+  checkTypeSection(compile)
+  checkFunctionInterface(compile, work)
+  checkBinaryEmission(compile)
+  checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
+}
 checkElementSegments(compile)
-checkTypeSection(compile)
-checkPackedReferences(compile)
-checkExternReferences(input => compile(input))
-checkByteFields(compile)
-checkFunctionInterface(compile, work)
 checkWide(compile)
 checkNativeWide(compile, work)
 checkScopedFile(compile)
-checkDirectory(compile)
-checkStdinLines(compile)
-checkTextFields(compile)
-checkCsv(compile, work)
-checkJsonRpc(compile, work)
-checkWebSocket(compile, work)
-checkJson(compile, work)
 checkModuleOperators(compile)
-checkBinaryEmission(compile)
-checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
-checkBase64(compile)
-checkStreamingUtf8(compile)
 checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))
   return [new WebAssembly.Instance(module).exports, new WebAssembly.Instance(module).exports]
 }, work)
-console.log('MoonBit WasmGC runtime, package memory, Wasm section and UTF-8 checks passed')
+console.log((selected ? 'Standalone' : 'Bootstrap') + ' WasmGC runtime checks passed')
