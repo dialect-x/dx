@@ -40,7 +40,7 @@
 (enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (Values specialization/T signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(command bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
-  (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
+  (symbols symbol/T) (items (vector/T body/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
@@ -2128,7 +2128,7 @@
     (binary/unsigned out index)))
 
 (fn/private checked [(plan Plan) (target symbol/Definition) (i i32/T)]
-  (result/T program/Function signature/Error)
+  (result/T body/Function signature/Error)
   (match (vector/maybe-get (get plan items) i)
     ((Some item)
       (if (ref/same target (get (get item signature) definition))

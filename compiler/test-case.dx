@@ -1,3 +1,4 @@
+(import body)
 (import program)
 (import reader)
 (import signature)
@@ -66,6 +67,6 @@
     (variant _ Ok (array/of-vector out))))
 
 ; Checks entry-file tests without emitting code or adding test names to the callable functions.
-(fn check [(input source/Program) (index symbol/T)] (result/T (array/T program/Function) signature/Error)
+(fn check [(input source/Program) (index symbol/T)] (result/T (array/T body/Function) signature/Error)
   (array/try-map (try/result (declarations input))
     (lambda [test] (program/check-definition index (get test target)))))

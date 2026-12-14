@@ -19,15 +19,8 @@
 (import std/text)
 (import std/vector)
 
-; Keep the typed body together with the exact header that supplied its binders.
-; Host declarations have a signature but no executable body.
-
-; Retains a checked program entry.
-; Pairs a resolved signature with its typed body when one exists.
-(struct Function [(signature function/T) (body (option/T body/Expr))])
-
 (fn/private check-one [(index symbol/T) (unit source/Unit) (form reader/Form)]
-  (result/T Function signature/Error)
+  (result/T body/Function signature/Error)
   (let/* [
     (owner (get (get unit body) owner))
     (name (match (get form value)
@@ -58,19 +51,19 @@
 
 ; Checks a single resolved function on demand.
 ; Retains its generic body for reuse across specializations.
-(fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T Function signature/Error)
+(fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T body/Function signature/Error)
   (let/* [
     (sig (try/result (body/resolve index item)))
     (body (match (get sig body)
       ((None) (variant (option/T body/Expr) None))
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
-    (variant _ Ok (new Function sig body))))
+    (variant _ Ok (new body/Function sig body))))
 
 ; Records host declarations in source order across all five index spaces.
 (enum Import (Host function/T) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
-(struct Checked [(entry source/Unit) (functions (array/T Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
+(struct Checked [(entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -177,7 +170,7 @@
 ; Checks local definitions and retains host signatures without executable bodies.
 (fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
-    (out ((vector/create Function)))
+    (out ((vector/create body/Function)))
     (groups ((map/create text/T Declarations)))
     (checked-traits ((vector/create symbol/Definition)))
     (expressions ((vector/create symbol/Definition)))

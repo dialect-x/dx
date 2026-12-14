@@ -362,6 +362,9 @@ Exported functions share one queue of reachable helpers and one table of literal
 Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
 Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
 Follow `instance/check` for the local graph and `instance/expanding` for the ancestry check shared with emission.
+Keep the checked signature and optional expression together in `body/Function`.
+Both `program` and `instance` consume it so the specialization checker can inspect a function without importing the program checker.
+Check `./dx check compiler/program.dx` as well as `./dx check compiler/lookup.dx` after moving a shared type.
 Keep both branches and unused lambda bodies in `demand/references` even when the emitter can discard them.
 Normalize substituted receivers before resolving trait methods so aliases and substitutions retain the same dispatch as emitted calls.
 The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.

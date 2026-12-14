@@ -142,7 +142,7 @@
             (variant _ Ok (function/render signature)))))
       (_ (variant _ Ok (source/location (get item source) (get (get item token) start)))))))
 
-(fn/private describe [(value graph/Function)] text/T
+(fn/private describe [(value body/Function)] text/T
   (let/* [
     (sig (get value signature))
     (item (get sig definition))

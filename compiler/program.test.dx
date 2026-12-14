@@ -1,3 +1,4 @@
+(import body)
 (import program)
 (import signature)
 (import source)
@@ -7,7 +8,7 @@
 (import std/text)
 
 (fn/private check [(input text/T) (dependency text/T)]
-  (result/T (array/T program/Function) signature/Error)
+  (result/T (array/T body/Function) signature/Error)
   (let/* [
     (loaded (source/load "app.dx" (lambda [path]
       (match path
@@ -174,7 +175,7 @@
       "(struct (Node T) [(children (Children T))]) "
       "(enum (Children X) (Leaf X) (Branch (Root X)))"))))
 
-(fn/private recursive [(item text/T)] (result/T (array/T program/Function) signature/Error)
+(fn/private recursive [(item text/T)] (result/T (array/T body/Function) signature/Error)
   (check (text/format "(import std/equal :as e) "
     "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "
     "(enum (Branch X Y) (End X) (More (Root X Y)) :derive [e/Eq]) "

@@ -552,33 +552,42 @@ function checkSymbolIndex(pack, read, files, sources) {
   // Keep source/Program imported on both sides so it carries the same nominal marker.
   const root = mkdtempSync(join(work, 'index-'))
   cpSync('std', join(root, 'std'), {recursive: true, errorOnExist: true, force: false})
+  // A separate entry keeps the symbol and signature import cycle under its real names.
   const modules = {}
-  for (const name of ['source', 'module', 'reader', 'name', 'memory-op']) {
-    modules[name] = sources['compiler/' + name + '.dx']
-    writeFileSync(join(root, name + '.dx'), modules[name], {flag: 'wx'})
+  for (const [path, contents] of Object.entries(sources)) {
+    const file = path.slice('compiler/'.length)
+    modules[file.slice(0, -3)] = contents
+    writeFileSync(join(root, file), contents, {flag: 'wx'})
   }
-  const source = sources['compiler/symbol.dx'] + `
+  const source = `(import source)
+(import symbol)
+(import std/result)
+(import std/text)
+(fn collect [(input source/Program)] (result/T symbol/T symbol/Error)
+  (symbol/collect input))
+(fn lookup [(index symbol/T) (owner text/T) (kind symbol/Kind) (name text/T)] (result/T symbol/Definition symbol/Error)
+  (symbol/lookup index owner kind name))
 (fn program [(entry text/T) (read source/Loader)] source/Program
   (match (source/load entry read) ((Ok p) p) (_ (trap))))`
-  writeFileSync(join(root, 'symbol.dx'), source, {flag: 'wx'})
+  writeFileSync(join(root, 'index.dx'), source, {flag: 'wx'})
   const host = assemble(compiler.compile(source + `
-(fn unwrap [(r (result/T T Error))] T (match r ((Ok t) t) (_ (trap))))
-(fn category-at [(n i32/T)] Kind
+(fn unwrap [(r (result/T symbol/T symbol/Error))] symbol/T (match r ((Ok t) t) (_ (trap))))
+(fn category-at [(n i32/T)] symbol/Kind
   (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
-(fn problem [(e Error)] text/T
+(fn problem [(e symbol/Error)] text/T
   (match e
     ((InvalidName s at name) (text/format (source/location s at) " invalid " name))
     ((Duplicate s at name) (text/format (source/location s at) " duplicate " name))
     ((Private name) (text/format "private " name))
     ((Unknown name) (text/format "unknown " name))
     ((MissingScope name) (text/format "missing " name))))
-(fn status [(r (result/T T Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
-(fn answer [(r (result/T Definition Error))] text/T
+(fn status [(r (result/T symbol/T symbol/Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
+(fn answer [(r (result/T symbol/Definition symbol/Error))] text/T
   (match r
     ((Ok d) (source/location (get d source) (get (get d token) start)))
     ((Err e) (problem e))))`, JSON.stringify(modules)))
   function emit(name) {
-    const bytes = query('', 0, {root, file: 'symbol.dx', standard: true, kind: 'emit', name})
+    const bytes = query('', 0, {root, file: 'index.dx', standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
   const program = emit('program')

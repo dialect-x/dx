@@ -1,7 +1,6 @@
 (import body)
 (import demand)
 (import inference)
-(import program)
 (import reader)
 (import signature)
 (import symbol)
@@ -23,7 +22,7 @@
       ((Some parent) (expanding parent target args))
       ((None) false))))
 
-(struct/private Node [(item program/Function) (edges (list/T body/Expr))
+(struct/private Node [(item body/Function) (edges (list/T body/Expr))
   (mut seen (list/T (array/T signature/Type)))])
 (struct/private Pending [(node Node) (origin T)])
 (struct/private Graph [(index symbol/T) (nodes (map/T i32/T (list/T Node))) (queue (vector/T Pending))])
@@ -84,7 +83,7 @@
         (visit graph (+ i 1))))))
 
 ; Checks local specializations without emitting code or instantiating unused standard library bodies.
-(fn check [(index symbol/T) (items (array/T program/Function))] (result/T unit/T signature/Error)
+(fn check [(index symbol/T) (items (array/T body/Function))] (result/T unit/T signature/Error)
   (if (! (array/any items (lambda [item] (> (array/length (get (get item signature) variables)) 0))))
     (variant _ Ok ())
     (let graph (new Graph index (map/create) (vector/create))

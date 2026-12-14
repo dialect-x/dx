@@ -38,6 +38,11 @@
 ; Inspects a checked expression.
 ; Keeps its source form, inferred type and resolved operation together.
 (struct Expr [(form reader/Form) (type signature/Type) (op Op)])
+
+; Pairs a checked signature with the body that uses its binders.
+; Host declarations have no executable body.
+(struct Function [(signature function/T) (body (option/T Expr))])
+
 ; Initializes consecutive slots in a table at instantiation.
 (struct Elements [(target Table) (offset memory/Offset) (entries (array/T Expr))])
 ; Keeps the type and defining token of a passive element segment across namespace aliases.
