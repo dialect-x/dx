@@ -480,8 +480,19 @@ Investigate the launcher's fixed costs first, preserving source and compiler inv
 For quick comparisons, run `node bench/warm-run.mjs --runs-only 11 [BASELINE]`.
 This keeps the compiler lookup, compiler hash and full script launches.
 Omit the flag to include the separate Node, engine and build measurements.
-Both modes allow Node during warmup and reject a shell launcher that calls `node` through PATH during timed samples.
+The default compiler allows Node during warmup and rejects a shell launcher that calls `node` through PATH during timed samples.
 Install jq and GNU sha256sum for the shell path.
+
+Use `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11` to measure repeated launches with a trusted standalone compiler.
+An explicit path overrides `DX_COMPILER`.
+This mode blocks MoonBit during setup and measurement and keeps the Node launcher in the timed path.
+Omit `--runs-only` for Node startup, Wasm execution and repeated Wasm and WAT builds.
+The standalone launcher currently recompiles scripts on each invocation, so a warm run includes compilation.
+
+Before standalone command caching, 11 timed samples on the i9-9980HK with Node v26.15.0 and Wasmtime 48.0.11 gave the following medians.
+The 977,424-byte standalone compiler took 488.0 ms for hello and 615.2 ms for completion.
+The cached default launcher took 86.8 ms and 100.4 ms in a separate run on the same checkout.
+Repeat both measurements on the same host when changing cache behavior.
 
 With a 4,333,867-byte compiler, 11 paired samples of the same launcher took 6.4 seconds in focused mode on the i9-9980HK.
 Median times were 55 ms for compiler selection, 39 ms for hashing, 88 ms for hello and 102 ms for completion.
