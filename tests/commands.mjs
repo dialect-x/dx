@@ -55,6 +55,7 @@ if (!comparison) {
   if (values.native) {
     groups.set('extension', [process.execPath, 'tests/extension.mjs'])
     groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])
+    groups.set('listener', [process.execPath, 'tests/listener.mjs'])
     groups.set('process-host', ['bash', 'tests/process-host.sh'])
     groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
   }

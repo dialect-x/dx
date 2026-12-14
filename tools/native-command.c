@@ -62,7 +62,8 @@ int main(void) {
   link_process(linker);
 #endif
 #ifdef DX_TCP_PORT
-  link_tcp(linker);
+  tcp_server_t server = {.listener = -1, .peer = -1};
+  link_tcp(linker, &server);
 #endif
 #ifdef DX_CLOCK
   wasm_functype_t *clock_type = wasm_functype_new_0_1(wasm_valtype_new_i64());
@@ -84,6 +85,9 @@ int main(void) {
   wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);
   check(error, trap);
   run_start(context, &instance);
+#ifdef DX_TCP_PORT
+  tcp_close(&server);
+#endif
   wasmtime_module_delete(module);
   wasmtime_linker_delete(linker);
   wasmtime_store_delete(store);

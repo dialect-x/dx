@@ -219,7 +219,7 @@ if (import.meta.main) {
       }
       if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
       const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
-      console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'), needs('dx_tcp_v1', 'exchange'))
+      console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'), imports.some(i => i.module === 'dx_tcp_v1'))
     }
   } catch (error) {
     const message = error.stderr?.toString().trimEnd() || error.message

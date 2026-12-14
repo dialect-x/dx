@@ -461,18 +461,23 @@ The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
-The [request client](examples/request.dx) sends the same call over TCP and prints the echoed text.
-On Linux x86-64 with the [native build tools](#native-build-tools), run `tests/commands.sh --native tcp` to try both dX commands together on a temporary loopback port.
-
-If your own echo service listens on `127.0.0.1:9000` and reads one JSON-RPC request through EOF, try the following.
+The [echo server](examples/serve.dx) handles the same messages over TCP.
+On Linux x86-64 with the [native build tools](#native-build-tools), start it in one terminal.
 
 ```sh
-./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello --timeout 1500
+./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
 ```
 
-The flag grants access to that port and the script argument selects the destination.
-Without the flag the client reports the missing grant before connecting.
-The host allows one exact loopback endpoint and performs no hostname lookup.
+When the server prints `listening on 127.0.0.1:9000`, run the [client](examples/request.dx) in a second terminal.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
+```
+
+The client prints `hello` and the server exits after one request.
+Use `--count 3` after the server’s port to serve three connections in sequence.
+The flags before the source name grant separate permissions to listen and connect.
+The port after the source name tells the application which endpoint to use.
 See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
 
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.

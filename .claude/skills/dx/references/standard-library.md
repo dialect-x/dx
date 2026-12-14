@@ -2791,6 +2791,25 @@ Match `Denied`, `InvalidArgument`, `RequestLimit`, `ReplyLimit`, `Timeout` or `(
 After a timeout the peer may already have handled the request.
 Only retry operations that are safe to repeat.
 
+### Serving requests
+
+Call `(tcp/serve-loopback port handler :count 2 :timeout-ms 5000)` to serve two clients in sequence.
+The handler receives a fresh `byte-array/T` and returns `(result/T byte-array/T E)`.
+It can return an empty array for a notification.
+The optional `:ready` callback takes no arguments and runs once after the listener opens.
+See the [JSON-RPC server](../../../../examples/serve.dx) for a complete example.
+
+The default count is one and the maximum is 1,024 per invocation.
+Each accept gets its own timeout and each accepted exchange gets a fresh budget covering the read, handler and reply.
+The host checks the deadline when the handler returns.
+A blocked or nonterminating dX handler still needs an external execution limit.
+The same 65,536-byte bound applies in both directions.
+
+The result is `(result/T unit/T (tcp/ServeError E))`.
+The first failure stops the server and releases the listener and peer.
+Match `(Handler error)` to recover the application error or `(Transport error)` to inspect a `tcp/Error`.
+Only one listener can be active per command instance.
+
 ## Processes
 
 Use [process/run and process/shell](commands.md#child-processes) for synchronous host commands.

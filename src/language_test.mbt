@@ -14110,7 +14110,7 @@ test "WebSocket close transitions consume a validated peer payload without host 
 }
 
 ///|
-test "TCP exchange uses a dedicated buffer and a single host import" {
+test "TCP exchange uses a dedicated buffer and typed host calls" {
   let forms = @dx.read(
     (
       #|(import std/tcp :as socket)
@@ -14123,6 +14123,25 @@ test "TCP exchange uses a dedicated buffer and a single host import" {
   let wat = @dx.compile_wat(forms)
   assert_true(wat.contains("(import \"dx_tcp_v1\" \"exchange\""))
   assert_true(wat.contains("(export \"dx_tcp_memory\""))
+  assert_false(wat.contains("wasi_snapshot_preview1"))
+}
+
+///|
+test "TCP listener accepts a fallible handler and a default ready callback" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/result)
+        #|(import std/tcp)
+        #|(fn echo [(data byte-array/T)] (result/T byte-array/T i32/T) (variant _ Ok data))
+        #|(fn run [] (result/T unit/T (tcp/ServeError i32/T))
+        #|  (tcp/serve-loopback 9000 echo :count 2))
+      ),
+    ),
+  )
+  for name in ["listen", "accept", "reply", "close"] {
+    assert_true(wat.contains("(import \"dx_tcp_v1\" \"" + name + "\""))
+  }
   assert_false(wat.contains("wasi_snapshot_preview1"))
 }
 

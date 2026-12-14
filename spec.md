@@ -1398,12 +1398,13 @@ For concrete receivers the checker follows directly resolved trait methods, incl
 It rejects unresolved and compiler-generated dispatch.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
-### Loopback TCP client
+### Loopback TCP
 
-The Linux x86-64 embedded host supports [one explicitly granted loopback port](.claude/skills/dx/references/commands.md#loopback-tcp) for scripts and native commands.
-The [TCP adapter](std/tcp.dx) exchanges one pair of byte arrays through EOF with a 64 KiB limit per direction and one deadline for the connection.
-The [example client](examples/request.dx) uses the same pure JSON-RPC codec as the [stream responder](examples/jsonrpc.dx).
-Run `tests/commands.sh --native tcp` to exercise both commands, denied ports, timeouts, size checks and socket cleanup.
+The Linux x86-64 embedded host supports [separate loopback grants](.claude/skills/dx/references/commands.md#loopback-tcp) for connecting and listening.
+The [TCP adapter](std/tcp.dx) exchanges one request and one reply through EOF with a 64 KiB limit per direction.
+The [server](examples/serve.dx) accepts a bounded number of requests in sequence and reuses the [stream responder’s handler](examples/jsonrpc.dx).
+Each accept has a timeout and the accepted peer has a separate exchange deadline.
+Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
 ### Embedded text extension
 
@@ -1418,10 +1419,11 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add a bounded loopback listener with a grant independent of outbound connections.
-Serve the existing JSON-RPC echo method in dX and test it with the [request client](examples/request.dx).
-Keep the handler independent of transport, limit the number and size of requests and bound the time spent waiting for a peer.
-Check denied binds, cleanup and port reuse after errors.
+Build a pure incremental HTTP/1.1 request reader with bounded header and body sizes.
+Begin with a single request framed by a validated content length or no body.
+Keep headers in order and check all occurrences of framing fields before combining any values.
+Test every split point, reject ambiguous framing and preserve bytes beyond the message.
+Keep HTTP parsing independent of TCP and exercise message completion without waiting for the client to close its write side.
 
 ## Design goals
 
@@ -1628,7 +1630,7 @@ The proposed sequence starts with messages that work over existing streams.
    Have the client adapter supply a fresh unpredictable masking key per frame.
    Keep the HTTP upgrade and TLS transport separate.
 3. **Network host.**
-   The embedded host checks an explicit destination grant for every loopback exchange.
+   The embedded host checks independent outbound and inbound grants for loopback TCP.
    Gate hostname resolution independently.
    Test cancellation and cleanup with deterministic host events.
    Keep the WasmGC target and document what the host must provide before promising network portability.

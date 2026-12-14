@@ -1812,37 +1812,49 @@ A build with `--source-map` still regenerates the command and its positions.
 
 ### Loopback TCP
 
-The Linux x86-64 embedded command host exposes [one bounded exchange](standard-library.md#tcp) through `std/tcp`.
-The [request client](../../../../examples/request.dx) uses the [JSON-RPC codec](standard-library.md#json-rpc) to call a local echo service.
-It expects a single result array containing the echoed string with numeric request ID 1.
-Each peer sends one message and closes its write side.
+The Linux x86-64 embedded command host supports [bounded TCP exchanges](standard-library.md#tcp) through `std/tcp`.
+The [server](../../../../examples/serve.dx) and [client](../../../../examples/request.dx) use the [JSON-RPC codec](standard-library.md#json-rpc).
+Each peer sends one document and closes its write side.
+Start the server in one terminal and run the client in another after the readiness message.
 
 ```sh
+./dx run --allow-listen 127.0.0.1:9000 examples/serve.dx 9000 --timeout 30000
 ./dx run --allow-connect 127.0.0.1:9000 examples/request.dx 9000 hello
-./dx build --allow-connect 127.0.0.1:9000 examples/request.dx --format native -o request
-./request 9000 hello --timeout 1500
 ```
 
-Place the grant before the source name.
-Only one `127.0.0.1:PORT` is accepted, with a decimal port from 1 through 65535 without leading zeros.
-No grant or a different requested port returns `Denied` before socket creation.
-The host does not resolve names or open listeners.
-The grant permits repeated exchanges with any service that occupies that port.
-Native packaging embeds this permission on the recipient’s machine.
-Grant access only to a service the script may use.
+Place grants before the source name.
+Each direction accepts at most one exact `127.0.0.1:PORT` with a decimal port from 1 through 65535 without leading zeros.
+An absent or mismatched grant returns `Denied` before socket creation.
+The host never resolves names.
+A program that needs both operations must receive both grants.
+A connection grant permits repeated exchanges with any service occupying that port.
+A listener accepts local clients without authenticating them.
 
-Portable builds reject grant flags.
-A separate host must implement the dX core Wasm import `dx_tcp_v1.exchange(i32 port, i32 size, i32 timeout_ms) -> i32`.
-This adapter is specific to dX and operates independently of WASI Preview 1.
-The restricted prebuilt Wasm runner does not supply it.
+Native packaging embeds the grants on the recipient’s machine.
 
-The host checks the grant, argument limits and exported `dx_tcp_memory` before connecting.
-It sends the first `size` bytes, shuts down writes and reads the response into the same 65,536-byte page.
-The return value is a byte count or a negative error code.
+```sh
+./dx build --allow-listen 127.0.0.1:9000 examples/serve.dx --format native -o server
+./dx build --allow-connect 127.0.0.1:9000 examples/request.dx --format native -o request
+```
+
+Portable builds reject embedded grants.
+Other hosts must implement the retained imports from the dX core Wasm module `dx_tcp_v1`.
+The restricted prebuilt Wasm runner does not supply this adapter.
+All arguments and return values below are i32.
+The host transfers bytes at offset zero of the exported `dx_tcp_memory` page.
+
+| Import | Operation |
+| --- | --- |
+| `exchange(port, size, timeout_ms)` | Sends the first `size` bytes and reads a reply through EOF into the same page. Returns the reply length. |
+| `listen(port, count, timeout_ms)` | Checks the inbound grant and opens the sole listener for this instance. |
+| `accept()` | Accepts one peer and reads its request through EOF. Returns the request length. |
+| `reply(size)` | Sends the first `size` bytes and releases the peer. The last reply also releases the listener. |
+| `close()` | Releases any pending peer and listener. Repeated calls succeed. |
+
+Operations without a byte count return zero on success.
 Codes −1 through −5 mean denied access, invalid argument, oversized request, oversized reply and timeout respectively.
 Other OS failures return `-256 - errno`.
-The host closes the socket before returning on every path.
-Run `tests/commands.sh --native tcp` to exercise both the library and direct host calls.
+Run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
 
 ### Child processes
 

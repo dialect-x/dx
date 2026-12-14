@@ -14,8 +14,12 @@
         ((None) (variant result/T Ok (variant json/T Null)))))
     (_ (raise (new rpc/Error {code -32601 message "Method not found"})))))
 
+; Handles a complete JSON-RPC document without reading or writing its transport.
+(fn handle [(message text/T)] (result/T (option/T text/T) json/WriteError)
+  (rpc/handle message invoke))
+
 (fn/private process-line [(_ unit/T) (line text/T)] (result/T unit/T json/WriteError)
-  (match (try/result (rpc/handle line invoke))
+  (match (try/result (handle line))
     ((None) (variant result/T Ok ()))
     ((Some message) (variant result/T Ok (cli/println message)))))
 

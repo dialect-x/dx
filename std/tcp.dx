@@ -1,7 +1,17 @@
+(import std/option)
 (import std/result)
 
 ; Exchanges bytes through the command host using the dedicated buffer.
 (import/fn exchange "dx_tcp_v1" "exchange" [i32/T i32/T i32/T] i32/T)
+
+; Opens a bounded listener on the granted port.
+(import/fn listen "dx_tcp_v1" "listen" [i32/T i32/T i32/T] i32/T)
+; Reads one peer request through EOF into the page.
+(import/fn accept "dx_tcp_v1" "accept" [] i32/T)
+; Sends a reply from the page and releases the peer.
+(import/fn reply "dx_tcp_v1" "reply" [i32/T] i32/T)
+; Releases the listener and any pending peer.
+(import/fn close "dx_tcp_v1" "close" [] i32/T)
 
 ; Holds one request or reply in a fixed page.
 (memory buffer 1 1)
@@ -24,6 +34,19 @@
       (byte-array/set data i (memory/load-byte buffer i))
       (load data (+ i 1)))))
 
+(fn/private checked [(code i32/T)] (result/T i32/T Error)
+  (match code
+    (-1 (raise (variant Error Denied)))
+    (-2 (raise (variant Error InvalidArgument)))
+    (-3 (raise (variant Error RequestLimit)))
+    (-4 (raise (variant Error ReplyLimit)))
+    (-5 (raise (variant Error Timeout)))
+    (_ (if (< code 0) (raise (variant Error Host (- -256 code)))
+      (variant _ Ok code)))))
+
+(fn/private valid [(port i32/T) (timeout i32/T)] bool/T
+  (and (>= port 1) (<= port 65535) (>= timeout 1) (<= timeout 30000)))
+
 ; Sends one request to a granted port on `127.0.0.1` and reads the reply through EOF.
 ; Closes the write side after sending and limits each direction to 65,536 bytes.
 ; @param timeout-ms Total time for connecting, sending and receiving in milliseconds from 1 through 30,000.
@@ -31,17 +54,44 @@
   (result/T byte-array/T Error)
   (let size (byte-array/length request)
     (do
-      (if (or (< port 1) (> port 65535) (< timeout-ms 1) (> timeout-ms 30000))
+      (if (! (valid port timeout-ms))
         (raise (variant Error InvalidArgument)) ())
       (if (> size 65536) (raise (variant Error RequestLimit)) ())
       (store request 0)
-      (let n (exchange port size timeout-ms)
-        (match n
-          (-1 (raise (variant Error Denied)))
-          (-2 (raise (variant Error InvalidArgument)))
-          (-3 (raise (variant Error RequestLimit)))
-          (-4 (raise (variant Error ReplyLimit)))
-          (-5 (raise (variant Error Timeout)))
-          (_ (if (< n 0) (raise (variant Error Host (- -256 n)))
-            (if (> n 65536) (raise (variant Error ReplyLimit))
-              (variant _ Ok (load (byte-array/repeat 0 n) 0))))))))))
+      (let n (try/result (checked (exchange port size timeout-ms)))
+        (if (> n 65536) (raise (variant Error ReplyLimit))
+          (variant _ Ok (load (byte-array/repeat 0 n) 0)))))))
+
+; Distinguishes an exchange failure from an error returned by the request handler.
+(enum (ServeError E) (Transport Error) (Handler E))
+
+(fn/private (serve E) [(remaining i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))]
+  (result/T unit/T (ServeError E))
+  (if (= remaining 0) (variant _ Ok ())
+    (let/* [
+      (size (try/result (checked (accept)) :map-error (variant/fn ServeError Transport)))
+      (_ (if (> size 65536) (raise (variant _ Transport (variant Error RequestLimit))) ()))
+      (input (load (byte-array/repeat 0 size) 0))
+      (output (try/result (handle input) :map-error (variant/fn ServeError Handler)))
+      (length (byte-array/length output))]
+      (do
+        (if (> length 65536) (raise (variant _ Transport (variant Error ReplyLimit))) ())
+        (store output 0)
+        (try/result (checked (reply length)) :map-error (variant/fn ServeError Transport))
+        (serve (- remaining 1) handle)))))
+
+; Serves one EOF-delimited exchange per connection on the granted loopback port.
+; Stops at the first error and releases both sockets before returning.
+; @param count Number of sequential requests from 1 through 1,024.
+; @param timeout-ms Budget for each accept and separately for each exchange from 1 through 30,000 milliseconds.
+; @param ready Runs once after the bind succeeds and before waiting for the first client.
+(fn (serve-loopback E) [(port i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))
+  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)]
+  (result/T unit/T (ServeError E))
+  (do
+    (if (or (! (valid port timeout-ms)) (< count 1) (> count 1024))
+      (raise (variant _ Transport (variant Error InvalidArgument))) ())
+    (try/result (checked (listen port count timeout-ms)) :map-error (variant/fn ServeError Transport))
+    (match ready ((Some notify) (notify)) ((None) ()))
+    (let outcome (serve count handle)
+      (do (close) outcome))))
