@@ -16,13 +16,22 @@
       (variant (option/T T) Some (array/get items index))
       (variant (option/T T) None))))
 
+(fn/private (copy-range T) [(items (array/T T)) (start i32/T) (length i32/T)] (array/T T)
+  (if (= length 0) (array/literal T)
+    (let result (array/repeat (array/get items start) length)
+      (do (array/copy result 0 items start length) result))))
+
 ; Copies the array into independent slots.
 ; The two arrays share any referenced elements.
 (fn (clone T) [(items (array/T T))] (array/T T)
-  (let length (array/length items)
-    (if (= length 0) (array/literal T)
-      (let result (array/repeat (array/get items 0) length)
-        (do (array/copy result 0 items 0 length) result)))))
+  (copy-range items 0 (array/length items)))
+
+; Copies the half-open range from `start` up to `end` into independent slots.
+; @returns `None` for reversed or out-of-bounds indices.
+(fn (slice T) [(items (array/T T)) (start i32/T) (end i32/T)] (option/T (array/T T))
+  (if (or (< start 0) (< end start) (> end (array/length items)))
+    (variant _ None)
+    (variant _ Some (copy-range items start (- end start)))))
 
 (fn/private (init-rest T) [(items (array/T T)) (index i32/T) (make (-> i32/T T))] (array/T T)
   (if (= index (array/length items)) items
@@ -44,9 +53,7 @@
 (fn/private (filter-from T) [(items (array/T T)) (keep (-> T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
-    (if (= count (array/length out)) out
-      (let result (array/repeat (array/get out 0) count)
-        (do (array/copy result 0 out 0 count) result)))
+    (if (= count (array/length out)) out (copy-range out 0 count))
     (let item (array/get items index)
       (if (! (keep item)) (filter-from items keep out (+ index 1) count)
         ; The first retained item seeds space for the remaining suffix.

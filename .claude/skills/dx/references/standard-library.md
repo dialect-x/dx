@@ -404,7 +404,11 @@ Supply an explicit element type if no item or enclosing expression determines it
 
 Indices and counts use i32.
 Out-of-bounds reads, writes and bulk ranges trap at runtime.
-Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`.
+Import `std/array` for `array/maybe-get`, `array/clone`, `array/slice`, `array/init` and `array/map`.
+Use `(array/slice xs start end)` to copy the half-open range from `start` up to `end`.
+An empty range at the end returns `Some` with an empty array.
+Reversed or out-of-bounds indices return `None`.
+Like `array/clone`, a slice has independent slots and shares any referenced elements.
 Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects.
 Use `(array/map xs transform)` to produce a fresh array in source order.
 `(array/fold xs initial step)` passes the accumulator first.

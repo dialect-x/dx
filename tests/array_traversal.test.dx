@@ -3,6 +3,35 @@
 (import std/result :as r)
 (import std/text)
 
+(test "slices copy a half-open range and allow an empty suffix"
+  (let items (array/literal _ 7 42 9)
+    (and
+      (match (array/slice items 1 2)
+        ((Some (:as (:array 42) part))
+          (do (array/set part 0 0) (= (array/get items 1) 42)))
+        (_ false))
+      (match (array/slice items 3 3) ((Some (:array)) true) (_ false))
+      (match (array/slice (array/literal text/T) 0 0) ((Some (:array)) true) (_ false)))))
+
+(test "slices reject invalid bounds before computing the length"
+  (let/* [
+    (items (array/literal _ 1 2))
+    (invalid (lambda [(start i32/T) (end i32/T)]
+      (match (array/slice items start end) ((None) true) (_ false))))]
+    (and (invalid -1 0) (invalid 2 1) (invalid 0 3) (invalid -2147483648 2147483647))))
+
+(test "slices preserve reference identity without sharing slots"
+  (let/* [
+    (row (array/literal _ 0))
+    (items (array/literal _ row))]
+    (match (array/slice items 0 1)
+      ((Some copy)
+        (do
+          (array/set (array/get copy 0) 0 42)
+          (array/set copy 0 (array/literal _ 7))
+          (= (array/get (array/get items 0) 0) 42)))
+      (_ false))))
+
 (test "array visitors read each slot once in order, including later mutations"
   (let/* [
     (items (array/literal _ 1 2 3))
