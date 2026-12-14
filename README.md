@@ -537,26 +537,26 @@ The runtime suite uses wasm-tools to assemble native table initializers and moon
 The CLI reads files with `moonbitlang/x/fs`.
 The project was tested with MoonBit CLI 0.1.20261207.
 
-Compile a module and run its exported function with Node:
+Compile a module, run its exported function with Node and recover the export as compilable dX source.
+The subshell removes its temporary files on exit.
+Set `DX_COMPILER` to an absolute path first to try [standalone recovery](#bootstrap-the-standalone-compiler) and checking after the initial MoonBit build.
 
 ```sh
-moon run src/cmd/dx -- '(fn answer [] i32/T (+ 19 23))' > /tmp/answer.wat
-wasm-tools parse /tmp/answer.wat -o /tmp/answer.wasm
-node -e "WebAssembly.instantiate(require('fs').readFileSync('/tmp/answer.wasm')).then(({instance}) => console.log(instance.exports.answer()))"
-```
-
-Recover the `answer` export from that binary as compilable dX source:
-
-```sh
-node tools/wasm-to-dx.mjs /tmp/answer.wasm answer > /tmp/recovered.dx
-moon run src/cmd/dx -- --file /tmp/recovered.dx
-```
-
-To recover and check the same export with a [standalone compiler](#bootstrap-the-standalone-compiler), run these commands from the checkout.
-
-```sh
-node tools/wasm-to-dx.mjs --compiler dx.wasm /tmp/answer.wasm answer > /tmp/recovered.dx
-./dx check --compiler dx.wasm /tmp/recovered.dx
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  moon run src/cmd/dx -- '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.wat"
+  wasm-tools parse "$scratch/answer.wat" -o "$scratch/answer.wasm"
+  node -e "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1])).then(({instance}) => console.log(instance.exports.answer()))" "$scratch/answer.wasm"
+  if [ -n "${DX_COMPILER:-}" ]; then
+    node tools/wasm-to-dx.mjs --compiler "$DX_COMPILER" "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
+    ./dx check --compiler "$DX_COMPILER" "$scratch/recovered.dx"
+  else
+    node tools/wasm-to-dx.mjs "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
+    moon run src/cmd/dx -- --file "$scratch/recovered.dx"
+  fi
+)
 ```
 
 Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order.
