@@ -292,9 +292,12 @@ A matching `ref/values` entry returns both fields of a pair on the Wasm stack.
 Applying it or resuming its continuation produces a right-nested pair in dX.
 Typed locals, block results, typed selections and direct function calls preserve continuation identity.
 Wasm imports and exports can exchange nullable and non-null continuations through functions and globals.
-[Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to three function signatures along a chain of typed callbacks and continuations.
+[Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to 16 function signatures along a chain of typed callbacks and continuations.
 Each nested reference must point to an earlier type.
-The [execution tests](tests/callback-recovery.mjs) check function identity, null traps and type mismatches at the deepest level.
+The reader allows 4,096 expanded callback nodes and slots per enclosing signature, counting each use of a shared type.
+The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized exported signature and the recovery command prints the corresponding limit.
+Handwritten dX types are independent of these recovery limits.
+The [execution tests](tests/callback-recovery.mjs) check function identity, null traps, nested type mismatches and both recovery limits.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
 [Reference global exports](tests/gc-recovery.mjs) preserve the declared heap type, nullability and mutability across module boundaries, including when re-exporting an imported cell.
 When handlers exit, resume directly or construct fresh pairs, the compiler keeps multiple results on the stack through the handler boundary.
@@ -1241,10 +1244,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Bound the total work of expanding shared callback signatures during binary recovery.
-Use the expanded signature size alongside depth so that narrow acyclic chains can go deeper while repeated wide signatures fail predictably.
-Exercise equivalent types at distinct indices, branching signatures and mixed continuations.
-Keep ordinary handwritten dX types independent of recovery limits.
+Add `list/length` and `list/compare-length` for sizing immutable lists.
+Use bounded traversal for comparisons with a known length and cover negative values, empty lists and long inputs.
+Replace manual counts in the Wasm reader and compiler where the new operations express the same intent.
+Verify unchanged emitted bytes and recovery diagnostics.
 
 ## Design goals
 

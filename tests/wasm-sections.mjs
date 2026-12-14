@@ -2982,6 +2982,8 @@ export function interfaceFixture(compile) {
       ((Err (Expression (Globals (Read _)))) "global read error")
       ((Err (Expression (Globals (UnsupportedInitializer _)))) "unsupported initializer")
       ((Err (Bodies (CountMismatch _ _))) "count")
+      ((Err (Expression (CallbackDepthLimit limit))) (text/format "depth " limit))
+      ((Err (Expression (CallbackSizeLimit limit))) (text/format "size " limit))
       ((Err (Expression (UnsupportedSignature))) "signature")
       (_ "invalid"))))
 (fn units [(s text/T)] i32/T (text/code-unit-length s))

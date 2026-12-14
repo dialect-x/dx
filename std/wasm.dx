@@ -2268,6 +2268,7 @@
 ; Explains why a body cannot be reconstructed.
 ; Distinguishes decoding failures from unsupported operations and invalid stack or control flow.
 (enum ExpressionError (UnsupportedAggregate i32/T text/T) (Elements ElementError) (UnsupportedThrow i32/T) (UnsupportedSuspend i32/T) (UnsupportedElement i32/T) (UnsupportedTable i32/T) (DataIndex i32/T) (UnsupportedMemory i32/T) (BranchTypeMismatch i32/T) (UnknownLabel i32/T) (UnsupportedControl i32/T) (UnsupportedCall i32/T) (Globals GlobalError) (UnsupportedSignature) (UnsupportedLocalType i32/T) (Instructions InstructionError)
+  (CallbackDepthLimit i32/T) (CallbackSizeLimit i32/T)
   (UnknownLocal i32/T) (UninitializedLocal i32/T) (MissingOperand i32/T) (UnsupportedOperandType i32/T) (ResultArity))
 (enum/private Operator (ReadTable text/T) (WriteTable text/T) (GrowTable text/T) (GrowMemory text/T) (MemoryAccess text/T text/T MemoryArgument (option/T i32/T)) (Numeric text/T) (Predicate text/T))
 (struct/private CallbackType [(type RefType) (shape CallSignature)])
@@ -2491,7 +2492,7 @@
         (match (get group type)
           ((Numeric ty) (variant result/T Ok (numeric-slot ty)))
           ((Reference _)
-            (block-slot ctx (get group type) (variant ExpressionError UnsupportedLocalType index)))
+            (block-slot ctx (get group type) (signature-budget) (variant ExpressionError UnsupportedLocalType index)))
           ((Vector) (variant _ Ok (variant _ Vector))))
         (local-group-type ctx rest (- offset (get group count)) index)))))
 
@@ -3230,34 +3231,63 @@
       (_ (variant result/T Err failure)))
     (variant result/T Err failure)))
 
-; A callback can refer to an earlier singleton function or continuation type.
-; Inside tracks the enclosing function index and the remaining indexed levels.
-; Continuations share this limit so switching reference kinds cannot restart expansion.
-(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T)
-  (Leaves) (Module TypeSection) (Inside TypeSection i32/T i32/T))
+; Each expanded callback costs one node plus its parameter and result slots.
+; Charge every occurrence before allocating its layout, including repeated indices.
+(struct/private SignatureBudget [(mut left i32/T)])
 
-(fn/private callback-scope [(types TypeSection) (index i32/T)] SignatureScope
-  (variant SignatureScope Inside types index 2))
+(fn/private callback-size-limit [] i32/T 4096)
+(fn/private callback-depth-limit [] i32/T 16)
+
+(fn/private signature-budget [] SignatureBudget (new SignatureBudget (callback-size-limit)))
+
+(fn/private reserve-slots [(slots (list/T ValueType)) (left i32/T)] i32/T
+  (match slots
+    ((Empty) left)
+    ((Link _ rest) (if (<= left 0) -1 (reserve-slots rest (- left 1))))))
+
+(fn/private reserve-signature [(budget SignatureBudget) (sig FunctionType)] bool/T
+  (let/* [
+    (after-params (reserve-slots (get sig parameters) (- (get budget left) 1)))
+    (remaining (reserve-slots (get sig results) after-params))]
+    (if (< remaining 0) false (do (set budget left remaining) true))))
+
+; Siblings share the expansion budget but descend independently from the same depth.
+(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T SignatureBudget)
+  (Leaves) (Module TypeSection SignatureBudget) (Inside TypeSection i32/T i32/T SignatureBudget))
+
+(fn/private module-scope [(types TypeSection)] SignatureScope
+  (variant SignatureScope Module types (signature-budget)))
+
+(fn/private direct-scope [(bindings DeclarationBindings) (identity bool/T)] SignatureScope
+  (variant SignatureScope Direct bindings identity (signature-budget)))
+
+(fn/private callback-scope [(types TypeSection) (index i32/T) (budget SignatureBudget)] SignatureScope
+  (variant SignatureScope Inside types index 1 budget))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
-  (signature-layout sig (callback-scope types index)))
+  (signature-layout sig (callback-scope types index (signature-budget))))
 
 (fn/private callback-signature [(types TypeSection) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
-  (resolve-signature (variant SignatureScope Module types) ref failure))
+  (resolve-signature (module-scope types) ref failure))
 
 (fn/private resolve-signature [(scope SignatureScope) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
   (let/* [
     (i (match (get ref heap) ((TypeIndex i) i) (_ (return (variant result/T Err failure)))))
     (types (match scope
-      ((Module types) types)
-      ((Inside types parent _) :when (i32/less-unsigned i parent) types)
+      ((Module types _) types)
+      ((Inside types parent depth _) :when (i32/less-unsigned i parent)
+        (if (< depth (callback-depth-limit)) types
+          (return (raise (variant ExpressionError CallbackDepthLimit (callback-depth-limit))))))
       (_ (return (variant result/T Err failure)))))
     (sig (try/result (plain-function-type types i failure)))
     (inner (match scope
-      ((Module _) (callback-scope types i))
-      ((Inside _ _ remaining) :when (> remaining 1) (variant SignatureScope Inside types i (- remaining 1)))
+      ((Module _ budget) (callback-scope types i budget))
+      ((Inside _ _ depth budget) (variant SignatureScope Inside types i (+ depth 1) budget))
       (_ (variant SignatureScope Leaves))))
-    (shape (try/result (signature-layout sig inner) :map-error (lambda [_] failure)))]
+    (shape (try/result (signature-layout sig inner) :map-error (lambda [error]
+      (match error
+        ((:or (CallbackDepthLimit _) (CallbackSizeLimit _)) error)
+        (_ failure)))))]
     (variant result/T Ok shape)))
 
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
@@ -3938,11 +3968,11 @@
         (inner (match scope
           ((Recursive heap label)
             (return (variant _ Ok (variant SlotType Gc (new RefType (get ref nullable) heap) label))))
-          ((Direct bindings require-identity)
+          ((Direct bindings require-identity budget)
             (let types (get (get bindings interface) types)
               (match (get ref heap)
                 ((TypeIndex i) :when (continuation-ref types ref)
-                  (return (continuation-slot types i ref fail)))
+                  (return (continuation-slot types i ref budget fail)))
                 ((TypeIndex i) :when (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false))
                   (let/* [
                     (is-array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
@@ -3950,8 +3980,8 @@
                     (do (if (and require-identity (! (get layout abi-stable))) (return (variant _ Err fail)) ())
                       (set (get layout visibility) exposed true)
                       (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))))
-                (_ (variant SignatureScope Module types)))))
-          ((Inside types parent _)
+                (_ (variant SignatureScope Module types budget)))))
+          ((Inside types parent _ _)
             (match (get ref heap)
               ((TypeIndex i) :when (and (i32/less-unsigned i parent) (continuation-ref types ref))
                 (let cb (try/result (resolve-continuation scope types i fail))
@@ -3964,13 +3994,18 @@
 
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
+    (_ (match scope
+      ((Inside _ _ _ budget)
+        (if (reserve-signature budget sig) ()
+          (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
+      (_ ())))
     (params (try/result (parameter-layout (get sig parameters) scope 0 (map/create))))
     (results (get sig results))
     (layout (match results
       ((Empty) (uniform-results 0 (variant SlotType Word)))
       ((Link ty (Empty)) (uniform-results 1 (try/result (signature-slot ty scope))))
       (_ (let pair-scope (match scope
-        ((Direct bindings _) (variant SignatureScope Direct bindings true))
+        ((Direct bindings _ budget) (variant SignatureScope Direct bindings true budget))
         (_ scope))
         (match results
           ((Link first (Link last (Empty)))
@@ -3992,19 +4027,19 @@
         (write-slot-type out (get layout last))
         (iter/for-each (iter/range 0 last) (lambda [_] (text/append out ")"))))))))
 
-(fn/private write-import-type [(out text/Builder) (types TypeSection) (ty ValueType)] (result/T unit/T ExpressionError)
+(fn/private write-import-type [(out text/Builder) (scope SignatureScope) (ty ValueType)] (result/T unit/T ExpressionError)
   (do (match ty
     ((Vector) (text/append out "v128/T"))
-    (_ (write-slot-type out (try/result (signature-slot ty (variant SignatureScope Module types))))))
+    (_ (write-slot-type out (try/result (signature-slot ty scope)))))
     (variant result/T Ok ())))
 
-(fn/private write-import-parameters [(out text/Builder) (types TypeSection) (params (list/T ValueType))] (result/T unit/T ExpressionError)
+(fn/private write-import-parameters [(out text/Builder) (scope SignatureScope) (params (list/T ValueType))] (result/T unit/T ExpressionError)
   (match params
     ((Empty) (variant result/T Ok ()))
     ((Link ty rest)
-      (do (try/result (write-import-type out types ty))
+      (do (try/result (write-import-type out scope ty))
         (match rest ((Empty) ()) (_ (text/append out " ")))
-        (write-import-parameters out types rest)))))
+        (write-import-parameters out scope rest)))))
 
 (fn/private declare-host-function [(bindings DeclarationBindings) (index i32/T) (item FunctionImport) (sig FunctionType)] (result/T unit/T ExpressionError)
   (if (! (set/insert (get bindings declared-imports) index)) (variant result/T Ok ())
@@ -4013,7 +4048,7 @@
       (out (get bindings source))
       (types (get (get bindings interface) types))
       ; Resolve every alias before opening the import in the shared output.
-      (shape (try/result (signature-layout sig (variant SignatureScope Direct bindings true))))
+      (shape (try/result (signature-layout sig (direct-scope bindings true))))
       (pair-result (> (get (get shape result) count) 1))]
       (do (match (get entry descriptor) ((Function _) ()) (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
         (if (! (final-root-type types (get item type-index))) (return (variant result/T Err (variant ExpressionError UnsupportedSignature))) ())
@@ -4048,8 +4083,8 @@
       (let types (get (get bindings interface) types)
         (match ty
           ((Reference ref) :when (continuation-ref types ref)
-            (write-slot-type out (try/result (signature-slot ty (variant SignatureScope Direct bindings true)))))
-          (_ (try/result (write-import-type out types ty)))))
+            (write-slot-type out (try/result (signature-slot ty (direct-scope bindings true)))))
+          (_ (try/result (write-import-type out (module-scope types) ty)))))
       (text/append out ")\n")
       (variant result/T Ok ()))))
 
@@ -4108,7 +4143,7 @@
           (sig (try/result (function-type-at (get interface types) type-index)
             :map-error (lambda [e] (variant ExpressionError UnsupportedCall index))))
           (failure (variant ExpressionError UnsupportedCall index))
-          (signature (try/result (signature-layout sig (variant SignatureScope Direct bindings false)) :map-error (lambda [_] failure)))]
+          (signature (try/result (signature-layout sig (direct-scope bindings false)) :map-error (lambda [_] failure)))]
           (do (match imported
             ((Some item) (try/result (declare-host-function bindings index item sig)))
             ((None) (schedule-definition bindings index sig)))
@@ -4257,7 +4292,7 @@
     (failure (variant ExpressionError UnsupportedSuspend index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (sig (try/result (declare-tag bindings index) :map-error (lambda [_] failure)))
-    (scope (variant SignatureScope Module (get (get bindings interface) types)))
+    (scope (module-scope (get (get bindings interface) types)))
     (params (try/result (parameter-layout (get sig parameters) scope 0 (map/create)) :map-error (lambda [_] failure)))
     (reply (try/result (parameter-layout (get sig results) scope 0 (map/create)) :map-error (lambda [_] failure)))
     ([remaining args] (try/result (take-arguments ctx position stack (get params count) (variant option/T Some params) (list/empty))))
@@ -4271,7 +4306,7 @@
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
     (sig (try/result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-    (layout (try/result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
+    (layout (try/result (parameter-layout (get sig parameters) (module-scope (get (get bindings interface) types)) 0 (map/create))))]
     (variant _ Ok (pair/make (source-tag bindings index) layout))))
 
 (fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
@@ -4469,7 +4504,7 @@
           (types (try/result (recovery-types ctx failure)))
           (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
           (slot (match (get dest heap)
-            ((TypeIndex i) :when (continuation-ref types dest) (try/result (continuation-slot types i dest bad)))
+            ((TypeIndex i) :when (continuation-ref types dest) (try/result (continuation-slot types i dest (signature-budget) bad)))
             (_ (try/result (function-slot types dest bad)))))]
           (slot-operand ctx slot value position)))
       ((Vector _) (slot-operand ctx (variant SlotType Vector) value position))
@@ -4557,7 +4592,7 @@
 
 (fn/private continuation-callback [(types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
-  (resolve-continuation (variant SignatureScope Module types) types index failure))
+  (resolve-continuation (module-scope types) types index failure))
 
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
@@ -4570,9 +4605,9 @@
 
 ; Keep the continuation's own index and nullability at the call boundary.
 ; Only its parameter and result layout come from the underlying function.
-(fn/private continuation-slot [(types TypeSection) (index i32/T) (ref RefType) (fail ExpressionError)]
+(fn/private continuation-slot [(types TypeSection) (index i32/T) (ref RefType) (budget SignatureBudget) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (let cb (try/result (continuation-callback types index fail))
+  (let cb (try/result (resolve-continuation (variant SignatureScope Module types budget) types index fail))
     (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape))))))
 
 (fn/private continuation-value [(index i32/T) (value Expression)] Expression
@@ -4621,7 +4656,7 @@
 
 (fn/private handoff-tag [(bindings DeclarationBindings) (tag i32/T) (bad ExpressionError)] (result/T CallSignature ExpressionError)
   (let sig (try/result (declare-tag bindings tag) :map-error (lambda [_] bad))
-    (signature-layout sig (variant SignatureScope Module (get (get bindings interface) types)))))
+    (signature-layout sig (module-scope (get (get bindings interface) types)))))
 
 ; The label receives the tag payload followed by a fresh continuation.
 ; Its inputs are the tag replies and its result is the resumed result.
@@ -4632,7 +4667,7 @@
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
     (sig (try/result (declare-tag bindings tag) :map-error (lambda [_] failure)))
-    (scope (variant SignatureScope Module (get (get bindings interface) types)))
+    (scope (module-scope (get (get bindings interface) types)))
     (name (source-tag bindings tag))]
     (match handler
       ((OnSwitch _)
@@ -4938,7 +4973,7 @@
       (_ (abstract-heap-subtype c p))))]
     (variant result/T Ok fits)))
 
-(fn/private block-slot [(ctx Reconstructor) (ty ValueType) (fail ExpressionError)] (result/T SlotType ExpressionError)
+(fn/private block-slot [(ctx Reconstructor) (ty ValueType) (budget SignatureBudget) (fail ExpressionError)] (result/T SlotType ExpressionError)
   (let scope (match ty
     ((Reference ref)
       (match (get ref heap)
@@ -4953,12 +4988,12 @@
                         ([target shape] (try/result (resolved-record-callback ctx types group fail)))
                         (canonical (new RefType (get ref nullable) (variant HeapType TypeIndex target)))]
                         (return (variant _ Ok (variant SlotType Callback (new CallbackType canonical shape))))))
-                    (_ (variant SignatureScope Module types))))
-                ((Some (Cont)) (return (continuation-slot types index ref fail)))
+                    (_ (variant SignatureScope Module types budget))))
+                ((Some (Cont)) (return (continuation-slot types index ref budget fail)))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try/result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
                     (return (variant _ Ok (aggregate-slot layout (get ref nullable))))))
-                (_ (variant SignatureScope Module types))))))
+                (_ (variant SignatureScope Module types budget))))))
         (_ (variant SignatureScope Leaves))))
     (_ (variant SignatureScope Leaves)))
     (result/map-error (signature-slot ty scope) (lambda [_] fail))))
@@ -4970,16 +5005,17 @@
       ((Empty) (new FunctionType (list/empty) (list/empty)))
       ((Value value) (new FunctionType (list/empty) (list/prepend value (list/empty))))
       ((TypeIndex index) (try/result (function-type-at (try/result (recovery-types ctx fail)) index) :map-error (lambda [_] fail)))))
+    (budget (signature-budget))
     (layout (match (get sig results)
       ((Empty) (uniform-results 0 (variant SlotType Word)))
-      ((Link ty (Empty)) (uniform-results 1 (try/result (block-slot ctx ty fail))))
+      ((Link ty (Empty)) (uniform-results 1 (try/result (block-slot ctx ty budget fail))))
       (_ (do (match (get ctx bindings) ((Some b) (require-pair b)) (_ ()))
         (match (get sig results)
           ((Link first (Link last (Empty)))
-            (new ResultLayout 2 (try/result (block-slot ctx first fail)) (try/result (block-slot ctx last fail)) (variant _ None)))
+            (new ResultLayout 2 (try/result (block-slot ctx first budget fail)) (try/result (block-slot ctx last budget fail)) (variant _ None)))
           (_ (let/* [
             (slots (try/result (array/try-map (array/of-list (get sig results))
-              (lambda [ty] (block-slot ctx ty fail)))))
+              (lambda [ty] (block-slot ctx ty budget fail)))))
             (count (array/length slots))]
             (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new ControlSignature
@@ -5105,7 +5141,7 @@
               (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
               (sig (try/result (declare-tag bindings tag) :map-error (lambda [_] failure)))
               (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-              (layout (try/result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
+              (layout (try/result (parameter-layout (get sig parameters) (module-scope (get (get bindings interface) types)) 0 (map/create))))]
               (let capture (match clause ((CatchRef _ _) true) (_ false))
                 (do (if (= (+ (get layout count) (if capture 1 0)) (branch-arity target)) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
                   (text/append out (if capture " (catch/ref " " (catch ")) (text/append out (source-tag bindings tag)) (text/append out " [")
@@ -5466,7 +5502,7 @@
             (_ (if (data-table-slot entry) (return (variant _ Err failure)) ()))
             (types (try/result (recovery-types ctx failure)))
             (sig (try/result (plain-function-type types target failure)))
-            (shape (try/result (signature-layout sig (variant SignatureScope Module types)) :map-error (lambda [_] failure)))
+            (shape (try/result (signature-layout sig (module-scope types)) :map-error (lambda [_] failure)))
             (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)
@@ -5817,7 +5853,7 @@
                   ((TypedSelect (Vector)) (variant SlotType Vector))
                   ((TypedSelect (Numeric ty)) (numeric-slot ty))
                   ((TypedSelect (Reference ref))
-                    (try/result (block-slot ctx (variant ValueType Reference ref) (variant ExpressionError UnsupportedOperandType position))))
+                    (try/result (block-slot ctx (variant ValueType Reference ref) (signature-budget) (variant ExpressionError UnsupportedOperandType position))))
                   (_ (match yes ((Vector _) (variant SlotType Vector)) ((Float wide _) (variant SlotType Float wide)) ((Wide _) (variant SlotType Wide)) (_ (variant SlotType Word))))))
                 (_ (try/result (i32-operands stack 1 position)))
                 (first (try/result (slot-operand ctx ty yes position)))
@@ -7005,7 +7041,7 @@
         (out (get bindings source))]
         (do (set bindings pending rest)
           (let/* [
-            (shape (try/result (signature-layout sig (variant SignatureScope Direct bindings false))))
+            (shape (try/result (signature-layout sig (direct-scope bindings false))))
             (_ (if (conflicts-with-record-callback (get interface types) ty shape)
               (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
             (layout (named-layout (get bindings names) index (get shape parameters)))
@@ -7172,6 +7208,7 @@
             ((Some ty) ty) (_ (return (variant result/T Err failure)))))))
         (_ (if (final-root-type types type-index) () (return (variant result/T Err failure))))
         (sig (try/result (function-type-at types type-index) :map-error (lambda [_] failure)))
+        (scope (module-scope types))
         (out (get bindings source))]
         (do (text/append out (match entry ((Some _) "(import/tag ") (_ "(tag ")))
           (text/append out (source-tag bindings index))
@@ -7180,14 +7217,14 @@
               (text/append out "\" \"") (write-label out (get item name)) (text/append out "\"")))
             (_ ()))
           (text/append out " [")
-          (try/result (write-import-parameters out types (get sig parameters)) :map-error (lambda [_] failure))
+          (try/result (write-import-parameters out scope (get sig parameters)) :map-error (lambda [_] failure))
           (text/append out "]")
           (match (get sig results)
             ((Empty) ())
             ((Link ty (Empty)) (do (text/append out " ")
-              (try/result (write-import-type out types ty) :map-error (lambda [_] failure))))
+              (try/result (write-import-type out scope ty) :map-error (lambda [_] failure))))
             (_ (do (text/append out " [")
-              (try/result (write-import-parameters out types (get sig results)) :map-error (lambda [_] failure))
+              (try/result (write-import-parameters out scope (get sig results)) :map-error (lambda [_] failure))
               (text/append out "]"))))
           (text/append out ")\n") (map/put (get bindings declared-tags) index sig) (variant result/T Ok sig))))))
 

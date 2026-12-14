@@ -584,13 +584,32 @@ export function checkContinuations(path, reverse, compile, standalone) {
     (func (export "run") (result i32)
       ref.func $both ref.func $keep cont.new $deep call $apply))`)
 
-  // Alternating callbacks and continuations must not reset the expansion limit.
-  assemble(`(module ${deepTypes}
-    (type $outer (func (param (ref $nested))))
-    (func (export "tooDeep") (param (ref $outer))))`)
+  // Alternate function and continuation references down a single chain.
+  // Each continuation uses the level of its underlying function.
+  function mixed(depth) {
+    const layers = Array.from({length: depth - 1}, (_, i) =>
+      `(type $k${i} (cont $f${i})) (type $f${i + 1} (func (param (ref null $${i % 2 ? 'f' : 'k'}${i}))))`)
+    assemble(`(module (type $f0 (func (result i32))) ${layers.join(' ')}
+      (func (export "pass") (param (ref null $f${depth - 1})) (result (ref null $f${depth - 1})) local.get 0))`)
+    validate()
+    return reverse()
+  }
+  const limit = mixed(16)
+  assert.equal(limit.status, 0, limit.stderr)
+  assert.equal(limit.stdout.match(/cont\/T /g)?.length, 16)
+  assemble(compile(limit.stdout))
   validate()
-  assert.deepEqual(reverse(), {status: 1, stdout: '',
-    stderr: 'unsupported function signature or mismatched tail call results\n'})
+  assert.deepEqual(mixed(17), {status: 1, stdout: '',
+    stderr: 'callback nesting exceeds the recovery limit of 16 signatures\n'})
+
+  // Callback and continuation parameters share the same size budget.
+  assemble(`(module
+    (type $f (func (param ${'i32 '.repeat(511)})))
+    (type $k (cont $f))
+    (func (export "wide") (param ${'(ref $f) (ref $k) '.repeat(4)}(ref $k))))`)
+  validate()
+  assert.deepEqual(reverse('wide'), {status: 1, stdout: '',
+    stderr: 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots\n'})
 
   const globals = `(module ${types}
     (global $initial (ref null $two) (ref.null nocont))

@@ -1361,7 +1361,7 @@ A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
 Concrete struct and array types remain unsupported inside callbacks.
 
-The reader follows two inner levels, counting callbacks and continuations together.
+The reader follows chains of up to 16 signatures, counting callbacks and continuations together.
 For example, a function taking a nullable step and returning the same nullable step has this type.
 
 ```dx
@@ -1369,7 +1369,7 @@ For example, a function taking a nullable step and returning the same nullable s
 ```
 
 An outer callback can take a relay that accepts and returns a nullable step.
-The relay and step use the two inner levels.
+The outer callback, relay and step use three levels.
 
 ```dx
 (FnRef (FnRef (Nullable (FnRef i64/T i32/T i64/T)) i32/T (Nullable (FnRef i64/T i32/T i64/T))) i32/T)
@@ -1380,14 +1380,23 @@ Add `continuation-recovery` for [mixed signatures across modules](../../../../te
 
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
-Nested callback signatures retain their own depth limits.
 Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
 Inside it, an indexed reference must name an earlier final, parentless singleton function or continuation.
 The function underlying a continuation must precede the continuation itself.
-The innermost signature accepts scalar and supported abstract reference types only.
-These checks reject cycles through nested function signatures and deeper nesting.
-This limit applies to binary recovery.
-The dX compiler checks the full nested types in handwritten source.
+A continuation and its underlying function occupy one level together.
+At level 16, scalar and supported abstract reference slots still work.
+
+To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.
+Each nested function costs one unit plus one per parameter and result.
+A parameter or result that refers to another signature also incurs the cost of expanding that signature.
+Repeated uses count separately even when the binary shares one type index.
+For example, eight callbacks with 511 parameters and no results use exactly 4,096 units.
+The enclosing function's own slots do not count toward this limit.
+Exceeding the depth limit in an exported function signature produces `CallbackDepthLimit 16`.
+Exhausting the shared size allowance produces `CallbackSizeLimit 4096`.
+Both errors identify the limit in the output of `wasm-to-dx`.
+These limits apply only to binary recovery.
+Handwritten dX can use deeper types.
 
 When checking an inner signature, vary just one parameter width, result type or nullability.
 Also test structurally equivalent signatures at different indices.

@@ -124,8 +124,9 @@ export function checkCallbackRecovery(compile, {assemble, recover}) {
     }
   }
 
+  checkExpansion(compile, assemble, recover)
+
   for (const extra of [
-    '(type $mid (func (param (ref $relay)))) (type $outer (func (param (ref $mid))))',
     '(type $data (struct)) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
     '(type $outer (func (result (ref $outer))))',
     '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
@@ -135,4 +136,58 @@ export function checkCallbackRecovery(compile, {assemble, recover}) {
     assert.equal(WebAssembly.validate(raw), true)
     assert.equal(recover(raw, 'run'), 'signature')
   }
+}
+
+function checkExpansion(compile, assemble, recover) {
+  // Each factory returns the previous one, ending in a function that produces 42.
+  const chain = count => Array.from({length: count}, (_, i) =>
+    `(type $t${i} (func (result ${i ? '(ref $t' + (i - 1) + ')' : 'i32'})))`).join('\n')
+  const provider = assemble(`(module ${chain(17)}
+    ${Array.from({length: 17}, (_, i) =>
+      `(func $f${i} (export "f${i}") (type $t${i}) ${i ? 'ref.func $f' + (i - 1) : 'i32.const 42'})`).join('\n')})`)
+  const {f15, f16} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+  const consumer = count => assemble(`(module ${chain(count)}
+    (func (export "run") (param (ref $t${count - 1})) (result i32)
+      local.get 0 ${Array.from({length: count}, (_, i) => 'call_ref $t' + (count - i - 1)).join(' ')}))`)
+  const deep = consumer(16)
+  const source = recover(deep, 'run')
+  assert.ok(source.includes('(FnRef '.repeat(16) + 'i32/T' + ')'.repeat(16)), source)
+  for (const bytes of [deep, compile(source)]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(f15), 42)
+  }
+  const beyond = consumer(17)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(beyond)).exports.run(f16), 42)
+  assert.equal(recover(beyond, 'run'), 'depth 16')
+  const type = '(FnRef '.repeat(17) + 'i32/T' + ')'.repeat(17)
+  const identity = compile(`(fn keep [(f ${type})] ${type} f)`)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(identity)).exports.keep(f16), f16)
+
+  // Eight references to a 511-parameter function cost 4096, even at different indices.
+  const wide = extra => assemble(`(module
+    (type $left (func (param ${'i32 '.repeat(511)})))
+    (type $right (func (param ${'i32 '.repeat(511)})))
+    (func (export "run") (param ${'(ref $left) (ref $right) '.repeat(4)}${extra ? '(ref $left)' : ''})))`)
+  const full = wide(false)
+  const tooWide = wide(true)
+  assert.ok(WebAssembly.validate(full))
+  assert.ok(WebAssembly.validate(tooWide))
+  assert.equal(recover(full, 'run').match(/i32\/T/g)?.length, 4088)
+  assert.equal(recover(tooWide, 'run'), 'size 4096')
+
+  // A leaf costs one node and each fork costs three plus both expanded children.
+  // Ten forks cost 4093 even though only eleven type indices appear in the module.
+  const tree = Array.from({length: 10}, (_, i) =>
+    `(type $b${i + 1} (func (param (ref $b${i}) (ref $b${i}))))`).join('\n')
+  const branch = extra => assemble(`(module (type $b0 (func)) ${tree}
+    (type $copy (func))
+    (func (export "run") (param (ref $b10) (ref $copy)) (result ${'(ref null $b0) '.repeat(extra)})
+      ${'ref.null $b0 '.repeat(extra)}))`)
+  const exact = branch(2)
+  assert.ok(WebAssembly.validate(exact))
+  const expanded = recover(exact, 'run')
+  assert.ok(expanded.includes('(FnRef '.repeat(11) + '[])'))
+  assert.ok(WebAssembly.validate(compile(expanded)))
+  const overflow = branch(3)
+  assert.ok(WebAssembly.validate(overflow))
+  assert.equal(recover(overflow, 'run'), 'size 4096')
 }
