@@ -56,3 +56,30 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` 
 
 The [widget world](viewport/0.1.0/widget.wit) imports a width and exports a function to center a widget.
 The [viewport host](../host/README.md#viewport) demonstrates how to grant the import explicitly and what happens when it is missing.
+
+## Label
+
+The [measurement world](label/0.1.0/label.wit) passes a string to a [dX function](../app/label/label.dx) that counts Unicode scalar values.
+Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -r -- "$work"' EXIT
+  (cd app/label && ../../dx build --workspace ../.. --target label -o "$work/label.wasm")
+  wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'measure("a🙂b")' "$work/label.wasm"
+)
+```
+
+The result is `3`.
+An embedded zero counts as one scalar and a combining mark counts separately from the preceding letter.
+
+The canonical ABI adapter requests one byte-aligned allocation through `cabi_realloc` and passes an offset and a UTF-8 byte length to the core export.
+The module reserves one fixed 65,536-byte page and returns offset zero for each fresh input.
+The function copies the bytes to private GC storage and retains no reference to the input page after the call.
+Reusing this page depends on having one string argument, a scalar result and no reentrant calls.
+The page limit applies to the encoded input only.
+Oversized requests trap and the host must discard the failed instance.
+
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-string` with the [Wasmtime C SDK](../host/README.md#viewport) to exercise repeated calls and the exact page boundary.

@@ -37,7 +37,7 @@ function verify() {
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (includeNative && (['tools', 'app', 'host'].includes(path)) && /\.(c|h)$/.test(file)) ||
+        (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
   }

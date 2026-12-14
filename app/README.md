@@ -29,3 +29,8 @@ The running command only reads standard input.
 
 The [widget](viewport/widget.dx) centers a rectangle using a width supplied by its host.
 Follow the [host walkthrough](../host/README.md#viewport) to try the same component with and without the grant.
+
+## Label
+
+The [label component](label/label.dx) counts Unicode scalars in a string supplied by a host.
+The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 through a fixed input page.

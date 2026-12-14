@@ -1583,9 +1583,13 @@ Direct commands and plain modules remain independent of component tooling.
 The [viewport host](host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
 The motion component still runs without any grants.
 
-Next, pass a single UTF-8 string from a component host to a dX export using the canonical ABI.
-Test empty input, multibyte text, embedded zeros and repeated calls with bounded memory.
-Keep allocation and ownership explicit before extending this path to lists or resources.
+The [label component](wit/README.md#label) accepts one UTF-8 string through the canonical ABI.
+Repeated calls reuse the same 64 KiB linear memory page and reject larger inputs.
+
+Next, make it easier to understand the impact of an edit before patching code.
+Use dX to locate enclosing declarations for a matched reference and return the results as forms for further queries.
+Measure repeated lookups across the compiler and standard library and keep syntax errors visible.
+Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
 

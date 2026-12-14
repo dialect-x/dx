@@ -1,0 +1,7 @@
+package dx:label@0.1.0;
+
+/// Measures a UTF-8 label of at most 65536 bytes.
+world measurement {
+  /// Counts Unicode scalar values including embedded zeros.
+  export measure: func(text: string) -> u32;
+}

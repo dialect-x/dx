@@ -54,7 +54,10 @@ if (!comparison) {
   for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
   groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
   if (values.native) {
-    if (standalone) groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
+    if (standalone) {
+      groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
+      groups.set('component-string', [process.execPath, 'tests/component-string.mjs'])
+    }
     groups.set('extension', [process.execPath, 'tests/extension.mjs'])
     groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])
     groups.set('listener', [process.execPath, 'tests/listener.mjs'])

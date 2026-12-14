@@ -28,6 +28,10 @@ Use `"$root"` as the core import module and the WIT function name as the field.
 Check granted and denied calls with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-host`.
 When adding a host source directory, include it in the clean bootstrap copy and verify with `--commands-only component-host`.
 
+For a single UTF-8 string input and a scalar result, follow the [label component](../../../../wit/README.md#label).
+Its fixed allocation works only for a single live input per call.
+Exercise repeated calls, embedded zeros and the byte limit with `--native component-string`.
+
 ## Embedded text extension
 
 Build [extension.dx](../../../../app/extension.dx) with `./dx build --module` using the self-hosted compiler.

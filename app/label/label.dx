@@ -1,0 +1,32 @@
+(import std/iter)
+(import std/utf8)
+
+; Reserves one page for the single string argument.
+(memory input 1 1)
+; Shares the input page with the canonical ABI adapter.
+(export "memory" (memory input))
+
+; Reuses offset zero for every call because no input survives its call.
+(fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
+  (if (and (= old 0) (= size 0) (= alignment 1) (i32/less-equal-unsigned length 65536))
+    0
+    (trap)))
+
+; Accepts fresh byte allocations for one UTF-8 string.
+(export "cabi_realloc" reserve)
+
+(fn/private read [(bytes byte-array/T) (i i32/T)] unit/T
+  (if (= i (byte-array/length bytes)) ()
+    (do
+      (byte-array/set bytes i (memory/load-byte input i))
+      (read bytes (+ i 1)))))
+
+; Counts Unicode scalar values in the input page.
+(fn measure [(offset i32/T) (length i32/T)] i32/T
+  (if (or (!= offset 0) (i32/greater-unsigned length 65536)) (trap)
+    (let bytes (byte-array/repeat 0 length)
+      (do
+        (read bytes 0)
+        (match (utf8/decode bytes)
+          ((Err _) (trap))
+          ((Ok text) (iter/fold (iter/of-text text) 0 (lambda [count _] (+ count 1)))))))))
