@@ -1945,6 +1945,21 @@ Use `try/result` to combine fields in a record constructor.
     (_ false)))
 ```
 
+A configuration decoder can supply defaults without hiding invalid settings.
+
+```dx
+(import std/default)
+(import std/json)
+
+(test "an omitted setting uses its type's default"
+  (match (json/read "{}")
+    ((Ok config)
+      (match (json/decode-field-or-else config "verbose" json/decode-bool default/value)
+        ((Ok false) true)
+        (_ false)))
+    (_ false)))
+```
+
 - `decode-text` and `decode-bool` require a JSON string and boolean respectively.
   `UnexpectedKind` carries the expected and actual `json/Kind` in that order.
   Use `json/kind` to inspect a value.
@@ -1961,6 +1976,9 @@ Use `try/result` to combine fields in a record constructor.
   An absent key returns `MissingField key`.
   A present key passes its value to the decoder and wraps any error in `AtField key error`.
   Other keys are ignored.
+- `(json/decode-field-or-else value key decode fallback)` calls `fallback` once if the object lacks the key.
+  Pass `default/value` for a type-directed fallback or a zero-argument function for an application setting.
+  Explicit null goes through `decode` and a nested missing field keeps its error path.
 - `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`.
   A missing field still fails.
 - `(json/decode-array decode)` builds a decoder for an array.

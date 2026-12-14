@@ -269,6 +269,8 @@ Run `./dx test tests/fixtures/default.dx` to exercise this extension independent
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
 Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
+For configuration files, `json/decode-field-or-else` lets a handwritten decoder supply a lazy fallback for a missing key.
+Present values still pass through the decoder and retain their full error paths.
 
 [Custom JSON decoders](.claude/skills/dx/references/standard-library.md#custom-json-decoders) can return `Validation` with a reason when an otherwise valid input violates a domain rule.
 Combinators retain the field and index path.
@@ -1206,11 +1208,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `json/decode-field-or-else` for configuration files where missing properties have a conventional value.
-Use a lazy fallback such as `default/value` only when an object lacks the requested key.
-Decode present properties normally, including explicit null, and preserve error paths for invalid values.
-Keep derived JSON decoding strict so record construction defaults cannot silently weaken a wire contract.
-Test nested records, duplicate keys, non-object input and the number of fallback calls.
+Infer distinct trait requirements for individual type parameters of derived implementations.
+For `(struct (Index K V) [(entries (map/T K V))] :derive [default/T])`, require `hash/Hash` for `K` and leave `V` unconstrained.
+Propagate these bounds through nested records and preserve inherited traits, error paths and eager cycle checks.
+Exercise both a key without a default and a key without hashing.
 
 ## Design goals
 

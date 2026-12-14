@@ -1,3 +1,4 @@
+(import std/default)
 (import std/json)
 (import std/option)
 (import std/result)
@@ -165,3 +166,40 @@
       ((Err error) (text/= (text/of error) "$: expected a finite f32, got \"+.5\"")) (_ false))
     (match (json/write (f32/from-bits 2139095040))
       ((Err (InvalidNumber _)) true) (_ false))))
+
+(global (mut fallbacks) i32/T 0)
+
+(fn/private fallback [] i32/T
+  (do
+    (global/set fallbacks (+ (global/get fallbacks) 1))
+    42))
+
+(fn/private retries [(source text/T)] (result/T i32/T json/DecodeError)
+  (match (json/read source)
+    ((Ok value) (json/decode-field-or-else value "retry" json/decode-i32 fallback))
+    (_ (trap))))
+
+(test "only an absent property calls the fallback"
+  (and
+    (match (retries "{}") ((Ok 42) true) (_ false))
+    (match (retries "{\"retry\":1,\"retry\":2}") ((Ok 1) true) (_ false))
+    (match (retries "{\"retry\":null}")
+      ((Err (AtField key (UnexpectedKind (Number) (Null)))) (text/= key "retry")) (_ false))
+    (match (retries "[]") ((Err (UnexpectedKind (Object) (Array))) true) (_ false))
+    (= (global/get fallbacks) 1)))
+
+(test "missing nested fields retain the path of the present property"
+  (match (json/read "{\"owner\":{}}")
+    ((Ok value)
+      (match (json/decode-field-or-else value "owner" user (lambda [] (trap)))
+        ((Err (AtField outer (MissingField inner)))
+          (and (text/= outer "owner") (text/= inner "name")))
+        (_ false)))
+    (_ false)))
+
+(test "field decoders infer the default factory from the decoded type"
+  (match (json/read "{}")
+    ((Ok value)
+      (match (json/decode-field-or-else value "label" json/decode-text default/value)
+        ((Ok label) (text/= label "")) (_ false)))
+    (_ false)))

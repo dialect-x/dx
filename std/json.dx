@@ -490,6 +490,15 @@
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
+; Decodes a property or calls the fallback once if the key is absent.
+; Explicit null and invalid values go through the decoder.
+(fn (decode-field-or-else Item) [(value T) (key text/T) (decode (Decoder Item)) (fallback (-> Item))]
+  (result/T Item DecodeError)
+  (let decoded (decode-field value key decode)
+    (match decoded
+      ((Err (MissingField _)) (variant _ Ok (fallback)))
+      (_ decoded))))
+
 ; Reads an element at a known array position.
 ; Checks bounds and attaches the index to nested decoding errors.
 (fn (decode-index Item) [(value T) (index i32/T) (decode (Decoder Item))] (result/T Item DecodeError)
