@@ -30,6 +30,28 @@ const shared = file('shared.wat', `(module
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, moduleCompiler(root, compiler))
 checkContinuations()
+{
+  let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (import "host" "supply" (func $supply (result i32 i64)))
+    (func (export "run") (result i32)
+      call $supply i32.wrap_i64 i32.add))`})
+  for (let pass = 0; pass < 2; pass++) {
+    writeFileSync(binaryPath, bytes)
+    const recovered = reverse('run')
+    assert.equal(recovered.status, 0, recovered.stderr)
+    bytes = compileFile('--file', file('import-binding.dx', recovered.stdout))
+    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+    const [, index] = wat.match(/\(export "run" \(func (\d+)\)\)/)
+    const body = wat.split(`  (func (;${index};)`)[1].split('\n  )')[0]
+    assert.match(body, /\bcall 0\b/)
+    assert.doesNotMatch(body, /struct\.new/)
+    let calls = 0
+    const host = {supply() { calls++; return [19, 4294967319n] }}
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+    assert.equal(api.run(), 42)
+    assert.equal(calls, 1)
+  }
+}
 for (const [result, produce, consume] of [
   ['i64', 'i64.const 23', 'i32.wrap_i64'],
   ['(ref null $a)', 'i32.const 23 array.new_fixed $a 1', 'i32.const 0 array.get $a'],

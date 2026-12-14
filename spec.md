@@ -350,10 +350,12 @@ For an unspecialized generic function reference, the standalone checker names th
 When `apply` invokes a native reference or a variant constructor, value argument errors identify `apply`.
 When it invokes a named dX function directly, they identify the function.
 
-The standalone compiler binds native results from `table/call-values` directly when a pattern names or ignores every slot.
+The standalone compiler binds native results from named `import/values` calls and `table/call-values` directly when a pattern names or ignores every slot.
 A right-nested pattern such as `[first [_ last]]` avoids allocating intermediate pairs.
 Keeping a pair as a value still uses the ordinary pair representation.
-The index expression runs before the arguments and the table lookup happens after them.
+The host function runs once even if every result is ignored.
+Each boolean result is normalized before binding.
+For a table call the index expression runs before the arguments and the table lookup happens after them.
 Recovery preserves Wasm operand order by capturing arguments before evaluating the index.
 It can recover nullable array references in indirect call signatures when their types keep the same identity across modules.
 [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules.
@@ -695,7 +697,7 @@ The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termina
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
 
-[Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results.
+[Native exports](.claude/skills/dx/references/wasm-interop.md) in the reference compiler emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
@@ -1322,20 +1324,22 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Bind fully destructured results from a named `import/values` directly in the standalone compiler.
-The following module recovers once, but the rebuilt function calls an adapter that constructs a nominal pair.
-A second recovery fails with `unsupported call target or signature at index 2`.
+Emit fresh pairs as separate results in standalone native function bodies.
+The example below currently constructs a pair through a helper and immediately reads its fields.
+Recovering `supply` fails with `unsupported call target or signature at index 1`.
 
-```wat
-(module
-  (import "host" "supply" (func $supply (result i32 i64)))
-  (func (export "run") (result i32)
-    call $supply i32.wrap_i64 i32.add))
+```dx
+(module/exports explicit)
+(import std/pair)
+(fn/private supply [(n i32/T)] (pair/T i32/T i64/T)
+  (pair/make n (i64/literal "23")))
+(export/values "supply" supply)
 ```
 
-Exercise two recovery passes and call each rebuilt export with a host function that returns mixed widths.
-Keep the ordinary adapter available for first-class references and retained pairs.
-Verify boolean normalization, ignored slots, trap propagation and exactly one host call.
+Start with `new pair/T` and `pair/make`, including right-nested results.
+Check evaluation order, trapping initializers, early returns and existing pairs.
+Preserve ordinary calls and identity between native exports and `ref/values`.
+Then extend direct binding to fully destructured local calls so a recovered private multi-result helper can survive a second pass.
 
 ## Design goals
 

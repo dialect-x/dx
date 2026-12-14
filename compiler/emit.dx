@@ -799,6 +799,10 @@
     ((Suspend tag _) (array/length (get tag replies)))
     ((Resume call _) (result-arity state call))
     ((Indirect _ callback _) (native-result-count (get (concrete state callback) args)))
+    ((Call {op (Function target _)} _) :when (function/imports-values target)
+      (match (signature/pair-results (get expr type) "expected import results")
+        ((Ok slots) (array/length slots))
+        (_ 1)))
     ((Call callee _)
       (let type (concrete state (get callee type))
         (if (text/= (get type name) "FnRef") (native-result-count (get type args)) 1)))
@@ -826,6 +830,15 @@
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
         ((Indirect target callback args) :when (and (> count 1) (= count (result-arity state expr)))
           (indirect state (get expr form) target callback args (get expr type) false :raw true))
+        ((Call {op (Function target _) type sig} args)
+          :when (and (> count 1) (function/imports-values target) (= count (result-arity state expr)))
+          (let plan (get state plan)
+            (do
+              (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok ())) ())
+              (let binding (try/result (host-binding plan (get (try/result (checked plan target 0)) signature)))
+                (do (mark state out (get expr form))
+                  (emit-host-call state binding)
+                  (variant _ Ok (restore state)))))))
         ((Call callee args) :when (and (> count 1) (= count (result-arity state expr)))
           (invoke state (get expr form) callee args false :raw true))
         ((Resume call arms) :when (= count (result-arity state call))
@@ -2323,6 +2336,12 @@
           (variant _ None) (variant _ Some (get binding index))))))
     (_ (variant _ Ok (variant _ None)))))
 
+(fn/private emit-host-call [(state State) (binding HostBinding)] unit/T
+  (let out (get state out)
+    (do (vector/push out 16)
+      (binary/host-index out (get binding index))
+      (normalize-results state (get binding slots) (get binding results) 0 (- (array/length (get binding slots)) 1)))))
+
 ; Keep the native results on the stack for re-exports and pack them for ordinary calls.
 (fn/private host-call [(state State) (sig function/T) (native bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
@@ -2332,9 +2351,7 @@
     (count (array/length slots))]
     (do
       (iter/for-each (iter/range 0 (array/length (get sig parameters))) (lambda [i] (load out i)))
-      (vector/push out 16)
-      (binary/host-index out (get binding index))
-      (normalize-results state slots (get binding results) 0 (- count 1))
+      (emit-host-call state binding)
       (if (and (> count 1) (! native)) (pack-results state (get sig result) count)
         (variant _ Ok (if (= count 0) (constant out 0) ()))))))
 

@@ -55,7 +55,7 @@ Exercise native result annotations inside a namespace as well as at the root.
 Use an alias with multiple results and an empty result list to catch name resolution treating brackets as a type.
 For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`.
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
-Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" native-bindings table-bindings` for direct and indirect calls.
+Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" native-bindings table-bindings import-bindings` for callbacks, table calls and named imports.
 Return noncanonical boolean values from a raw Wasm provider and check the exact integers received by a host import.
 A branch on a nonzero value alone cannot detect missing normalization.
 Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
@@ -64,7 +64,8 @@ Inspect the native entry separately from the ordinary function.
 When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
 Run both `node tests/source-map.mjs --compiler dx.wasm` and `node tests/arithmetic-map.mjs --compiler dx.wasm` after changing native tail calls.
 Compare a fresh constructor with an existing pair and verify that only the latter needs field reads.
-Count pair constructors independently of unrelated enum allocations.
+Inspect the exported function body when checking for pair allocation.
+The reference compiler can emit unrelated `struct.new` instructions in runtime helpers.
 
 When lowering a multi-result block into locals, emit the stores in the enclosing frame, consuming the last result first.
 Test with a non-null reference read after the block.

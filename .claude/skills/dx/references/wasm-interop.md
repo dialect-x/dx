@@ -311,7 +311,7 @@ JavaScript receives an array in declaration order.
 An i64 element is a BigInt, and a funcref element is a Wasm function or null.
 Inside dX the target still returns its pair object.
 
-A native entry can emit the fields of fresh right-nested pairs directly.
+The reference compiler can emit the fields of fresh right-nested pairs directly in a native entry.
 A final `if` can use the same lowering when every reachable branch constructs fresh pairs or forwards the complete result list through a tail call.
 Nested conditions keep their branch hints and only the selected arm executes.
 This covers `new pair/T`, `pair/make` and wrappers that simply pass two arguments to the constructor in order.
@@ -385,8 +385,8 @@ They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract
 A result field cannot be unit.
 Calling `(split n)` evaluates the provider once.
 Use `(let [a b] (split n) body)` to bind the two native results.
-The default compiler can skip allocating the pair for immediate destructuring.
-The standalone compiler packs ordinary calls into pairs before binding the fields.
+Both compilers skip allocating the pair when an immediate positional pattern binds or ignores every slot of a named import call.
+The standalone compiler keeps the ordinary pair representation when a caller retains the result or a nested pair.
 A wildcard drops that result.
 Even `[_ _]` preserves the call and any trap.
 Boolean results are normalized before binding.
@@ -411,7 +411,7 @@ An ordinary dX function still returns its pair object.
 ```
 
 A JavaScript provider returning `[41n, -7, 1.5]` makes `ready` return true and `poll` return `[41n, 1, 1.5]`.
-A pattern like `[n tail]` constructs just the retained tail.
+A pattern like `[n tail]` binds `tail` to the pair of remaining values.
 With `(type/alias Slots (array/T (Nullable (FnRef i32/T i32/T))))`, a result of `(pair/T Slots (Nullable (array/T bool/T)))` returns a mutable callback array followed by an optional flag array.
 The caller observes the original objects.
 Changing a callback parameter to bool, a flag element to i32 or the first result to a nullable array in the provider prevents linking.

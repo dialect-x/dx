@@ -694,7 +694,7 @@ function checkNativeBindings() {
   }
 }
 
-function checkTableBindings() {
+function checkHostBindings(indirect) {
   const raw = execFileSync('wasm-tools', ['parse'], {input: `(module
     (rec (type (func (param i32) (result i32 i64 i32 i32 i32)))
       (type (func (param i32 i64 i32 i64 i32 i64))))
@@ -706,6 +706,10 @@ function checkTableBindings() {
   const events = []
   const host = {
     slots,
+    supply(n) {
+      events.push('supply')
+      return supply(n)
+    },
     index() {
       events.push('index')
       slots.set(0, null)
@@ -718,6 +722,8 @@ function checkTableBindings() {
     },
     record(...values) { events.push(values) },
   }
+  const call = indirect ? '(table/call-values slots (index) [i32/T] Reply (argument n))' : '(supply (argument n))'
+  const order = n => indirect ? ['index', n] : [n, 'supply']
   for (const [name, pattern, body, boxed] of [
     ['full', '[a [b [c [d e]]]]', '(record a b c d e)', false],
     ['discard', '[_ [_ [_ [_ _]]]]', '()', false],
@@ -729,21 +735,22 @@ function checkTableBindings() {
 (import/fn argument "host" "argument" [i32/T] i32/T)
 (import/fn record "host" "record" [bool/T i64/T bool/T i32/T bool/T] unit/T)
 (type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T (pair/T i32/T bool/T)))))
+(import/values supply "host" "supply" [i32/T] Reply)
 (fn run [(n i32/T)] unit/T
   (let ${pattern}
-    (table/call-values slots (index) [i32/T] Reply (argument n))
+    ${call}
     ${body}))
 (fn main [] unit/T ())
 (export "run" run)`)
-    const bytes = build(selected, 'table-' + name + '.wasm')
+    const bytes = build(selected, (indirect ? 'table-' : 'import-') + name + '.wasm')
     const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
     assert.equal(/struct\.new/.test(wat), boxed, name)
     const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
     run(42)
-    assert.deepEqual(events.splice(0), name === 'discard' ? ['index', 42] :
-      ['index', 42, [1, 4294967297n, 0, 42, 1]])
+    assert.deepEqual(events.splice(0), name === 'discard' ? order(42) :
+      [...order(42), [1, 4294967297n, 0, 42, 1]])
     assert.throws(() => run(0), WebAssembly.RuntimeError)
-    assert.deepEqual(events.splice(0), ['index', 0])
+    assert.deepEqual(events.splice(0), order(0))
   }
 }
 
@@ -817,7 +824,8 @@ const checks = new Map([
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', () => checkSegments(checkIndirect)],
   ['native-bindings', checkNativeBindings],
-  ['table-bindings', checkTableBindings],
+  ['table-bindings', () => checkHostBindings(true)],
+  ['import-bindings', () => checkHostBindings(false)],
   ['extern', () => checkSegments(checkExternReferences)],
   ['active-elements', checkActiveElements],
   ['table-limits', checkTableLimits],
