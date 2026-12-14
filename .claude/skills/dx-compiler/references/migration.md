@@ -148,7 +148,7 @@ The type token alone may cover only the head of a compound annotation and miss a
 Run `node tests/check-session.mjs --compiler FILE.wasm --cross --exits --results` after changing this path.
 Compare nested callbacks, private helpers and a pending expression inside a local initializer.
 Use the [diagnostic comparison](tooling.md) for the wider callback corpus.
-Known differences include incompatible callback branches, argument labels for `apply` and missing type arguments in generic references.
+Known differences include argument labels for `apply` and missing type arguments in generic references.
 When testing sibling callback hints, swap the arms and vary an identity body, an explicit return, a trap and an array literal.
 Inferring only from the sibling’s inputs can expose a whole-function conflict but also hide a more precise diagnostic on the literal.
 Check that an empty literal or a trap still receives a result hint when it needs one.

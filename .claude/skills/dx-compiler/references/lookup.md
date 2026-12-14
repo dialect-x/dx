@@ -685,6 +685,10 @@ The delayed binding retains its original scope and plain aliases share the infer
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
 
 Use `callback/template` and `pending-branch` for a lambda that can supply some of its own signature.
+Follow `next-arm` for an earlier known callback and `resolve-branch` for a later one.
+In `if` and `match`, pass the sibling’s result hint to both the tail and explicit returns in `inferred-lambda`.
+Keep it separate from the required output so `join-result` can compare independently inferred signatures in source order.
+For `select`, a ready first operand can instead give the second lambda a required signature.
 Only promote a partial result through `tail-value` when its origin matches the tail expression.
 Keep open shapes in `inference/partial` separate from concrete argument slots until the remaining binders have evidence.
 In `finish-inputs`, measure bound slots before checking an operand because a failed attempt can supply the evidence needed on retry.

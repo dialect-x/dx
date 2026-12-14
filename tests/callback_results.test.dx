@@ -303,6 +303,23 @@
 (test "sibling callbacks infer parameters in both orders with independent captures"
   (and (sibling-steps true 1 2) (sibling-steps false 1 2)))
 
+(fn/private sibling-arrays [(flag bool/T)] bool/T
+  (let/* [
+    (make (if flag
+      (lambda [x] (array/T _) (array/literal _))
+      (lambda [(x i32/T)] (array/literal _ x))))
+    (send (match flag
+      (true (lambda [(x i32/T)] (array/literal _ x)))
+      (false (lambda [x] _ (return (array/literal _))))))
+    (left (make 41))
+    (right (send 42))]
+    (if flag
+      (and (= (array/length left) 0) (= (array/get right 0) 42))
+      (and (= (array/get left 0) 41) (= (array/length right) 0)))))
+
+(test "a sibling supplies array elements across written holes and early returns"
+  (and (sibling-arrays true) (sibling-arrays false)))
+
 (test "sibling callbacks share inputs across nested choices and sequence tails"
   (let/* [
     (seed (variant (r/T i32/T text/T) Ok 2))

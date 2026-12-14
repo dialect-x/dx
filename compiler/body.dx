@@ -108,8 +108,8 @@
 (enum/private LocalType (Generic function/T) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
 (struct/private Output [(plan signature/Constructor) (written reader/Form)])
-(struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (returns (vector/T Branch))
-  (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
+(struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (hint (option/T signature/Type))
+  (returns (vector/T Branch)) (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
 (struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
 (struct/private Helper [(sig function/T) (plan signature/Constructor)])
@@ -313,13 +313,19 @@
                     (_ (variant _ Ok (inference/hint state pattern)))))
                 (_ (variant _ Ok (inference/hint state pattern)))))))))))
 
-(fn/private resolve-branch [(part Branch) (hint (option/T signature/Type))] (result/T Expr signature/Error)
+; A sibling can supply missing parameters without declaring the lambda’s result.
+; Leave the final comparison to the enclosing choice in written order.
+(fn/private resolve-branch [(part Branch) (hint (option/T signature/Type)) (choice bool/T :default false)] (result/T Expr signature/Error)
   (match part
     ((Ready value) (variant _ Ok value))
     ((Pending scope form problem)
       (match hint
         ((None) (raise problem))
-        ((Some _) (infer scope form hint))))))
+        ((Some _)
+          (match (lambda-type/parse form)
+            ((Some input) :when choice
+              (callback scope input (callback-hints hint (variant _ None)) (variant _ None) true))
+            (_ (infer scope form hint))))))))
 
 (fn/private strict [(form reader/Form) (type signature/Type) (name text/T) (args (array/T Expr))] Expr
   (strict-operation form type (variant Op Primitive name args) args))
@@ -345,6 +351,22 @@
           "funcref" "non-null-funcref")))
         (raise (type-error scope prior next label))))))
 
+; A ready first operand constrains the second one in select.
+; In a choice its signature supplies only missing information.
+(fn/private next-arm [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor)) (prior (option/T signature/Type)) (eager bool/T)]
+  (result/T Branch signature/Error)
+  (match prior
+    ((Some type) :when (and (match expected ((None) true) (_ false))
+      (match guide ((None) true) (_ false))
+      (match (signature/underlying type) ({head (Builtin) name "->"} true) (_ false)))
+      (match (lambda-type/parse form)
+        ((Some input)
+          (let value (try/result (callback scope input (callback-hints prior (variant _ None)) guide (! eager)))
+            (variant _ Ok (variant Branch Ready value))))
+        (_ (branch scope form expected guide))))
+    (_ (branch scope form expected guide))))
+
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
   (yes reader/Form) (no reader/Form) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (eager bool/T :default false)] (result/T Expr signature/Error)
@@ -353,11 +375,11 @@
     (test (try/result (infer scope condition (variant _ Some bool-type))))
     (_ (try/result (require-type scope bool-type test (if eager "argument 3 of 'select'" "argument 1 of 'if'"))))
     (a (try/result (branch scope yes expected guide)))
-    (b (try/result (branch scope no expected guide)))
+    (b (try/result (next-arm scope no expected guide (evidence a) eager)))
     (site (if (signature/exits (get test type)) (variant (option/T reader/Form) None) (variant _ Some form)))
     (hint (try/result (sibling-hint (array/literal Branch a b) :site site)))
-    (left (try/result (resolve-branch a hint)))
-    (right (try/result (resolve-branch b hint)))
+    (left (try/result (resolve-branch a hint true)))
+    (right (try/result (resolve-branch b hint (! eager))))
     (type (try/result (join-result scope form (get left type) right
       (if eager "argument 2 of 'select'" "argument 3 of 'if'"))))]
     (variant _ Ok (if eager (strict form type "select" (array/literal Expr left right test))
@@ -376,7 +398,7 @@
 
 (struct/private Draft [(pattern pattern/T) (guard (option/T Expr)) (body Branch)])
 
-(struct/private Coverage [(mut rows (vector/T coverage/Pattern))])
+(struct/private Coverage [(mut rows (vector/T coverage/Pattern)) (mut prior (option/T signature/Type))])
 
 (fn/private check-arm [(scope Scope) (subject signature/Type) (form reader/Form)
   (expected (option/T signature/Type)) (covered Coverage)
@@ -388,7 +410,8 @@
     (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
     (local (enter scope (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))
-    (value (try/result (branch local (get arm body) expected guide)))]
+    (value (try/result (next-arm local (get arm body) expected guide (get covered prior) false)))
+    (_ (match (get covered prior) ((None) (set covered prior (evidence value))) (_ ())))]
     (do (match guard
       ((None) (vector/push (get covered rows) shape))
       (_ (set covered rows (vector/of-iter (iter/of-array
@@ -399,7 +422,7 @@
   (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] (result/T (array/T Arm) signature/Error)
   (let/* [
-    (covered (new Coverage (vector/create)))
+    (covered (new Coverage (vector/create) (variant _ None)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
       (lambda [i] (check-arm scope subject (array/get items (+ i 2)) expected covered guide)))))
     (_ (try/result (pattern/exhaustive (get scope context) (get scope source) subject
@@ -407,7 +430,7 @@
     (hint (try/result (sibling-hint (array/map drafts (lambda [arm] (get arm body)))
       :site (if (signature/exits subject) (variant _ None) (variant _ Some form)))))]
     (array/try-map drafts (lambda [(arm Draft)] (result/T Arm signature/Error)
-      (let body (try/result (resolve-branch (get arm body) hint))
+      (let body (try/result (resolve-branch (get arm body) hint true))
         (variant _ Ok (new Arm (get arm pattern) (get arm guard) body)))))))
 
 ; Check each arm in its own scope.
@@ -940,7 +963,8 @@
 
 (fn/private check-argument [(scope Scope) (name text/T) (i i32/T) (expected signature/Type) (arg Expr)]
   (result/T unit/T signature/Error)
-  (require-type scope expected arg (text/format "argument " (+ i 1) " of '" name "'")))
+  (require-type scope expected arg (if (and (get scope in-lambda) (text/= name "return"))
+    "lambda result" (text/format "argument " (+ i 1) " of '" name "'"))))
 
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
   (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
@@ -1041,13 +1065,16 @@
     (_ (raise (error scope token "unsupported lambda parameter")))))
 
 (fn/private lambda-result [(scope Scope) (written (option/T reader/Form)) (hint (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (params (array/T function/Parameter)) (body reader/Form)]
+  (guide (option/T signature/Constructor)) (params (array/T function/Parameter)) (body reader/Form) (sibling bool/T)]
   (result/T (option/T signature/Type) signature/Error)
   (match written
-    ((None) (variant _ Ok hint))
+    ((None) (variant _ Ok (if sibling (variant _ None) hint)))
+    ((Some {value (Symbol "_")}) :when sibling (variant _ Ok (variant _ None)))
     ((Some token)
       (let/* [
         (plan (try/result (signature/open-type (get scope context) token)))
+        (_ (if (and sibling (= (array/length (get plan variables)) 0))
+          (return (variant _ Ok (variant _ Some (get plan type)))) ()))
         (state (inference/of-binders (get plan variables)))
         (_ (inference/collect-result state (get plan type) hint guide))
         (combined (match hint
@@ -1091,7 +1118,7 @@
     ((None) (array/literal (option/T signature/Type)))))
 
 (fn/private callback [(scope Scope) (input lambda-type/T) (hints (array/T (option/T signature/Type)))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (sibling bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
     (form (get input form))
     (tokens (get input tokens))
@@ -1103,15 +1130,21 @@
       (let/* [
         (seen ((set/create text/T)))
         (params (try/result (array/try-init count (lambda [i]
-          (lambda-param scope (array/get tokens (+ i 1)) seen
-            (if (< wanted 0) (variant _ None) (array/get hints i)) i)))))
+          (let param (array/get tokens (+ i 1))
+            (lambda-param scope param seen
+              (if (or (< wanted 0) (and sibling (lambda-type/complete-input param)))
+                (variant _ None) (array/get hints i)) i))))))
         (local (with scope {output (variant _ None) in-lambda true probe (variant _ None) labels (list/empty)}))
         (body (get input body))
-        (output (try/result (lambda-result local (get input result)
-          (if (< wanted 0) (variant _ None) (array/get hints count)) guide params body)))
+        (hint (if (< wanted 0) (variant (option/T signature/Type) None) (array/get hints count)))
+        (output (try/result (lambda-result local (get input result) hint guide params body sibling)))
         (value (match output
           ((Some _) (try/result (parameter-body (with local {:output}) params 0 body output guide)))
-          (_ (try/result (inferred-lambda local params body guide)))))
+          (_ (try/result (inferred-lambda local params body guide hint)))))
+        (_ (match (get input result)
+          ((Some (:as {value (Symbol "_")} hole)) :when sibling
+            (signature/report (get scope context) hole (get value type)))
+          (_ ())))
         (_ (match output
           ((Some type) (try/result (require-type scope type value "lambda result")))
           ((None) ())))
@@ -3464,7 +3497,7 @@
               ((Some probe)
                 (do (try/result (check-count scope items 1 name 1))
                   (vector/push (get probe returns)
-                    (try/result (branch scope (array/get items 1) (variant _ None) (get probe guide) true)))
+                    (try/result (branch scope (array/get items 1) (get probe hint) (get probe guide) true)))
                   (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))))
           ((Some output)
             (let args (try/result (arguments scope items 1 name 1 (lambda [_] output)))
@@ -4029,7 +4062,7 @@
 (fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (output Output)] (result/T signature/Type signature/Error)
   (let/* [
-    (probe (new Probe (variant _ Some output) guide (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ Some output) guide (variant _ None) (vector/create) (vector/create) false (variant _ None)))
     ; Bind the inputs for retries without generating parameter projections twice.
     (local (array/fold params (with scope {probe (variant _ Some probe)}) (lambda [env param]
       (match (get param projection)
@@ -4042,20 +4075,25 @@
 
 ; Reuse the checked body for ordinary lambdas without any provisional exits.
 (fn/private inferred-lambda [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (hint (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
-    (probe (new Probe (variant _ None) guide (vector/create) (vector/create) false (variant _ None)))
+    (probe (new Probe (variant _ None) guide hint (vector/create) (vector/create) false (variant _ None)))
     (local (with scope {probe (variant _ Some probe)}))
-    (tail (parameter-body local params 0 body (variant _ None) guide))]
+    (tail (parameter-body local params 0 body hint guide))]
     (if (and (= (vector/length (get probe returns)) 0) (= (vector/length (get probe errors)) 0)
       (! (get probe option)) (match (get probe failure) ((None) true) (_ false)))
       ; An unconditional exit supplies no result type, but a sibling may still provide one.
       (match tail
         ((Ok value) :when (signature/exits (get value type))
-          (raise (missing-output scope body (variant _ Sibling))))
+          (match hint
+            ((Some type) (variant _ Ok (with value {:type})))
+            (_ (raise (missing-output scope body (variant _ Sibling))))))
         (_ tail))
       (let/* [
-        (type (try/result (finish-probe local probe body tail)))
+        (type (match (finish-probe local probe body tail)
+          ((Ok type) type)
+          ((Err (:as {demand (Invalid)} problem)) (raise problem))
+          ((Err problem) (match hint ((Some type) type) (_ (raise problem))))))
         (output (variant option/T Some type))
         (value (try/result (parameter-body (with scope {:output}) params 0 body output guide)))]
         (do (try/result (require-type scope type value "lambda result"))

@@ -80,6 +80,12 @@
     ((Group 40 args) (array/any args has-hole))
     (_ false)))
 
+; Identifies a parameter whose type is independent of its siblings.
+(fn complete-input [(param reader/Form)] bool/T
+  (match (get param value)
+    ((Group 40 (:array _ written)) (! (has-hole written)))
+    (_ false)))
+
 (fn/private receiver [(param reader/Form) (name text/T)] bool/T
   (match (get param value)
     ((Group 40 (:array {value (Symbol binder)} annotation))

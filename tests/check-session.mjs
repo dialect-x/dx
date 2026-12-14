@@ -148,7 +148,53 @@ async function checkNameSuggestions() {
       : {ok: true, type: '(-> i32/T (d/T i32/T))'})
   }
 }
+// Compare both arm orders while the parameter, result or body changes.
+// Keep the combinatorial pass resident so it does not launch a fresh compiler per case.
+async function checkBranchPairs() {
+  const bodies = ['x', 'false', '(return true)', '(trap)', '(return (trap))',
+    '(array/literal _)', '(array/literal _ x)', '(return (array/literal _ x))',
+    '(let y (array/literal _) x)', '(+ x false)', '(lambda [] x)',
+    '(if true x false)', '(if true (return x) (trap))']
+  const callbacks = [...bodies.map(body => `(lambda [x] ${body})`),
+    '(lambda [x] bool/T false)', '(lambda [x] _ false)', '(lambda [(x _)] false)',
+    '(lambda [(x i32/T)] false)', '(lambda [(x bool/T)] x)']
+  let checks = 0
+  for (const body of ['n', 'true', '(array/literal _ n)', '(lambda [] n)']) {
+    const known = `(lambda [(n i32/T)] ${body})`
+    for (const other of callbacks) {
+      for (const [a, b] of [[known, other], [other, known]]) {
+        for (const choice of [`(if flag ${a} ${b})`, `(match flag (true ${a}) (_ ${b}))`, `(select ${a} ${b} flag)`]) {
+          writeFileSync(file, `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`)
+          const expected = await request()
+          assert.deepEqual(await secondary.request(), expected, choice)
+          checks++
+        }
+      }
+    }
+  }
+  console.log(`Matched ${checks} callback branch checks including exact diagnostics`)
+}
+
 async function checkExits() {
+  if (secondary) await checkBranchPairs()
+  const prefixChoice = '(fn run [(flag bool/T)] unit/T\n  (let step '
+  const known = '(lambda [(n i32/T)] n)'
+  for (const [choice, message] of [
+    [`(if flag (lambda [x] (return false)) |${known})`, "argument 3 of 'if' expects (-> i32/T bool/T), got (-> i32/T i32/T)"],
+    [`(match flag (true ${known}) (_ |(lambda [x] false)))`, 'match arm 2 expects (-> i32/T i32/T), got (-> i32/T bool/T)'],
+    [`(if flag (lambda [x] i32/T |false) ${known})`, 'lambda result expects i32/T, got bool/T'],
+    [`(if flag ${known} (lambda [x] (return (|array/literal _ x))))`, 'expected i32/T, got an array literal'],
+    [`(select ${known} (lambda [x] (return |false)) flag)`, 'lambda result expects i32/T, got bool/T'],
+    ['(if flag (lambda [x] (array/T |_) (array/literal _)) (lambda [(n i32/T)] (array/literal _ n)))', null],
+    [`(if flag ${known} (lambda [x] |_ (trap)))`, null],
+  ]) {
+    const marked = prefixChoice + choice + ' ()))'
+    const column = marked.split('\n')[1].indexOf('|') + 1
+    writeFileSync(file, marked.replace('|', ''))
+    await compare(!message)
+    if (message) assert.equal((await request()).diagnostic, `${file}:2:${column}: ${message}`)
+    else assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'i32/T'})
+  }
   const trap = '(fn run [] unit/T (let f (lambda []\n  (trap)) ()))'
   writeFileSync(file, trap)
   await compare(false)

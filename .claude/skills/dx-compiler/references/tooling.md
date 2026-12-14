@@ -24,6 +24,9 @@ Use `--items --verify-cli` for associated type constraints and edits to imported
 Use `tests/commands.sh --compiler dx.wasm check-edits` to compare standalone resident checks with fresh launcher calls for suggestions, propagation, lambda exits, growing generic calls, constructors, bindings and private results.
 Run `node tests/check-session.mjs --compiler dx.wasm --cross` to compare those same diagnostics with the bootstrap checker.
 Use `--exits` to isolate nested lambda input and result diagnostics after an edit.
+Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compare both arm orders across `if`, `match` and `select`.
+The generated callback pairs require identical replies, including diagnostics, and run in the two resident checkers to avoid per-case startup.
+Keep representative failures and repairs in the `--exits --cross` checks to exercise fresh compiler processes too.
 Use `--growth` when changing specialization through trait defaults.
 Use `--constructors` for generic binding and call queries after edits.
 Use `--bindings` for initializer diagnostics and the first malformed entry in a sequential binding list.

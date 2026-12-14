@@ -380,6 +380,12 @@ For nested callbacks the standalone checker reports an unsolved input at the par
 If a written result lacks evidence, it reports the unresolved result hole while preserving errors inside unrelated initializers.
 An argument that exits cannot fill a hole in an applied callback’s local type or ascription.
 
+When an `if` or `match` arm needs a callback parameter type, another arm can supply it.
+The callback still infers its own result from its returns and final expression.
+An empty array or an unconditional exit can use the sibling’s result type.
+If both callbacks are valid but their types disagree, the diagnostic compares their signatures in source order.
+For `select`, a known first callback can constrain the second operand directly.
+
 [Generic callback results](.claude/skills/dx/references/types.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields.
 This works when the signature names the entire array with a type parameter or spells out the array constructor.
 
@@ -1072,8 +1078,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Align standalone diagnostics for incompatible callback branches in `if` and `match`.
-Distinguish errors in the lambda body from conflicts between two otherwise valid functions.
+Improve standalone diagnostics for indirect calls and generic function references.
+Preserve the written call site for `apply` and identify the missing type argument when a generic reference has no usable hint.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
