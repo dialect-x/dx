@@ -3056,6 +3056,31 @@ A nested projection such as `(Item (array/T (type/of Source Item X)))` checks th
 It cannot infer `X` from the element.
 See the [transfer tests](../../../../tests/transfer.test.dx).
 
+### Passing a method as a callback
+
+With the self-hosted compiler, use `(method/ref Trait label Type)` to select an implementation without capturing a value.
+For an instance method the callback takes the receiver first.
+For a static method it takes only the declared arguments, which can be empty.
+
+```lisp
+(import std/array)
+(import std/order)
+
+(test "one comparator sorts and searches"
+  (let/* [
+    (compare (method/ref order/Ord compare i32/T))
+    (items (array/sorted-with (array/literal _ 5 2 8 5) compare))
+    ([start end] (array/equal-range-with items 5 compare))]
+    (and (= start 1) (= end 3))))
+```
+
+Here `compare` has type `(-> i32/T i32/T order/T)`.
+The implementation type can also be a bounded type parameter.
+The compiler resolves inherited methods, defaults and associated types as it does for direct calls.
+A generic method can specialize from an expected callback signature, from a later use of a local binding or from immediate `apply` arguments.
+Each binding and its aliases share one specialization.
+See the [method reference tests](../../../../tests/fixtures/method-reference.dx) for static factories and cursors.
+
 ### Binding an instance method
 
 With the self-hosted compiler, use `(method/bind Trait label receiver)` to pass an instance method as a callback.

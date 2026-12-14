@@ -1,0 +1,63 @@
+(import std/array)
+(import std/order)
+(import std/option)
+(import std/iter)
+
+(test "an unbound comparator supplies both operands to sort and search"
+  (let/* [
+    (compare (method/ref order/Ord compare i32/T))
+    (items (array/sorted-with (array/literal _ 5 2 8 5) compare))
+    ([start end] (array/equal-range-with items 5 compare))]
+    (and (= start 1) (= end 3)
+      (= (apply (method/ref order/Ord min i32/T) 17 42) 17))))
+
+(trait Factory
+  (make [i32/T] Self :static)
+  (zero [] Self :static :default zero)
+  (read [Self] i32/T))
+
+(fn/private (zero (A Factory)) [] A (method/static Factory make A 0))
+(struct Box [(value i32/T)])
+(fn/private wrap [(n i32/T)] Box (new Box n))
+(fn/private read [(box Box)] i32/T (get box value))
+(impl Factory Box (make wrap) (read read))
+(trait Child :extends Factory)
+(impl Child Box)
+
+(fn/private (factory (A Child)) [] (-> i32/T A)
+  (method/ref Child make A))
+
+(test "inherited static factories and defaults have no receiver parameter"
+  (let/* [
+    (make ((factory Box)))
+    (empty (method/ref Child zero Box))
+    (get-value (method/ref Child read Box))]
+    (and (= (get-value (make 42)) 42)
+      (= (get-value (empty)) 0)
+      (= (read (apply (method/ref Child zero Box))) 0))))
+
+(trait Choose ((choose A) [Self A A] A))
+(fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
+(impl Choose bool/T (choose pick))
+
+(test "a generic method specializes from a signature, a later call or immediate arguments"
+  (let/* [
+    (choose-one (method/ref Choose choose bool/T))
+    (alias choose-one)
+    ((flag (-> bool/T bool/T bool/T bool/T)) (method/ref Choose choose bool/T))]
+    (and (= (alias false 1 42) 42)
+      (= (choose-one true 7 8) 7)
+      (flag true true false)
+      (= (apply (method/ref Choose choose bool/T) false 1 42) 42))))
+
+(fn/private (pull A (C (iter/Cursor (Item A)))) [(cursor C)] (-> C (option/T A))
+  (method/ref iter/Cursor next C))
+
+(test "an associated result follows each supplied receiver"
+  (let/* [
+    (left (iter/range 1 3))
+    (right (iter/range 40 41))
+    (next (pull left))]
+    (and (= (option/value-or (next left) 0) 1)
+      (= (option/value-or (next right) 0) 40)
+      (= (option/value-or (next left) 0) 2))))

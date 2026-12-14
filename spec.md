@@ -492,6 +492,11 @@ The checker retains the receiver’s lexical scope while checking the arguments 
 Direct calls, `apply` and higher-order uses share one specialization across aliases.
 If the signature remains unresolved, the diagnostic points to the method label.
 
+The self-hosted compiler accepts [unbound method references](.claude/skills/dx/references/types.md#passing-a-method-as-a-callback) such as `(method/ref order/Ord compare i32/T)`.
+An instance callback takes the receiver first and a static callback takes only the declared parameters.
+The written type selects the implementation, including inherited and default methods.
+Immediate application emits a direct call and generic references share the inference rules of bound methods.
+
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
@@ -1283,10 +1288,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Allow an unbound method to serve as a callback with an explicit implementation type.
-For example, pass `(method/ref order/Ord compare i32/T)` to `array/sorted-with` and `array/equal-range-with`.
-Keep the receiver as the first callback input for instance methods and omit it for static methods.
-Check inherited methods, defaults, generic specialization, arity diagnostics and editor queries against ordinary calls.
+Infer the receiver type in `(method/ref order/Ord compare _)` from an expected instance callback or the first argument of an immediate application.
+Exercise this with array sorting and search, including an unannotated local callback.
+Keep the explicit type for static methods and diagnose missing or inconsistent receiver evidence at the source.
+Check that inference preserves bounds, editor signatures and emitted calls.
 
 ## Design goals
 

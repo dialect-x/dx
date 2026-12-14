@@ -8,18 +8,19 @@ import {fileURLToPath} from 'node:url'
 const [flag, compiler] = process.argv.slice(2)
 if (flag !== '--compiler' || !compiler) throw new Error('Expected --compiler FILE.wasm')
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
-const fixtures = ['packed-view', 'bound-method'].map(name =>
+const fixtures = ['packed-view', 'bound-method', 'method-reference'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /17 passed, 0 failed/)
+assert.match(suite.stdout, /21 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
   writeFileSync(join(cwd, 'api.dx'), `(trait Step (step [Self] Self))
 (trait Read :extends Step (type Item) (read [Self] Item))
 (trait/view (Cursor A) :of (Read (Item A)) :pack cursor)
-(trait Keep ((keep A) [Self A] A))`, {flag: 'wx'})
+(trait Keep ((keep A) [Self A] A))
+(trait Make (make [] Self :static))`, {flag: 'wx'})
   const client = join(cwd, 'main.dx')
   writeFileSync(client, `(import api :as c)
 (fn increment [(n i32/T)] i32/T (+ n 1))
@@ -39,13 +40,26 @@ try {
     (= result 42)))
 (test "saved generic method"
   (let save (method/bind c/Keep keep 0)
-    (= (save 42) 42)))`, {flag: 'wx'})
+    (= (save 42) 42)))
+(test "unbound inherited method"
+  (let advance (method/ref c/Read step i32/T)
+    (= (advance 41) 42)))
+(test "immediate generic reference"
+  (= (apply (method/ref c/Keep keep i32/T) 0 42) 42))
+(fn answer [] i32/T 42)
+(impl c/Make i32/T (make answer))
+(test "static reference"
+  (let make (method/ref c/Make make i32/T)
+    (= (make) 42)))
+(test "packed method reference"
+  (let step (method/ref c/Step step (c/Cursor i32/T))
+    (= (method c/Read read (step (c/cursor 41))) 42)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /4 passed, 0 failed/)
+  assert.match(query('test'), /8 passed, 0 failed/)
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
   assert.equal(query('type', '7', '29'), '(-> (c/Cursor i32/T) (c/Cursor i32/T))')
   assert.equal(query('definition', '7', '29'), join(cwd, 'api.dx') + ':1:14')
@@ -60,6 +74,13 @@ try {
   assert.equal(query('type', '18', '34'), '(-> i32/T i32/T)')
   assert.equal(query('definition', '18', '34'), join(cwd, 'api.dx') + ':4:15')
 
+  assert.equal(query('type', '21', '35'), '(-> i32/T i32/T)')
+  assert.equal(query('definition', '21', '35'), join(cwd, 'api.dx') + ':1:14')
+  assert.equal(query('type', '24', '32'), '(-> i32/T i32/T i32/T)')
+  assert.equal(query('definition', '24', '32'), join(cwd, 'api.dx') + ':4:15')
+  assert.equal(query('type', '28', '32'), '(-> i32/T)')
+  assert.equal(query('definition', '28', '32'), join(cwd, 'api.dx') + ':5:14')
+
   function reject(name, source, diagnostic) {
     const file = join(cwd, name + '.dx')
     writeFileSync(file, source, {flag: 'wx'})
@@ -67,6 +88,25 @@ try {
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, diagnostic)
   }
+  reject('reference-arity', `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [(x T)] i32/T (apply (method/ref Keep keep T) x))`,
+    /'apply' expects 2 arguments, got 1/)
+  reject('reference-static', `(trait Zero (zero [] Self :static))
+(fn (bad (T Zero)) [(x T)] T (apply (method/ref Zero zero T) x))`,
+    /'apply' expects 0 arguments, got 1/)
+  reject('reference-extra', `(trait Zero (zero [] Self :static))
+(fn (bad (T Zero)) [] (-> T) (method/ref Zero zero T T))`,
+    /'method\/ref' expects 3 arguments, got 4/)
+  reject('reference-unresolved', `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [] unit/T (do (method/ref Keep keep T) ()))`,
+    /cannot infer method type argument 'A'/)
+  reject('reference-missing', `(trait Keep (keep [Self] Self))
+(fn bad [] (-> i32/T i32/T) (method/ref Keep keep i32/T))`,
+    /requires i32\/T to implement Keep/)
+  reject('reference-bound', `(trait Read (read [Self] i32/T))
+(trait Convert ((convert (A Read)) [Self A] i32/T))
+(fn (bad (T Convert)) [] (-> T bool/T i32/T) (method/ref Convert convert T))`,
+    /'convert' requires bool\/T to implement Read/)
   reject('generic', `(trait Keep ((keep A) [Self A] A))
 (fn (bad (T Keep)) [(x T)] unit/T (do (method/bind Keep keep x) ()))`,
     /:2:57: cannot infer method type argument 'A'/)

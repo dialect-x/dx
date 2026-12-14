@@ -511,6 +511,23 @@
         (and (signature/same receiver input) (signature/same item result)))
       (_ false))))
 
+(test "a method reference forwards its receiver without capturing one"
+  (let index (index-of "(trait Mix (mix [Self i32/T] Self)) (fn (f (T Mix)) [] (-> T i32/T T) (method/ref Mix mix T))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Lambda (:array a b) {op (Method _ "mix" receiver _ _
+        (:array {op (Local first)} {op (Local second)}))})})
+        (and (signature/same receiver (get a type))
+          (ref/same (get a token) first)
+          (ref/same (get b token) second)))
+      (_ false))))
+
+(test "immediate method references specialize to direct calls with all arguments"
+  (let index (index-of "(trait Keep ((keep A) [Self A] A)) (fn (f (T Keep)) [(x T)] i32/T (apply (method/ref Keep keep T) x 42))")
+    (match (body/check index (signature index "f"))
+      ((Ok {type result op (Method _ "keep" receiver (:array item) _ (:array {type input} {op (Int 42)}))})
+        (and (signature/same receiver input) (signature/same item result)))
+      (_ false))))
+
 (test "a static method has a receiver type without a runtime receiver"
   (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")

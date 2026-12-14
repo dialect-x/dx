@@ -132,6 +132,8 @@ The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.
 Modules also support the symbolic names described below.
 Entry functions and private helpers cannot reuse special forms such as `if`, `get` or `try/result` or instruction names such as `i32/count-ones`.
+Avoid special form names for local callbacks too.
+For example, `(select x y flag)` performs eager selection even if a local value is named `select`.
 A public function in a file imported as a namespace or in an inline namespace takes a local name without slashes.
 Its qualified name must be available.
 For example, `(namespace math (fn get [] i32/T 42))` makes `(math/get)` available to the caller.

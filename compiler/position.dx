@@ -228,7 +228,7 @@
       ((Method item name _ _ inputs args)
         (do
           (match (get (method-site form) value)
-            ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind") kind))} label token :rest))
+            ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind" "method/ref") kind))} label token :rest))
               (do
                 (follow q label (variant _ Trait))
                 (if (and (! (get q definition)) (hit q token))

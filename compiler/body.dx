@@ -829,7 +829,7 @@
           ((Some _) (match (get earlier family)
             ((Some _) (raise problem))
             (_ (with earlier {annotation (option/or-else (get earlier annotation) (lambda [] annotation))}))))))
-      (_ :when (match (get init value) ((Group 40 (:array {value (Symbol "method/bind")} _ _ _)) true) (_ false))
+      (_ :when (match (get init value) ((Group 40 (:array {value (Symbol (:or "method/bind" "method/ref"))} _ _ _)) true) (_ false))
         (match (get problem demand)
           ((Partial origin (:as {type {head (Builtin) name "->"}} plan)) :when (ref/same init origin)
             (new Delayed (variant _ None) scope (variant _ Method init plan) annotation problem (variant _ None)))
@@ -2588,7 +2588,7 @@
     (receiver (get arg type))
     (decl (try/result (symbol/lookup index "std/text" (variant _ Trait) "Display")
       :map-error (lambda [_] (error scope site "missing std/text Display trait"))))
-    (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver 1 false :operation name)))]
+    (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver (variant _ Instance 1) :operation name)))]
     (variant _ Ok (new Expr site (get sig result)
       (variant Op Method (get sig trait) "display" receiver (array/literal signature/Type) (get sig parameters) (array/literal Expr arg))))))
 
@@ -3611,26 +3611,33 @@
               (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
           (_ (trap)))))))
 
-(fn/private bound-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type)) (output signature/Type)] signature/Type
-  (let count (array/length inputs)
+(fn/private method-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type))
+  (output signature/Type) (offset i32/T)] signature/Type
+  (let count (- (array/length inputs) offset)
     (new signature/Type (get scope source) form "->" (variant _ Builtin)
-      (array/init count (lambda [i] (if (= (+ i 1) count) output (array/get inputs (+ i 1))))))))
+      (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get inputs (+ i offset))))))))
 
-; Captures the receiver once outside the lambda and forwards the remaining arguments by binder identity.
-(fn/private bound-method [(scope Scope) (form reader/Form) (value Expr) (decl symbol/Definition) (method text/T)
-  (instances (array/T signature/Type)) (inputs (array/T signature/Type)) (output signature/Type)] Expr
+; A bound receiver runs once outside the lambda.
+; An unbound reference forwards every declared parameter, including Self for instance methods.
+(fn/private method-value [(scope Scope) (form reader/Form) (receiver signature/Type) (captured (option/T Expr))
+  (decl symbol/Definition) (method text/T) (instances (array/T signature/Type))
+  (inputs (array/T signature/Type)) (output signature/Type)] Expr
   (let/* [
-    (type (bound-type scope form inputs output))
+    (offset (match captured ((Some _) 1) (_ 0)))
+    (type (method-type scope form inputs output offset))
     (tokens (array/init (array/length inputs) (lambda [i]
-      (new reader/Form (get form start) (get form start) (variant _ Symbol (text/format "[bound]" i))))))
-    (params (array/init (- (array/length inputs) 1) (lambda [i]
-      (new function/Parameter (array/get tokens (+ i 1)) (array/get inputs (+ i 1)) (variant _ Required) (variant _ None)))))
+      (new reader/Form (get form start) (get form start) (variant _ Symbol (text/format "[method]" i))))))
+    (params (array/init (- (array/length inputs) offset) (lambda [i]
+      (new function/Parameter (array/get tokens (+ i offset)) (array/get inputs (+ i offset)) (variant _ Required) (variant _ None)))))
     (args (array/init (array/length inputs) (lambda [i]
       (let token (array/get tokens i) (new Expr token (array/get inputs i) (variant Op Local token))))))
-    (call (new Expr form output (variant Op Method decl method (get value type) instances inputs args)))
-    (closure (new Expr form type (variant Op Lambda params call)))
-    (binding (new Binding (array/get tokens 0) value))]
-    (new Expr form type (variant Op Let (array/literal Binding binding) closure))))
+    (call (new Expr form output (variant Op Method decl method receiver instances inputs args)))
+    (closure (new Expr form type (variant Op Lambda params call)))]
+    (match captured
+      ((None) closure)
+      ((Some value)
+        (let binding (new Binding (array/get tokens 0) value)
+          (new Expr form type (variant Op Let (array/literal Binding binding) closure)))))))
 
 (fn/private ordinary-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
@@ -3690,36 +3697,41 @@
   (name text/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (match header
-    ((:array _ (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) first :rest)
+    ((:array {value (Symbol kind)} (:as {value (Symbol label)} target) (:as {value (Symbol method)} site) first :rest)
       (let/* [
         (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
           :map-error (lambda [_] (error scope target (text/format "unknown trait '" label "'")))))
-        (static (text/= name "method/static"))
-        (bind (text/= name "method/bind"))
-        (_ (if bind (try/result (check-count scope items 1 name 3)) ()))
-        (arg (if static (variant (option/T Expr) None) (variant _ Some (try/result (infer scope first)))))
+        (applied (text/= name "apply"))
+        (callback (and (! applied) (or (text/= kind "method/bind") (text/= kind "method/ref"))))
+        (_ (if callback (try/result (check-count scope items 1 name 3)) ()))
+        (typed (or (text/= kind "method/static") (text/= kind "method/ref")))
+        (arg (if typed (variant (option/T Expr) None) (variant _ Some (try/result (infer scope first)))))
         (receiver (match arg
           ((Some value) (get value type))
           ((None) (try/result (signature/annotation (get scope context) first)))))
-        (applied (text/= name "apply"))
         (start (if applied 2 4))
-        (offset (if static 0 1))
+        (offset (if typed 0 1))
         (count (+ offset (- (array/length items) start)))
-        (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver count static :bind (or bind applied))))
+        (use (match kind
+          ("method/ref" (variant trait/MethodUse Reference))
+          ("method/bind" (variant _ Bound))
+          ("method/static" (variant _ Static count))
+          (_ (variant _ Instance count))))
+        (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver use)))
         (variables (get sig variables))
         (state (inference/of-binders variables))
         (params (get sig parameters))
-        (_ (if applied (try/result (check-count scope items start name (- (array/length params) 1))) ()))
+        (_ (if applied (try/result (check-count scope items start name (- (array/length params) offset))) ()))
         (learn (lambda [(context inference/T) (speculative bool/T)] (result/T unit/T signature/Error)
           (trait/learn-bounds (get scope index) (get scope caller) site variables (get sig bounds) context (variant _ None) speculative)))
-        (others (if bind (array/literal Expr)
+        (others (if callback (array/literal Expr)
           (try/result (infer-inputs scope state (get sig result) expected (- count offset)
             (lambda [i] (array/get items (+ start i))) (lambda [i] (array/get params (+ offset i))) (variant _ Some learn) guide))))
-        (pattern (if bind (bound-type scope form params (get sig result)) (get sig result)))
+        (pattern (if callback (method-type scope form params (get sig result) offset) (get sig result)))
         (_ (inference/collect-result state pattern expected guide))
         (_ (try/result (learn state false)))
         (instances (try/result (inference/finish state) :map-error (lambda [variable]
-          (let demand (if bind
+          (let demand (if callback
             (match (inference/partial state pattern)
               ((Some partial) (variant signature/Demand Partial form partial))
               (_ (variant _ Argument)))
@@ -3728,15 +3740,15 @@
         (_ (try/result (trait/check-bounds (get scope index) (get scope caller) site method variables (get sig bounds) instances)))
         (inputs (array/map params (lambda [type] (inference/substitute state type))))
         (output (inference/substitute state (get sig result)))
+        (_ (if callback
+          (return (variant _ Ok (method-value scope form receiver arg (get sig trait) method instances inputs output))) ()))
         (args (match arg
           ((None) others)
-          ((Some value) :when bind
-            (return (variant _ Ok (bound-method scope form value (get sig trait) method instances inputs output))))
           ((Some value) (array/init count (lambda [i] (if (= i 0) value (array/get others (- i 1))))))))]
-        (do (try/result (if applied (validate scope name inputs others 0 :offset 1)
+        (do (try/result (if applied (validate scope name inputs others 0 :offset offset)
           (validate scope method inputs args 0)))
           (variant _ Ok (new Expr form output (variant Op Method (get sig trait) method receiver instances inputs args))))))
-    (_ (raise (error scope (array/get header 0) (if (text/= name "method/static")
+    (_ (raise (error scope (array/get header 0) (if (or (text/= name "method/static") (text/= name "method/ref"))
       "expected a trait, method and type" "expected a trait, method and receiver"))))))
 
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
@@ -3767,7 +3779,7 @@
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
-      ((:or "method" "method/bind" "method/static")
+      ((:or "method" "method/bind" "method/ref" "method/static")
         (method-call scope form items items name expected guide))
       ("block"
         (match items
@@ -3824,7 +3836,7 @@
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)
-            ((Group 40 (:as (:array {value (Symbol "method/bind")} _ _ _) header))
+            ((Group 40 (:as (:array {value (Symbol (:or "method/bind" "method/ref"))} _ _ _) header))
               (method-call scope form header items name expected guide))
             ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol label)} token)))
               (make-variant scope form items 2 head token label
