@@ -1,0 +1,38 @@
+(import markdown)
+(import tag)
+(import std/text)
+
+(test "longer outer fences shield examples and documentation tags"
+  (let tags (tag/collect "@param key Lookup.\r\n````md\r\n```dx\r\n@example\r\n```\r\n````\r\n@returns Value.")
+    (and (= (array/length tags) 2)
+      (= (get (array/get tags 1) line) 7)
+      (text/= (get (array/get tags 0) name) "param")
+      (text/= (get (array/get tags 0) value) "key Lookup.")
+      (text/= (get (array/get tags 1) name) "returns"))))
+
+(test "an unclosed tilde fence consumes tags through the end"
+  (match (markdown/parts "   ~~~dx test\r@param x\r~~~ extra\r@returns y")
+    ((:array (Fence 1 (None) "dx")) true)
+    (_ false)))
+
+(test "a backtick in the info string and four leading spaces prevent opening a fence"
+  (let tags (tag/collect "```a`b\n@example\n    ~~~\n@custom-tag More.\n@param.x\n @hidden")
+    (and (= (array/length tags) 2)
+      (text/= (get (array/get tags 1) name) "custom-tag"))))
+
+(test "runnable example ranges count original module and declaration lines"
+  (let/* [
+    (source (text/format "; @module\r\n; Summary.\n; @example\r; ~~~dx\n; (a)\n; ~~~~\n\n"
+      "(import std/text)\n; Summary.\n; @example\n; ```dx\n; (x\n;   y)\n; ```\n(fn x [] unit/T ())"))
+    (ranges (tag/examples source))]
+    (and (= (array/length ranges) 2)
+      (= (get (array/get ranges 0) start) 5)
+      (= (get (array/get ranges 0) end) 6)
+      (= (get (array/get ranges 1) start) 12)
+      (= (get (array/get ranges 1) end) 14))))
+
+(test "detached, unmarked, foreign and unterminated examples stay inert"
+  (= (array/length (tag/examples (text/format
+    "; @example\n; ~~~dx\n; (x)\n; ~~~\n\n"
+    "; ~~~dx\n; (x)\n; ~~~\n; @example\n; ~~~js\n; (x)\n; ~~~\n"
+    "; @example\n; ```dx\n; (x)\n(fn x [] unit/T ())"))) 0))

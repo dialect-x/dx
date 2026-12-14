@@ -1,5 +1,5 @@
 ; @module
-; Reads and edits Markdown in dX module headers.
+; Reads and edits Markdown in module headers and top-level declaration comments.
 ;
 ; A header starts on the first line and ends before a blank source line.
 ; Its Markdown can contain fenced examples and documentation tags.
@@ -11,6 +11,8 @@
 ; ```
 
 (import std/array)
+(import std/list)
+(import std/vector)
 (import std/option)
 (import std/text)
 
@@ -33,10 +35,13 @@
     (13 (if (= (unit-at source (+ i 1)) 10) (+ i 2) (+ i 1)))
     (_ (+ i 1))))
 
+(fn/private content-start [(s text/T) (i i32/T)] i32/T
+  (+ i (if (= (unit-at s (+ i 1)) 32) 2 1)))
+
 (fn/private read-lines [(source text/T) (at i32/T) (out text/Builder) (first bool/T)] (option/T Header)
   (if (= (unit-at source at) 59)
     (let/* [
-      (start (+ at (if (= (unit-at source (+ at 1)) 32) 2 1)))
+      (start (content-start source at))
       (end (line-end source start))]
       (do
         (if first () (text/append out "\n"))
@@ -70,3 +75,140 @@
         (variant _ Some (text/format "; @module" newline (text/join lines newline)
           (if (or (= last 10) (= last 13)) newline "")
           (text/slice source end (text/code-unit-length source))))))))
+
+; Describes comment text from its first semicolon up to the last line ending or EOF.
+; The half-open UTF-16 range excludes the final line ending.
+(struct Block [(start i32/T) (end i32/T) (markdown text/T)])
+
+; Associates a complete top-level form with its leading and same-line comments.
+; The half-open UTF-16 range includes both delimiters and excludes the comments.
+(struct Declaration [(start i32/T) (end i32/T) (leading (option/T Block)) (tail (option/T Block))])
+
+(fn/private skip-space [(s text/T) (i i32/T)] i32/T
+  (match (unit-at s i)
+    ((:or 9 11 12 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288)
+      (skip-space s (+ i 1)))
+    (_ i)))
+
+(fn/private quoted-end [(s text/T) (i i32/T)] i32/T
+  (match (unit-at s i)
+    (-1 i)
+    (34 (+ i 1))
+    (92 (if (= (unit-at s (+ i 1)) -1) (+ i 1) (quoted-end s (+ i 2))))
+    (_ (quoted-end s (+ i 1)))))
+
+; Stop before a malformed form can donate its nested comments to later declarations.
+(fn/private form-end [(s text/T) (i i32/T) (stack (list/T i32/T))] i32/T
+  (match (unit-at s i)
+    (-1 -1)
+    (34 (form-end s (quoted-end s (+ i 1)) stack))
+    (59 (form-end s (line-end s i) stack))
+    (40 (form-end s (+ i 1) (list/prepend 41 stack)))
+    (91 (form-end s (+ i 1) (list/prepend 93 stack)))
+    (123 (form-end s (+ i 1) (list/prepend 125 stack)))
+    ((:or 41 93 125)
+      (match stack
+        ((Link close rest) :when (= close (unit-at s i))
+          (match rest
+            ((Empty) (+ i 1))
+            (_ (form-end s (+ i 1) rest))))
+        (_ -1)))
+    (_ (form-end s (+ i 1) stack))))
+
+(fn/private leading-block [(s text/T) (first i32/T) (i i32/T) (out text/Builder)] Block
+  (let/* [
+    (end (line-end s i))
+    (next (skip-space s (next-line s end)))]
+    (do
+      (text/append out (text/slice s (content-start s i) end))
+      (if (= (unit-at s next) 59)
+        (do (text/append out "\n") (leading-block s first next out))
+        (new Block first end (text/of-builder out))))))
+
+(fn/private collect [(s text/T) (at i32/T) (leading (option/T Block)) (out (vector/T Declaration))] unit/T
+  (let i (skip-space s at)
+    (match (unit-at s i)
+      (-1 ())
+      ((:or 10 13) (collect s (next-line s i) (variant _ None) out))
+      (59
+        (let block (leading-block s i i (text/builder))
+          (collect s (next-line s (get block end)) (variant _ Some block) out)))
+      ((:or 40 91 123)
+        (let end (form-end s i (list/empty))
+          (if (= end -1) ()
+            (let tail (skip-space s end)
+              (if (= (unit-at s tail) 59)
+                (let/* [
+                  (last (line-end s tail))
+                  (note (new Block tail last (text/slice s (content-start s tail) last)))]
+                  (do
+                    (vector/push out (new Declaration i end leading (variant _ Some note)))
+                    (collect s last (variant _ None) out)))
+                (do
+                  (vector/push out (new Declaration i end leading (variant _ None)))
+                  (collect s tail (variant _ None) out)))))))
+      (_ ()))))
+
+; Lists complete top-level forms in source order up to the first unbalanced form or bare token.
+; Blank source lines detach leading comments and quoted delimiters stay inside strings.
+(fn declarations [(source text/T)] (array/T Declaration)
+  (let out ((vector/create Declaration))
+    (do (collect source 0 (variant _ None) out) (array/of-vector out))))
+
+(fn/private line-start [(s text/T) (i i32/T)] i32/T
+  (if (= i 0) 0
+    (match (unit-at s (- i 1))
+      ((:or 10 13) i)
+      (_ (line-start s (- i 1))))))
+
+(fn/private append-lines [(out text/Builder) (separator text/T) (lines (array/T text/T)) (i i32/T)] unit/T
+  (if (= i (array/length lines)) ()
+    (do
+      (text/append out separator)
+      (text/append out (render-line (array/get lines i)))
+      (append-lines out separator lines (+ i 1)))))
+
+; Reuse each existing separator and indent, even when the block mixes CRLF and LF.
+(fn/private write-lines [(out text/Builder) (s text/T) (at i32/T) (end i32/T)
+  (lines (array/T text/T)) (i i32/T)] unit/T
+  (let/* [
+    (last (line-end s at))
+    (line (array/get lines i))]
+    (do
+      (text/append out
+        (if (text/= line (text/slice s (content-start s at) last))
+          (text/slice s at last) (render-line line)))
+      (if (= (+ i 1) (array/length lines)) ()
+        (let after (next-line s last)
+          (if (< last end)
+            (let next (skip-space s after)
+              (do
+                (text/append out (text/slice s last next))
+                (write-lines out s next end lines (+ i 1))))
+            (let separator (text/format (text/slice s last after) (text/slice s (line-start s at) at))
+              (append-lines out separator lines (+ i 1)))))))))
+
+(fn/private replace-block [(s text/T) (block Block) (tail bool/T) (markdown text/T)] (option/T text/T)
+  (let/* [
+    (start (get block start))
+    (end (get block end))
+    (normalized (text/replace (text/replace markdown "\r\n" "\n") "\r" "\n"))]
+    (if (text/= normalized (get block markdown)) (variant _ Some s)
+      (if (and tail (text/contains normalized "\n")) (variant _ None)
+        (let out (text/builder)
+          (do
+            (text/append out (text/slice s 0 start))
+            (write-lines out s start end (text/split normalized "\n") 0)
+            (text/append out (text/slice s end (text/code-unit-length s)))
+            (variant _ Some (text/of-builder out))))))))
+
+; Replaces an attached comment at its opening semicolon in the current source.
+; Returns None for unrelated offsets or a multiline replacement of a tail comment.
+(fn maybe-replace-block [(source text/T) (start i32/T) (markdown text/T)] (option/T text/T)
+  (array/find-map (declarations source)
+    (lambda [form]
+      (match (get form leading)
+        ((Some block) :when (= start (get block start)) (replace-block source block false markdown))
+        (_ (match (get form tail)
+          ((Some block) :when (= start (get block start)) (replace-block source block true markdown))
+          (_ (variant _ None))))))))

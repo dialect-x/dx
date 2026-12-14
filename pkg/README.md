@@ -15,3 +15,4 @@ To test extraction, copy one library outside this checkout and use it from a sib
 Pass their shared parent to `--workspace` when using a standalone compiler.
 
 - [HTML](html) builds static fragments for documentation.
+- [Documentation](documentation) identifies Markdown fences, tags and runnable examples in dX source.

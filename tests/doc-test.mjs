@@ -4,7 +4,7 @@ import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -141,8 +141,23 @@ try {
   const overview = ['; @module', '; Arithmetic.', '; @example', '; ```dx',
     '; (test "header" (= (twice 1) 2))', '; ```', '', annotated].join('\r\n')
   writeFileSync(path, overview)
-  assert.match(run(0, '--list', module).stdout, /example.dx:5:18 header/)
+  const listing = run(0, '--list', module).stdout
+  assert.match(listing, /example.dx:5:18 header/)
   assert.match(run(0, module).stdout, /4 passed/)
+
+  // Compare a separate dX consumer's example spans with the actual test locations.
+  const lines = [...listing.matchAll(/:(\d+):\d+ (?:header|double|zero)$/gm)].map(match => Number(match[1]))
+  assert.equal(lines.length, 3)
+  const consumer = join(cwd, 'consumer')
+  mkdirSync(consumer)
+  cpSync(join(repo, 'pkg/documentation'), join(consumer, 'documentation'), {recursive: true})
+  writeFileSync(join(consumer, 'dx.lib'), '(library "reader" (depend doc (path "documentation")))', {flag: 'wx'})
+  writeFileSync(join(consumer, 'location.test.dx'), `(import doc/tag)
+(test "example locations agree with the runner"
+  (let ranges (tag/examples ${JSON.stringify(overview)})
+    (and (= (array/length ranges) ${lines.length})
+      ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
+  assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)
 
   const guides = join(repo, '.claude/skills/dx/references')
   const docs = run(0, join(repo, 'README.md'),
@@ -150,6 +165,7 @@ try {
   assert.match(docs.stdout, /README\.md · /)
   assert.match(docs.stdout, /standard-library\.md · /)
 } finally {
+  rmSync(cache(0, join(cwd, 'consumer/location.test.dx')), {force: true})
   rmSync(cache(0, join(cwd, 'guide/example.dx')), {force: true})
   for (const index of [1, 2, 3]) rmSync(cache(index), {force: true})
   rmSync(cwd, {recursive: true, force: true})

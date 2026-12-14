@@ -818,7 +818,7 @@ See [runner checks](../../../../tests/dx-test.mjs).
 ### Testing source examples
 
 Run `./dx test examples/in-range.dx` to exercise the [inclusive bound example](../../../../examples/in-range.dx).
-Place `@example` on its own line immediately before a fenced dX test in the documentation of a top-level declaration.
+Place `@example` on its own line immediately before a fenced dX test in the module header or documentation of a top-level declaration.
 
 ````text
 ; Doubles an integer.

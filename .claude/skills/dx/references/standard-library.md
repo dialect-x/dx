@@ -1797,6 +1797,28 @@ It comments every replacement line and preserves the remaining source.
 An unchanged body preserves the exact original text.
 A missing or attached header returns `None`.
 
+Use `comment/declarations` to get top-level forms in source order.
+Each `Declaration` includes its delimiters in the half-open UTF-16 range `[start, end)`.
+The optional `leading` and `tail` blocks start on the first semicolon and exclude the last line ending.
+The scanner skips quoted delimiters and comments inside forms and stops at malformed top-level input.
+Use the compiler to validate syntax.
+
+Pass the opening semicolon's offset to `comment/maybe-replace-block`.
+It preserves the exact surrounding text, reuses indentation and keeps each existing line separator.
+An unrelated offset or multiline tail replacement returns `None`.
+Read fresh ranges after an edit.
+
+```dx
+(import std/comment)
+
+(test "rewrite a tail note without affecting the form"
+  (match (comment/maybe-replace-block "(x) ; Short." 4 "Longer.")
+    ((Some "(x) ; Longer.") true)
+    (_ false)))
+```
+
+The separate [documentation library](../../../../pkg/documentation) locates Markdown fences, tags and executable examples.
+
 ## Text
 
 Use `text/one-edit-apart` for spelling hints.

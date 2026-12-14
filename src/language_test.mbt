@@ -14144,6 +14144,8 @@ test "module header edits need no host imports" {
     #|(import std/option)
     #|(fn edit [(s text/T)] (option/T text/T)
     #|  (comment/maybe-replace-header s "Summary."))
+    #|(fn update [(s text/T) (at i32/T)] (option/T text/T)
+    #|  (comment/maybe-replace-block s at "Updated."))
   let wat = @dx.compile_source_with_loader(source, _ => "")
   assert_false(wat.contains("(import "))
 }

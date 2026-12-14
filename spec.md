@@ -4,6 +4,9 @@
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
+Develop language features in dX and use the current self-built compiler for daily work.
+A seed can be older than the source it builds.
+Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
@@ -1544,15 +1547,15 @@ Use [pkg/](pkg) for libraries with their own manifests and public namespaces.
 [Static HTML views](pkg/html) compose escaped text without browser dependencies.
 Keep rendering pure and allow a future interactive host to supply events and effects separately.
 
+`std/comment` reads declaration ranges and edits leading and tail comments.
+The [documentation package](pkg/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
+Use `tests/commands.sh doc-test` to check those positions against the test runner.
+
 ## Next small milestone
 
-Extend `std/comment` with source ranges for leading declaration blocks and tail comments.
-Test quoted semicolons, nested forms, detached comments and edits that preserve original indentation and line endings.
-Keep Markdown as source text while identifying documentation tags outside fenced code.
-Compare example locations with the command runner before replacing its extraction logic.
-
-Build a reusable Markdown reader separately from dX documentation tags.
-Use it for both guides and extracted prose before adding site generation.
+Extend the Markdown reader with paragraphs, headings and inline code for guides and extracted prose.
+Render a module overview and its declarations into one static HTML page.
+Test escaped source examples, mixed line endings and diagnostic links before expanding the supported syntax.
 Keep source positions for diagnostics and render supported nodes through typed HTML views.
 Defer browser state, messages and update loops until a page needs interaction.
 
@@ -1870,6 +1873,11 @@ On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded com
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 Add `--cross` to check ABI compatibility with the MoonBit compiler.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and standalone command suites with a clean rebuild and no MoonBit on the search path.
+
+Keep the reference compiler through the first verified public seed release.
+Then bootstrap the primary CI job from a pinned release artifact with a checked digest.
+Run reference comparisons separately until diagnostics, invalid inputs, editor queries and ABI checks have equivalent independent coverage.
+Migrate pure behavior tests to named dX suites and retain host tests for independent oracles, wire formats, interop and process behavior.
 
 Track the compiler build and the default toolchain separately.
 Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.

@@ -1,0 +1,81 @@
+; @module
+; Separates prose lines from fenced code in Markdown source.
+;
+; Line numbers start at one and count CRLF as a single line ending.
+
+(import std/array)
+(import std/ascii)
+(import std/bool)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Identifies a prose line or a fenced block with its opening line, optional closing line and language.
+(enum Part (Prose i32/T text/T) (Fence i32/T (option/T i32/T) text/T))
+
+(struct/private Marker [(symbol i32/T) (size i32/T) (info text/T)])
+
+(fn/private run [(s text/T) (i i32/T) (symbol i32/T)] i32/T
+  (if (and (< i (text/code-unit-length s)) (= symbol (text/code-unit-at s i)))
+    (run s (+ i 1) symbol) i))
+
+(fn/private marker [(s text/T)] (option/T Marker)
+  (let/* [
+    (first (run s 0 32))
+    (length (text/code-unit-length s))]
+    (if (or (> first 3) (= first length)) (variant _ None)
+      (let symbol (text/code-unit-at s first)
+        (if (or (= symbol 96) (= symbol 126))
+          (let end (run s first symbol)
+            (if (< (- end first) 3) (variant _ None)
+              (variant _ Some (new Marker symbol (- end first) (text/slice s end length)))))
+          (variant _ None))))))
+
+(fn/private boundary [(s text/T) (i i32/T) (space bool/T)] i32/T
+  (if (and (< i (text/code-unit-length s)) (bool/= (ascii/is-whitespace (text/code-unit-at s i)) space))
+    (boundary s (+ i 1) space) i))
+
+(fn/private language [(open Marker)] text/T
+  (let/* [
+    (info (get open info))
+    (start (boundary info 0 true))]
+    (text/slice info start (boundary info start false))))
+
+(fn/private closes [(open Marker) (candidate Marker)] bool/T
+  (and (= (get open symbol) (get candidate symbol))
+    (>= (get candidate size) (get open size))
+    (= (boundary (get candidate info) 0 true) (text/code-unit-length (get candidate info)))))
+
+(fn/private scan [(lines (array/T text/T)) (i i32/T) (opening i32/T)
+  (active (option/T Marker)) (out (vector/T Part))] unit/T
+  (if (= i (array/length lines))
+    (match active
+      ((Some open) (vector/push out (variant _ Fence opening (variant _ None) (language open))))
+      (_ ()))
+    (let/* [
+      (line (array/get lines i))
+      (next (+ i 1))
+      (candidate (marker line))]
+      (match active
+        ((Some open)
+          (match candidate
+            ((Some close) :when (closes open close)
+              (do
+                (vector/push out (variant _ Fence opening (variant _ Some next) (language open)))
+                (scan lines next 0 (variant _ None) out)))
+            (_ (scan lines next opening active out))))
+        ((None)
+          (match candidate
+            ((Some m) :when (or (= (get m symbol) 126) (! (text/contains (get m info) "`")))
+              (scan lines next next candidate out))
+            (_ (do
+              (vector/push out (variant _ Prose next line))
+              (scan lines next 0 active out)))))))))
+
+; Splits top-level backtick and tilde fences from the surrounding prose.
+; An unclosed fence consumes the remaining lines and has no closing line.
+(fn parts [(source text/T)] (array/T Part)
+  (let out ((vector/create Part))
+    (do
+      (scan (text/lines source) 0 0 (variant _ None) out)
+      (array/of-vector out))))

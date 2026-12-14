@@ -26,3 +26,48 @@
     (match (comment/maybe-header "; @modules\n; Docs.") ((None) true) (_ false))
     (match (comment/maybe-header "; @module\n; Docs.\n(x)") ((None) true) (_ false))
     (match (comment/maybe-replace-header "(x) ; @module" "New.") ((None) true) (_ false))))
+
+(fn/private part [(s text/T) (b comment/Block)] text/T
+  (text/slice s (get b start) (get b end)))
+
+(test "declaration ranges skip quoted delimiters, escaped quotes and nested comments"
+  (let/* [
+    (s "; @module\n; 🍋\n\n  ; Summary.\r\n  ;\r\n  ;   Detail.\n(x [\";\\\")\"] ; )\n {}) ; Tail.\n(y)")
+    (forms (comment/declarations s))
+    (first (array/get forms 0))]
+    (and (= (array/length forms) 2)
+      (text/= (text/slice s (get first start) (get first end)) "(x [\";\\\")\"] ; )\n {})")
+      (match (get first leading)
+        ((Some b)
+          (and (text/= (part s b) "; Summary.\r\n  ;\r\n  ;   Detail.")
+            (text/= (get b markdown) "Summary.\n\n  Detail.")))
+        (_ false))
+      (match (get first tail)
+        ((Some b) (and (text/= (part s b) "; Tail.") (text/= (get b markdown) "Tail.")))
+        (_ false))
+      (match (get (array/get forms 1) leading) ((None) true) (_ false)))))
+
+(test "detached blocks and malformed forms never acquire a declaration"
+  (let forms (comment/declarations "; Detached\r \t\r(a) (b) ; tail\r; Incomplete\r([)]\r(c)")
+    (and (= (array/length forms) 2)
+      (match (get (array/get forms 0) leading) ((None) true) (_ false))
+      (match (get (array/get forms 0) tail) ((None) true) (_ false))
+      (match (get (array/get forms 1) tail) ((Some _) true) (_ false)))))
+
+(fn/private replaces [(s text/T) (at i32/T) (body text/T) (expected text/T)] bool/T
+  (match (comment/maybe-replace-block s at body)
+    ((Some next) (text/= next expected))
+    (_ false)))
+
+(test "leading edits reuse mixed separators and preserve untouched comment lines"
+  (let s "  ;Old\r\n\t;Second\n(x) ; Tail"
+    (and (replaces s 2 "Old\nSecond" s)
+      (replaces s 2 "New\nSecond\n\n(x)" "  ; New\r\n\t;Second\n\t;\n\t; (x)\n(x) ; Tail")
+      (replaces s 2 "Short" "  ; Short\n(x) ; Tail")
+      (replaces s 2 "" "  ;\n(x) ; Tail"))))
+
+(test "tail edits stay on one line and offsets inside strings or detached comments are rejected"
+  (and (replaces "(x) ;Old" 4 "New" "(x) ; New")
+    (match (comment/maybe-replace-block "(x) ;Old" 4 "A\rB") ((None) true) (_ false))
+    (match (comment/maybe-replace-block "(x \";\")" 4 "New") ((None) true) (_ false))
+    (match (comment/maybe-replace-block "; Note\n\n(x)" 0 "New") ((None) true) (_ false))))

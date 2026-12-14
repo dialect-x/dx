@@ -9,6 +9,7 @@ Start with the source being changed and one similar use in `std/`, `examples/` o
 Choose one reference below and search its headings for the relevant operation.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
+Separate words in file names with hyphens, including `*.test.dx` files.
 Use a singular noun for a module filename and let the import supply the namespace.
 For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after `(import std/byte-array)`.
 
@@ -22,6 +23,8 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Without a seed the checkout uses MoonBit.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
   Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.
+- For repeated command edits, use [`dx build --stdio`](references/commands.md#build-sessions) and close stdin when finished.
+  Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
 - Format with `node tools/indent-dx.mjs FILE`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).

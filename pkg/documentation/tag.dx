@@ -1,0 +1,86 @@
+; @module
+; Locates documentation tags in Markdown and runnable examples in dX source.
+;
+; The reader preserves tag values for the caller to interpret.
+
+(import markdown)
+(import std/array)
+(import std/ascii)
+(import std/comment)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Records a tag name without its leading @ and the remaining text on its one-based line.
+(struct T [(line i32/T) (name text/T) (value text/T)])
+
+(fn/private name-end [(s text/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length s)) i
+    (match (text/code-unit-at s i)
+      ((:or (:range 65 90) (:range 97 122) 45) (name-end s (+ i 1)))
+      (_ i))))
+
+(fn/private read-tag [(out (vector/T T)) (number i32/T) (line text/T)] unit/T
+  (if (! (text/starts-with line "@")) ()
+    (let/* [
+      (end (name-end line 1))
+      (length (text/code-unit-length line))]
+      (if (or (= end 1) (and (< end length) (! (ascii/is-whitespace (text/code-unit-at line end))))) ()
+        (let value (if (= end length) "" (text/slice line (+ end 1) length))
+          (vector/push out (new T number (text/slice line 1 end) value)))))))
+
+; Lists line-initial tags with ASCII letters or hyphens outside code fences.
+(fn collect [(body text/T)] (array/T T)
+  (let out ((vector/create T))
+    (do
+      (array/for-each (markdown/parts body)
+        (lambda [part]
+          (match part
+            ((Prose number line) (read-tag out number line))
+            (_ ()))))
+      (array/of-vector out))))
+
+; Marks a half-open range of one-based source lines inside a runnable example.
+(struct Example [(start i32/T) (end i32/T)])
+
+(fn/private record [(body text/T) (offset i32/T) (out (vector/T Example))] unit/T
+  (do
+    (array/fold (markdown/parts body) false
+      (lambda [marked part]
+        (match part
+          ((Prose _ line) (text/= line "@example"))
+          ((Fence open (Some close) "dx") :when marked
+            (do (vector/push out (new Example (+ offset (+ open 1)) (+ offset close))) false))
+          (_ false))))
+    ()))
+
+; Advance through the original source once so unrelated lines never need decoding or copying.
+(struct/private Cursor [(mut at i32/T) (mut row i32/T)])
+
+(fn/private row-at [(s text/T) (cursor Cursor) (end i32/T)] i32/T
+  (let i (get cursor at)
+    (if (>= i end) (get cursor row)
+      (let unit (text/code-unit-at s i)
+        (do
+          (if (or (= unit 13) (and (= unit 10) (or (= i 0) (!= (text/code-unit-at s (- i 1)) 13))))
+            (set cursor row (+ (get cursor row) 1)) ())
+          (set cursor at (+ i 1))
+          (row-at s cursor end))))))
+
+; Finds closed dX fences directly after an @example line in module or declaration documentation.
+; Returns source lines in order and excludes the marker and both fences.
+(fn examples [(source text/T)] (array/T Example)
+  (let/* [
+    (out ((vector/create Example)))
+    (cursor (new Cursor 0 0))]
+    (do
+      (match (comment/maybe-header source)
+        ((Some header) (record (get header markdown) 1 out))
+        (_ ()))
+      (array/for-each (comment/declarations source)
+        (lambda [form]
+          (match (get form leading)
+            ((Some block) :when (text/contains (get block markdown) "@example")
+              (record (get block markdown) (row-at source cursor (get block start)) out))
+            (_ ()))))
+      (array/of-vector out))))
