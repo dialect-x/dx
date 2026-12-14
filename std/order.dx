@@ -36,6 +36,31 @@
 (fn (compare (Item Ord)) [(left Item) (right Item)] T
   (method Ord compare left right))
 
+; Compares projected keys using the supplied comparison function.
+; Projects each operand once per comparison in left-to-right order.
+(fn (by-with A Key) [(project (-> A Key)) (cmp (-> Key Key T))] (-> A A T)
+  (lambda [left right] (cmp (project left) (project right))))
+
+; Orders values by a projected key in ascending order.
+(fn (by A (Key Ord)) [(project (-> A Key))] (-> A A T)
+  (by-with project compare))
+
+; Reverses a comparison without changing the argument types or evaluation order.
+(fn (reverse A B) [(cmp (-> A B T))] (-> A B T)
+  (lambda [left right]
+    (match (cmp left right)
+      ((Less) (variant T Greater))
+      ((Greater) (variant T Less))
+      ((Equal) (variant T Equal)))))
+
+; Breaks ties with a second comparison only when the first returns Equal.
+(fn (then A B) [(first (-> A B T)) (second (-> A B T))] (-> A B T)
+  (lambda [left right]
+    (let result (first left right)
+      (match result
+        ((Equal) (second left right))
+        (_ result)))))
+
 (fn/private compare-bool [(left bool/T) (right bool/T)] T
   (if (equal/bool left right) (variant T Equal)
     (if left (variant T Greater) (variant T Less))))

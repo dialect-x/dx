@@ -14127,6 +14127,19 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "composed ordering infers the projection source from the result" {
+  let source =
+    #|(import std/order)
+    #|(struct Row [(rank i32/T) (name text/T)])
+    #|(fn ranking [] (-> Row Row order/T)
+    #|  (order/then
+    #|    (order/reverse (order/by (lambda [row] (get row rank))))
+    #|    (order/by (lambda [row] (get row name)))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "sorted streams and sparse ranges need no host imports" {
   let source =
     #|(import std/diff)

@@ -1490,11 +1490,17 @@ Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons,
 Run `./dx test tests/shrink.test.dx` for search limits, replay and integer boundaries.
 The [runner checks](tests/dx-test.mjs) replay a byte round trip that reduces to a single out-of-range integer.
 
+### Composable ordering
+
+Use `order/by`, `order/by-with`, `order/reverse` and `order/then` for [custom ordering](.claude/skills/dx/references/standard-library.md#arrays).
+The compiler orders recursive heap members by UTF-16 name length and then by code units.
+Run `./dx test tests/order.test.dx` to exercise the same comparator across sorting, searching and lazy alignment.
+
 ## Next small milestone
 
-Compose comparison functions from key projections, reversal and tie breaking.
-Test consistent ordering across stable sorting, binary search and lazy stream comparison.
-Keep the existing single-evaluation guarantee for keys in `array/sorted-by`.
+Provide a sorted array with cached keys for read-heavy data.
+Preserve the order of duplicates and reject updates that change a key.
+Compare generated insertion sequences with an independent model.
 
 ## Design goals
 

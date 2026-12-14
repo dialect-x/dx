@@ -102,11 +102,10 @@
 (struct/private NamedNode [(node Node) (name text/T)])
 
 ; The ABI orders by UTF-16 length first and then by code units.
-(fn/private compare-nodes [(left NamedNode) (right NamedNode)] order/T
-  (let size (order/compare (text/code-unit-length (get left name)) (text/code-unit-length (get right name)))
-    (match size
-      ((Equal) (order/compare (get left name) (get right name)))
-      (_ size))))
+(fn/private node-order [] (-> NamedNode NamedNode order/T)
+  (order/then
+    (order/by (lambda [entry] (text/code-unit-length (get entry name))))
+    (order/by (lambda [entry] (get entry name)))))
 
 ; The base and its subtypes precede all nominal markers.
 (fn/private reserve [(index i32/T) (node Node)] i32/T
@@ -170,7 +169,7 @@
             (_ (trap)))))))
       (let ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type)))))
         (do
-          (array/sort-with ordered compare-nodes)
+          (array/sort-with ordered (node-order))
           (array/fold ordered (binary/next-index heap) (lambda [index entry] (reserve index (get entry node))))
           (binary/group heap (array/map ordered (lambda [entry] (member state (get entry node))))))))))
 

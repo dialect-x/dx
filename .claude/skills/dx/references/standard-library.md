@@ -817,18 +817,36 @@ The comparator takes two items and returns `Less`, `Equal` or `Greater` from `st
 Keep the ordering consistent and leave the array and sort keys unchanged during comparisons.
 Items need no `order/Ord` implementation, so a [bound method](../../../../tests/fixtures/bound-method.dx) can choose the ordering for each call.
 
+Use `order/by` to compare a projected key or `order/by-with` to supply a custom key comparator.
+`order/reverse` reverses the result while preserving operand order, even when the two arguments have different types.
+`order/then` calls its second comparator only on ties.
+Reuse the same comparison for sorting, binary search and [sorted stream comparison](#sorted-stream-comparison).
+
 ```dx
 (import std/array)
 (import std/order)
 
-(test "reversing the comparator arguments sorts a copy in descending order"
+(struct Job [(priority i32/T) (name text/T)])
+
+(fn schedule [] (-> Job Job order/T)
+  (order/then
+    (order/reverse (order/by (lambda [job] (get job priority))))
+    (order/by (lambda [job] (get job name)))))
+
+(test "highest priority first with names in ascending order"
   (let/* [
-    (items (array/literal _ 2 1 3))
-    (ranked (array/sorted-with items (lambda [a b] (order/compare b a))))]
-    (and (= (array/get ranked 0) 3)
-      (= (array/get ranked 2) 1)
-      (= (array/get items 0) 2))))
+    (jobs (array/literal _ (new Job 1 "A") (new Job 2 "C") (new Job 2 "B")))
+    (cmp (schedule))
+    (sorted (array/sorted-with jobs cmp))
+    ([lo hi] (array/equal-range-with sorted (new Job 2 "B") cmp))]
+    (and (= lo 0) (= hi 1)
+      (match sorted
+        ((:array {name "B"} {name "C"} {name "A"}) true)
+        (_ false)))))
 ```
+
+A projected comparator calls the projection once per operand on each comparison, left before right.
+For expensive keys, prefer a sort that caches the keys.
 
 Use `(array/sorted-by items key)` to sort by a derived key.
 Only the key type needs `order/Ord`.

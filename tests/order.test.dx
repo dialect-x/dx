@@ -1,0 +1,75 @@
+(import std/array)
+(import std/diff)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/order)
+
+(struct/private Job [(priority i32/T) (name text/T) (id i32/T)])
+
+(fn/private schedule [] (-> Job Job order/T)
+  (order/then
+    (order/reverse (order/by (lambda [job] (get job priority))))
+    (order/by (lambda [job] (get job name)))))
+
+(test "one comparator orders jobs, finds ties and aligns stable duplicates"
+  (let/* [
+    (cmp (schedule))
+    (a (new Job 5 "a" 1))
+    (b (new Job 5 "a" 2))
+    (c (new Job 5 "b" 3))
+    (d (new Job 1 "a" 4))
+    (jobs (array/sorted-with (array/literal _ d c a b) cmp))
+    ([lo hi] (array/equal-range-with jobs (new Job 5 "a" 0) cmp))
+    (rows (diff/sorted-with (iter/of-array jobs) (iter/of-array (array/literal _ b d)) cmp))]
+    (and (= lo 0) (= hi 2)
+      (match (array/of-iter rows)
+        ((:array (Both {id 1} {id 2}) (Left {id 2}) (Left {id 3}) (Both {id 4} {id 4})) true)
+        (_ false)))))
+
+(test "reversal preserves cross-type arguments and ties"
+  (let/* [
+    (cmp (order/reverse (lambda [(job Job) (priority i32/T)] (order/compare (get job priority) priority))))
+    (jobs (array/literal _ (new Job 8 "y" 1) (new Job 5 "x" 2) (new Job 5 "y" 3)))
+    ([lo hi] (array/equal-range-with jobs 5 cmp))]
+    (and (= lo 1) (= hi 3)
+      (match (cmp (array/get jobs 0) 9) ((Greater) true) (_ false)))))
+
+(test "projections run left to right once and secondary keys only break ties"
+  (let/* [
+    (trace (array/literal _ 0))
+    (record (lambda [(n i32/T)]
+      (do (array/set trace 0 (+ (* 10 (array/get trace 0)) n)) n)))
+    (primary (order/by-with record (order/reverse order/compare)))
+    (cmp (order/then primary (order/by (lambda [(n i32/T)] (record (+ n 1))))))]
+    (and
+      (match (cmp 1 2) ((Greater) true) (_ false))
+      (= (array/get trace 0) 12)
+      (match (cmp 3 3) ((Equal) true) (_ false))
+      (= (array/get trace 0) 123344))))
+
+(test "sorting by a cached key visits each input once in source order"
+  (let/* [
+    (trace (array/literal _ 0))
+    (key (lambda [(n i32/T)]
+      (do (array/set trace 0 (+ (* 10 (array/get trace 0)) n)) (i32/& n 1))))
+    (items (array/literal _ 4 1 3 2))
+    (sorted (array/sorted-by items key))]
+    (and (= (array/get trace 0) 4132)
+      (equal/same sorted (array/literal _ 4 2 1 3))
+      (equal/same items (array/literal _ 4 1 3 2)))))
+
+(test "two-key ordering agrees with an independent integer ranking" [seed]
+  (let/* [
+    (g (gen/integer 0 99))
+    ([items key] (gen/sample (gen/both (gen/array g 64) g) seed))
+    (tens (lambda [(n i32/T)] (i32/div-unsigned n 10)))
+    (ones (lambda [(n i32/T)] (i32/rem-unsigned n 10)))
+    (rank (lambda [(n i32/T)] (+ (* 10 (tens n)) (- 9 (ones n)))))
+    (cmp (order/then (order/by tens) (order/reverse (order/by ones))))
+    (sorted (array/sorted-with items cmp))
+    ([low high] (array/equal-range-with sorted key cmp))]
+    (and
+      (equal/same sorted (array/sorted-by items rank))
+      (= low (array/length (array/filter items (lambda [x] (< (rank x) (rank key))))))
+      (= high (array/length (array/filter items (lambda [x] (<= (rank x) (rank key)))))))))
