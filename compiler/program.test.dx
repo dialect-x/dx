@@ -150,6 +150,28 @@
       (and (text/= name token) (text/contains message detail)))
     (_ false)))
 
+(test "derivations require a nonempty trait list and reject overlapping explicit implementations"
+  (and
+    (! (result/is-ok (check "(struct Row [] :derive [])" "")))
+    (! (result/is-ok (check "(enum Row (Row) :derive true)" "")))
+    (rejects-declaration (text/format "(import std/equal :as e) (struct Row [] :derive [e/Eq]) "
+      "(impl e/Eq Row (equal same)) (fn same [(x Row) (y Row)] bool/T true)")
+      "Row" "overlapping implementations")
+    (match (check (text/format "(import std/equal :as e) (struct (Box A) [(x A)] :derive [e/Eq]) "
+      "(impl e/Eq (Box bool/T) (equal same)) (fn same [(x (Box bool/T)) (y (Box bool/T))] bool/T true)") "")
+      ((Err {message message}) (text/contains message "overlapping implementations"))
+      (_ false))))
+
+(test "unused derivations check the trait name and nested field requirements"
+  (and
+    (rejects-declaration "(import std/equal :as e) (struct Row [] :derive [e/Typo])"
+      "e/Typo" "cannot derive trait e/Typo")
+    (rejects-declaration "(import std/equal :as e) (struct Key []) (enum Row (A Key) :derive [e/Eq])"
+      "Key" "field A[1] requires Key to implement e/Eq")
+    (rejects-declaration (text/format "(import std/equal :as e) (struct Key []) "
+      "(struct (Box A) [(value A)] :derive [e/Eq]) (struct Row [(x (Box Key))] :derive [e/Eq])")
+      "Box" "requires Key to implement e/Eq")))
+
 (test "unused trait methods resolve all annotations in their declaring file"
   (and
     (rejects-declaration "(trait Read (read [Self] Missing))" "Missing" "unknown type")

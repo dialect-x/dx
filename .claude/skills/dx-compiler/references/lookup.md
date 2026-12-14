@@ -789,6 +789,9 @@ Run `./dx test --compiler FILE.wasm tests/default_method.test.dx tests/static_me
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
 See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Decode` and `json/Encode`.
+Exercise a declaration without callers through `check` before testing the method through `emit`.
+Follow `program/check-type` into `trait/check-derivations` for conflicts and `derive/validate` for the requirements of each member.
+Use `./dx test --filter deriv compiler/program.test.dx` to cover recursive declarations, unused implementations and specialized overlaps.
 When a generic container needs both a trait and its parents, follow `signature/parents` in `derive/require`.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.

@@ -111,6 +111,18 @@
             (_ false))))
       (_ false)))))
 
+; Validates derived implementations against the declarations visible to their fields.
+(fn check-derivations [(index symbol/T) (item symbol/Definition) (type signature/Type)] (result/T unit/T signature/Error)
+  (let traits (try/result (derive/validate index item (lambda [required field check]
+    (satisfies index (array/literal signature/Bound) required field check))))
+    (array/try-for-each traits (lambda [(trait symbol/Definition)] (result/T unit/T signature/Error)
+      (let explicit (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl)))
+        (array/try-for-each explicit (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
+          (if (overlap/matches type (try/result (receiver-pattern index impl)))
+            (raise (signature/problem (get impl source) (get impl receiver)
+              (text/format "overlapping implementations of " (symbol/spelling index (get impl owner) trait))))
+            (variant _ Ok ())))))))))
+
 (fn/private method-header [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
   (match (member (get trait form) name)
     ((Some {value (Group 40 (:array head {value (Group 91 _)} :rest))}) (variant _ Some head))

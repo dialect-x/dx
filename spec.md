@@ -907,10 +907,14 @@ Standalone diagnostics now suggest a unique visible local after a one-character 
 A direct call considers callable bindings and a call with explicit type arguments considers only generic aliases.
 An inner binding hides its outer namesake even if it cannot be called.
 
+The standalone checker validates derived implementations even on unused records and enums.
+It rejects empty lists of traits, unsupported derivations and overlaps with explicit implementations.
+A nested failure reports the missing element trait and the container that requires it.
+
 ## Next small milestone
 
-Check requested trait derivations at declaration time, including unused records and enums in imported files.
-Cover unknown traits, missing field implementations and conflicting explicit implementations.
+Prefer a diagnostic in a broken dependency to a secondary error at its caller.
+Preserve the loader order of successful programs and handle import cycles and shared dependencies.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

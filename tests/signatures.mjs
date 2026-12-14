@@ -3531,6 +3531,19 @@ function checkSignatures() {
 
   // Resolve standard traits and types through the same aliases as real programs.
   const standardBody = {...local, kind: 'body', standard: true}
+  // These declarations must fail even when no function asks for a derived implementation.
+  for (const input of [
+    '(import std/equal :as e)\n(struct Key [] :derive [e/Eq ; e/Typo\r\n   e/Typo])',
+    '(import std/enum :as e)\n(enum (Mode A) (Off) (On A) :derive [e/Values])',
+    '(import std/equal :as e) (import std/list :as xs) (struct Token [])\n' +
+      '(struct Row [(items (xs/T Token))] :derive [e/Eq])',
+    '(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq])\n' +
+      '(enum Row (A i32/T) (B i32/T OnlyEq) :derive [e/Eq o/Ord])',
+  ]) {
+    writeFileSync(entry, input)
+    const message = query('', 1, {...standardBody, kind: 'check', name: []}).replace('main.dx', '<input>')
+    assert.throws(() => compiler.compile(input, '{}'), {message}, input)
+  }
   const traits = '(import std/equal :as e)\n(import std/hash :as h)\n'
   const hashKey = declarations => traits + declarations + '\n(fn f [(x K)] i32/T (h/of x))'
   const box = '(struct (Box T) [(x T)] :derive [e/Eq h/Hash])\n'

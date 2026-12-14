@@ -37,16 +37,18 @@
         (variant _ Ok (array/map fields (lambda [field]
           (new Member (get field name) (get field type) (get field mutable) (> (get field width) 0)))))))))
 
-(fn/private requested [(item symbol/Definition)] (array/T reader/Form)
+(fn/private requested [(item symbol/Definition)] (result/T (array/T reader/Form) signature/Error)
   (match (get (get item form) value)
     ((Group _ items)
       (let size (array/length items)
         (if (and (>= size 4) (match (get (array/get items (- size 2)) value) ((Keyword "derive") true) (_ false)))
-          (match (get (array/get items (- size 1)) value)
-            ((Group _ (:as (:array {value (Symbol "list")} :rest) names)) (array/init (- (array/length names) 1) (lambda [i] (array/get names (+ i 1)))))
-            (_ (array/literal reader/Form)))
-          (array/literal reader/Form))))
-    (_ (array/literal reader/Form))))
+          (let form (array/get items (- size 1))
+            (match (get form value)
+              ((Group _ (:as (:array {value (Symbol "list")} _ :rest) names))
+                (variant _ Ok (array/init (- (array/length names) 1) (lambda [i] (array/get names (+ i 1))))))
+              (_ (raise (signature/problem (get item source) form "expected a nonempty list of traits after :derive")))))
+          (variant _ Ok (array/literal reader/Form)))))
+    (_ (variant _ Ok (array/literal reader/Form)))))
 
 (fn/private standard [(trait symbol/Definition)] bool/T
   (match trait
@@ -80,7 +82,7 @@
           (ctx (signature/context index item owner))
           (ctor (try/result (signature/constructor ctx (get item token))))
           (vars (get ctor variables))
-          (names (requested item))
+          (names (try/result (requested item)))
           (seen ((set/create text/T)))
           (rules (try/result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signature/Error)
             (match (get token value)
@@ -118,7 +120,7 @@
     (type (signature/underlying raw))
     (index (get state index))
     (name (symbol/spelling index owner trait))
-    (args (get type args))]
+    (failures ((vector/create (result/T text/T signature/Error))))]
     (match (get type head)
       ; The implementation of a container may require both a bound and its parents.
       ((Variable binder _) :when (match target
@@ -134,32 +136,42 @@
       (_ :when (apply (get state accept) trait type (lambda [required element]
         (match (require state owner target required element)
           ((Ok (None)) true)
-          (_ false))))
+          ((Ok (Some why)) (do (vector/push failures (variant _ Ok why)) false))
+          ((Err problem) (do (vector/push failures (variant _ Err problem)) false)))))
         (variant _ Ok (variant _ None)))
-      (_
-        (let needed (match (get type head)
-          ((Named item)
-            (let entry (try/result (schema state item))
-              (array/find-map (get entry rules) (lambda [rule]
-                (if (ref/same trait (get rule trait)) (variant _ Some (get rule needed)) (variant _ None))))))
-          ((Builtin) :when (and (text/= (get type name) "array/T")
-            (match trait ({owner (:or "std/equal" "std/order")} (standard trait)) (_ false)))
-            (variant _ Some (array/literal bool/T true)))
-          (_ (variant _ None)))
-          (match needed
-            ((None) (variant _ Ok (variant _ Some (text/format (signature/render-type type) " to implement " name))))
-            ((Some slots)
-              (let/* [
-                (indices (array/init (array/length slots) (lambda [i] i)))
-                (gap (try/result (array/try-fold indices (variant (option/T text/T) None)
-                  (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signature/Error)
-                    (match previous
-                      ((None) :when (array/get slots i)
-                        (require state owner target trait (array/get args i)))
-                      (_ (variant _ Ok previous)))))))]
-                (match gap
-                  ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
-                  (_ (variant _ Ok (variant _ None))))))))))))
+      (_ (match (vector/maybe-get failures 0)
+        ; Preserve the innermost missing bound when an explicit container implementation fails.
+        ((Some failure)
+          (let why (try/result failure)
+            (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type))))))
+        ((None)
+          (derived-bound state owner target trait type name)))))))
+
+(fn/private derived-bound [(state State) (owner text/T) (target (option/T Target))
+  (trait symbol/Definition) (type signature/Type) (name text/T)] (result/T (option/T text/T) signature/Error)
+  (let needed (match (get type head)
+    ((Named item)
+      (let entry (try/result (schema state item))
+        (array/find-map (get entry rules) (lambda [rule]
+          (if (ref/same trait (get rule trait)) (variant _ Some (get rule needed)) (variant _ None))))))
+    ((Builtin) :when (and (text/= (get type name) "array/T")
+      (match trait ({owner (:or "std/equal" "std/order")} (standard trait)) (_ false)))
+      (variant _ Some (array/literal bool/T true)))
+    (_ (variant _ None)))
+    (match needed
+      ((None) (variant _ Ok (variant _ Some (text/format (signature/render-type type) " to implement " name))))
+      ((Some slots)
+        (let/* [
+          (indices (array/init (array/length slots) (lambda [i] i)))
+          (gap (try/result (array/try-fold indices (variant (option/T text/T) None)
+            (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signature/Error)
+              (match previous
+                ((None) :when (array/get slots i)
+                  (require state owner target trait (array/get (get type args) i)))
+                (_ (variant _ Ok previous)))))))]
+          (match gap
+            ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
+            (_ (variant _ Ok (variant _ None)))))))))
 
 (fn/private inspect [(state State) (entry Schema)] (result/T unit/T signature/Error)
   (let/* [
@@ -188,12 +200,30 @@
               ((Some why) (raise (signature/problem (get item source) (get type token)
                 (text/format "cannot derive implementation for " name ": field " label " requires " why)))))))))))))
 
+(fn/private settle [(state State)] (result/T unit/T signature/Error)
+  (do
+    (set state changed false)
+    (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
+    (if (get state changed) (settle state) (variant _ Ok ()))))
+
+; Checks requested derivations even when no call site needs the resulting implementation.
+(fn validate [(index symbol/T) (item symbol/Definition)
+  (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))]
+  (result/T (array/T symbol/Definition) signature/Error)
+  (if (= (array/length (try/result (requested item))) 0) (variant _ Ok (array/literal symbol/Definition))
+    (let/* [
+      (state (new State index (vector/create) false accept))
+      (entry (try/result (schema state item)))
+      (_ (try/result (settle state)))]
+      (variant _ Ok (array/map (get entry rules) (lambda [rule] (get rule trait)))))))
+
 (fn/private solve [(state State) (owner text/T) (trait symbol/Definition) (type signature/Type)]
   (result/T (option/T text/T) signature/Error)
   (do (set state changed false)
     (let gap (try/result (require state owner (variant _ None) trait type))
-      (do (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
-        (if (get state changed) (solve state owner trait type) (variant _ Ok gap))))))
+      (if (get state changed)
+        (do (try/result (settle state)) (solve state owner trait type))
+        (variant _ Ok gap)))))
 
 ; Verifies derived trait evidence.
 ; Propagates field requirements through recursive declarations and reports unmet bounds.

@@ -49,8 +49,8 @@
     (match tag
       ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
       ((:or "enum" "enum/private" "enum/opaque")
-        (do (try/result (variant/cases ctx type file token)) (variant _ Ok ())))
-      (_ (do (try/result (record/fields ctx owner type file token)) (variant _ Ok ()))))))
+        (do (try/result (variant/cases ctx type file token)) (trait/check-derivations index item type)))
+      (_ (do (try/result (record/fields ctx owner type file token)) (trait/check-derivations index item type))))))
 
 ; Checks a single resolved function on demand.
 ; Retains its generic body for reuse across specializations.
