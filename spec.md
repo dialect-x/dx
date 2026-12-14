@@ -1095,12 +1095,25 @@ A nullable reference and a non-null reference with the same signature keep the s
 Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
 An arm that exits contributes no value to the result.
 
+Both compilers accept Wasm32 table bounds from zero through 4,294,967,295 and compare the bounds as unsigned integers.
+The [table tests](tests/command-exports.mjs) inspect the emitted limits without allocating the tables.
+
+The standalone checker follows aliases when checking host imports.
+An entry-local record lacks a cross-module identity even inside an array of callbacks.
+Each result of `import/values` must independently satisfy the host interface rules.
+
+Both compilers can infer a [callback payload](tests/callback_results.test.dx) from a sibling enum case even when the constructor names the enum explicitly.
+For example, a case carrying a seed of type `A` can supply the input to a callback of type `(-> A B)` in another arm.
+
+The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
+The MoonBit checker may need a parameter annotation here.
+After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
+
 ## Next small milestone
 
-Check inherited requirements on derived implementations before the first call site.
-Deriving `hash/Hash` or `order/Ord` requires `equal/Eq` on the same receiver.
-Exercise both derive orders, handwritten equality and unrelated implementations in the same namespace.
-Then check the full unsigned Wasm32 table limit range and nested callback inference across enum cases.
+Check the source locations of errors in callbacks with conflicting result types.
+Start with a conditional inside a lambda and a second argument that fixes its expected result.
+Exercise both arm orders and verify that repairing the conflicting expression clears the diagnostic in a resident session.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1301,7 +1314,7 @@ Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
-Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, constructor callbacks, sequential bindings and private result inference against fresh checks.
+Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, derived traits, constructor callbacks, sequential bindings and private result inference against fresh checks.
 Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.
 This runs the export, dependency, position and resident checks against the bootstrap alongside the full acceptance replay.
 Use `--jobs 1` for a serial run or `--list` to see the available groups.
@@ -1629,6 +1642,9 @@ A scalar result parameter cannot stand for an empty or multiple-result vector.
 The [overlap tests](compiler/overlap.test.dx) exercise both declaration orders and distinguish nominal types across namespaces.
 
 The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
+Deriving `hash/Hash` or `order/Ord` requires `equal/Eq` on the same receiver even when no caller uses the implementation.
+Equality may be handwritten or derived in either order.
+A single specialization cannot satisfy a requirement for every instantiation.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.

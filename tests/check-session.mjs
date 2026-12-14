@@ -431,7 +431,39 @@ async function checkCallbacks() {
   await checkNestedCallbacks()
 }
 
+// The standalone checker can infer from a later local even when it hides a generic declaration.
+// Query both the callback parameter and its source after each rename.
+async function checkShadowedInput() {
+  const through = '(fn (through A B) [(step (-> A B)) (value A)] B (step value))'
+  for (const [declaration, params, args, column] of [
+    ['(fn sample [] i32/T 1)', '', '', 5],
+    ['(fn (sample A) [(x A)] A x)', '(n i32/T)', ' 1', 6],
+  ]) {
+    for (const name of ['sample', 'other', 'sample']) {
+      writeFileSync(file, `${through}
+${declaration}
+(fn answer [] i32/T
+  (let/* [
+    (step (lambda [x] 42))
+    (${name} (lambda [${params}] true))]
+    (through step (sample${args}))))`)
+      const local = name === 'sample'
+      assert.deepEqual(await request(), {ok: true})
+      for (const [command, line, col, expected] of [
+        ['type', '5', '20', local ? 'bool/T' : 'i32/T'],
+        ['definition', '7', '20', file + (local ? ':6:6' : ':2:' + column)],
+      ]) {
+        const fresh = spawnSync(dx, [command, ...selected, file, line, col], {encoding: 'utf8'})
+        assert.equal(fresh.status, 0, fresh.stderr)
+        assert.equal(fresh.stdout.trimEnd(), expected)
+        assert.deepEqual(await request(`${command} ${line} ${col}`), {ok: true, [command]: expected})
+      }
+    }
+  }
+}
+
 async function checkBindings() {
+  if (standalone) await checkShadowedInput()
   // Resuming an annotated binding must preserve the initializer location.
   {
     const nested = '(fn answer [] i32/T\n  (let x (let (y i32/T) (let/* [(z false)] z) y) x))'

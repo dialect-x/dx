@@ -36,8 +36,11 @@ Run `node tests/check-session.mjs --exits --compare-acceptance dx.wasm` to compa
 The generated callback pairs require identical replies, including diagnostics, and run in the two resident checkers to avoid per-case startup.
 Keep representative failures and repairs in the `--exits --cross` checks to exercise fresh compiler processes too.
 Use `--growth` when changing specialization through trait defaults.
+Use `--derivations` for inherited requirements on derived implementations, including unused declarations and partially specialized receivers.
+Run `node tests/command-exports.mjs --compiler dx.wasm --cross table-limits` to validate unsigned Wasm32 limits without allocating large tables.
 Use `--constructors` for generic binding and call queries after edits.
 Use `--bindings` for initializer diagnostics and the first malformed entry in a sequential binding list.
+With `--compiler dx.wasm --bindings`, renaming a shadowing local must change both the inferred callback parameter type and the selected definition in fresh and resident queries.
 Use `--results` to compare private return annotations across edits to helpers and their callers.
 Run `node tests/check-session.mjs --compare-acceptance dx.wasm` to replay the full edit sequence through a second resident compiler.
 This preserves bootstrap assertions and compares acceptance on each checked revision.
