@@ -146,9 +146,9 @@
 
 (fn/private tail-value [(scope Scope) (outer reader/Form) (body reader/Form)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
-  (match (infer scope body expected :guide guide)
-    ((Err problem) (raise (tail-error outer body problem)))
-    ((Ok value) (variant _ Ok value))))
+  (match (branch scope body expected guide)
+    ((:or (Err problem) (Ok (Pending _ _ problem))) (raise (tail-error outer body problem)))
+    ((Ok (Ready value)) (variant _ Ok value))))
 
 ; Preserve a lambda's known inputs even when its body cannot yet supply a result.
 ; A partial constructor inside a nested operand does not describe the body.
@@ -219,10 +219,59 @@
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
+(struct/private Inputs [(scope Scope) (slots (array/T (option/T signature/Type)))])
+
+(fn/private parameter-site [(form reader/Form) (i i32/T)] reader/Form
+  (match (lambda-type/parse form)
+    ((Some input)
+      (match (get (array/get (get input tokens) (+ i 1)) value)
+        ((Group 40 (:array _ written)) written)
+        (_ form)))
+    (_ form)))
+
+; Compare only resolved inputs, leaving the final result slot for ordinary sibling inference.
+(fn/private merge-inputs [(inputs Inputs) (form reader/Form) (hints (array/T (option/T signature/Type)))]
+  (result/T unit/T signature/Error)
+  (let known (get inputs slots)
+    (if (!= (array/length known) (array/length hints)) (variant _ Ok ())
+      (iter/try-for-each (iter/range 0 (- (array/length hints) 1))
+        (lambda [(i i32/T)] (result/T unit/T signature/Error)
+          (match (array/get hints i)
+            ((None) (variant _ Ok ()))
+            ((Some actual)
+              (match (array/get known i)
+                ((None) (variant _ Ok (array/set known i (variant _ Some actual))))
+                ((Some prior) :when (signature/same prior actual) (variant _ Ok ()))
+                ((Some prior)
+                  (raise (error (get inputs scope) (parameter-site form i)
+                    (text/format "expected " (signature/render-type prior) " for lambda parameter "
+                      (+ i 1) ", got " (signature/render-type actual)))))))))))))
+
+; A later callback may complete a missing result without replacing earlier parameter types.
+(fn/private first-evidence [(parts (array/T Branch)) (i i32/T)
+  (inputs (option/T Inputs) :default (variant _ None))] (result/T (option/T signature/Type) signature/Error)
+  (if (= i (array/length parts)) (variant _ Ok (variant _ None))
+    (let part (array/get parts i)
+      (match part
+        ((Ready value) :when (! (signature/exits (get value type)))
+          (let ready (variant (option/T signature/Type) Some (get value type))
+            (do (match inputs
+              ((Some known) (try/result (merge-inputs known (get value form) (callback-hints ready (variant _ None)))))
+              ((None) ()))
+              (variant _ Ok ready))))
+        ((Pending scope form {demand (Partial site (:as {type {name "->"}} ctor))}) :when (ref/same site form)
+          (let hints (callback-hints (variant _ Some (get ctor type))
+            (variant _ Some (inference/of-binders (get ctor variables))))
+            (match inputs
+              ((None) (first-evidence parts (+ i 1) (variant _ Some (new Inputs scope hints))))
+              ((Some known) (do (try/result (merge-inputs known form hints))
+                (first-evidence parts (+ i 1) inputs))))))
+        (_ (first-evidence parts (+ i 1) inputs))))))
+
 ; Combine known slots without treating an open binder from a sibling as a concrete type.
 (fn/private sibling-hint [(parts (array/T Branch)) (extra (option/T signature/Constructor) :default (variant _ None))
   (site (option/T reader/Form) :default (variant _ None))] (result/T (option/T signature/Type) signature/Error)
-  (match (array/find-map parts evidence)
+  (match (try/result (first-evidence parts 0))
     ((:as (Some _) known) (variant _ Ok known))
     ((None)
       (match (option/or-else extra (lambda [] (array/find-map parts partial-result)))
@@ -2097,7 +2146,10 @@
     (let part (try/result (branch scope (array/get items i) (variant _ None) guide true))
       (do (vector/push prefix part)
         (match (evidence part)
-          ((Some element) (literal-items scope form items element (array/of-vector prefix)))
+          ((Some element)
+            (let parts (array/of-vector prefix)
+              (do (try/result (first-evidence parts 0))
+                (literal-items scope form items element parts))))
           ((None) (literal-prefix scope form items (+ i 1) prefix guide)))))))
 
 (fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form))

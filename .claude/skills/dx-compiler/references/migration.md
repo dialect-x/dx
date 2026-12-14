@@ -146,6 +146,11 @@ Check the return target on the typed node inside a lambda and verify that a mism
 Check an early exit in the first arm with no contextual type.
 The first arm that can produce a value should determine the type.
 
+Run `node tests/signatures.mjs --siblings --quick` for callback inference before the self-build comparison.
+Check both arm orders and a case where neither result is known.
+A later result can complete the function type while its parameter annotation conflicts with an earlier input.
+Assert the source position of the conflicting annotation as well as the expected and actual types.
+
 For lambda annotations, reuse the enclosing signature’s `body-context`.
 Test a type parameter that shadows a named type and a private type inside a public function.
 Both should resolve locally.

@@ -936,11 +936,15 @@ Mapped standalone builds add function names to the same Wasm name section as an 
 The [source map tests](tests/source-map.mjs) follow both specializations of a capturing lambda and distinguish named adapters from source bodies.
 Ordinary builds omit generated names.
 
+The standalone checker keeps the first known callback parameter type when sibling branches supply a missing result.
+A contradictory lambda annotation reports the later type even if both results are still unknown.
+An inferred array copy points at the element that conflicts with the first array.
+
 ## Next small milestone
 
-Resolve conflicting parameter hints in partially annotated callbacks in source order.
-Check sibling lambdas with contradictory annotations and array copies with inconsistent element types.
-Report the conflicting written type or argument with a source location and keep valid inference unchanged.
+Improve source locations for callbacks wrapped in `let` and `do`.
+When the conflicting lambda is inside the later branch, point to its written parameter type.
+Test nested wrappers and make sure a non-final expression never supplies the branch type.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

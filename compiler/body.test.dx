@@ -22,11 +22,22 @@
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
-(fn/private reports [(input text/T) (expected text/T)] bool/T
+(fn/private reports [(input text/T) (expected text/T) (located bool/T :default false)] bool/T
   (let index (index-of input)
     (match (body/check index (signature index "f"))
-      ((Err problem) (text/= (get problem message) expected))
+      ((Err problem) (text/= (if located (signature/format-error problem) (get problem message)) expected))
       (_ false))))
+
+(test "partial callbacks keep the earliest known parameter type"
+  (and
+    (reports "(fn f [] i32/T (let make (if true (lambda [(n i32/T)] (return (array/literal _)))\r\n  (lambda [(n bool/T)] (array/literal _ n))) 0))"
+      "input.dx:2:15: expected i32/T for lambda parameter 1, got bool/T" true)
+    (reports "(fn f [] i32/T (let make (if true (do 1 (lambda [(n bool/T)] (array/literal _)))\n  (lambda [(n i32/T)] (array/literal _))) 0))"
+      "input.dx:2:15: expected bool/T for lambda parameter 1, got i32/T" true)))
+
+(test "copy points at the conflicting destination element"
+  (reports "(fn f [] i32/T (let copy (lambda [src (dst (array/T _))] (array/copy dst 0 src 0 1)) (do (copy (array/literal _ true) (array/literal _\n   1)) 1)))"
+    "input.dx:2:4: in array element 1, expected bool/T, got i32/T" true))
 
 (test "malformed destructuring takes precedence over initializer errors"
   (and

@@ -11,8 +11,8 @@ import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 
 const quick = process.argv.includes('--quick')
-if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--continuations', '--tables', '--implementations'].includes(process.argv[2]))) {
-  throw new Error('Use --numeric, --arrays, --continuations, --tables or --implementations before --quick')
+if (quick && (process.argv.length !== 4 || !['--numeric', '--arrays', '--continuations', '--tables', '--siblings', '--implementations'].includes(process.argv[2]))) {
+  throw new Error('Use --numeric, --arrays, --continuations, --tables, --siblings or --implementations before --quick')
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
@@ -2616,6 +2616,19 @@ function checkSiblingInference() {
   (if flag (return (array/literal _)) (array/literal _ x)))
 (fn f [(b bool/T)] i32/T
   (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]])
+  const prior = '(lambda [(n i32/T)] (return (array/literal _)))'
+  const conflict = '(lambda [(n bool/T)] (array/literal _ n))'
+  for (const choice of [
+    `(if true ${prior}\r\n  ${conflict})`,
+    `(select ${prior}\n  ${conflict} true)`,
+    `(match true (true ${prior}) (false\n  ${conflict}))`,
+    `(array/literal _ ${prior}\n  ${conflict})`,
+    `(if true (let x 1 ${prior})\n  ${conflict})`,
+  ]) {
+    const input = `(fn f [] i32/T (let make ${choice} 0))`
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), /:2:15: expected i32\/T for lambda parameter 1, got bool\/T/)
+  }
   for (const [input, diagnostic] of [
     ['(fn f [] _ 1)', /unsupported annotation: _/],
     ['(fn f [] i32/T (let xs (array/literal (array/T _) (array/literal _ 1) (array/literal _ true)) 42))',
@@ -3385,6 +3398,8 @@ try {
     }
     if (process.argv[2] === '--implementations') {
       checkUnusedImplementations()
+    } else if (process.argv[2] === '--siblings') {
+      checkSiblingInference()
     } else if (process.argv[2] === '--numeric') {
       checkNumericConversions()
       checkMemory()
@@ -3404,7 +3419,7 @@ try {
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--continuations', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--arrays', '--continuations', '--tables', '--siblings', '--implementations'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
