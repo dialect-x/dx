@@ -6,17 +6,20 @@ import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
-const {values: {candidate, native}, positionals} = parseArgs({
-  allowPositionals: true, options: {candidate: {type: 'boolean'}, native: {type: 'boolean'}},
+const {values: {candidate, native, 'commands-only': commandsOnly}, positionals} = parseArgs({
+  allowPositionals: true, options: {
+    candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'commands-only': {type: 'boolean'},
+  },
 })
-const [seed] = positionals
-if (!seed || positionals.length !== 1) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native]')
+const [seed, ...groups] = positionals
+if (!seed || (commandsOnly ? candidate || native : groups.length > 0)) {
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] | COMPILER.wasm --commands-only [GROUP ...]')
 }
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx clean bootstrap '))
-try {
+function verify() {
+  const includeNative = native || commandsOnly
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
@@ -24,15 +27,16 @@ try {
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
-  for (const path of ['dx', 'tools', 'compiler', 'std', 'examples', 'tests', ...(native ? ['verify', 'bench'] : []), 'README.md', guides]) {
+  const files = ['dx', 'LICENSE', 'AUTHORS.md', 'README.md']
+  for (const path of [...files, 'tools', 'compiler', 'std', 'examples', 'tests', ...(includeNative ? ['verify', 'bench'] : []), guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
-      filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
+      filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
         file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
-        (native && path === 'tests' && file.endsWith('.wast')) ||
-        (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
-        (native && (path === 'tools' || path === 'examples') && /\.(c|h)$/.test(file)) ||
-        (native && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
+        (includeNative && path === 'tests' && file.endsWith('.wast')) ||
+        (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
+        (includeNative && (path === 'tools' || path === 'examples') && /\.(c|h)$/.test(file)) ||
+        (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
   }
   symlinkSync(process.execPath, join(bin, 'node'))
@@ -50,14 +54,22 @@ try {
     run('node', 'tools/bootstrap.mjs', output, input)
     return output
   }
+  function install(compiler) {
+    mkdirSync(join(cwd, 'lib'))
+    cpSync(compiler, join(cwd, 'lib/dx.wasm'), {errorOnExist: true, force: false})
+  }
+  if (commandsOnly) {
+    const compiler = resolve(seed)
+    install(compiler)
+    return checkNative(compiler)
+  }
   const first = rebuild(resolve(seed), 'first')
   // An older seed may produce different bytes until the checkout's own emitter runs.
   const previous = candidate ? resolve(seed) : rebuild(first, 'second')
   const compiler = candidate ? first : rebuild(previous, 'third')
   assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
   console.log('Compiler reproduced byte for byte without MoonBit')
-  mkdirSync(join(cwd, 'lib'))
-  cpSync(compiler, join(cwd, 'lib/dx.wasm'), {errorOnExist: true, force: false})
+  install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
   const examples = readdirSync(join(cwd, 'examples'), {recursive: true})
     .filter(name => name.endsWith('.dx')).sort()
@@ -105,16 +117,22 @@ try {
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
-  if (native) {
-    // Expose the system C toolchain only after the portable clean build passes.
+  if (native) checkNative(compiler)
+
+  function checkNative(compiler) {
+    // Only the native checks can see the system C toolchain.
     linkTool('wasm-tools')
     env.PATH += ':/usr/bin:/bin'
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     run('bash', '-c', '! command -v moon && ! command -v moonrun')
-    run('tests/run-wasm.sh', '--compiler', compiler)
-    run('tests/commands.sh', '--compiler', compiler, '--native', '--timings')
+    if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler)
+    run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', ...groups)
   }
+}
+
+try {
+  verify()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

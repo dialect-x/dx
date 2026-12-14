@@ -146,6 +146,10 @@ Run the comparison with a seed installed and an invalid ambient `DX_COMPILER` to
 Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
 Replace `--list` with `--timings` to run them.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
+To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
+Omit group names to replay all native command groups.
+This skips the compiler rebuild, example builds and runtime checks.
+When distribution inputs change, include them in the clean checkout and verify the installed files with the launcher group.
 Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
 Check grants on every invocation even when only one compiler supports the cache shortcut under test.
 For a new command host import, update standalone import inspection, fresh WAT detection and the cached WAT header together.
