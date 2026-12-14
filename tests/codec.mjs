@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 
-function check(name, args, output, error = '') {
-  const result = spawnSync('./dx', ['run', 'examples/' + name + '.dx', ...args], {encoding: 'utf8', timeout: 30000})
+function check(name, args, output, error = '', input = '') {
+  const result = spawnSync('./dx', ['run', 'examples/' + name + '.dx', ...args], {input, encoding: 'utf8', timeout: 30000})
   assert.equal(result.status, error ? 1 : 0, result.stderr)
   assert.equal(result.stdout, output)
   assert.equal(result.stderr, error)
@@ -18,3 +18,14 @@ const id = '014B070A-148F-47B4-aE24-274dbf0224D0'
 check('uuid', [id], id.toLowerCase() + '\n')
 check('uuid', ['--compact', id], id.toLowerCase().replaceAll('-', '') + '\n')
 check('uuid', [id.replace('-', '_')], '', 'expected a hyphen at offset 8\n')
+
+const local = {host: 'localhost', port: 8080}
+function config(servers, error = '') {
+  check('check-config', [], error ? '' : 'valid\n', error, JSON.stringify({servers}))
+}
+config([local, {host: '🍋', port: 65535}])
+config([], '$["servers"]: expected at least one server\n')
+config([local, {...local, port: '80'}], '$["servers"][1]["port"]: expected number, got string\n')
+config([local, {...local, port: 0}], '$["servers"][1]["port"]: expected a port from 1 through 65535\n')
+config([{host: '', port: -1}], '$["servers"][0]["host"]: expected a nonempty host\n')
+check('check-config', [], '', 'invalid JSON at offset 1\n', '{')

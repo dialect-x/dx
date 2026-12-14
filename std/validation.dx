@@ -1,0 +1,127 @@
+(import std/array)
+(import std/json)
+(import std/list)
+(import std/option)
+(import std/order)
+(import std/result)
+(import std/text)
+
+; Identifies a record field or a zero-based array index.
+(enum Segment (Field text/T) (Index i32/T))
+
+; Describes a failed rule with a path from the root to the rejected value.
+(struct Issue [(path (array/T Segment)) (reason text/T)])
+
+; Collects failed alternatives in evaluation order and flags omitted issues.
+(struct Error [(issues (array/T Issue)) (truncated bool/T)])
+
+(struct/private Report [(mut issues (list/T Issue)) (mut room i32/T) (mut truncated bool/T)])
+
+; Checks values of type A without transforming them.
+(struct/opaque (T A) [(run (-> A (list/T Segment) Report bool/T))])
+
+(fn/private (check A) [(rule (T A)) (value A) (path (list/T Segment)) (report Report)] bool/T
+  (apply (get rule run) value path report))
+
+(fn/private reject [(reason text/T) (path (list/T Segment)) (report Report)] bool/T
+  (do
+    (if (<= (get report room) 0)
+      (set report truncated true)
+      (let issue (new Issue (array/of-list (list/reverse path)) reason)
+        (do
+          (set report issues (list/prepend issue (get report issues)))
+          (set report room (- (get report room) 1)))))
+    false))
+
+; Returns the original value on success or up to limit issues on failure.
+; A nonpositive limit suppresses all issues without changing acceptance.
+(fn (try-check A) [(rule (T A)) (value A) (limit i32/T :default 8)] (result/T A Error)
+  (let report (new Report (list/empty) limit false)
+    (if (check rule value (list/empty) report) (variant _ Ok value)
+      (raise (new Error (array/of-list (list/reverse (get report issues))) (get report truncated))))))
+
+; Tests the same rules without collecting issues.
+(fn (accepts A) [(rule (T A)) (value A)] bool/T
+  (check rule value (list/empty) (new Report (list/empty) 0 false)))
+
+; Associates a failure reason with a typed predicate.
+(fn (rule A) [(reason text/T) (accept (-> A bool/T))] (T A)
+  (new T (lambda [value path report]
+    (or (accept value) (reject reason path report)))))
+
+; Accepts values between two inclusive bounds in their natural order.
+(fn (between (A order/Ord)) [(low A) (high A) (reason text/T)] (T A)
+  (rule reason (lambda [value]
+    (and (match (order/compare value low) ((Less) false) (_ true))
+      (match (order/compare value high) ((Greater) false) (_ true))))))
+
+; Checks a projected value and adds its field name to the failure path.
+(fn (field A B) [(name text/T) (project (-> A B)) (child (T B))] (T A)
+  (new T (lambda [value path report]
+    (check child (project value) (list/prepend (variant Segment Field name) path) report))))
+
+(fn/private (items A) [(child (T A)) (values (array/T A)) (at i32/T)
+  (path (list/T Segment)) (report Report)] bool/T
+  (if (= at (array/length values)) true
+    (if (check child (array/get values at) (list/prepend (variant Segment Index at) path) report)
+      (items child values (+ at 1) path report)
+      false)))
+
+; Checks array elements from left to right and stops at the first failing index.
+(fn (each A) [(child (T A))] (T (array/T A))
+  (new T (lambda [values path report] (items child values 0 path report))))
+
+; Accepts None and checks the contents of Some at the current path.
+(fn (optional A) [(child (T A))] (T (option/T A))
+  (new T (lambda [value path report]
+    (match value
+      ((None) true)
+      ((Some item) (check child item path report))))))
+
+; Requires every rule in order and stops at the first failure.
+; An empty set of requirements succeeds.
+(fn (all A) [(rules (array/T (T A)))] (T A)
+  (let steps (array/clone rules)
+    (new T (lambda [value path report]
+      (array/all steps (lambda [step] (check step value path report)))))))
+
+; Tries alternatives until one succeeds and discards failures from that choice.
+; An empty set of alternatives fails.
+(fn (any A) [(rules (array/T (T A)))] (T A)
+  (let steps (array/clone rules)
+    (new T (lambda [value path report]
+      (if (= (array/length steps) 0) (reject "no alternatives" path report)
+        (let/* [
+          (issues (get report issues))
+          (room (get report room))
+          (truncated (get report truncated))]
+          (if (array/any steps (lambda [step] (check step value path report)))
+            (do
+              (set report issues issues)
+              (set report room room)
+              (set report truncated truncated)
+              true)
+            false)))))))
+
+(fn/private append-issue [(out text/Builder) (issue Issue)] unit/T
+  (do
+    (text/append out "$")
+    (array/for-each (get issue path) (lambda [segment]
+      (match segment
+        ((Field name) (text/append out (text/format "[" (json/quote name) "]")))
+        ((Index at) (text/append out (text/format "[" at "]"))))))
+    (text/append out (text/format ": " (get issue reason)))))
+
+(fn/private display-error [(error Error)] text/T
+  (let out (text/builder)
+    (do
+      (array/for-each (get error issues) (lambda [issue]
+        (do
+          (if (> (text/builder-length out) 0) (text/append out "\n") ())
+          (append-issue out issue))))
+      (if (get error truncated)
+        (text/append out (if (= (text/builder-length out) 0) "validation failed" "\n..."))
+        ())
+      (text/of-builder out))))
+
+(impl text/Display Error (display display-error))

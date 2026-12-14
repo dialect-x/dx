@@ -14127,6 +14127,20 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "typed validation projects fields and array elements without host imports" {
+  let source =
+    #|(import std/validation :as v)
+    #|(struct Config [(ports (array/T i32/T))])
+    #|(fn valid [(c Config)] bool/T
+    #|  (v/accepts
+    #|    (v/field "ports" (lambda [config] (get config ports))
+    #|      (v/each (v/between 1 65535 "invalid port")))
+    #|    c))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "sorted array snapshots preserve key and element types without imports" {
   let source =
     #|(import std/sorted-array :as s)

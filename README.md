@@ -527,6 +527,13 @@ For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-js
 Syntax errors carry an offset.
 Decoding errors preserve the field and array path.
 
+After decoding, [typed validation](.claude/skills/dx/references/standard-library.md#typed-validation) checks application rules.
+The [configuration command](examples/check-config.dx) rejects port zero and reports `$["servers"][0]["port"]: expected a port from 1 through 65535`.
+
+```sh
+printf '%s\n' '{"servers":[{"host":"localhost","port":0}]}' | ./dx run examples/check-config.dx
+```
+
 The [JSON Lines totals command](examples/json-total.dx) checks each payment and adds up the paid amounts in cents.
 
 ```sh

@@ -2842,6 +2842,52 @@ The [JSON Lines totals command](../../../../examples/json-total.dx) adds the one
 Syntax errors carry a one-based UTF-16 column instead of a path.
 The command stops on the first failure and preserves output from earlier lines.
 
+## Typed validation
+
+Use `std/validation` to check application rules on typed inputs from any source.
+The [configuration command](../../../../examples/check-config.dx) uses [JSON decoding](#typed-json-decoding) for structure and validation for acceptable hosts and ports.
+
+```dx
+(import std/validation :as v)
+
+(struct Config [(ports (array/T i32/T))])
+
+(fn ports [] (v/T Config)
+  (v/field "ports" (lambda [config] (get config ports))
+    (v/each (v/between 1 65535 "invalid port"))))
+
+(test "identify the rejected port"
+  (let/* [
+    (check (ports))
+    (value (new Config (array/literal _ 443 0)))]
+    (and
+      (! (v/accepts check value))
+      (match (v/try-check check value)
+        ((Err {issues (:array {path (:array (Field "ports") (Index 1)) reason "invalid port"})}) true)
+        (_ false)))))
+```
+
+Build a `(v/T A)` with `(v/rule reason predicate)` or `(v/between low high reason)` for inclusive ordered bounds.
+`v/field` projects a record field and records its supplied name.
+`v/each` stops at the first failing array element.
+`v/optional` accepts `None` and checks the payload of `Some`.
+Use deterministic callbacks that leave their inputs unchanged.
+
+`v/all` and `v/any` snapshot an array of rules and evaluate in order.
+The first failure stops `all` and the first success stops `any`.
+An empty `all` accepts every value and an empty `any` fails.
+When an alternative succeeds, earlier failures from that choice disappear.
+
+`v/accepts` returns a boolean.
+`v/try-check` returns the original value on success or a `v/Error` on failure.
+The error retains up to eight issues across nested alternatives by default.
+Pass `:limit 2` to keep only the first two.
+A nonpositive limit suppresses all issues.
+The `truncated` field indicates whether any issues were omitted.
+Rules continue to run after the issue limit is reached until the outcome is known.
+Field names are quoted in the displayed path and reasons appear verbatim.
+Keep sensitive data out of reasons.
+
 ## JSON-RPC
 
 Request, response, ID, parameter and error types implement [typed JSON encoding](#typed-json-encoding).

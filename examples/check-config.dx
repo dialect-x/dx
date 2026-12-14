@@ -1,0 +1,39 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import std/validation :as v)
+
+(struct/private Server [(host text/T) (port i32/T)] :derive [json/Decode])
+(struct/private Config [(servers (array/T Server))] :derive [json/Decode])
+
+(fn/private server [] (v/T Server)
+  (v/all (array/literal _
+    (v/field "host" (lambda [s] (get s host))
+      (v/rule "expected a nonempty host" (lambda [host] (> (text/code-unit-length host) 0))))
+    (v/field "port" (lambda [s] (get s port))
+      (v/between 1 65535 "expected a port from 1 through 65535")))))
+
+(fn/private config [] (v/T Config)
+  (v/field "servers" (lambda [c] (get c servers))
+    (v/all (array/literal _
+      (v/rule "expected at least one server" (lambda [items] (> (array/length items) 0)))
+      (v/each (server))))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Checks the structure and values of a JSON server configuration from stdin.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "check-config" "Validate a JSON server configuration from stdin." (cli/empty))
+    (match (cli/read-stdin-text)
+      ((Err _) (fail "could not read UTF-8 input"))
+      ((Ok source)
+        (match ((json/read-as Config) source)
+          ((Err (Syntax at)) (fail (text/format "invalid JSON at offset " at)))
+          ((Err (Decode error)) (fail (text/of error)))
+          ((Ok value)
+            (match (v/try-check (config) value)
+              ((Err error) (fail (text/of error)))
+              ((Ok _) (cli/println "valid")))))))))

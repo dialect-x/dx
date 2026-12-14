@@ -569,6 +569,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-validation",
+  command: "moon tool embed --text --name validation_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-validation",
+  input: "../std/validation.dx",
+  output: "validation_source.mbt",
+)
+
+rule(
   name: "embed-glob",
   command: "moon tool embed --text --name glob_source -i $input -o $output",
 )

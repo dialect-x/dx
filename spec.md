@@ -1502,11 +1502,17 @@ Run `./dx test tests/order.test.dx` to exercise the same comparator across sorti
 Insertion preserves equal-key order and merging rejects a change in key.
 Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update with a linear model.
 
+### Typed validation
+
+[Validation rules](.claude/skills/dx/references/standard-library.md#typed-validation) support predicate checks and typed results with field and index paths.
+Failed alternatives share a limit on retained issues while a later alternative can still succeed.
+Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](examples/check-config.dx).
+
 ## Next small milestone
 
-Validate typed values after decoding with a shared predicate and result API.
-Start with user-defined rules over records and arrays, retaining field names and element indices on failure.
-Check nested paths, short-circuit behavior and bounded alternative diagnostics with an executable configuration example.
+Add deterministic array shuffling and sampling using the existing random stream.
+Check input preservation, repeated values, empty inputs and the exact state returned for the next draw.
+Compare small permutations against an independent model.
 
 ## Design goals
 
@@ -1583,7 +1589,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.
-   Share path-aware validation between predicates, typed results and assertions.
+   Reuse typed validation paths in assertions and structured diagnostics.
    Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
    Reduce stateful failure traces while preserving the kind of failure.

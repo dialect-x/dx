@@ -1,0 +1,124 @@
+(import std/array)
+(import std/gen)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/validation :as v)
+
+(struct/private Server [(port i32/T)] :derive [json/Decode])
+(struct/private Config [(servers (array/T Server))] :derive [json/Decode])
+
+(fn/private config [] (v/T Config)
+  (v/field "servers" (lambda [c] (get c servers))
+    (v/each (v/field "port" (lambda [s] (get s port))
+      (v/between 1 65535 "invalid port")))))
+
+(test "domain failures preserve the path after typed decoding"
+  (match ((json/read-as Config) "{\"servers\":[{\"port\":443},{\"port\":0}]}")
+    ((Ok value)
+      (match (v/try-check (config) value)
+        ((Err error)
+          (and
+            (match (get error issues)
+              ((:array {path (:array (Field "servers") (Index 1) (Field "port")) reason "invalid port"}) true)
+              (_ false))
+            (text/= (text/of error) "$[\"servers\"][1][\"port\"]: invalid port")))
+        (_ false)))
+    (_ false)))
+
+(fn/private fails [(reason text/T)] (v/T i32/T)
+  (v/rule reason (lambda [_] false)))
+
+(fn/private unexpected [(n i32/T)] bool/T (trap))
+
+(test "late success restores the budget and preserves only enclosing failures"
+  (let/* [
+    (late (v/any (array/literal _ (fails "discard") (fails "also discard") (v/between 0 2 "range"))))
+    (branch (v/all (array/literal _ late (fails "second"))))
+    (choice (v/any (array/literal _ (fails "first") branch)))]
+    (match (v/try-check choice 1 :limit 2)
+      ((Err {issues (:array {reason "first"} {reason "second"}) truncated false}) true)
+      (_ false))))
+
+(test "nested alternatives share one budget without skipping a late success"
+  (let/* [
+    (inner (v/any (array/literal _ (fails "b") (fails "c"))))
+    (choice (v/any (array/literal _ (fails "a") inner (v/between 0 5 "d"))))]
+    (and
+      (match (v/try-check choice 9 2)
+        ((Err error)
+          (and (get error truncated) (text/= (text/of error) "$: a\n$: b\n...")))
+        (_ false))
+      (match (v/try-check choice 9 0)
+        ((Err {issues (:array) truncated true}) true) (_ false))
+      (match (v/try-check choice 5 -1) ((Ok 5) true) (_ false))
+      (v/accepts choice 0)
+      (! (v/accepts choice 6)))))
+
+(test "logical combinators snapshot the rules and stop as soon as the outcome is known"
+  (let/* [
+    (never (v/rule "unreachable" unexpected))
+    (steps (array/literal _ (fails "stop") never))
+    (all (v/all steps))
+    (any (v/any (array/literal _ (v/between 1 3 "range") never)))
+    (empty (array/literal (v/T i32/T)))]
+    (do
+      (array/set steps 0 never)
+      (and
+        (! (v/accepts all 1))
+        (v/accepts any 3)
+        (v/accepts (v/all empty) 1)
+        (match (v/try-check (v/any empty) 1)
+          ((Err {issues (:array {reason "no alternatives"}) truncated false}) true)
+          (_ false))))))
+
+(test "optional values preserve paths and each stops at the first bad element"
+  (let/* [
+    (positive (v/rule "positive" (lambda [(n i32/T)] (if (= n 99) (trap) (> n 0)))))
+    (values (v/each (v/optional positive)))
+    (input (array/literal (option/T i32/T) (variant _ None) (variant _ Some 0) (variant _ Some 99)))]
+    (match (v/try-check values input)
+      ((Err {issues (:array {path (:array (Index 1)) reason "positive"})}) true)
+      (_ false))))
+
+(test "diagnostics quote field names and never include rejected values"
+  (let validator (v/field "a\"\n🍋" (lambda [(s text/T)] s) (v/rule "bad" (lambda [_] false)))
+    (match (v/try-check validator "sensitive")
+      ((Err e) (text/= (text/of e) "$[\"a\\\"\\n🍋\"]: bad"))
+      (_ false))))
+
+(test "generated bounds agree with direct comparisons and return the original array" [seed]
+  (let/* [
+    (value (gen/sample (gen/integer -50 150) seed))
+    (values (array/literal _ 0 value 100))
+    (range (v/each (v/between 0 100 "outside")))
+    (expected (and (>= value 0) (<= value 100)))]
+    (and
+      (if (v/accepts range values) expected (! expected))
+      (match (v/try-check range values)
+        ((Ok same) (and expected (ref/same same values)))
+        ((Err {issues (:array {path (:array (Index 1))})}) (! expected))
+        (_ false)))))
+
+(test "the default limit caps nested alternatives and clears between runs"
+  (let/* [
+    (options (v/any (array/repeat (fails "invalid") 1000)))
+    (choice (v/any (array/literal _ options (v/between 1 1 "not one"))))]
+    (and
+      (match (v/try-check choice 0)
+        ((Err error) (and (get error truncated) (= (array/length (get error issues)) 8)))
+        (_ false))
+      (match (v/try-check choice 1) ((Ok 1) true) (_ false))
+      (match (v/try-check choice 0 1)
+        ((Err {issues (:array {reason "invalid"}) truncated true}) true)
+        (_ false)))))
+
+(test "nested array paths are independent across failed alternatives"
+  (let/* [
+    (low (v/each (v/between 0 10 "low")))
+    (high (v/each (v/between 11 20 "high")))
+    (choice (v/each (v/any (array/literal _ low high))))
+    (input (array/literal _ (array/literal _ 12 13) (array/literal _ 1 11)))]
+    (match (v/try-check choice input)
+      ((Err error) (text/= (text/of error) "$[1][1]: low\n$[1][0]: high"))
+      (_ false))))
