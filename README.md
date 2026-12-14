@@ -552,6 +552,13 @@ node tools/wasm-to-dx.mjs /tmp/answer.wasm answer > /tmp/recovered.dx
 moon run src/cmd/dx -- --file /tmp/recovered.dx
 ```
 
+To recover and check the same export with a [standalone compiler](#bootstrap-the-standalone-compiler), run these commands from the checkout.
+
+```sh
+node tools/wasm-to-dx.mjs --compiler dx.wasm /tmp/answer.wasm answer > /tmp/recovered.dx
+./dx check --compiler dx.wasm /tmp/recovered.dx
+```
+
 Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order.
 Supply export names after the file to select a subset in the given order.
 For example, `node tools/wasm-to-dx.mjs counter.wasm increment read` preserves the counter shared by both functions.

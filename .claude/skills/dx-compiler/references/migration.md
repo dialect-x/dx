@@ -77,7 +77,10 @@ Register focused runtime checks in `tests/module-group.mjs` so both runners use 
 Check observable results on both compilers even when table indices or instruction offsets differ.
 For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
-Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.
+Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
+Execute the original binary and the rebuilt bytes directly.
+Use disassembly for structural checks and allow numeric indices where debug names are optional.
+Groups that require assembler comparisons or the production CLI stay separate.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 
 ## Reading forms

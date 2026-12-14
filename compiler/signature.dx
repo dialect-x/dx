@@ -301,7 +301,9 @@
             (variant _ Ok resolved)))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
-    ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "FnRef" "cont/T") kind))} token) _ :rest) items))
+    ((Group 40 (:as (:array (:as {value (Symbol kind)} token) _ :rest) items))
+      :when (or (text/= kind "FnRef") (text/= kind "cont/T")
+        (symbol/imports (get ctx index) (owner ctx) kind "std/cont" "T"))
       (let/* [
         (last (- (array/length items) 1))
         (args (try/result (array/try-init last (lambda [(i i32/T)] (result/T Type Error)

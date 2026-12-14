@@ -1,6 +1,8 @@
 # Reading and writing Wasm binaries in dX
 
 Run `node tools/wasm-to-dx.mjs FILE` to recover every supported export in binary order, or add export names to recover a subset.
+Use `node tools/wasm-to-dx.mjs --compiler dx.wasm FILE [EXPORT ...]` to build the reader without MoonBit.
+An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.
 An unsupported export in the selection fails the command before it writes source.
 To inspect a module from dX, import `std/wasm` and pass its bytes to the reader.
 The [implementation](../../../../std/wasm.dx) and [round-trip tests](../../../../tests/wasm-sections.mjs) cover the supported instructions.

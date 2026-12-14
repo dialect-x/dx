@@ -20,6 +20,12 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "generic continuation callbacks infer packed inputs from native results"
+  (let build (lambda [(first text/T)]
+    (check (text/format "(import std/pair) (import std/cont :as c) (fn (id A) [(x A)] A x) "
+      "(fn make [] (c/T (pair/T i32/T i64/T) [" first " i64/T]) (c/bind (c/new (ref/values id))))") ""))
+    (and (result/is-ok (build "i32/T")) (! (result/is-ok (build "bool/T"))))))
+
 (test "a broken dependency reports its own field error before a caller arity mismatch"
   (match (check "(import dep) (fn answer [] unit/T (dep/write))"
     "(struct Row [(mut count i32/T)]) (fn write [(row Row)] unit/T (set row coutn 1))")

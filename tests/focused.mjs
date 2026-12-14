@@ -11,14 +11,17 @@ import {checkBinaryEmission} from './binary-emission.mjs'
 
 let sourceRecovery
 let recoveryFixture
-const groups = {
-  ...moduleGroups,
-  'continuation-recovery': work => (sourceRecovery ??= recoveryFixtures(work)).checkContinuations(),
-  'values-recovery': work => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work)).recoveredModules),
-  'float-recovery': work => {
-    const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work)
+const recoveryGroups = {
+  'continuation-recovery': (work, compile) => (sourceRecovery ??= recoveryFixtures(work, selected, compile)).checkContinuations(),
+  'values-recovery': (work, compile) => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work, selected, compile)).recoveredModules),
+  'float-recovery': (work, compile) => {
+    const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work, selected, compile)
     checkFloatRecovery(work, recoveredModules)
   },
+}
+const groups = {
+  ...moduleGroups,
+  ...recoveryGroups,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
   ])),
@@ -32,7 +35,7 @@ const groups = {
 
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
-const available = selected ? [...Object.keys(moduleGroups), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
+const available = selected ? [...Object.keys(moduleGroups), ...Object.keys(recoveryGroups), 'cli-diagnostics'] : [...Object.keys(groups), ...cliGroups]
 if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))

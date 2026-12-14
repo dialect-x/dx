@@ -1,4 +1,5 @@
 import {checkImportEdits} from './session-edits.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
@@ -99,6 +100,19 @@ try {
   const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
+  write('original.dx', '(fn answer [] i32/T 42)\n')
+  write('answer.wasm', compileStandalone(compiler, join(app, 'original.dx'), 'module'))
+  const recovery = join(checkout, 'tools/wasm-to-dx.mjs')
+  const recovered = execFileSync(process.execPath, [recovery, '--compiler', compiler, 'answer.wasm', 'answer'],
+    {cwd: app, env: {...env, DX_COMPILER: join(app, 'dx.wasm')}, encoding: 'utf8'})
+  assert.match(recovered, /\(export "answer" /)
+  write('recovered.dx', recovered)
+  const rebuilt = compileStandalone(compiler, join(app, 'recovered.dx'), 'module')
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.answer(), 42)
+  const invalid = spawnSync(process.execPath, [recovery, 'answer.wasm'],
+    {cwd: app, env: {...env, DX_COMPILER: 'dx.wasm'}, encoding: 'utf8'})
+  assert.equal(invalid.status, 2)
+  assert.match(invalid.stderr, /absolute path/)
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
   write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
   invoke(['check', 'main.dx'])

@@ -920,6 +920,8 @@ The [runtime requirements](.claude/skills/dx/references/commands.md#running-comm
 Suspension tags can carry a payload and return zero, one or several values.
 The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/resume-throw`, `cont/resume-throw-ref` and `cont/switch`.
 A captured continuation accepts the tag replies and retains the original computation's native result signature.
+The standalone compiler can keep multiple results on the Wasm stack when an unguarded positional pattern binds or discards every result.
+This also works across labeled block exits and resume handlers.
 Only empty payloads can serve as switch tags.
 
 The standalone compiler's `module` query exports public monomorphic functions in the entry namespace by default.
@@ -1038,8 +1040,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Build the Wasm reader with the standalone compiler and use it to recover dX without MoonBit.
-Compare original and rebuilt modules on floats, multiple results and continuations.
+Extend standalone conformance checks to Wasm sections, function signatures and function bodies.
+Separate checks of observable behavior from assertions about a particular assembler's layout.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

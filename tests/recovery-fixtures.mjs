@@ -6,10 +6,11 @@ import {join} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {buildReader, runRecovery} from '../tools/wasm-to-dx.mjs'
 
-export function recoveryFixtures(root) {
+export function recoveryFixtures(root, selectedCompiler, compileModule) {
   const binaryPath = join(root, 'out.wasm')
-  const reader = buildReader()
-  const compiler = createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
+  const selected = join(root, 'selected.dx')
+  const reader = buildReader(selectedCompiler)
+  const compiler = selectedCompiler ? null : createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
   let comparedFile = false
   const reverse = (...names) => runRecovery([binaryPath, ...names], () => reader)
   function recoveredModules(wat, names = []) {
@@ -17,23 +18,25 @@ export function recoveryFixtures(root) {
     const original = new WebAssembly.Module(readFileSync(binaryPath))
     const recovered = reverse(...names)
     assert.equal(recovered.status, 0, recovered.stderr)
-    const selected = join(root, 'selected.dx')
     writeFileSync(selected, recovered.stdout)
-    const compiled = compiler.compile(recovered.stdout, '{}')
+    const rebuilt = new WebAssembly.Module(selectedCompiler ? compileModule(recovered.stdout) : assemble(recovered.stdout))
+    if (names.length === 0) {
+      assert.deepEqual(WebAssembly.Module.exports(rebuilt), WebAssembly.Module.exports(original))
+    }
+    return [original, rebuilt]
+  }
+  function assemble(source) {
+    const compiled = compiler.compile(source, '{}')
     if (!comparedFile) {
       const fresh = execFileSync('moon', ['run', 'src/cmd/dx', '--', '--file', selected], {encoding: 'utf8'})
       assert.equal(compiled, fresh.trimEnd())
       comparedFile = true
     }
     execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: compiled})
-    const rebuilt = new WebAssembly.Module(readFileSync(binaryPath))
-    if (names.length === 0) {
-      assert.deepEqual(WebAssembly.Module.exports(rebuilt), WebAssembly.Module.exports(original))
-    }
-    return [original, rebuilt]
+    return readFileSync(binaryPath)
   }
   return {reverse, recoveredModules, checkContinuations: () =>
-    checkContinuations(binaryPath, reverse, source => compiler.compile(source, '{}'))}
+    checkContinuations(binaryPath, reverse, selectedCompiler ? compileModule : source => compiler.compile(source, '{}'))}
 }
 
 export function checkFloatRecovery(root, recoveredModules) {

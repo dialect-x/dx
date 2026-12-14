@@ -1,15 +1,19 @@
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {isAbsolute, join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {compileMoonBit} from './moonbit.mjs'
+import {compileStandalone, takeCompiler} from './standalone.mjs'
 
 /**
  * Builds a reusable Wasm reader and removes the temporary build directory.
  */
-export function buildReader() {
+export function buildReader(compiler) {
+  const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
+  if (compiler) return new WebAssembly.Module(compileStandalone(compiler, source, 'module'))
   const work = mkdtempSync(join(tmpdir(), 'dx-wasm-reader-'))
   try {
-    const client = readFileSync(new URL('./wasm-to-dx.dx', import.meta.url), 'utf8')
+    const client = readFileSync(source, 'utf8')
     return new WebAssembly.Module(compileMoonBit(work, client))
   } finally {
     rmSync(work, {recursive: true, force: true})
@@ -43,7 +47,7 @@ function recover(module, binary, names) {
  */
 export function runRecovery(args, loadReader = buildReader) {
   if (args.length === 0) {
-    return {status: 2, stderr: 'Usage: node tools/wasm-to-dx.mjs FILE [EXPORT ...]\n', stdout: ''}
+    return {status: 2, stderr: 'Usage: node tools/wasm-to-dx.mjs [--compiler FILE.wasm] FILE [EXPORT ...]\n', stdout: ''}
   }
   try {
     const bytes = readFileSync(args[0])
@@ -54,7 +58,16 @@ export function runRecovery(args, loadReader = buildReader) {
 }
 
 if (import.meta.main) {
-  const result = runRecovery(process.argv.slice(2))
+  const args = process.argv.slice(2)
+  let compiler
+  try {
+    compiler = takeCompiler(args) ?? process.env.DX_COMPILER
+    if (compiler && !isAbsolute(compiler)) throw new Error('DX_COMPILER must be an absolute path.')
+  } catch (error) {
+    console.error(error.message)
+    process.exit(2)
+  }
+  const result = runRecovery(args, () => buildReader(compiler))
   process.stdout.write(result.stdout)
   process.stderr.write(result.stderr)
   process.exitCode = result.status

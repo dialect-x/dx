@@ -1,4 +1,4 @@
-import {copyFileSync} from 'node:fs'
+import {copyFileSync, writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 
@@ -14,7 +14,11 @@ export const boundContinuationWat = `(module
 // Use Wasmtime for stack switching.
 // The Node engine hosting the reader need not implement the instructions in the input or recovered module.
 export function checkContinuations(path, reverse, compile) {
-  const assemble = input => execFileSync('wasm-tools', ['parse', '-', '-o', path], {input})
+  // Execute the exact standalone bytes and print them only for instruction assertions.
+  const inspect = input => typeof input === 'string' ? input :
+    execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+  const handlersFor = input => inspect(input).split('(func ').filter(body => /\(on 0 (?:\$paused\d*|\d+)(?=\s|\))/.test(body))
+  const assemble = input => typeof input !== 'string' ? writeFileSync(path, input) : execFileSync('wasm-tools', ['parse', '-', '-o', path], {input})
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
   const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
@@ -213,9 +217,9 @@ export function checkContinuations(path, reverse, compile) {
     (fn empty [] i32/T
       (do (c/resume (c/new (ref/values notify)) (i64/literal "1"))
         (global/get trace)))`)
-  const immediateBody = immediate.split('(func ').find(body => body.includes('(on 0 $paused'))
+  const immediateBody = handlersFor(immediate)[0]
   assert.ok(immediateBody)
-  assert.match(immediateBody, /cont\.new .*resume /)
+  assert.match(immediateBody, /cont\.new .*resume /s)
   assert.doesNotMatch(immediateBody, /struct\.(new|get)/)
   assemble(immediate)
   validate()
@@ -255,7 +259,7 @@ export function checkContinuations(path, reverse, compile) {
     (fn empty [] i32/T
       (let [x y] (c/resume (make) (pair/make 40 (i64/literal "2")))
         (+ x (i64/low-bits y))))`)
-  assert.match(genericBound, /cont\.bind /)
+  assert.match(inspect(genericBound), /cont\.bind /)
   assemble(genericBound)
   validate()
   for (const name of ['partial', 'independent', 'full', 'empty']) assert.equal(run(name), '42')
@@ -319,10 +323,10 @@ export function checkContinuations(path, reverse, compile) {
   const suspendedResults = reverse()
   assert.equal(suspendedResults.status, 0, suspendedResults.stderr)
   const rebuiltResults = compile(suspendedResults.stdout)
-  const joins = rebuiltResults.split('(func ').filter(body => body.includes('(on 0 $paused'))
+  const joins = handlersFor(rebuiltResults)
   assert.equal(joins.length, 3)
   for (const body of joins) {
-    assert.match(body, /block \$resumeDone \(result i32 i64\)/)
+    assert.match(body, /block (?:\$resumeDone|\(type \d+\)) \(result i32 i64\)/)
     assert.doesNotMatch(body, /struct\.(new|get)/)
   }
   assemble(rebuiltResults)
@@ -717,8 +721,8 @@ export function checkContinuations(path, reverse, compile) {
     assert.equal(resumed.status, 0, resumed.stderr)
     const wat = compile(resumed.stdout)
     if (!names.includes('continue')) {
-      assert.match(wat, /block \$block\d+ \(result i32 i64 \(ref \$cont\d+\)\)/)
-      const body = wat.split('(func ').find(body => body.includes('(on 0 $paused'))
+      assert.match(inspect(wat), /block (?:\$block\d+|\(type \d+\)) \(result i32 i64 \(ref (?:\$cont)?\d+\)\)/)
+      const body = handlersFor(wat)[0]
       assert.ok(body)
       assert.doesNotMatch(body, /struct\.(new|get)/)
     }
@@ -757,7 +761,7 @@ export function checkContinuations(path, reverse, compile) {
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /\[i64\/T f32\/T i32\/T\]/)
       const wat = compile(result.stdout)
-      assert.doesNotMatch(wat, /struct\.new \$r/)
+      assert.doesNotMatch(inspect(wat), /struct\.new (?:\$r|\d)/)
       assemble(wat)
       validate()
     }
@@ -908,8 +912,8 @@ export function checkContinuations(path, reverse, compile) {
   const payload = reverse('answer', 'twice')
   assert.equal(payload.status, 0, payload.stderr)
   const code = compile(payload.stdout)
-  assert.match(code, /block \$block\d+ \(result i32 \(ref \$cont\d+\)\)/)
-  const handlers = code.split('(func ').filter(body => body.includes('(on 0 $paused'))
+  assert.match(inspect(code), /block (?:\$block\d+|\(type \d+\)) \(result i32 \(ref (?:\$cont)?\d+\)\)/)
+  const handlers = handlersFor(code)
   assert.equal(handlers.length, 2)
   for (const body of handlers) assert.doesNotMatch(body, /struct\.(new|get)/)
   assemble(code)
@@ -961,7 +965,7 @@ export function checkContinuations(path, reverse, compile) {
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /cont\/switch/)
       const rebuilt = compile(result.stdout)
-      const receivers = rebuilt.split('(func ').filter(body => body.includes('(switch $cont'))
+      const receivers = inspect(rebuilt).split('(func ').filter(body => /\bswitch (?:\$cont|\d)/.test(body))
       assert.equal(receivers.length, 1)
       assert.doesNotMatch(receivers[0], /struct\.(new|get)/)
       assemble(rebuilt)
