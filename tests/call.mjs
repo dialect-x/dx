@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 
 /** Exercises deep local applications and evaluation order at the call boundary. */
 export function checkCalls(compile, standalone = false) {
+  if (standalone) checkBindingAliases(compile)
   const depth = 4000
   const layers = (call, leaf) => call.repeat(depth) + leaf + ')'.repeat(depth)
   const binary = compile(`
@@ -43,4 +44,42 @@ export function checkCalls(compile, standalone = false) {
     assert.equal(calls.run(), count)
     assert.deepEqual(seen.splice(0), Array.from({length: count + 1}, (_, i) => i))
   }
+}
+
+function checkBindingAliases(compile) {
+  const binary = compile(`
+(import std/pair)
+(import/fn mark "test" "mark" [i32/T] i32/T)
+(struct Cell [(mut n i32/T)])
+(fn run [] i32/T
+  (let original (pair/make (new Cell 20) 2)
+    (let (:as [(:as {:n} cell) delta] whole) (do (mark 1) original)
+      (let/* [
+        (((:as {:n} again) Cell) (get whole first))
+        (read (lambda [] (+ n (get cell n))))]
+        (do
+          (set again n (+ n delta))
+          (if (and (ref/same whole original) (ref/same again cell)) (read) (trap)))))))
+(fn/private named [((:as {:n} cell) Cell)] i32/T
+  (+ n (get cell n)))
+(fn/private invoke [(f (-> Cell i32/T))] i32/T (f (new Cell 21)))
+(fn parameters [] i32/T
+  (+ (named (new Cell 1))
+    (+ (invoke (lambda [(:as {:n} cell)] (+ n (get cell n))))
+      (apply (lambda [((:as {:n} cell) Cell)] (+ n (get cell n))) (new Cell 3)))))
+(fn/private (apply-to A B) [(f (-> A B)) (x A)] B (f x))
+(fn infer [] i32/T
+  (let/* [
+    (((:as [a _] p) (pair/T _ _)) (pair/make 20 22))
+    ((:as [_ b] same) p)]
+    (apply-to (lambda [(:as [x _] arg)]
+      (if (ref/same same arg) (+ x b) (trap))) p)))`)
+  const calls = []
+  const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
+    test: {mark(n) { calls.push(n); return n }},
+  }).exports
+  assert.equal(api.run(), 42)
+  assert.deepEqual(calls, [1])
+  assert.equal(api.parameters(), 50)
+  assert.equal(api.infer(), 42)
 }

@@ -477,6 +477,26 @@ A named leaf may occur once per binder, while `_` may occur any number of times.
 These rules also apply to each binding in `let/*`.
 A later binding may reuse an earlier name.
 
+Use `(:as pattern name)` in the self-hosted compiler to keep the original value alongside its parts.
+The same syntax works in `let`, `let/*`, named function parameters and lambda parameters.
+An annotation surrounds the entire alias, as in `((:as {:count} counter) Counter)`.
+
+```dx
+(struct Counter [(mut count i32/T)])
+
+(fn increment [(input Counter)] i32/T
+  (let (:as {count before} counter) input
+    (do
+      (set counter count (+ before 1))
+      (- (get input count) before))))
+```
+
+The initializer runs once.
+Here `counter` refers to the same record as `input` and `before` keeps the field value read at binding time.
+An alias can also name a nested value, as in `[(:as {:count} counter) step]`.
+Each binding must succeed for every value of its type.
+Use `if/let` or `match` when the pattern can fail.
+
 An immediate pair pattern can skip the allocation for each fresh pair it opens.
 This works for `new pair/T`, `pair/make` and functions whose entire body constructs a pair from their two parameters unchanged and in order.
 A pair bound to a name keeps its identity.

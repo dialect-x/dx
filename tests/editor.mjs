@@ -91,6 +91,15 @@ try {
   await compare(true)
   assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
   assert.deepEqual(await request('definition 5 7'), {ok: true, definition: 'app.dx:4:19'})
+  writeFileSync(file, `(struct Row [(n i32/T)])
+(fn run [(row Row)] i32/T
+  (let (:as {n value} row) row
+    (+ value (get row n))))`)
+  await compare(true)
+  assert.deepEqual(await request('type 3 23'), {ok: true, type: 'Row'})
+  assert.deepEqual(await request('definition 3 28'), {ok: true, definition: 'app.dx:2:11'})
+  assert.deepEqual(await request('definition 4 8'), {ok: true, definition: 'app.dx:3:16'})
+  assert.deepEqual(await request('definition 4 19'), {ok: true, definition: 'app.dx:3:23'})
   writeFileSync(file, `(enum E (A i32/T) (B))
 (fn run [(x E)] unit/T
   (while/let :top (A x) x :when (> x 0)

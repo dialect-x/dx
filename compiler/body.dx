@@ -578,7 +578,7 @@
 (fn/private initializer [(scope Scope) (binder reader/Form) (init reader/Form)] (result/T Binding signature/Error)
   (do
     (match (get binder value)
-      ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
+      ((Group _ _) :when (pattern/binding-form binder)
         (try/result (pattern/validate (get scope source) binder)))
       ((Group 40 (:array token annotation))
         (do
@@ -1122,14 +1122,17 @@
           ((Some type) (variant _ Ok (new function/Parameter token type (variant _ Required) (variant _ None))))
           ((None) (raise (unresolved scope (variant _ Sibling) token (text/format "cannot infer the type of lambda parameter '"
             name "'. Add an annotation such as '(" name " i32/T)'")))))))
-    ((Group _ (:array {value (Symbol (:as (:or "list" "map") kind))} :rest))
+    ((Group _ _) :when (pattern/binding-form token)
       (match hint
         ((Some type) (function/destructure (get scope context) seen token type))
         ((None) (raise (unresolved scope (variant _ Sibling) token
-          (if (text/= kind "list")
-            "cannot infer the type of lambda pair parameter. Add an annotation such as '([a b] (pair/T i32/T i32/T))'"
-            "cannot infer the type of lambda record parameter. Add an annotation such as '({:x :y} Point)'"))))))
-    ((Group 40 (:array (:as {value (:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest)))} binder) written))
+          (match (get token value)
+            ((Group _ (:array {value (Symbol "list")} :rest))
+              "cannot infer the type of lambda pair parameter. Add an annotation such as '([a b] (pair/T i32/T i32/T))'")
+            ((Group _ (:array {value (Symbol "map")} :rest))
+              "cannot infer the type of lambda record parameter. Add an annotation such as '({:x :y} Point)'")
+            (_ "cannot infer the type of aliased lambda parameter. Annotate the whole pattern")))))))
+    ((Group 40 (:array binder written)) :when (pattern/binding-form binder)
       (let type (try/result (lambda-type/annotation (get scope context) written hint (+ i 1)))
         (lambda-param scope binder seen (variant _ Some type) i)))
     (_ (raise (error scope token "unsupported lambda parameter")))))
@@ -1256,9 +1259,8 @@
 (fn/private missing-input [(state inference/T) (params (array/T reader/Form)) (types (array/T signature/Type))
   (i i32/T)] bool/T
   (and (< (+ i 1) (array/length params))
-    (or (match (get (array/get params (+ i 1)) value)
-      ((:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))) (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
-      (_ false))
+    (or (and (pattern/binding-form (array/get params (+ i 1)))
+      (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
       (missing-input state params types (+ i 1)))))
 
 (enum/private Operand (Checked Expr) (Deferred) (Waiting i32/T signature/Error))
@@ -3888,10 +3890,8 @@
       (match (get item value)
         ((Group 40 (:array binder _))
           (match (get binder value)
-            ((:or (Symbol _)
-              (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
-              (Group 40 (:array {value (Symbol _)} _))
-              (Group 40 (:array {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))} _)))
+            (_ :when (pattern/binding-form binder) (validate-bindings scope items (+ i 1)))
+            ((Group 40 (:array token _)) :when (pattern/binding-form token)
               (validate-bindings scope items (+ i 1)))
             (_ (raise (error scope binder "expected a name, (name type) or a destructuring pattern in let/*")))))
         (_ (raise (error scope item "let/* entry expects a binding and a value. Use (name value)")))))))
@@ -3931,7 +3931,7 @@
         ((Symbol _)
           (return (descend-value scope init (variant _ None) (variant _ None)
             (list/prepend (variant PendingValue Local scope site i binder (variant _ None)) stack))))
-        ((Group _ (:array {value (Symbol (:or "list" "map"))} :rest)) ())
+        (_ :when (pattern/binding-form binder) ())
         ((Group 40 (:array (:as {value (Symbol _)} token) annotation))
           (let/* [
             (plan (try/result (binding-annotation scope annotation)))
@@ -3954,7 +3954,7 @@
         ((Err (:as {demand (:or (Sibling) (Partial _ _))} problem))
           (delay scope item binder init problem rest))
         ((Err problem) (raise problem))
-        ((Ok (:as {token {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))}} binding))
+        ((Ok binding) :when (pattern/binding-form (get binding token))
           (destructure scope item binding rest))
         (_ (raise (error scope binder (if (= i 0) "unsupported let binding" "unsupported let/* binding"))))))]
       (finish-values stack (match result

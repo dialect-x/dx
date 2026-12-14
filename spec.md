@@ -337,6 +337,10 @@ The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit match
 The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language.md#pattern-loops) to a loop with a match and an implicit break.
 The [loop tests](tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
 
+An [irrefutable alias](.claude/skills/dx/references/language.md#bindings-and-conditionals) binds a whole value alongside the parts selected by its pattern.
+The self-hosted compiler accepts `(:as pattern name)` in local bindings and parameter lists.
+The [call tests](tests/call.mjs) check identity, closure capture and single evaluation.
+
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
 The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
@@ -1183,10 +1187,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `(:as pattern name)` in irrefutable `let` and `let/*` bindings in the self-hosted compiler.
-Keep the original value alongside nested pair and record projections without evaluating the initializer twice.
-Check annotations, duplicate names, captured references and editor locations.
-Reject refutable patterns and point users to `if/let` or `match`.
+Support irrefutable pair and record bindings for tag payloads in `catch` and `catch/ref`.
+Keep one Wasm slot per payload and preserve the trailing exception reference for rethrow.
+Reuse parameter projection and verify duplicate names, editor locations and branch inference.
+Exercise a handler that captures both a mutable record and a projected field.
 
 ## Design goals
 
@@ -1884,7 +1888,6 @@ The dX backend supports local and imported exception tags with ordered payloads,
 A captured exception retains its tag and payload across storage and `rethrow`.
 A null exception reference traps on rethrow.
 An imported exception tag keeps its identity when re-exported, thrown or caught.
-Multiple handler arms and tags with replies remain migration work.
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.
 The backend also supports `i64/from-bits` with high and low words in that order.

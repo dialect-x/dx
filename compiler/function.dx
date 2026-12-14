@@ -40,7 +40,7 @@
 ; Resolves its annotation and rejects duplicate names except for discards.
 (fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
-    ((Group 40 (:array (:as {value (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))} token) written))
+    ((Group 40 (:array (:as {value (Group _ _)} token) written)) :when (pattern/binding-form token)
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))

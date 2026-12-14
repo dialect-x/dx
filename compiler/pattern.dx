@@ -153,10 +153,24 @@
         (try/result (syntax file (array/get items (+ i 1)) seen matching))))]
       (fields file items (+ i (if short 1 2)) labels seen matching))))
 
+; Recognizes an unannotated binding before interpreting a two-part group as a type annotation.
+(fn binding-form [(form reader/Form)] bool/T
+  (match (get form value)
+    ((:or (Symbol _) (Group _ (:array {value (Symbol (:or "list" "map"))} :rest))
+      (Group 40 (:array {value (Keyword "as")} :rest))) true)
+    (_ false)))
+
 (fn/private syntax [(file source/Source) (form reader/Form) (seen (set/T text/T)) (matching bool/T)]
   (result/T unit/T signature/Error)
   (match (get form value)
     ((Symbol name) (reserve file seen form name))
+    ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token))) :when (! matching)
+      (do
+        (if (binding-form inner) (try/result (syntax file inner seen false))
+          (raise (signature/problem file inner "expected an irrefutable binding. Use 'if/let' or 'match' for a pattern that can fail")))
+        (reserve file seen token name)))
+    ((Group 40 (:array {value (Keyword "as")} :rest)) :when (! matching)
+      (raise (signature/problem file form "expected (:as pattern name)")))
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
       (match items
         ((:array _ left right)
@@ -232,6 +246,10 @@
 (fn/private binder [(scope Scope) (type signature/Type) (form reader/Form)] (result/T T signature/Error)
   (match (get form value)
     ((Symbol _) (check scope type form true))
+    ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
+      (let child (try/result (binder scope type inner))
+        (do (try/result (bind scope token name type))
+          (variant _ Ok (new T form type (variant Op Alias child token))))))
     ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
       (record scope type form items true))
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items))

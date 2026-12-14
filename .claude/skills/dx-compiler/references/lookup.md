@@ -763,6 +763,9 @@ Run `node tests/signatures.mjs --types` after changing diagnostics to compare so
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
 The header retains one argument with a checked projection plan.
 The body checker uses the same irrefutable match as a `let` binding.
+Use `pattern/binding-form` to distinguish unannotated binders from annotations across local bindings, function headers and callback inference.
+Check an alias child with `binder` in binding positions so a refutable match cannot enter a single-arm projection.
+The `calls` group checks alias identity, capture and evaluation order.
 Run `node tests/signatures.mjs --exports` for nested pairs, field visibility, closure capture and duplicate bindings.
 Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
 

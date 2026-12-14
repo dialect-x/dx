@@ -56,6 +56,16 @@
     (reports "(fn f [] i32/T (let [a :b] missing 0))"
       "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern")))
 
+(test "binding aliases validate names and reject refutable patterns before checking the initializer"
+  (and
+    (reports "(fn f [] i32/T (let (:as {:x}\n  x) missing x))"
+      "input.dx:2:3: duplicate binding 'x'" true)
+    (reports "(fn f [] i32/T (let/* [((:as [a b] b) missing)] b))" "duplicate binding 'b'")
+    (reports "(fn f [] i32/T (let (:as _) missing 0))" "expected (:as pattern name)")
+    (reports "(fn f [] i32/T (let (:as _ 1) missing 0))" "expected (:as pattern name)")
+    (reports "(fn f [] i32/T (let (:as (Some n) item) missing n))"
+      "expected an irrefutable binding. Use 'if/let' or 'match' for a pattern that can fail")))
+
 (test "local suggestions use the innermost visible binding before filtering calls"
   (and
     (reports "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (cont)))"
