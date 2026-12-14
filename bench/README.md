@@ -21,6 +21,21 @@ Map timings measure execution inside Wasm.
 Each workload has ten warmup rounds and nine measured rounds.
 Compare results on the same machine under similar load.
 
+## Host-access bounds
+
+Run `node bench/effect.mjs` with a self-hosted compiler that supports `:effects []`.
+Set `DX_COMPILER` to compare compiler builds.
+The benchmark checks one cycle of 500 functions with zero, one or all functions annotated.
+Before timing, it redirects the last call to a host import, checks the expected diagnostic for each bounded case and restores the cycle.
+Each timed request changes an integer literal to avoid measuring an unchanged-file cache hit.
+The report gives nine warm `check --stdio` samples per case and their medians in milliseconds.
+The order rotates between rounds.
+Outside the timed interval, the benchmark builds a text editing command with and without the bound and requires byte-identical output.
+
+All annotated roots in the same cycle reach the same functions.
+Checking every root should take time comparable to checking one root.
+If the gap grows with graph size, check that `compiler/effect.dx` shares successful visits within one pass and clears them after an edit.
+
 ## Repeated call positions
 
 Run `node bench/call-positions.mjs 7` from the repository root.

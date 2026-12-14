@@ -764,3 +764,61 @@
     (match (check "(import std/pair) (type/alias Step (-> i32/T i32/T)) (import/values step \"host\" \"step\" [] (pair/T i32/T (Nullable Step)))" "")
       ((Err {message "import/values requires a pair of host values"}) true)
       (_ false))))
+
+(test "host effects follow immutable aliases through mutually recursive helpers"
+  (match (check
+    (text/format "(import dep :as io) "
+      "(fn entry [] i32/T :effects [] (let/* [(a first) (b a)] (b))) "
+      "(fn first [] i32/T (second)) "
+      "(fn second [] i32/T (if true (first) (io/read)))")
+    "(import/fn read \"host\" \"fetch\" [] i32/T)")
+    ((Err {token {value (Keyword "effects")} message message})
+      (text/= message "cannot verify :effects []: entry -> first -> second -> io/read -> host.fetch"))
+    (_ false)))
+
+(test "host effects permit recursive computation and unrelated imports"
+  (result/is-ok (check
+    (text/format "(import/fn read \"host\" \"fetch\" [] i32/T) "
+      "(fn/private even [(n i32/T)] bool/T :effects [] (if (= n 0) true (odd (- n 1)))) "
+      "(fn odd [(n i32/T)] bool/T (if (= n 0) false (even (- n 1)))) "
+      "(fn run [] i32/T (read))")
+    "")))
+
+(test "host effects reject unknown callback calls and unsupported bounds"
+  (and
+    (match (check "(fn run [(f (-> i32/T))] i32/T :effects [] (apply f))" "")
+      ((Err {message "cannot verify :effects []: run -> indirect call"}) true)
+      (_ false))
+    (match (check "(fn run [] i32/T :effects [io] 1)" "")
+      ((Err {message "expected an empty host effect list []"}) true)
+      (_ false))))
+
+(test "host effects distinguish local storage from imported resources"
+  (and
+    (result/is-ok (check "(memory m 1) (fn read [] i32/T :effects [] (memory/load-i32 m 0))" ""))
+    (match (check "(import/memory m \"env\" \"data\" 1) (fn read [] i32/T :effects [] (memory/load-i32 m 0))" "")
+      ((Err {message "cannot verify :effects []: read -> m -> env.data"}) true)
+      (_ false))
+    (match (check "(import/global g \"host\" \"n\" i32/T) (fn read [] i32/T :effects [] (global/get g))" "")
+      ((Err {message "cannot verify :effects []: read -> g -> host.n"}) true)
+      (_ false))))
+
+(test "host effects account for native aliases and lambda captures"
+  (and
+    (result/is-ok (check "(fn run [] i32/T :effects [] (let f (lambda [] i32/T 42) (f)))" ""))
+    (match (check (text/format "(import/fn fetch \"host\" \"fetch\" [] i32/T) "
+      "(fn run [] i32/T :effects [] (let f (ref/func fetch) (apply f)))") "")
+      ((Err {message "cannot verify :effects []: run -> fetch -> host.fetch"}) true)
+      (_ false))
+    (match (check (text/format "(import/fn fetch \"host\" \"fetch\" [] i32/T) "
+      "(fn run [] i32/T :effects [] (let f (lambda [] i32/T (fetch)) (f)))") "")
+      ((Err {message "cannot verify :effects []: run -> fetch -> host.fetch"}) true)
+      (_ false))))
+
+(test "host effects check every root even when the first root is independent"
+  (match (check
+    (text/format "(import/fn read \"host\" \"fetch\" [] i32/T) "
+      "(fn (id A) [(x A)] A :effects [] x) "
+      "(fn run [] i32/T :effects [] (id (read)))") "")
+    ((Err {message "cannot verify :effects []: run -> read -> host.fetch"}) true)
+    (_ false)))

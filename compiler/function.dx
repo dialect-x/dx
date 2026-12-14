@@ -87,13 +87,29 @@
       (variant _ Ok slots)
       (raise (signature/problem (get output source) (get output token) "import/values requires a pair of host values")))))
 
+; Locates the explicit host-access bound on a checked function.
+(fn effect-site [(item symbol/Definition)] (option/T reader/Form)
+  (match (get (get item form) value)
+    ((Group 40 (:array _ _ _ _ (:as {value (Keyword "effects")} site) _ _)) (variant _ Some site))
+    (_ (variant _ None))))
+
+(fn/private declaration [(ctx signature/Context) (item symbol/Definition)] (result/T reader/Value signature/Error)
+  (let value (get (get item form) value)
+    (match value
+      ((Group 40 (:array (:as {value (Symbol (:or "fn" "fn/private"))} head) name params result
+        {value (Keyword "effects")} effects body))
+        (match (get effects value)
+          ((Group 91 (:array _)) (variant _ Ok (variant _ Group 40 (array/literal _ head name params result body))))
+          (_ (raise (signature/error ctx effects "expected an empty host effect list []")))))
+      (_ (variant _ Ok value)))))
+
 ; Inspects an imported function.
 ; Resolves its declaration in the defining scope and displays types in the requested scope.
 (fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
   (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
   (result/T T signature/Error)
   (let ctx (signature/context index item owner (variant _ Some trait/resolve-item))
-    (match (get (get item form) value)
+    (match (try/result (declaration ctx item))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
         (let/* [

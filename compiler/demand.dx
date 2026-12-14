@@ -45,9 +45,10 @@
     (_ expr)))
 
 ; Learn targets in source order before scanning reads in reverse.
-(fn/private define [(live T) (binding body/Binding)] unit/T
+(fn/private define [(live T) (binding body/Binding) (inspect-only bool/T :default false)] unit/T
   (let target (callee live (get binding value))
     (match (get target op)
+      ((:or (Native _ _) (Lambda _ _)) :when inspect-only (insert live (get binding token) (variant _ Some target) false))
       ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
       (_ ()))))
 
@@ -129,6 +130,23 @@
           ((:or (Function _ (:array _ :rest)) (Native _ (:array _ :rest)) (Method _ _ _ _ _ _))
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
+
+(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> T body/Expr unit/T))] unit/T
+  (match steps
+    ((Empty) ())
+    ((Link (Define binding) rest)
+      (inspect-steps live (need (get binding value) rest) visit))
+    ((Link (Visit expr _) rest)
+      (do
+        (match (get expr op)
+          ((Let bindings _) (array/for-each bindings (lambda [binding] (define live binding :inspect-only true))))
+          (_ ()))
+        (apply visit live expr)
+        (inspect-steps live (children live expr true (lambda [_] false) rest true) visit)))))
+
+; Visits checked expressions before optimization while tracking immutable callee aliases.
+(fn inspect [(expr body/Expr) (visit (-> T body/Expr unit/T))] unit/T
+  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

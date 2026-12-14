@@ -1,0 +1,125 @@
+(import body)
+(import demand)
+(import function)
+(import reader)
+(import signature)
+(import symbol)
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(type/alias/private Key (pair/T text/T text/T))
+(type/alias/private Bodies (map/T Key body/Function))
+(type/alias/private Path (list/T symbol/Definition))
+(struct/private Work [(item symbol/Definition) (path Path)])
+(struct/private Search [(queue (vector/T Work)) (seen (set/T Key))
+  (mut unknown (option/T Work)) (mut reason text/T)])
+
+(fn/private enqueue [(search Search) (item symbol/Definition) (path Path)] unit/T
+  (if (set/insert (get search seen) (symbol/result-key item))
+    (vector/push (get search queue) (new Work item (list/prepend item path))) ()))
+
+; Prefer a concrete host import over an uncertain callback on another branch.
+(fn/private unknown [(search Search) (work Work) (why text/T)] unit/T
+  (match (get search unknown)
+    ((Some _) ())
+    ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))
+
+(fn/private call [(search Search) (work Work) (live demand/T) (target body/Expr)] unit/T
+  (match (get (demand/callee live target) op)
+    ((:or (Function item _) (Native item _)) (enqueue search item (get work path)))
+    ((Lambda _ _) ())
+    (_ (unknown search work "indirect call"))))
+
+(fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol (:or "import/memory" "import/global" "import/table" "import/tag"))} :rest))
+      (vector/push (get search queue) (new Work item (list/prepend item (get work path)))))
+    (_ ())))
+
+(fn/private observe [(search Search) (work Work) (live demand/T) (expr body/Expr)] unit/T
+  (match (get expr op)
+    ((:or (Call target _) (TryResult _ _ (Some target))) (call search work live target))
+    ((Method _ name _ _ _ _) (unknown search work (text/format "trait method " name)))
+    ((Try _ handlers)
+      (array/for-each handlers (lambda [handler]
+        (match (get handler tag)
+          ((Some tag) (resource search work (get tag item)))
+          (_ ())))))
+    ((Indirect _ _ _) (unknown search work "indirect table call"))
+    ((:or (Resume _ _) (ResumeThrow _ _) (Switch _ _ _) (Suspend _ _))
+      (unknown search work "continuation transfer"))
+    ((:or (GlobalGet {item item}) (GlobalSet {item item} _) (Memory item _ _)
+      (TableAccess {item item} _ _) (TableInit {item item} _ _) (Throw {item item} _)
+      (Bulk (Fill item) _) (Bulk (Init item _) _))
+      (resource search work item))
+    ((:or (TableCopy {item a} {item b} _) (Bulk (Copy a b) _))
+      (do (resource search work a) (resource search work b)))
+    (_ ())))
+
+(fn/private problem [(index symbol/T) (root symbol/Definition) (site reader/Form) (work Work) (reason text/T)] signature/Error
+  (let names (array/map (array/of-list (list/reverse (get work path)))
+    (lambda [item] (symbol/display-name index (get root owner) item)))
+    (signature/problem (get root source) site
+      (text/format "cannot verify :effects []: " (text/join names " -> ") " -> " reason))))
+
+; Standard library bodies are normally checked on demand.
+; A failed search stops the pass, so earlier searches have proved every node they visited.
+; Share the visited set across roots with the same empty bound.
+(fn/private verify [(index symbol/T) (cache Bodies) (seen (set/T Key)) (root symbol/Definition) (site reader/Form)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (search (new Search (vector/create) seen (variant _ None) ""))
+    (queue (get search queue))
+    ; Read the growing frontier lazily so calls discovered during traversal are included.
+    (pending (iter/unfold 0 (lambda [i]
+      (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))
+    (_ (enqueue search root (list/empty)))]
+    (do
+      (try/result (iter/try-for-each pending (lambda [work] (result/T unit/T signature/Error)
+        (let item (get work item)
+          (match (get (get item form) value)
+            ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
+              :when (text/starts-with kind "import/")
+              (raise (problem index root site work (text/format module "." field))))
+            (_
+              (let/* [
+                (key (symbol/result-key item))
+                (checked (match (map/get cache key)
+                  ((Some known) known)
+                  ((None) (try/result (apply resolve index item)))))]
+                (match (get checked body)
+                  ((None) (raise (problem index root site work "host import")))
+                  ((Some expr)
+                    (variant _ Ok (demand/inspect expr (lambda [live node] (observe search work live node)))))))))))))
+      (match (get search unknown)
+        ((Some work) (raise (problem index root site work (get search reason))))
+        ((None) (variant _ Ok ()))))))
+
+; Checks explicit host-access bounds against resolved calls before emission.
+(fn check [(index symbol/T) (items (array/T body/Function))
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T unit/T signature/Error)
+  (let bounded (array/any items (lambda [item]
+    (match (function/effect-site (get (get item signature) definition)) ((Some _) true) (_ false))))
+    (if (! bounded) (variant _ Ok ())
+      (let/* [
+        (cache ((map/create Key body/Function)))
+        (seen ((set/create Key)))]
+        (do
+          (array/for-each items (lambda [item]
+            (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
+          (array/try-for-each items (lambda [item]
+            (let root (get (get item signature) definition)
+              (match (function/effect-site root)
+                ((Some site) :when (! (set/contains seen (symbol/result-key root)))
+                  (verify index cache seen root site resolve))
+                (_ (variant _ Ok ())))))))))))

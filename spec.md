@@ -1368,13 +1368,17 @@ It rejects a final symlink, skips unchanged files and requires both `--write` an
 The [file access guide](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
 Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
 
+The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/references/language.md#host-access-bounds) on public and private named functions.
+`:effects []` checks resolved calls across helpers and recursive groups before tree shaking.
+The checker follows immutable aliases and diagnoses a path to an imported operation or an unresolved call.
+The bound does not change the Wasm signature, enforce termination or restrict local mutation.
+
 ## Next small milestone
 
-Start [typed effects](#typed-effects) with a host-access check in the self-hosted compiler.
-Trace named calls from a function to imported host operations, including aliases and mutually recursive groups.
-Exercise a host-independent text transformation and a caller that reaches a file operation through a helper.
-Show the call path in a diagnostic and treat unresolved indirect calls conservatively.
-Keep inference separate from runtime grants and reserve claims about purity for stronger checks.
+Extend [typed effects](#typed-effects) to a higher-order caller with a statically known callback.
+Start with a helper that calls a callback parameter and use it with a text transformation and a file-reading callback.
+Track the actual argument through a forwarding helper and preserve conservative rejection for unknown callbacks.
+Report the callback path at the bounded caller and verify that the annotation leaves emitted command bytes unchanged.
 
 ## Design goals
 
@@ -1442,10 +1446,9 @@ For changes that cross many projects, consider a structural rewrite with a previ
 ### Typed effects
 
 Typed errors and runtime host grants already cover parts of the problem.
-General effect checking is planned.
-Start by inferring the host operations reachable through named calls, including recursive call groups.
-Reject a declared host-independent function that can read a file or call the clock, with a diagnostic tracing the call path.
-Require explicit effect information for foreign calls or treat them as unknown.
+The first static check covers named calls and rejects foreign calls in functions declaring `:effects []`.
+It conservatively rejects operations whose host access cannot yet be determined.
+General effect inference remains planned.
 
 Extend function types with effect sets and allow a variable for effects supplied by a callback.
 For example, mapping a host-independent function should add no host access while mapping a function that reads a file should propagate that requirement.

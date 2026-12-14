@@ -1,4 +1,5 @@
 (import body)
+(import effect)
 (import function)
 (import instance)
 (import growth)
@@ -193,6 +194,8 @@
           (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
+                ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")} :rest))
+                  (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
                 ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
                   (let item (try/result (check-one index unit form))
                     (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
@@ -265,7 +268,8 @@
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
-        (_ (try/result (instance/check index items)))]
+        (_ (try/result (instance/check index items)))
+        (_ (try/result (effect/check index items check-definition)))]
         (variant _ Ok (new Checked (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))

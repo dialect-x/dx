@@ -89,6 +89,21 @@ function checkScripts(command, cwd) {
     assert.equal(result.status, expected, result.stderr)
     return result
   }
+  write('transform.dx', `(import std/text)
+(import std/cli)
+(fn edit [(input text/T)] text/T :effects []
+  (text/replace input "a" "b"))
+(fn main [] unit/T (cli/print (edit "abc")))`)
+  assert.equal(invoke('run', ['transform.dx'], 0).stdout, 'bbc')
+  write('host.dx', `(import std/cli)
+(fn helper [] text/T
+  (match (cli/read-file-text "input") ((Ok s) s) (_ "")))
+(fn edit [] text/T :effects [] (helper))
+(fn main [] unit/T ())`)
+  for (const mode of ['check', 'build']) {
+    const failed = invoke(mode, ['host.dx'], 1)
+    assert.match(failed.stderr, /host\.dx:4:20: cannot verify :effects \[\]: edit -> helper -> cli\/read-file-text .* -> wasi_snapshot_preview1\.path_open/)
+  }
   for (const choice of ['if', 'choose']) {
     write(`factory-${choice}.dx`, `(enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next B A) [(f (-> A B))] (Step A B) (variant _ Next f))
