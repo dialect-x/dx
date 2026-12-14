@@ -1296,12 +1296,13 @@ Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable 
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
 Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, constructor callbacks, sequential bindings and private result inference against fresh checks.
-The self-host suite adds `--cross` to these checks to compare against bootstrap output.
+Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.
+This runs the export, dependency, position and resident checks against the bootstrap alongside the full acceptance replay.
+Use `--jobs 1` for a serial run or `--list` to see the available groups.
 Run `node tests/check-session.mjs --compare-acceptance FILE.wasm` to compare which edits both compilers accept across the full bootstrap session suite.
 The replay also checks the outcomes of type and definition queries and compares successful answers exactly.
 Focused groups compare diagnostic text and source positions.
-Use `--list` with the same selection to see which groups run.
-On Linux x86-64, add `--native` to exercise embedded commands, process execution and capability grants.
+On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to repeat these checks with a clean rebuild and no MoonBit on the search path.
 
 Track the compiler build and the default toolchain separately.

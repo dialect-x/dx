@@ -11,15 +11,27 @@ delete process.env.DX_COMPILER
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
-  list: {type: 'boolean'}, compiler: {type: 'string'},
+  list: {type: 'boolean'}, compiler: {type: 'string'}, compare: {type: 'string'},
 }})
 const groups = new Map()
 const standalone = values.compiler !== undefined
-if (standalone) {
-  if (!statSync(values.compiler, {throwIfNoEntry: false})?.isFile()) {
-    console.error('--compiler requires a standalone compiler file')
-    process.exit(2)
+const comparison = values.compare !== undefined
+if (comparison && (standalone || values.native)) {
+  console.error('Use --compare FILE.wasm separately from --compiler and --native.')
+  process.exit(2)
+}
+if ((comparison || standalone) && !statSync(values.compare ?? values.compiler, {throwIfNoEntry: false})?.isFile()) {
+  console.error(`${comparison ? '--compare' : '--compiler'} requires a standalone compiler file`)
+  process.exit(2)
+}
+if (comparison) {
+  // Keep the bootstrap as the default for each independent reference run.
+  const candidate = resolve(values.compare)
+  for (const name of ['type-query', 'command-exports', 'check-session', 'deps']) {
+    groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', candidate, '--cross'])
   }
+  groups.set('acceptance', [process.execPath, 'tests/check-session.mjs', '--compare-acceptance', candidate])
+} else if (standalone) {
   process.env.DX_COMPILER = resolve(values.compiler)
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
   for (const name of ['type-query', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
@@ -36,14 +48,16 @@ if (standalone) {
   groups.set('completion', ['bash', 'tests/completion.bash'])
   for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
-for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
-groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
-if (values.native) {
-  groups.set('process-host', ['bash', 'tests/process-host.sh'])
-  groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
-}
-for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'option-reachability', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
-  groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
+if (!comparison) {
+  for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
+  groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
+  if (values.native) {
+    groups.set('process-host', ['bash', 'tests/process-host.sh'])
+    groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
+  }
+  for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'option-reachability', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
+    groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
+  }
 }
 
 if (values.list) {
@@ -123,7 +137,7 @@ async function worker() {
 }
 
 try {
-  if (!standalone && jobs > 1 && names.length > 1) {
+  if (!standalone && !env.DX_TEST_LOCK && jobs > 1 && names.length > 1) {
     // Concurrent Moon invocations print lock notices into stderr that CLI tests compare byte for byte.
     // Serialize builds, leaving the actual compiler (moonrun), Wasm engines and packaged commands concurrent.
     const moon = spawnSync('bash', ['-c', 'command -v moon'], {encoding: 'utf8'})

@@ -382,11 +382,7 @@ try {
   checkScripts(command, cwd)
   execFileSync('tests/commands.sh', ['--compiler', command, 'launcher', 'build-session', 'source-map',
     'arithmetic-map', 'search', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
-  // Exercise the bootstrap as an independent reference alongside the standalone assertions.
-  for (const tool of ['command-exports', 'deps', 'type-query', 'check-session']) {
-    execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command, '--cross'], {stdio: 'inherit'})
-  }
-  execFileSync(process.execPath, ['tests/check-session.mjs', '--compare-acceptance', command], {stdio: 'inherit'})
+  execFileSync('tests/commands.sh', ['--compare', command], {stdio: 'inherit'})
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>
     execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))
