@@ -72,6 +72,12 @@ fn package_prefix(path : String) -> String {
     | "cont"
     | "i31"
     | "v128"
+    | "i8x16"
+    | "i16x8"
+    | "i32x4"
+    | "i64x2"
+    | "f32x4"
+    | "f64x2"
     | "bool"
     | "unit"
     | "array" =>
@@ -280,6 +286,12 @@ fn standard_source(name : String) -> String? {
       "std/default" => default_source
       "std/random" => random_source
       "std/decimal" => decimal_source
+      "std/i8x16" => i8x16_source
+      "std/i16x8" => i16x8_source
+      "std/i32x4" => i32x4_source
+      "std/i64x2" => i64x2_source
+      "std/f32x4" => f32x4_source
+      "std/f64x2" => f64x2_source
       "std/f32" => f32_source
       "std/f64" => f64_source
       "std/gen" => gen_source

@@ -1,0 +1,25 @@
+(import std/option)
+
+; Views a Wasm vector as 2 i64 lanes without changing its representation.
+(type/alias T v128/T)
+
+; Packs values in increasing lane order.
+(fn pack [(x0 i64/T) (x1 i64/T)] T
+  (i64x2/replace-lane (i64x2/splat x0) 1 x1))
+
+; Calls the initializer once per lane from left to right.
+(fn init [(make (-> i32/T i64/T))] T
+  (pack (apply make 0) (apply make 1)))
+
+; Reads a lane by index and traps outside the vector.
+(fn lane [(v T) (index i32/T)] i64/T
+  (match index
+    (0 (i64x2/extract-lane v 0))
+    (1 (i64x2/extract-lane v 1))
+    (_ (trap))))
+
+; Reads a lane by index or returns `None` outside the vector.
+(fn maybe-lane [(v T) (index i32/T)] (option/T i64/T)
+  (if (i32/less-unsigned index 2)
+    (variant (option/T i64/T) Some (lane v index))
+    (variant (option/T i64/T) None)))

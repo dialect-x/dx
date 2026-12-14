@@ -35,6 +35,8 @@ For import changes, redirect a binding between two already loaded providers whil
 Compare warm diagnostics with a fresh check.
 
 When adding a standard library module, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`.
+If a new module shares a prefix with instructions, check `symbol/scalar` in the compiler and `package_prefix` in the bootstrap.
+Test a type, a helper and an instruction through the same alias.
 Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.
 Run `tests/commands.sh --compiler FILE.wasm command-references` with a current standalone compiler to exercise that assertion.
 

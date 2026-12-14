@@ -1,0 +1,56 @@
+(import std/i8x16)
+(import std/i16x8)
+(import std/i32x4)
+(import std/i64x2)
+(import std/f32x4 :as lanes)
+(import std/f64x2)
+
+(fn/private check-byte [(v i8x16/T) (i i32/T)] bool/T
+  (or (= i 16)
+    (and (= (i8x16/lane v i) (- i 8))
+      (= (i8x16/lane-unsigned v i) (i32/& (- i 8) 255))
+      (check-byte v (+ i 1)))))
+
+(test "byte initialization uses lane order and truncates before sign extension"
+  (let/* [
+    (order (array/new-default i32/T 1))
+    (v (i8x16/init (lambda [i]
+      (do
+        (if (!= i (array/get order 0)) (trap) ())
+        (array/set order 0 (+ i 1))
+        (+ 248 i)))))]
+    (and (= (array/get order 0) 16) (check-byte v 0)
+      (match (i8x16/maybe-lane v -1) ((None) true) (_ false))
+      (match (i8x16/maybe-lane v 16) ((None) true) (_ false)))))
+
+(test "packed halfwords expose signed and unsigned views of the low sixteen bits"
+  (let v (i16x8/pack 65536 1 2 3 4 5 32768 65535)
+    (and (= (i16x8/lane v 0) 0) (= (i16x8/lane v 6) -32768)
+      (= (i16x8/lane-unsigned v 6) 32768) (= (i16x8/lane-unsigned v 7) 65535)
+      (match (i16x8/maybe-lane v 7) ((Some -1) true) (_ false)))))
+
+(test "integer helpers compose with lane arithmetic and preserve wide values"
+  (let/* [
+    (words (i32x4/+ (i32x4/pack 1 2 -3 2147483647) (i32x4/splat 1)))
+    (big (i64/literal "9223372036854775807"))
+    (wide (i64x2/pack big (i64/from-i32 (i32x4/lane words 2))))]
+    (and (= (i32x4/lane words 3) -2147483648)
+      (i64/= (i64x2/lane wide 0) big)
+      (i64/= (i64x2/lane wide 1) (i64/from-i32 -2)))))
+
+(fn/private double [(v lanes/T)] lanes/T (lanes/+ v v))
+
+(test "an aliased shape resolves its type, helpers and instructions together"
+  (let/* [
+    (v (lanes/init (lambda [i] (f32/from-i32 i))))
+    (w (double v))]
+    (and (f32/= (lanes/lane w 2) (f32/from-i32 4))
+      (match (lanes/maybe-lane w 4) ((None) true) (_ false))
+      (= (i32x4/bitmask (lanes/> w v)) 14))))
+
+(test "packing doubles preserves signed zero and NaN payloads"
+  (let/* [
+    (bits (i64/literal "9221120237041090626"))
+    (v (f64x2/pack (f64/literal -0.0) (f64/reinterpret-i64 bits)))]
+    (and (i64/= (i64/reinterpret-f64 (f64x2/lane v 0)) (i64/literal "-9223372036854775808"))
+      (i64/= (i64/reinterpret-f64 (f64x2/lane v 1)) bits))))

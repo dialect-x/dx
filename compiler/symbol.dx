@@ -202,7 +202,11 @@
         ((Some scope) (map/get (get scope aliases) prefix))
         (_ (variant _ None)))
         (match target
-          ((Some path) :when (source/intrinsic path)
+          ((Some path) :when (or (source/intrinsic path)
+            (and (! (text/= op "T"))
+              (match path
+                ((:or "std/i8x16" "std/i16x8" "std/i32x4" "std/i64x2" "std/f32x4" "std/f64x2") true)
+                (_ false))))
             (variant _ Some (text/format (text/slice path 4 (text/code-unit-length path)) "/" op)))
           ((Some "std/bool") :when (match op ((:or "T" "!" "&&" "||") true) (_ false))
             (variant _ Some (text/format "bool/" op)))

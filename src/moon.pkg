@@ -493,6 +493,72 @@ dev_build(
 )
 
 rule(
+  name: "embed-i8x16",
+  command: "moon tool embed --text --name i8x16_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-i8x16",
+  input: "../std/i8x16.dx",
+  output: "i8x16_source.mbt",
+)
+
+rule(
+  name: "embed-i16x8",
+  command: "moon tool embed --text --name i16x8_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-i16x8",
+  input: "../std/i16x8.dx",
+  output: "i16x8_source.mbt",
+)
+
+rule(
+  name: "embed-i32x4",
+  command: "moon tool embed --text --name i32x4_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-i32x4",
+  input: "../std/i32x4.dx",
+  output: "i32x4_source.mbt",
+)
+
+rule(
+  name: "embed-i64x2",
+  command: "moon tool embed --text --name i64x2_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-i64x2",
+  input: "../std/i64x2.dx",
+  output: "i64x2_source.mbt",
+)
+
+rule(
+  name: "embed-f32x4",
+  command: "moon tool embed --text --name f32x4_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-f32x4",
+  input: "../std/f32x4.dx",
+  output: "f32x4_source.mbt",
+)
+
+rule(
+  name: "embed-f64x2",
+  command: "moon tool embed --text --name f64x2_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-f64x2",
+  input: "../std/f64x2.dx",
+  output: "f64x2_source.mbt",
+)
+
+rule(
   name: "embed-f32",
   command: "moon tool embed --text --name f32_source -i $input -o $output",
 )

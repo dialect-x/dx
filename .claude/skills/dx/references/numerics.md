@@ -166,6 +166,37 @@ All five operations run on the existing WasmGC target using standard i64 instruc
 
 ## SIMD arithmetic and conversions
 
+Import a lane module for construction and runtime indexing.
+Each module exposes `T` as an alias of `v128/T`.
+The operation chooses the lane interpretation, so a comparison mask from one shape can feed another shape without a conversion.
+Changing the alias never converts the numeric values.
+
+| Import | Lanes | Value supplied to `pack` and returned by `lane` |
+| --- | ---: | --- |
+| `std/i8x16` | 16 | `i32/T` |
+| `std/i16x8` | 8 | `i32/T` |
+| `std/i32x4` | 4 | `i32/T` |
+| `std/i64x2` | 2 | `i64/T` |
+| `std/f32x4` | 4 | `f32/T` |
+| `std/f64x2` | 2 | `f64/T` |
+
+`pack` takes one value per lane in increasing order.
+`init` calls its initializer once per index starting at zero.
+The two narrow integer shapes keep the low bits and sign-extend on read.
+Use `lane-unsigned` on those shapes for zero extension.
+`lane` traps on an invalid index and `maybe-lane` returns `None`.
+For a known literal index, `extract-lane` selects the instruction directly.
+
+```dx
+(import std/f32x4 :as samples)
+
+(test "scale a batch and read the third sample"
+  (let/* [
+    (batch (samples/init (lambda [i] (f32/from-i32 (+ i 1)))))
+    (scaled (samples/* batch (samples/splat (f32/from-i32 2))))]
+    (f32/= (samples/lane scaled 2) (f32/from-i32 6))))
+```
+
 Use `i32x4/splat` to construct a `v128/T`, `i32x4/extract-lane` to read a lane and `i32x4/replace-lane` to produce a modified vector.
 All SIMD shapes support `+` and `-`.
 Integer arithmetic wraps at lane width.

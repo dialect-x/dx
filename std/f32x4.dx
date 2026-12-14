@@ -1,0 +1,31 @@
+(import std/option)
+
+; Views a Wasm vector as 4 f32 lanes without changing its representation.
+(type/alias T v128/T)
+
+; Packs values in increasing lane order.
+(fn pack [(x0 f32/T) (x1 f32/T) (x2 f32/T) (x3 f32/T)] T
+  (let/* [
+    (v0 (f32x4/splat x0))
+    (v1 (f32x4/replace-lane v0 1 x1))
+    (v2 (f32x4/replace-lane v1 2 x2))]
+    (f32x4/replace-lane v2 3 x3)))
+
+; Calls the initializer once per lane from left to right.
+(fn init [(make (-> i32/T f32/T))] T
+  (pack (apply make 0) (apply make 1) (apply make 2) (apply make 3)))
+
+; Reads a lane by index and traps outside the vector.
+(fn lane [(v T) (index i32/T)] f32/T
+  (match index
+    (0 (f32x4/extract-lane v 0))
+    (1 (f32x4/extract-lane v 1))
+    (2 (f32x4/extract-lane v 2))
+    (3 (f32x4/extract-lane v 3))
+    (_ (trap))))
+
+; Reads a lane by index or returns `None` outside the vector.
+(fn maybe-lane [(v T) (index i32/T)] (option/T f32/T)
+  (if (i32/less-unsigned index 4)
+    (variant (option/T f32/T) Some (lane v index))
+    (variant (option/T f32/T) None)))
