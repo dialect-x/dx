@@ -299,6 +299,10 @@ Test a successful chain with observable effects and a chain interrupted by a ret
 Resolve substitutions with `signature/underlying` before comparing a generic parameter with its binder.
 Check definition queries separately for interrupted calls because the typed tree can omit the callee.
 
+Use `function-refs` to exercise native signature widening and test both operand orders.
+Check the alias inside a nullable wrapper as well as the outer alias.
+A closure cannot join a native function reference.
+
 For exception handlers, run the `exceptions` group on both compilers.
 Keep the first handler’s payload block innermost and emit table entries in source order.
 Check both the normal branch past the handlers and a transfer from an early arm to an enclosing label.

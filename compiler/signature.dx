@@ -589,8 +589,9 @@
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
         (match (underlying actual)
-          ((:or {head (Builtin) name (:or "FnRef" "non-null-funcref")}
-            {head (Builtin) name "Nullable" args (:array {head (Builtin) name "FnRef"})}) true)
+          ({head (Builtin) name (:or "FnRef" "non-null-funcref")} true)
+          ({head (Builtin) name "Nullable" args (:array inner)}
+            (match (underlying inner) ({head (Builtin) name "FnRef"} true) (_ false)))
           (_ false)))
       ({head (Builtin) name "non-null-funcref"}
         (match (underlying actual) ({head (Builtin) name "FnRef"} true) (_ false)))

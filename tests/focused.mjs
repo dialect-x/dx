@@ -1,3 +1,4 @@
+import {checkFunctionReferences} from './function-reference.mjs'
 import {checkDepth} from './depth.mjs'
 import {checkBranchHints} from './branch-hint.mjs'
 import {checkCalls} from './call.mjs'
@@ -41,6 +42,7 @@ let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
 const moduleGroups = {
+  'function-refs': (work, compile) => checkFunctionReferences(compile),
   depth: (work, compile) => checkDepth(compile),
   calls: (work, compile) => checkCalls(compile, Boolean(selected)),
   arithmetic: (work, compile) => checkArithmetic(compile),

@@ -634,3 +634,12 @@
       "argument 1 of 'apply' expects i32/T, got bool/T")
     (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (g true)))"
       "argument 1 of 'g' expects i32/T, got bool/T")))
+
+(test "joining function references cannot recover an erased signature or drop nullability"
+  (and
+    (reports "(fn f [(a (FnRef i32/T)) (b (FnRef i64/T))] (FnRef i32/T) (if true a b))"
+      "function result expects (FnRef i32/T), got non-null-funcref")
+    (reports "(fn f [(a (FnRef i32/T)) (b (Nullable (FnRef i64/T)))] non-null-funcref (select a b true))"
+      "function result expects non-null-funcref, got funcref")
+    (reports "(fn f [(a (FnRef i32/T)) (b (-> i32/T))] funcref (if true a b))"
+      "argument 3 of 'if' expects (FnRef i32/T), got (-> i32/T)")))

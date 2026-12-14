@@ -980,11 +980,16 @@ The standalone compiler checks each annotation from the outside in and resolves 
 Assignments evaluate receivers in source order before storing the innermost value.
 An early return skips pending stores and calls.
 
+Both compilers infer a [common native function reference type](tests/function-reference.mjs) across `if`, `select`, `match` and `try`.
+A nullable reference and a non-null reference with the same signature keep the signature and allow null.
+Distinct signatures widen to `non-null-funcref` when neither branch can return null and to `funcref` otherwise.
+An arm that exits contributes no value to the result.
+
 ## Next small milestone
 
-Infer a common native function reference type for conditionals, selections, match arms and exception handlers.
-Preserve compatible signatures and widen distinct ones without losing nullability.
-Then check reference globals and constant table initializers.
+Support imported exception, structure and array references in globals.
+Check integer constant expressions inside table defaults and element segments.
+Preserve the different initialization order for defaults and segments.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
