@@ -66,7 +66,7 @@
 (enum Import (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
-(struct Checked [(functions (array/T Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
+(struct Checked [(entry source/Unit) (functions (array/T Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -176,5 +176,5 @@
                       (vector/push expressions target)
                       (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
-      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (array/of-vector imports)
+      (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (array/of-vector imports)
         (array/of-vector segments) (array/of-vector elements))))))

@@ -1,13 +1,74 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if (( $# )); then exec node tests/focused.mjs "$@"; fi
-node tools/indent-dx.mjs --check
-node tools/check-docs.mjs
+modules_only=false
+compiler=
+if [[ ${1-} == --modules ]]; then
+  modules_only=true
+  shift
+  if [[ $# == 2 && $1 == --compiler && -n $2 ]]; then
+    compiler=$2
+  elif (( $# )); then
+    echo 'Usage: tests/run-wasm.sh --modules [--compiler FILE.wasm]' >&2
+    exit 2
+  fi
+elif (( $# )); then
+  exec node tests/focused.mjs "$@"
+else
+  node tools/indent-dx.mjs --check
+  node tools/check-docs.mjs
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Run identical module sources and host assertions against either compiler.
+compile_fixture_module() {
+  local name=$1 source=$2
+  if [[ -n $compiler ]]; then
+    printf '%s' "$source" > "$work/$name.dx"
+    wasmtime run -W gc=y,function-references=y,tail-call=y \
+      --dir "$work::." --dir "$PWD/std::std" "$compiler" --std-preopen --entry "$name.dx" module > "$work/$name.wasm"
+    wasm-tools validate --features all "$work/$name.wasm"
+  else
+    moon run src/cmd/dx -- "$source" > "$work/$name.wat"
+    if [[ $name == test ]]; then
+      moon-wasm-opt --all-features --disable-custom-descriptors "$work/$name.wat" -o "$work/$name.wasm"
+    else
+      wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
+    fi
+  fi
+}
+
+# A library may expose only data and may reserve its full public interface explicitly.
+compile_fixture_module data-only '
+(memory heap 1)
+(global value i32/T 42)
+(export "heap" (memory heap))
+(export "answer" (global value))'
+compile_fixture_module explicit '
+(module/exports explicit)
+(fn hidden [] i32/T 17)
+(fn/private answer [] i32/T 42)
+(export "one" answer)
+(export "two" answer)'
+node - "$work" <<'JS'
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+function load(name) {
+  const bytes = fs.readFileSync(process.argv[2] + '/' + name + '.wasm')
+  return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+}
+const data = load('data-only')
+assert.deepEqual(Object.keys(data).sort(), ['answer', 'heap'])
+assert.equal(data.answer.value, 42)
+assert.equal(data.heap.buffer.byteLength, 65536)
+const api = load('explicit')
+assert.deepEqual(Object.keys(api).sort(), ['one', 'two'])
+assert.equal(api.one, api.two)
+assert.equal(api.one(), 42)
+JS
+
 # Wasmtime executes stack switching, which the Node suite cannot instantiate.
-moon run src/cmd/dx -- '
+compile_fixture_module cont '
 (fn/private identity [(x i32/T)] i32/T x)
 (struct Trace [(mut value i32/T)])
 (fn/private mark [(trace Trace) (digit i32/T)] i32/T
@@ -40,10 +101,9 @@ moon run src/cmd/dx -- '
     (do (cont/bind k) (cont/resume k 1))))
 (fn twice [] i32/T
   (let k (cont/new (ref/func identity))
-    (do (cont/resume k 1) (cont/resume k 2))))' > "$work/cont.wat"
-wasm-tools parse "$work/cont.wat" -o "$work/cont.wasm"
+    (do (cont/resume k 1) (cont/resume k 2))))'
 resume=(wasmtime run -W stack-switching=y --invoke)
-moon run src/cmd/dx -- '
+compile_fixture_module void '
 (global (mut count) i32/T 0)
 (fn/private work [(x i32/T)] unit/T (global/set count x))
 (global worker (FnRef i32/T []) (ref/values work))
@@ -57,8 +117,7 @@ moon run src/cmd/dx -- '
 (fn indirect [] i32/T (do (table/call jobs 0 [i32/T] unit/T 42) (global/get count)))
 (fn handler [] i32/T
   (do (cont/resume (cont/new (ref/values wait))
-    (:on pause [rest] (cont/resume rest))) (global/get count)))' > "$work/void.wat"
-wasm-tools parse "$work/void.wat" -o "$work/void.wasm"
+    (:on pause [rest] (cont/resume rest))) (global/get count)))'
 for entry in start-job direct indirect handler; do
   [[ $("${resume[@]}" "$entry" "$work/void.wasm") == 42 ]]
 done
@@ -72,7 +131,7 @@ for export_name in twice bind-consumes; do
   fi
   grep -q 'continuation already consumed' "$work/cont-trap"
 done
-moon run src/cmd/dx -- '
+compile_fixture_module suspend '
 (tag pause [])
 (tag values [i32/T i64/T])
 (global (mut visits) i32/T 0)
@@ -95,8 +154,7 @@ moon run src/cmd/dx -- '
     (:on pause [_] -1)))
 (fn nested [] i32/T
   (cont/resume (cont/new (ref/func forward))
-    (:on values [a b rest] (+ (+ a (i64/low-bits b)) (cont/resume rest)))))' > "$work/suspend.wat"
-wasm-tools parse "$work/suspend.wat" -o "$work/suspend.wasm"
+    (:on values [a b rest] (+ (+ a (i64/low-bits b)) (cont/resume rest)))))'
 wasm-tools validate --features all "$work/suspend.wasm"
 [[ $("${resume[@]}" run "$work/suspend.wasm" 1) == 111 ]]
 [[ $("${resume[@]}" run "$work/suspend.wasm" 0) == 11 ]]
@@ -104,7 +162,7 @@ wasm-tools validate --features all "$work/suspend.wasm"
 [[ $("${resume[@]}" nested "$work/suspend.wasm") == 42 ]]
 # The peer gets the outgoing stack as its final parameter.
 # Returning from the peer directly and resuming that stack take different paths.
-moon run src/cmd/dx -- '
+compile_fixture_module switch '
 (import std/pair)
 (tag handoff [] i32/T)
 (tag unused [])
@@ -137,8 +195,7 @@ moon run src/cmd/dx -- '
     ([ok n] (suffix))]
     (if (and flag ok (= b n)) (+ (i64/low-bits a) n) 0)))
 (fn escaping [] i32/T
-  (cont/resume (cont/new (ref/func keep)) (:on handoff :switch)))' > "$work/switch.wat"
-wasm-tools parse "$work/switch.wat" -o "$work/switch.wasm"
+  (cont/resume (cont/new (ref/func keep)) (:on handoff :switch)))'
 wasm-tools validate --features all "$work/switch.wasm"
 [[ $("${resume[@]}" transfer "$work/switch.wasm" 0) == 40 ]]
 [[ $("${resume[@]}" transfer "$work/switch.wasm" 1) == 42 ]]
@@ -147,7 +204,7 @@ wasm-tools validate --features all "$work/switch.wasm"
 [[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
 # Check definite initialization of a non-null reply.
 # Wasmtime 48.0.11 panics even on a minimal handwritten switch returning a typed function.
-moon run src/cmd/dx -- '
+compile_fixture_module switch-ref '
 (import std/pair)
 (tag move [] i32/T)
 (fn/private twice [(n i32/T)] i32/T (+ n n))
@@ -157,10 +214,9 @@ moon run src/cmd/dx -- '
   (let [f n] (cont/switch (cont/new (ref/func peer)) move)
     (apply f n)))
 (fn run [] i32/T
-  (cont/resume (cont/new (ref/func receive)) (:on move :switch)))' > "$work/switch-ref.wat"
-wasm-tools parse "$work/switch-ref.wat" -o "$work/switch-ref.wasm"
+  (cont/resume (cont/new (ref/func receive)) (:on move :switch)))'
 wasm-tools validate --features all "$work/switch-ref.wasm"
-moon run src/cmd/dx -- '
+compile_fixture_module replies '
 (import std/pair)
 (tag ask [i32/T] [i64/T i32/T])
 (fn work [] i32/T
@@ -168,34 +224,31 @@ moon run src/cmd/dx -- '
     (- (i64/low-bits a) b)))
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
-    (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))' > "$work/replies.wat"
-wasm-tools parse "$work/replies.wat" -o "$work/replies.wasm"
+    (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))'
 [[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
 # Both instances use the same tag.
 # The payload, reply and final return are checked at their respective boundaries.
-moon run src/cmd/dx -- '
+compile_fixture_module worker '
 (tag ask [i32/T] i64/T)
 (export "ask" (tag ask))
 (fn work [] i32/T
-  (+ 1 (i64/low-bits (cont/suspend ask 40))))' > "$work/worker.wat"
-moon run src/cmd/dx -- '
+  (+ 1 (i64/low-bits (cont/suspend ask 40))))'
+compile_fixture_module client '
 (import/tag request "worker" "ask" [i32/T] i64/T)
 (import/fn work "worker" "work" [] i32/T)
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
-    (:on request [n rest] (cont/resume rest (i64/from-i32 (+ n 1))))))' > "$work/client.wat"
-wasm-tools parse "$work/worker.wat" -o "$work/worker.wasm"
-wasm-tools parse "$work/client.wat" -o "$work/client.wasm"
+    (:on request [n rest] (cont/resume rest (i64/from-i32 (+ n 1))))))'
 [[ $(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm") == 42 ]]
 # A record holding its own continuation forms one recursive Wasm type group.
-moon run src/cmd/dx -- '
+compile_fixture_module cont-recursive '
 (struct Frame [(k (Nullable (cont/T Frame i32/T)))])
 (fn/private step [(frame Frame)] i32/T 42)
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func step))
-    (new Frame (ref/null (cont/T Frame i32/T)))))' > "$work/cont-recursive.wat"
-wasm-tools validate --features all "$work/cont-recursive.wat"
-moon run src/cmd/dx -- '
+    (new Frame (ref/null (cont/T Frame i32/T)))))'
+wasm-tools validate --features all "$work/cont-recursive.wasm"
+compile_fixture_module test '
 (import std/list)
 (import std/array)
 (import std/option)
@@ -353,8 +406,7 @@ moon run src/cmd/dx -- '
 (fn factorial [(n i32/T)] i32/T (if (< n 2) 1 (* n (factorial (- n 1)))))
 (fn choose [(flag bool/T) (a i32/T) (b i32/T)] i32/T (if flag a b))
 (fn difference [(a i32/T) (b i32/T)] i32/T (- a b))
-' > "$work/test.wat"
-moon-wasm-opt --all-features --disable-custom-descriptors "$work/test.wat" -o "$work/test.wasm"
+'
 node - "$work/test.wasm" <<'JS'
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -510,6 +562,11 @@ assert.equal(choose(0, 13, 4), 4)
 assert.equal(difference(7, 2), 5)
 assert.equal(difference(-2147483648, 1), 2147483647)
 JS
+if $modules_only; then
+  echo 'Wasm module fixtures passed'
+  exit 0
+fi
+
 # File-based CLI fixtures and the runtime compiler use independent scratch files.
 # Wait for both before cleanup, including when either process fails.
 mkdir "$work/cli" "$work/runtime"

@@ -891,11 +891,13 @@ The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/r
 A captured continuation accepts the tag replies and retains the original computation's native result signature.
 Only empty payloads can serve as switch tags.
 
+The standalone compiler's `module` query emits a plain Wasm module with public functions and explicit exports.
+A provider can export a suspension tag to a separately compiled client without a command wrapper.
+Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
+
 ## Next small milestone
 
-Emit plain modules from the standalone compiler with public functions and explicit exports.
-A provider exporting a suspension tag should load alongside a client without a command wrapper.
-Use the existing Wasm fixtures to compare both compilers with the same host assertions.
+Run the focused Wasm execution groups with the rebuilt compiler and compare their behavior with the bootstrap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

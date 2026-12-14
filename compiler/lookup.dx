@@ -24,7 +24,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -35,6 +35,7 @@
     ((Session) "session")
     ((Emit) "emit")
     ((Build) "build")
+    ((Plain) "module")
     ((Tests) "tests")
     ((Deps) "deps")
     ((DepsJson) "deps-json")
@@ -48,7 +49,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -224,6 +225,26 @@
           (_ (variant _ Ok ())))))))]
     (variant _ Ok (new Exports exports (array/of-vector externals)))))
 
+; A plain Wasm module uses the entry namespace's public monomorphic functions and declared exports.
+(fn/private plain-module [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (start (get input entry))
+    (items (try/result (graph/check input index) :map-error signature/format-error))
+    (declared (try/result (explicit-exports input index false)))
+    (exports ((vector/create emit/Export)))
+    (entry (get (get items entry) body))]
+    (do
+      (if (get entry explicit) ()
+        (try/result (array/try-for-each (get entry declarations)
+          (lambda [(form reader/Form)] (result/T unit/T text/T)
+            (match (get form value)
+              ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
+                (variant _ Ok (vector/push exports (new emit/Export name (try/result (export-target index start name)) false))))
+              (_ (variant _ Ok ())))))))
+      (vector/fold (get declared functions) () (lambda [_ item] (vector/push exports item)))
+      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Plain) (get declared externals))
+        signature/format-error))))
+
 ; The final target supplies the generated WASI wrapper.
 (fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
   (let/* [
@@ -237,7 +258,7 @@
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) true (get declared externals))
+      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals))
         signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])
@@ -268,7 +289,7 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (Session) (Build) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
+    (all (match query ((:or (Check) (Session) (Build) (Plain) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -323,6 +344,7 @@
           (variant _ Ok (variant _ Lines (array/map (get checked functions) describe)))))
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
+      ((Plain) (variant _ Ok (variant _ Module (try/result (plain-module input index)))))
       ((Build)
         (variant _ Ok (variant _ Command (try/result (command input index)) input)))
       ((Emit)
@@ -394,6 +416,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, build, tests or deps. Give public functions for emit.")
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ Build) (variant _ Plain) (variant _ Tests) (variant _ Deps) (variant _ DepsJson) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check, build, module, tests or deps. Give public functions for emit.")
       run)))

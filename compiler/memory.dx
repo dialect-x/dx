@@ -391,24 +391,24 @@
 (fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
   (do (try/result (register state symbols item 0)) (variant _ Ok ())))
 
-; Retains a command export even when no live function reads the memory.
-(fn retain-exports [(state T) (symbols symbol/T) (main symbol/Definition)] (result/T unit/T signature/Error)
-  (array/try-for-each (symbol/declarations symbols main)
+; Retains an explicit export even when no live function reads the memory.
+(fn retain-exports [(state T) (symbols symbol/T) (entry source/Unit)] (result/T unit/T signature/Error)
+  (array/try-for-each (get (get entry body) declarations)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
         ((Group 40 (:array {value (Symbol "export")} {value (Text label)}
           {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol target)}))}))
           (let/* [
-            (item (try/result (symbol/lookup symbols (get main owner) (variant _ Memory) target)
-              :map-error (lambda [_] (signature/problem (get main source) form (text/format "unknown memory " target)))))
+            (item (try/result (symbol/lookup symbols (get (get entry body) owner) (variant _ Memory) target)
+              :map-error (lambda [_] (signature/problem (get entry source) form (text/format "unknown memory " target)))))
             (index (try/result (register state symbols item 0)))]
             ; The defining namespace supplied its own labels when the memory was registered.
-            (if (text/= (get item owner) (get main owner)) (variant _ Ok ())
+            (if (text/= (get item owner) (get (get entry body) owner)) (variant _ Ok ())
               (if (set/insert (get state names) label)
                 (match (vector/maybe-get (get state items) index)
                   ((Some memory) (variant _ Ok (vector/push (get memory names) label)))
                   ((None) (trap)))
-                (raise (signature/problem (get main source) form (text/format "duplicate export " label)))))))
+                (raise (signature/problem (get entry source) form (text/format "duplicate export " label)))))))
         (_ (variant _ Ok ()))))))
 
 ; Describes a checked instruction with its encoded alignment and unsigned offset bits.

@@ -284,6 +284,20 @@ Use `./dx check FILE` for full program validation.
 This migration query checks function signatures and bodies within the supported subset.
 It does not independently validate every unused type or trait declaration.
 
+### Emitting a plain module
+
+Use `module` to compile a library for a host or another Wasm module.
+It takes no names or `--from` and adds no WASI command wrapper.
+The entry file exports its public functions by default.
+Use `(module/exports explicit)` to expose only declared exports.
+
+```sh
+printf '%s\n' '(fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-tools print -
+```
+
+Run `tests/run-wasm.sh --modules --compiler dx.wasm` to exercise module linking, aliases and exports without functions.
+Omit `--compiler dx.wasm` to run the same checks against the bootstrap.
+
 ### Emitting an executable function
 
 Pass one or more distinct public function names to `emit`.

@@ -2020,27 +2020,33 @@
           (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) bytes)))))))
 
 ; Retain initializer dependencies before draining the function queue.
-(fn/private retain-externals [(plan Plan) (main symbol/Definition) (items (array/T External))]
+(fn/private retain-externals [(plan Plan) (items (array/T External))]
   (result/T (array/T binary/External) signature/Error)
-  (let state (module-state plan main)
-    (array/try-map items (lambda [(item External)] (result/T binary/External signature/Error)
-      (let label (get item label)
-        (variant _ Ok (match (get item target)
-          ((Global cell) (new binary/External label (variant _ Global) (try/result (global-slot state cell 0))))
-          ((Table table) (new binary/External label (variant _ Table) (try/result (table-slot state table 0))))
-          ((Tag tag) (new binary/External label (variant _ Tag) (try/result (tag-slot state tag 0)))))))))))
+  (array/try-map items (lambda [(item External)] (result/T binary/External signature/Error)
+    (let label (get item label)
+      (variant _ Ok (match (get item target)
+        ((Global cell) (new binary/External label (variant _ Global)
+          (try/result (global-slot (module-state plan (get cell item)) cell 0))))
+        ((Table table) (new binary/External label (variant _ Table)
+          (try/result (table-slot (module-state plan (get table item)) table 0))))
+        ((Tag tag) (new binary/External label (variant _ Tag)
+          (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
+
+; Selects named functions, a plain module interface or a WASI command wrapper.
+(enum Mode (Selected) (Plain) (Command))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (command bool/T :default false)
+  (exports (array/T Export)) (mode Mode :default (variant _ Selected))
   (externals (array/T External) :default (array/literal _))]
   (result/T byte-array/T signature/Error)
-  (lower-module entry index checked-graph exports command externals (array/literal _)))
+  (lower-module entry index checked-graph exports mode externals (array/literal _)))
 
 (fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (command bool/T) (externals (array/T External)) (first (array/T signature/Type))]
+  (exports (array/T Export)) (mode Mode) (externals (array/T External)) (first (array/T signature/Type))]
   (result/T byte-array/T signature/Error)
   (let/* [
+    (command (match mode ((Command) true) (_ false)))
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
@@ -2064,8 +2070,7 @@
       (export-slot plan (get item target) (get item native))))))
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
     (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
-    (slots (if (= (array/length externals) 0) (array/literal binary/External)
-      (try/result (retain-externals plan (get (array/get exports (- (array/length exports) 1)) target) externals))))
+    (slots (try/result (retain-externals plan externals)))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue (get plan queue)
         (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
@@ -2074,9 +2079,9 @@
     ; Wasmtime 48 looks up captured stacks by canonical index.
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
-      (return (lower-module entry index checked-graph exports command externals (array/of-vector (get plan outgoing)))) ()))
-    (_ (if command
-      (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
+      (return (lower-module entry index checked-graph exports mode externals (array/of-vector (get plan outgoing)))) ()))
+    (_ (if (match mode ((Selected) false) (_ true))
+      (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices startup slots data
