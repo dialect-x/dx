@@ -50,6 +50,12 @@ try {
   const tree = cmd(['run', 'tools/json-sexp.dx'], source)
   assert.equal(cmd(['select', '(form bad)', '-'], '(bad)\n'), '-:1:1: (bad)\n')
   assert.match(cmd(['select', '(form number)', '-'], tree), /9007199254740993/)
+  assert.equal(cmd(['run', 'tools/sexp-query.dx', 'number'], tree),
+    '(number "1.00")\n(number "9007199254740993")\n')
+  const badTree = spawnSync('./dx', ['run', 'tools/sexp-query.dx', 'field'],
+    {cwd, input: '(field "x"', encoding: 'utf8'})
+  assert.equal(badTree.status, 1)
+  assert.match(badTree.stderr, /expected .* at offset 10/)
   const invalid = spawnSync('./dx', ['run', 'tools/json-sexp.dx'], {cwd, input: '[', encoding: 'utf8'})
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /invalid JSON/)

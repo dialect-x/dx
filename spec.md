@@ -1471,11 +1471,17 @@ Run `tests/commands.sh median` for independent comparisons and `./dx test tests/
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
 Run `node verify/effect.mjs --mutate` to replay both kinds of unsound compiler changes against a Wasm host.
 
+### Typed parser combinators
+
+[Text grammars](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) preserve distinct field types through nested pairs and destructuring.
+The [tagged tree query](tools/sexp-query.dx) combines a recursive grammar with the JSON string scanner.
+Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons, failure offsets and recursion limits.
+
 ## Next small milestone
 
-Build typed text parser combinators that preserve distinct result types through destructuring.
-Compare a composed JSON number grammar against the existing scanner.
-Exercise recursive parsing on tagged S-expression data.
+Make generated failures easy to reproduce and minimize.
+Start with seeded integer arrays in `std/gen` and a failing round-trip property.
+Check that replay reproduces the input and that shrinking preserves the failure within a fixed budget.
 
 ## Design goals
 

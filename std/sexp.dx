@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/parser :as p)
 (import std/result)
 (import std/text)
 
@@ -32,12 +33,15 @@
       ((:or (:range 48 57) 45 47) (and (> at 0) (tag-chars tag (+ at 1))))
       (_ false))))
 
+(fn/private valid-tag [(tag text/T)] bool/T
+  (and (tag-chars tag 0) (! (or (text/= tag "true") (text/= tag "false") (text/= tag "null")))))
+
 (fn/private emit [(out text/Builder) (value T) (depth i32/T)] (result/T unit/T Error)
   (if (> depth 128) (raise (variant Error TooDeep))
     (match value
       ((String s) (variant result/T Ok (text/append out (json/quote s))))
       ((Node tag items)
-        (if (or (! (tag-chars tag 0)) (text/= tag "true") (text/= tag "false") (text/= tag "null"))
+        (if (! (valid-tag tag))
           (raise (variant Error InvalidTag tag))
           (do
             (text/append out "(")
@@ -79,3 +83,32 @@
 ; Navigates JSON with tree operations.
 ; Converts objects into ordered field nodes and preserves number spellings.
 (fn of-json [(value json/T)] (result/T T Error) (convert value 0))
+
+(fn/private space [(scalar i32/T)] bool/T
+  (match scalar ((:or 9 10 13 32) true) (_ false)))
+
+(fn/private tag-unit [(scalar i32/T)] bool/T
+  (match scalar
+    ((:or (:range 65 90) (:range 97 122) 95 (:range 48 57) 45 47) true)
+    (_ false)))
+
+; Once a quote or opening parenthesis matches, propagate failures inside that child.
+(fn/private grammar [(self (p/T T))] (p/T T)
+  (let/* [
+    (ws (p/take-while space))
+    (tag (p/verify (p/take-while1 "tag" tag-unit) "valid tag" valid-tag))
+    (start (p/peek (p/satisfy "child" (lambda [c] (or (= c 34) (= c 40))))))
+    (child (p/right (p/take-while1 "whitespace" space) (p/right start self)))
+    (body (p/combine (p/right ws tag) (p/many child) (variant/fn T Node)))
+    (node (p/left body (p/right ws (p/literal ")"))))
+    (quoted (p/token "JSON string" json/try-read-string-at))
+    (leaf (p/map quoted (variant/fn T String)))]
+    (p/or-else
+      (p/right (p/literal "(") (p/commit node))
+      (p/right (p/peek (p/literal "\"")) (p/commit leaf)))))
+
+; Parses one tagged tree or quoted leaf with optional surrounding whitespace.
+; Uses JSON string escapes and requires whitespace before each child.
+(fn try-read [(source text/T)] (result/T T p/Error)
+  (let ws (p/take-while space)
+    (p/run (p/between ws (p/recursive grammar) ws) source)))

@@ -176,6 +176,13 @@ Use `--prefix std` to give those files their `std/` names and `--direct` to limi
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```
 
+The [tagged tree reader](std/sexp.dx) uses [typed parser combinators](.claude/skills/dx/references/standard-library.md#typed-parser-combinators).
+Pipe a tree into the [query command](tools/sexp-query.dx) to print every matching subtree in preorder.
+
+```sh
+printf '%s\n' '{"prices":[1.00,2.50]}' | ./dx run tools/json-sexp.dx | ./dx run tools/sexp-query.dx number
+```
+
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries) for the traversal rules and JSON adapter.
 
 ## Typed tables and reports

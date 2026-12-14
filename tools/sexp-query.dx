@@ -1,0 +1,25 @@
+(import std/cli)
+(import std/iter)
+(import std/sexp)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Prints each matching node in preorder, one serialized subtree per line.
+(fn main [] unit/T
+  (let name (cli/parse-as "sexp-query" "Read a tagged tree on stdin and select nodes by tag."
+    (cli/required "tag" "Node name to select."))
+    (match (cli/read-stdin-text)
+      ((Err _) (fail "cannot read UTF-8 input"))
+      ((Ok source)
+        (match (sexp/try-read source)
+          ((Err error) (fail (text/of error)))
+          ((Ok tree)
+            (iter/for-each (sexp/walk tree) (lambda [value]
+              (match value
+                ((Node tag _) :when (text/= name tag)
+                  (match (sexp/write value)
+                    ((Ok line) (cli/println line))
+                    ((Err _) (fail "invalid subtree"))))
+                (_ ()))))))))))

@@ -306,6 +306,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-parser",
+  command: "moon tool embed --text --name parser_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-parser",
+  input: "../std/parser.dx",
+  output: "parser_source.mbt",
+)
+
+rule(
   name: "embed-sexp",
   command: "moon tool embed --text --name sexp_source -i $input -o $output",
 )

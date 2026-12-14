@@ -1,0 +1,186 @@
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/pair)
+(import std/parser :as p)
+(import std/result)
+(import std/text)
+
+(fn/private (fails-at A) [(parser (p/T A)) (input text/T) (at i32/T)] bool/T
+  (match (p/run parser input)
+    ((Err e) (and (= (get e offset) at) (> (text/code-unit-length (get e expected)) 0)
+      (> (text/code-unit-length (text/of e)) 0)))
+    (_ false)))
+
+(fn/private (fatal A) [(parser (p/T A)) (input text/T)] bool/T
+  (match (p/run parser input) ((Err e) (get e fatal)) (_ false)))
+
+(struct/private Field [(key text/T) (value i32/T) (marked bool/T)])
+
+(test "nested parser pairs infer distinct types for destructured fields"
+  (let/* [
+    (key (p/take-while1 "key" (lambda [c] (and (>= c 97) (<= c 122)))))
+    (value (p/right (p/literal "=") (p/satisfy "digit" ascii/is-digit)))
+    (fields (p/pair key (p/pair value (p/optional (p/literal "!")))))
+    (field (p/map fields (lambda [[name [digit flag]]]
+      (new Field name (- digit 48) (match flag ((Some _) true) (_ false))))))]
+    (and
+      (match (p/run field "size=4!") ((Ok {key "size" value 4 marked true}) true) (_ false))
+      (match (p/run field "n=0") ((Ok {key "n" value 0 marked false}) true) (_ false))
+      (fails-at field "=0" 0)
+      (fails-at field "size=x" 5)
+      (fails-at field "n=42" 3))))
+
+(test "alternatives restart from the same offset and report the farther failure"
+  (let/* [
+    (first (p/right (p/literal "car") (p/literal "t")))
+    (second (p/right (p/literal "ca") (p/literal "rd")))
+    (choice (p/or-else first second))]
+    (and
+      (match (p/run choice "card") ((Ok "rd") true) (_ false))
+      (match (p/run choice "cart") ((Ok "t") true) (_ false))
+      (fails-at (p/or-else (p/literal "carrot") (p/literal "cat")) "carry" 4)
+      (fails-at (p/or-else (p/literal "cat") (p/literal "carrot")) "carry" 4))))
+
+(test "scalar predicates and literal failures preserve UTF-16 boundaries"
+  (let/* [
+    (fruit (p/satisfy "lemon" (lambda [c] (= c 127819))))
+    (word (p/take-while1 "non-ASCII" (lambda [c] (> c 127))))]
+    (and
+      (match (p/run (p/many fruit) "🍋🍋") ((Ok (:array 127819 127819)) true) (_ false))
+      (match (p/run (p/left word (p/literal ".")) "é🍋🍊.") ((Ok "é🍋🍊") true) (_ false))
+      (fails-at (p/literal "a🍊") "a🍋" 1)
+      (fails-at (p/literal "🍋!") "🍋?" 2)
+      (fails-at fruit "🍋x" 2)
+      (fails-at (p/literal "x!") "x🍋" 1))))
+
+(test "separated values preserve order and require an item after every separator"
+  (let/* [
+    (number (p/take-while1 "digits" ascii/is-digit))
+    (items (p/separated number (p/literal ",")))
+    (block (p/between (p/literal "[") items (p/literal "]")))]
+    (and
+      (match (p/run block "[]") ((Ok (:array)) true) (_ false))
+      (match (p/run block "[1,23,1]") ((Ok (:array "1" "23" "1")) true) (_ false))
+      (fails-at block "[1,]" 3)
+      (fails-at block "[1,,2]" 3)
+      (fails-at block "[1,2" 4)
+      (fails-at block "[,]" 1))))
+
+(test "empty success in a loop is fatal even under backtracking or optional parsing"
+  (let/* [
+    (empty (p/literal ""))
+    (item (p/literal "x"))
+    (loop (p/many (p/optional item)))]
+    (and
+      (fatal loop "xx")
+      (fatal (p/optional loop) "")
+      (fatal (p/or-else (p/capture loop) empty) "")
+      (fatal (p/separated empty item) "")
+      (fatal (p/separated item empty) "xx"))))
+
+(fn/private nested [] (p/T text/T)
+  (p/or-else (p/literal "x")
+    (p/between (p/literal "(") (p/defer nested) (p/literal ")"))))
+
+(fn/private nest [(n i32/T)] text/T
+  (text/format (text/join (array/repeat "(" n) "") "x" (text/join (array/repeat ")" n) "")))
+
+(test "deferred grammar bounds recursion and resets depth for each run"
+  (let grammar (nested)
+    (and
+      (match (p/run grammar (nest 128)) ((Ok "x") true) (_ false))
+      (fatal grammar (nest 129))
+      (fails-at grammar "((x)" 4)
+      (match (p/run grammar "(x)") ((Ok "x") true) (_ false)))))
+
+; Capture preserves arbitrary precision, exponent spelling and the sign of zero.
+(fn/private json-number [] (p/T text/T)
+  (let/* [
+    (space (p/take-while (lambda [c] (match c ((:or 9 10 13 32) true) (_ false)))))
+    (digit (p/take-while1 "digits" ascii/is-digit))
+    (first (p/satisfy "nonzero digit" (lambda [c] (and (> c 48) (<= c 57)))))
+    (int (p/or-else (p/literal "0") (p/capture (p/pair first (p/take-while ascii/is-digit)))))
+    (whole (p/pair (p/optional (p/literal "-")) int))
+    (frac (p/right (p/literal ".") digit))
+    (mark (p/or-else (p/literal "e") (p/literal "E")))
+    (sign (p/or-else (p/literal "+") (p/literal "-")))
+    (exp (p/right mark (p/right (p/optional sign) digit)))
+    (number (p/capture (p/pair whole (p/pair (p/optional frac) (p/optional exp)))))]
+    (p/between space number space)))
+
+(fn/private agrees [(grammar (p/T text/T)) (input text/T)] bool/T
+  (match (json/read-number input)
+    ((Ok expected) (match (p/run grammar input) ((Ok actual) (text/= actual expected)) (_ false)))
+    ((Err _) (match (p/run grammar input) ((Err _) true) (_ false)))))
+
+(test "composed number grammar agrees with the JSON reader on valid and malformed tokens"
+  (let/* [
+    (grammar (json-number))
+    (inputs (array/literal text/T
+      "0" "-0" "0.01200" "-1.2E+10" "9007199254740993" "  -7.090e-300\t\r\n"
+      "1e999999999999" "-00" "00.1" "1.e3" "1.00E+" "1e2.3" "1.2e 3" "0x7f"
+      ".1" "NaN" "Infinity" "１２" "5🍋" "3\n4" "1." "0e+" "-.7"))]
+    (array/all inputs (lambda [s] (agrees grammar s)))))
+
+(test "short JSON numbers exercise every combination of sign, digit, point and exponent"
+  (let/* [
+    (grammar (json-number))
+    (tokens (array/literal text/T "" "-" "+" "0" "1" "." "e" "E" " "))]
+    (array/all tokens (lambda [a]
+      (array/all tokens (lambda [b]
+        (array/all tokens (lambda [c] (agrees grammar (text/format a b c))))))))))
+
+(fn/private jump [(end i32/T)] (p/T i32/T)
+  (p/token "field" (lambda [_ at] (variant _ Ok (pair/make at end)))))
+
+(test "a custom scanner receives the absolute offset and cannot return an invalid boundary"
+  (let/* [
+    (input (lambda [(end i32/T)]
+      (p/between (p/literal "a") (jump end) (p/literal "!"))))
+    (source "a🍋!")]
+    (and
+      (match (p/run (input 3) source) ((Ok 1) true) (_ false))
+      (array/all (array/literal i32/T -1 0 2 5 2147483647) (lambda [end]
+        (match (p/run (input end) source)
+          ((Err {offset 1 fatal true}) true)
+          (_ false))))
+      (fatal (p/many (jump 0)) ""))))
+
+(test "custom scanner failures point to the reported offset and can be retried"
+  (let/* [
+    (scanner (p/token "digits" (lambda [(_ text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+      (variant _ Err (+ at 1)))))
+    (field (p/right (p/literal "x") scanner))]
+    (and
+      (fatal field "x🍋")
+      (fatal field "x")
+      (match (p/run field "x9?")
+        ((Err {offset 2 expected "digits" fatal false}) true)
+        (_ false))
+      (match (p/run (p/or-else field (p/literal "x9?")) "x9?") ((Ok "x9?") true) (_ false)))))
+
+(test "semantic checks locate the beginning of a field and committed errors block fallback"
+  (let/* [
+    (digits (p/take-while1 "digits" ascii/is-digit))
+    (two (p/verify digits "two digits" (lambda [s] (= (text/code-unit-length s) 2))))
+    (field (p/right (p/literal "#") two))]
+    (and
+      (match (p/run field "#42") ((Ok "42") true) (_ false))
+      (match (p/run field "#123") ((Err {offset 1 expected "two digits" fatal false}) true) (_ false))
+      (match (p/run (p/or-else field (p/literal "#123")) "#123") ((Ok "#123") true) (_ false))
+      (fatal (p/or-else (p/commit field) (p/literal "#123")) "#123")
+      (fatal (p/many (p/commit field)) "#12#3"))))
+
+(test "custom number scanners keep delimiters for a typed JSON pair"
+  (let/* [
+    (number (p/token "number" json/try-read-number-at))
+    (key (p/token "string" json/try-read-string-at))
+    (member (p/combine key (p/right (p/literal ":") number) pair/make))
+    (object (p/between (p/literal "{") (p/separated member (p/literal ",")) (p/literal "}")))]
+    (and
+      (match (p/run object "{\"a\":-0,\"a\":1234567890123456789e-1}")
+        ((Ok (:array ["a" "-0"] ["a" "1234567890123456789e-1"])) true)
+        (_ false))
+      (fails-at object "{\"a\":01}" 6)
+      (fails-at object "{\"a\":0,}" 7))))

@@ -1,0 +1,49 @@
+(import std/array)
+(import std/json)
+(import std/sexp)
+(import std/text)
+
+(fn/private round-trip [(input text/T) (expected text/T)] bool/T
+  (match (sexp/try-read input)
+    ((Ok tree)
+      (match (sexp/write tree)
+        ((Ok s) (text/= s expected))
+        (_ false)))
+    (_ false)))
+
+(fn/private rejects [(input text/T)] bool/T
+  (match (sexp/try-read input) ((Err _) true) (_ false)))
+
+(test "tagged trees preserve nested siblings, quoted data and repeated keys"
+  (let s "(record (key \"a\" (value \"\\\"🍋\\\"\")) (key \"a\" (nil)) (end))"
+    (and
+      (round-trip s s)
+      (round-trip "  ( _tag/9-t\n (a)\t\"x\"  ) " "(_tag/9-t (a) \"x\")")
+      (round-trip "\"a\\uD83C\\uDF4B\\n\"" "\"a🍋\\n\""))))
+
+(test "tree reader rejects invalid tags, missing delimiters and trailing values"
+  (array/all (array/literal text/T
+    "" "()" "name" "(9a)" "(-name)" "(true)" "(false)" "(null)" "(2)" "(tag(leaf))"
+    "(a \"x\"\"y\")" "(a (b)" "(a) (b)" "(a bare)" "(k \"\\uD800\")" "(k \"\\q\")")
+    rejects))
+
+(test "invalid escape offsets refer to the source even inside a nested node"
+  (match (sexp/try-read "(x (y \"🍋\\q\"))")
+    ((Err e) (= (get e offset) 10))
+    (_ false)))
+
+(test "writer and reader allow 128 child edges and reject one more"
+  (let/* [
+    (open (text/join (array/repeat "(a " 128) ""))
+    (close (text/join (array/repeat ")" 128) ""))
+    (s (text/format open "\"x\"" close))]
+    (and
+      (round-trip s s)
+      (round-trip (text/format open "(z )" close) (text/format open "(z)" close))
+      (rejects (text/format "(b " s ")")))))
+
+(test "JSON string scanner starts at a quote and preserves the following delimiter"
+  (and
+    (match (json/try-read-string-at "  \"🍋\"," 2) ((Ok ["🍋" 6]) true) (_ false))
+    (match (json/try-read-string-at "  \"x\"" 0) ((Err 0) true) (_ false))
+    (match (json/try-read-string-at "" -1) ((Err -1) true) (_ false))))

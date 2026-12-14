@@ -2973,11 +2973,60 @@ The traversal keeps one cursor per active level.
 Shared nodes are revisited.
 Use a graph for cyclic data.
 
+### Typed parser combinators
+
+Import `std/parser` as `p`.
+A `(p/T A)` reads text and produces an `A`.
+Build a grammar once and reuse it with `p/run`, which requires complete input and returns `(result/T A p/Error)`.
+Errors carry a zero-based UTF-16 `offset`, an `expected` label and a `fatal` flag.
+
+Use `p/pair` for unlike fields and destructure the nested result in one lambda.
+Use `p/left`, `p/right` and `p/between` to discard punctuation.
+Here the key is text, the digit is a Unicode scalar and the marker is optional text.
+
+```dx
+(import std/ascii)
+(import std/parser :as p)
+
+(struct Field [(key text/T) (value i32/T) (marked bool/T)])
+
+(test "read a marked field"
+  (let/* [
+    (key (p/take-while1 "key" (lambda [c] (and (>= c 97) (<= c 122)))))
+    (value (p/right (p/literal "=") (p/satisfy "digit" ascii/is-digit)))
+    (fields (p/pair key (p/pair value (p/optional (p/literal "!")))))
+    (field (p/map fields (lambda [[name [digit flag]]]
+      (new Field name (- digit 48) (match flag ((Some _) true) (_ false))))))]
+    (match (p/run field "size=4!")
+      ((Ok {key "size" value 4 marked true}) true)
+      (_ false))))
+```
+
+Use `p/combine` to pass two results straight to a constructor without building an intermediate pair.
+For example, [the tagged tree reader](../../../../std/sexp.dx) joins a tag and an array of children with `(p/combine (p/right ws tag) (p/many child) (variant/fn T Node))`.
+Use `p/recursive` to build a grammar once with a reference to itself or `p/defer` for delayed construction on each visit.
+Both share a limit of 128 nested calls.
+
+`p/or-else` retries at the original offset and reports the farther failure, favoring the first on ties.
+Use `p/commit` around the rest of a production once its opening token has matched.
+Fatal failures propagate through alternatives, optional parsing and repetition.
+`p/many` and `p/separated` collect homogeneous arrays and reject successful items or separators that consume no input.
+A separator requires another item.
+`p/peek` checks without consuming, `p/capture` keeps the consumed text and `p/verify` checks the result against a predicate.
+
+Wrap an existing scanner with `(p/token "number" json/try-read-number-at)` or `(p/token "string" json/try-read-string-at)`.
+A scanner takes the original source and absolute offset and returns either a value paired with the next offset or a failure offset.
+The wrapper checks that the scanned span contains complete Unicode scalars.
+The JSON scanners start directly on the token and leave whitespace and delimiters to the surrounding grammar.
+
 ### S-expression adapters
 
 Import `std/sexp`.
 A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an array of children.
 This data representation deliberately covers a subset of dX syntax.
+Use `sexp/try-read` to parse one tree with optional surrounding whitespace and JSON string escapes.
+Separate each child from the preceding tag or child with whitespace.
+The reader accepts up to 128 child edges and reports a `parser/Error` on failure.
 Use `sexp/children` for immediate children and `sexp/walk` for preorder.
 `sexp/write` returns `(result/T text/T sexp/Error)`.
 A tag starts with an ASCII letter or underscore and continues with those characters, digits, hyphens or slashes.

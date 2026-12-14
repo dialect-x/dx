@@ -322,6 +322,7 @@ fn standard_source(name : String) -> String? {
       "std/digraph" => digraph_source
       "std/fold" => fold_source
       "std/lookup" => lookup_source
+      "std/parser" => parser_source
       "std/sexp" => sexp_source
       "std/ascii" => ascii_source
       "std/path" => path_source

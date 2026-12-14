@@ -14127,6 +14127,25 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "typed parser combinators infer heterogeneous sequence fields" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/parser :as p)
+        #|(import std/ascii)
+        #|(fn run [(s text/T)] i32/T
+        #|  (let/* [
+        #|    (digit (p/satisfy "digit" ascii/is-digit))
+        #|    (fields (p/pair (p/literal "n=") (p/pair digit (p/optional (p/literal "!")))))
+        #|    (value (p/map fields (lambda [[_ [c _]]] (- c 48))))]
+        #|    (match (p/run value s) ((Ok n) n) (_ -1))))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "persistent ordered snapshots compile without host imports" {
   let wat = @dx.compile_wat(
     @dx.read(

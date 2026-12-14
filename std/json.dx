@@ -123,17 +123,22 @@
 (fn/private decoded [(units (vector/T i32/T))] text/T
   (text/from-code-units (array/of-vector units) 0 (vector/length units)))
 
+; Reads a JSON string starting at the opening quote and returns its value and next UTF-16 offset.
+; Reports the failing offset without skipping whitespace or consuming following tokens.
+(fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+  (if (or (< at 0) (>= at (text/code-unit-length s)) (!= (text/code-unit-at s at) 34)) (raise at)
+    (let/* [
+      (units ((vector/create i32/T)))
+      (end (try/result (read-body s (+ at 1) units -1)))]
+      (variant _ Ok (pair/make (decoded units) end)))))
+
 ; Parses a complete JSON string literal.
 ; Decodes escapes and reports the UTF-16 offset of a syntax error.
 (fn read-string [(s text/T)] (result/T text/T i32/T)
   (let/* [
-    (at (skip-space s 0))
-    (units ((vector/create i32/T)))]
-    (if (!= (peek-unit s at) 34) (raise at)
-      (let/* [
-        (end (try/result (read-body s (+ at 1) units -1)))
-        (next (skip-space s end))]
-        (if (= next (text/code-unit-length s)) (variant result/T Ok (decoded units)) (raise next))))))
+    (token (try/result (try-read-string-at s (skip-space s 0))))
+    (next (skip-space s (get token second)))]
+    (if (= next (text/code-unit-length s)) (variant _ Ok (get token first)) (raise next))))
 
 (fn/private peek-unit [(s text/T) (at i32/T)] i32/T
   (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at)))
@@ -164,6 +169,13 @@
           (end (skip-digits s first))]
           (if (= first end) (variant result/T Err first) (variant result/T Ok end))))
       (_ (variant result/T Ok after-fraction)))))
+
+; Reads a JSON number at a UTF-16 offset and returns its exact spelling and next offset.
+; Leaves the delimiter or any following input for the enclosing grammar.
+(fn try-read-number-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
+  (if (or (< at 0) (>= at (text/code-unit-length s))) (raise at)
+    (let end (try/result (number-end s at))
+      (variant _ Ok (pair/make (text/slice s at end) end)))))
 
 ; Validates a JSON number without rounding it.
 ; @returns its original token without surrounding whitespace.

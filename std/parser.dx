@@ -1,0 +1,224 @@
+(import std/array)
+(import std/option)
+(import std/pair :as tuple)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Reports a zero-based UTF-16 offset and the expected input.
+; Fatal errors propagate through alternatives, optional parsers and repetition.
+(struct Error [(offset i32/T) (expected text/T) (fatal bool/T :default false)])
+
+(fn/private display-error [(error Error)] text/T
+  (text/format "expected " (get error expected) " at offset " (get error offset)))
+
+(impl text/Display Error (display display-error))
+
+(struct/private (Step A) [(value A) (next i32/T)])
+(type/alias/private (Reply A) (result/T (Step A) Error))
+
+; Describes a reusable parser producing a value of type A.
+(struct/opaque (T A) [(read (-> text/T i32/T i32/T (Reply A)))])
+
+(fn/private (read A) [(p (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+  (apply (get p read) source at depth))
+
+; Parses the entire input and rejects trailing text.
+(fn (run A) [(p (T A)) (source text/T)] (result/T A Error)
+  (let step (try/result (read p source 0 0))
+    (if (= (get step next) (text/code-unit-length source)) (variant _ Ok (get step value))
+      (raise (new Error (get step next) "end of input" false)))))
+
+(fn/private advance [(at i32/T) (scalar i32/T)] i32/T
+  (+ at (if (> scalar 65535) 2 1)))
+
+(fn/private match-text [(source text/T) (at i32/T) (token text/T) (index i32/T)] (Reply text/T)
+  (if (= index (text/code-unit-length token)) (variant _ Ok (new Step token at))
+    (match (text/scalar-at token index)
+      ((Some expected)
+        (match (text/scalar-at source at)
+          ((Some actual) :when (= actual expected)
+            (match-text source (advance at actual) token (advance index actual)))
+          (_ (raise (new Error at token false)))))
+      (_ (raise (new Error at "a Unicode scalar in the literal" true))))))
+
+; Matches a fixed string and reports a mismatch at the first differing scalar.
+(fn literal [(token text/T)] (T text/T)
+  (new T (lambda [source at _] (match-text source at token 0))))
+
+; Consumes one Unicode scalar accepted by the predicate.
+(fn satisfy [(label text/T) (accept (-> i32/T bool/T))] (T i32/T)
+  (new T (lambda [source at _]
+    (match (text/scalar-at source at)
+      ((Some scalar) :when (accept scalar) (variant _ Ok (new Step scalar (advance at scalar))))
+      (_ (raise (new Error at label false)))))))
+
+(fn/private scan [(source text/T) (at i32/T) (accept (-> i32/T bool/T))] i32/T
+  (match (text/scalar-at source at)
+    ((Some scalar) :when (accept scalar) (scan source (advance at scalar) accept))
+    (_ at)))
+
+(fn/private take [(label text/T) (required bool/T) (accept (-> i32/T bool/T))] (T text/T)
+  (new T (lambda [source at _]
+    (let end (scan source at accept)
+      (if (and required (= at end)) (raise (new Error at label false))
+        (variant _ Ok (new Step (text/slice source at end) end)))))))
+
+; Consumes the longest run of matching Unicode scalars, including an empty run.
+(fn take-while [(accept (-> i32/T bool/T))] (T text/T)
+  (take "" false accept))
+
+; Consumes a nonempty run of matching Unicode scalars.
+(fn take-while1 [(label text/T) (accept (-> i32/T bool/T))] (T text/T)
+  (take label true accept))
+
+; Transforms a successful value without changing the consumed input.
+(fn (map A B) [(p (T A)) (transform (-> A B))] (T B)
+  (new T (lambda [source at depth]
+    (let step (try/result (read p source at depth))
+      (variant _ Ok (new Step (transform (get step value)) (get step next)))))))
+
+; Checks a parser and returns its value without consuming any input.
+(fn (peek A) [(p (T A))] (T A)
+  (new T (lambda [source at depth]
+    (let step (try/result (read p source at depth))
+      (variant _ Ok (new Step (get step value) at))))))
+
+; Returns the exact text consumed by a successful parser.
+(fn (capture A) [(p (T A))] (T text/T)
+  (new T (lambda [source at depth]
+    (let end (get (try/result (read p source at depth)) next)
+      (variant _ Ok (new Step (text/slice source at end) end))))))
+
+; Builds a value from two consecutive results without allocating a pair.
+(fn (combine A B C) [(p (T A)) (q (T B)) (join (-> A B C))] (T C)
+  (new T (lambda [source at depth]
+    (let/* [
+      (a (try/result (read p source at depth)))
+      (b (try/result (read q source (get a next) depth)))]
+      (variant _ Ok (new Step (join (get a value) (get b value)) (get b next)))))))
+
+; Parses two consecutive values and keeps both in a typed pair.
+(fn (pair A B) [(p (T A)) (q (T B))] (T (tuple/T A B))
+  (combine p q tuple/make))
+
+; Parses two consecutive values and keeps the first.
+(fn (left A B) [(p (T A)) (q (T B))] (T A)
+  (combine p q (lambda [a _] a)))
+
+; Parses two consecutive values and keeps the second.
+(fn (right A B) [(p (T A)) (q (T B))] (T B)
+  (combine p q (lambda [_ b] b)))
+
+; Matches delimiters around a parser and keeps the inner value.
+(fn (between A B C) [(open (T A)) (p (T B)) (close (T C))] (T B)
+  (right open (left p close)))
+
+; Retries the second alternative from the original offset on ordinary failure.
+; Reports the farther error and favors the first alternative on ties.
+(fn (or-else A) [(p (T A)) (q (T A))] (T A)
+  (new T (lambda [source at depth]
+    (match (read p source at depth)
+      ((Ok step) (variant _ Ok step))
+      ((Err first)
+        (if (get first fatal) (raise first)
+          (match (read q source at depth)
+            ((Ok step) (variant _ Ok step))
+            ((Err second)
+              (raise (if (or (get second fatal) (> (get second offset) (get first offset))) second first))))))))))
+
+; Restores the original offset and returns None on ordinary failure.
+(fn (optional A) [(p (T A))] (T (option/T A))
+  (new T (lambda [source at depth]
+    (match (read p source at depth)
+      ((Ok step) (variant _ Ok (new Step (variant option/T Some (get step value)) (get step next))))
+      ((Err e) (if (get e fatal) (raise e)
+        (variant _ Ok (new Step (variant (option/T A) None) at))))))))
+
+(fn/private (finish A) [(out (vector/T A)) (at i32/T)] (Reply (array/T A))
+  (variant _ Ok (new Step (array/of-vector out) at)))
+
+(fn/private (repeat A B) [(p (T A)) (separator (option/T (T B))) (source text/T)
+  (at i32/T) (depth i32/T) (out (vector/T A))] (Reply (array/T A))
+  (let start (match separator
+    ((Some sep) :when (> (vector/length out) 0)
+      (match (read sep source at depth)
+        ((Ok step) (if (= (get step next) at) (raise (new Error at "a consuming separator" true)) (get step next)))
+        ((Err e) (if (get e fatal) (raise e) (return (finish out at))))))
+    (_ at))
+    (match (read p source start depth)
+      ((Err e) (if (or (get e fatal) (!= start at)) (raise e) (finish out at)))
+      ((Ok step)
+        (if (= (get step next) start) (raise (new Error start "a consuming item" true))
+          (do
+            (vector/push out (get step value))
+            (repeat p separator source (get step next) depth out)))))))
+
+; Collects consecutive matches until ordinary failure and rejects empty matches.
+(fn (many A) [(p (T A))] (T (array/T A))
+  (new T (lambda [source at depth]
+    (repeat p (variant (option/T (T unit/T)) None) source at depth (vector/create)))))
+
+; Parses zero or more items separated by a required delimiter between adjacent items.
+; Rejects a trailing separator and requires both parsers to advance on success.
+(fn (separated A B) [(p (T A)) (separator (T B))] (T (array/T A))
+  (new T (lambda [source at depth]
+    (repeat p (variant option/T Some separator) source at depth (vector/create)))))
+
+(fn/private (descend A) [(p (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+  (if (>= depth 128) (raise (new Error at "at most 128 nested parser calls" true))
+    (read p source at (+ depth 1))))
+
+; Delays parser construction until input is read and limits nested deferred calls to 128.
+(fn (defer A) [(make (-> (T A)))] (T A)
+  (new T (lambda [source at depth]
+    (descend (make) source at depth))))
+
+(struct/private (Link A) [(mut target (option/T (T A)))])
+
+; Builds a recursive grammar once and supplies the builder with a bounded reference to itself.
+(fn (recursive A) [(build (-> (T A) (T A)))] (T A)
+  (let/* [
+    (link (new (Link A) (variant _ None)))
+    (self (new (T A) (lambda [source at depth]
+      (match (get link target)
+        ((None) (raise (new Error at "a completed recursive grammar" true)))
+        ((Some p) (descend p source at depth))))))
+    (root (build self))]
+    (do (set link target (variant _ Some root)) root)))
+
+; Stops backtracking if the parser fails after the grammar has chosen this production.
+(fn (commit A) [(p (T A))] (T A)
+  (new T (lambda [source at depth]
+    (match (read p source at depth)
+      ((Ok step) (variant _ Ok step))
+      ((Err e) (raise (with e {fatal true})))))))
+
+; Requires a parsed value to satisfy a predicate and reports rejection at its original offset.
+(fn (verify A) [(p (T A)) (label text/T) (accept (-> A bool/T))] (T A)
+  (new T (lambda [source at depth]
+    (let step (try/result (read p source at depth))
+      (if (accept (get step value)) (variant _ Ok step)
+        (raise (new Error at label false)))))))
+
+; A custom scanner can skip over unpaired surrogates or stop inside a scalar.
+; Check the span before any enclosing capture can slice it.
+(fn/private valid-span [(source text/T) (at i32/T) (end i32/T)] bool/T
+  (if (= at end) true
+    (if (or (< end at) (> end (text/code-unit-length source))) false
+      (match (text/scalar-at source at)
+        ((Some scalar) (valid-span source (advance at scalar) end))
+        (_ false)))))
+
+; Wraps a scanner that starts at an absolute UTF-16 offset.
+; The scanner returns a value paired with the next offset or an error offset.
+; Invalid spans fail fatally at the starting offset.
+(fn (token A) [(label text/T) (scan-token (-> text/T i32/T (result/T (tuple/T A i32/T) i32/T)))] (T A)
+  (new T (lambda [source at _]
+    (match (scan-token source at)
+      ((Ok [value end])
+        (if (valid-span source at end) (variant _ Ok (new Step value end))
+          (raise (new Error at "a valid scanner span" true))))
+      ((Err end)
+        (if (valid-span source at end) (raise (new Error end label false))
+          (raise (new Error at "a valid scanner span" true))))))))
