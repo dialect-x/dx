@@ -13,7 +13,7 @@ Check private names and physical source positions.
 
 Implement language changes in the MoonBit compiler in `src/`.
 For syntax in type positions, test both an entry file and an imported module.
-Check how `src/private_types.mbt` resolves tokens before inference.
+Check how `src/private-types.mbt` resolves tokens before inference.
 Use focused runtime groups during edits, such as `tests/run-wasm.sh iterators` or `tests/run-wasm.sh float-recovery`.
 Batch related changes and use `moon test` and the full `tests/run-wasm.sh` for milestone conformance.
 Measure recurring delays and improve feedback time while retaining the same assertions.

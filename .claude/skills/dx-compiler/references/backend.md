@@ -40,8 +40,8 @@ The library path can hide command-only regressions.
 
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
-Follow these edges in [command reachability](../../../../src/command_reachability.mbt).
-For a new heap symbol, include it in [type roots](../../../../src/heap_groups.mbt).
+Follow these edges in [command reachability](../../../../src/command-reachability.mbt).
+For a new heap symbol, include it in [type roots](../../../../src/heap-groups.mbt).
 Test a use reachable only through that edge and a dead sibling.
 Run `tests/commands.sh command-reachability proposals source-map` and `node bench/command-size.mjs`.
 

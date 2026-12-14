@@ -139,6 +139,10 @@ function visit(dir) {
     if (entry.isDirectory() && (!entry.name.startsWith('.') || entry.name === '.claude') && !ignored.has(entry.name)) {
       visit(path)
     } else if (entry.isFile() && /\.(dx|md)$/.test(entry.name)) {
+      if (check && /[A-Z_].*\.dx$/.test(entry.name)) {
+        console.error(relative(root, path) + ' must use lowercase words separated by hyphens')
+        process.exitCode = 1
+      }
       formatFile(path, relative(root, path), entry.name.endsWith('.md'))
     }
   }

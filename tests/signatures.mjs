@@ -3845,7 +3845,7 @@ function checkSignatures() {
     ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
     ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
-    ['tests/fields.test.dx', 'config', 'body'], ['tests/optional_fields.test.dx', 'missing', 'body'],
+    ['tests/fields.test.dx', 'config', 'body'], ['tests/optional-fields.test.dx', 'missing', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
     ['std/pair.dx', 'make', 'body'],
     ['compiler/signature.dx', 'underlying'], ['compiler/function.dx', 'check'], ['compiler/symbol.dx', 'lookup'],

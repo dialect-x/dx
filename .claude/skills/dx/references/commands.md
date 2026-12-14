@@ -1647,7 +1647,7 @@ Pull again to continue with siblings.
 A root failure ends the walk after the error.
 Inject a `directory/Reader` for virtual trees and tests.
 It takes a path and returns the same result as `cli/read-directory` with entry names that are single path components.
-The [walk tests](../../../../tests/directory_walk.test.dx) count reads and pruning decisions.
+The [walk tests](../../../../tests/directory-walk.test.dx) count reads and pruning decisions.
 
 ## Packaging
 

@@ -162,7 +162,7 @@ Treat the warmed throughput as comparable on this workload.
 
 ## Parsed source reuse
 
-Run `moon bench src/session_bench_wbtest.mbt --target wasm-gc` to compare two edits at the leaf of a 64-module import chain.
+Run `moon bench src/session-bench_wbtest.mbt --target wasm-gc` to compare two edits at the leaf of a 64-module import chain.
 Both cases keep generic checks warm.
 One reparses all reachable source, while the other also retains matching parsed forms and their diagnostic locations.
 Each timed call compiles the command in process and checks the full WAT against a fresh build for that revision.
@@ -938,7 +938,7 @@ Use paired comparisons within the same run.
 
 ## Derived enum equality
 
-The [compiler fixture](../src/derive_equality_test.mbt) exports a comparison of two enum parameters and includes an empty command entry.
+The [compiler fixture](../src/derive-equality_test.mbt) exports a comparison of two enum parameters and includes an empty command entry.
 The table shows complete command sizes in bytes with wasm-tools 1.264.0, stripping the name section.
 The previous build was `bb0ac89`.
 

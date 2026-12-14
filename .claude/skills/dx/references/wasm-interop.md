@@ -963,7 +963,7 @@ Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
 Both compilers check the written signature against a typed table, including a nullable `FnRef`.
 For `funcref` or `non-null-funcref`, each call supplies its own signature.
-See the [mixed table example](../../../../tests/native_results.test.dx) for a scalar and a three-result call through the same table.
+See the [mixed table example](../../../../tests/native-results.test.dx) for a scalar and a three-result call through the same table.
 dX normalizes boolean results used in expressions.
 Tail calls forward results directly, so hand-written Wasm entries must return 0 or 1 for booleans.
 On an erased table a `unit/T` result denotes a Wasm function with zero results.

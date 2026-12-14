@@ -470,7 +470,7 @@ Use `nested` for expression lowering inside a new Wasm control block and test an
 
 For imported types, test both directions of interop with a bootstrap producer and consumer.
 Include a phantom type argument, a tag-only enum and an identity longer than 32 bytes.
-Check the marker encoding against `src/heap_groups.mbt` and `src/generic_enums.mbt`.
+Check the marker encoding against `src/heap-groups.mbt` and `src/generic-enums.mbt`.
 Use the defining namespace for the marker even when the caller imports it under an alias.
 
 For callbacks, exchange closures and native references between the bootstrap and generated modules in both directions.

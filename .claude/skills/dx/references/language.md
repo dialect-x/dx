@@ -783,7 +783,7 @@ The bootstrap compiler also accepts `v128/literal`.
     (= (sample :value (f32/literal "0")) 0)))
 ```
 
-See [numeric defaults](../../../../tests/numeric_default.test.dx) for record fields and generic functions.
+See [numeric defaults](../../../../tests/numeric-default.test.dx) for record fields and generic functions.
 A function may have generic parameters elsewhere.
 A default cannot refer to another parameter or execute an expression.
 
@@ -806,7 +806,7 @@ A caller can omit an opaque default even when it cannot construct the case itsel
 
 A generic case default supplies no type arguments.
 The compiler needs those from other arguments, the expected result or explicit type arguments.
-See the [enum default tests](../../../../tests/enum_defaults.test.dx).
+See the [enum default tests](../../../../tests/enum-defaults.test.dx).
 
 Use `(array/literal _)` to allocate a fresh empty array on every omission.
 The parameter type must be an array or an alias for one.
@@ -821,7 +821,7 @@ In this example, `(for-item 42)` gets the element type from the seed.
 An empty default supplies no evidence for `A`.
 If other arguments and the expected result leave it unknown, supply the type explicitly.
 Passing an array preserves its identity.
-See the [array default tests](../../../../tests/array_defaults.test.dx).
+See the [array default tests](../../../../tests/array-defaults.test.dx).
 
 The compiler inserts defaults at direct calls.
 Imports and explicit generic calls work the same way.
@@ -898,7 +898,7 @@ Multiple clients can give one namespace different aliases.
 Its implicit Wasm library exports keep canonical names such as `app/math/twice`.
 Two namespaces can each have a private function with the same name.
 Conflicting local import labels and duplicate function names within one namespace are errors.
-See [namespace resolution](../../../../src/imports.mbt) and [private names](../../../../src/private_functions.mbt).
+See [namespace resolution](../../../../src/imports.mbt) and [private names](../../../../src/private-functions.mbt).
 
 The CLI accepts `--module-source app/math source` for inline source.
 Bundled standard-library names take precedence.

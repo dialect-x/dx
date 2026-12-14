@@ -115,7 +115,7 @@ export function checkFloatRecovery(root, recoveredModules) {
     assert.deepEqual(api.pick(0), [-0, 3.5])
   }
 
-  const floatFixture = readFileSync(new URL('./fixtures/wasm-spec/float_literals.wast', import.meta.url), 'utf8')
+  const floatFixture = readFileSync(new URL('./fixtures/wasm-spec/float-literals.wast', import.meta.url), 'utf8')
   const floatModule = floatFixture.slice(floatFixture.indexOf('(module'), floatFixture.indexOf('(assert_return'))
   const bitCases = [...floatFixture.matchAll(/\(assert_return \(invoke "([^"]+)"\) \(i(32|64)\.const (0x[0-9a-f]+|[0-9]+)\)\)/g)]
   const bitExports = [...floatModule.matchAll(/\(export "([^"]+)"\) \(result i(?:32|64)\)/g)].map(match => match[1])

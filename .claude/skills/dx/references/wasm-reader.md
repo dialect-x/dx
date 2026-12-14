@@ -599,7 +599,7 @@ Resolve references to earlier groups first.
 Compare the entire ordered group using relative positions for internal references, then reuse equivalent groups by member position.
 Exposing one member in a signature exposes the whole group.
 
-The [heap emitter](../../../../src/heap_groups.mbt) sorts a recursive component by expanded type name length and then by spelling.
+The [heap emitter](../../../../src/heap-groups.mbt) sorts a recursive component by expanded type name length and then by spelling.
 Generated record names have equal width.
 Their fixed-width decimal indices preserve member order.
 A mixed group begins with records followed by one or more mutable arrays.

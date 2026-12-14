@@ -246,7 +246,7 @@ Other files can declare their own `State`.
 Public function parameters and results, record fields, enum payloads and trait methods cannot expose the private type, even inside a type argument.
 A generic type parameter named `State` shadows the record in annotations.
 The operand of `new` names a nominal record constructor.
-See [MoonBit type visibility](../../../../src/private_types.mbt).
+See [MoonBit type visibility](../../../../src/private-types.mbt).
 
 Public, private and opaque records can declare type parameters.
 A private generic record has a distinct identity in each declaring module.
@@ -377,7 +377,7 @@ A generic default needs its type arguments from supplied fields, the expected re
 Constructor access for the default is checked in the record’s namespace.
 Other namespaces can omit the field without gaining permission to construct an opaque case.
 A `with` update keeps the current value unless it supplies a replacement.
-See the [enum default tests](../../../../tests/enum_defaults.test.dx).
+See the [enum default tests](../../../../tests/enum-defaults.test.dx).
 
 ### Optional fields
 
@@ -404,7 +404,7 @@ A generic parameter that occurs only in an omitted field needs another source of
 Positional constructors, copies and setters use the stored option.
 Write `(with entry {value (variant option/T None)})` to clear a value in a copy.
 An unmentioned field in a copy keeps its current value.
-See [optional field tests](../../../../tests/optional_fields.test.dx).
+See [optional field tests](../../../../tests/optional-fields.test.dx).
 
 ## Enums and matching
 
@@ -773,7 +773,7 @@ With `std/pair` imported as `p` and `std/result` as `r`, these expressions each 
 The expected type can supply a missing slot even when the selected variant or an omitted optional field provides no value for it.
 Branches with the same nominal type share evidence.
 Written slots must agree across branches, including slots that have no effect on the stored fields.
-See [constructor tests](../../../../tests/partial_constructors.test.dx).
+See [constructor tests](../../../../tests/partial-constructors.test.dx).
 
 ### Inferring the enum name
 
@@ -908,7 +908,7 @@ For example, `(type/alias (Both A) (p/T A A))` requires both fields to have the 
 The first field can supply a type for the second or vice versa.
 An unresolved type points to the written underscore or, for a bare constructor, the name as spelled in the caller.
 An alias preserves the original record or enum’s visibility.
-See [alias constructor tests](../../../../tests/alias_constructors.test.dx).
+See [alias constructor tests](../../../../tests/alias-constructors.test.dx).
 
 For unguarded i32 match lowering, start at `Scope::check_i32_match` in [enums.mbt](../../../../src/enums.mbt).
 Dense cases index a Wasm `br_table` after subtracting the lowest label.
@@ -961,7 +961,7 @@ The cast checker recognizes types with a stable Wasm identity.
 When extending it, first compare independent producer and consumer modules with the same and different source types.
 Include an unused type argument or an empty array to exercise identity independently of stored values.
 The compiler records package names during type resolution and emits the markers with each Wasm recursion group.
-[Cast eligibility](../../../../src/nullable.mbt) · [Heap type emission](../../../../src/heap_groups.mbt) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
+[Cast eligibility](../../../../src/nullable.mbt) · [Heap type emission](../../../../src/heap-groups.mbt) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
 
 Use `(eq/of-ref obj)` to give a record, enum, array, text, `byte-array/T`, closure or i31 the common type `eq/T`.
 A nullable reference widens to `(Nullable eq/T)`.
@@ -998,7 +998,7 @@ Later arms see the updated fields if the guard fails.
 Field access still respects the defining namespace’s visibility rules.
 Even after covering every `events/Count`, the match must handle other structs and the remaining heap kinds.
 
-[More examples](../../../../tests/checked_patterns.test.dx) combine checked types with enum constructors, array lengths, packed bytes, text literals and alternatives.
+[More examples](../../../../tests/checked-patterns.test.dx) combine checked types with enum constructors, array lengths, packed bytes, text literals and alternatives.
 
 Use `(struct s)` for a WasmGC struct.
 Records, enum values and closure objects can bind as `structref`.
@@ -1070,7 +1070,7 @@ The captured values stay inside the returned closure.
 The same rule covers a native function taking a closure and an array of closures.
 An `(array/T (-> bool/T i32/T))` cannot pass as an `(array/T (-> i32/T i32/T))`, even when empty.
 Element nullability also matters.
-See the [array tests](../../../../tests/reference_arrays.test.dx).
+See the [array tests](../../../../tests/reference-arrays.test.dx).
 
 Use `(:is Step step)` on an `eq/T` value to recover a closure with a known signature.
 The binding refers to the original closure, including its captured environment.
@@ -1098,7 +1098,7 @@ A closure belongs to the struct hierarchy, so put the specific arm before a gene
 A non-null cast traps on null or a different signature.
 An entry-local record in a parameter or result lacks stable runtime identity and makes the cast invalid.
 Use `FnRef` for native function references in the separate `funcref` hierarchy.
-See [closure cast tests](../../../../tests/closure_casts.test.dx).
+See [closure cast tests](../../../../tests/closure-casts.test.dx).
 
 Text and bytes have distinct packed array types.
 Both patterns below narrow the original reference.
@@ -1282,7 +1282,7 @@ A hole in an unused alias parameter has no evidence, even when the other paramet
 The diagnostic points at that underscore.
 Named function parameters require complete annotations.
 See [inferred private results](language.md#inferred-private-results) for the result position.
-See the [call tests](../../../../tests/partial_calls.test.dx) and [constructor tests](../../../../tests/partial_constructors.test.dx).
+See the [call tests](../../../../tests/partial-calls.test.dx) and [constructor tests](../../../../tests/partial-constructors.test.dx).
 
 ### Partial local annotations
 
@@ -1334,7 +1334,7 @@ That guides the inner call while `42` and `true` fill separate holes.
 When a result repeats a parameter, as in `(pair/T A A)`, both positions can supply information about `A`.
 A partial explicit type argument can supply further components.
 All fixed components must agree.
-See the [binding tests](../../../../tests/partial_locals.test.dx) for reordered aliases and named arguments.
+See the [binding tests](../../../../tests/partial-locals.test.dx) for reordered aliases and named arguments.
 
 A compound parameter can guide a generic call even when some of its components are unknown.
 In `empty`, the result type fixes `A` to `(array/T i32/T)`.
@@ -1411,7 +1411,7 @@ Here `left` gives the second component its element type and `right` gives the fi
 
 Named fields and arguments run once in written order.
 An early return skips later expressions even when their types guided inference.
-See the [evaluation order tests](../../../../tests/partial_locals.test.dx).
+See the [evaluation order tests](../../../../tests/partial-locals.test.dx).
 
 Each initializer runs once in the scope of the preceding bindings.
 The new name becomes visible after its type is complete.
@@ -1444,7 +1444,7 @@ If a call argument mentions the function itself, or the body uses it more than o
 Each hole is independent, including in reordered aliases.
 An unused alias parameter cannot be inferred.
 The same rule applies to [partial private results](language.md#inferred-private-results).
-See the [local binding tests](../../../../tests/partial_locals.test.dx).
+See the [local binding tests](../../../../tests/partial-locals.test.dx).
 
 ### Partial type ascriptions
 
@@ -1473,7 +1473,7 @@ Choose a complete annotation in those cases.
 Global and segment constant expressions also need complete types.
 A partial [array type](standard-library.md#arrays) guides the elements too.
 For example, `(as (array/T (r/T _ text/T)) (array/literal _ (variant r/T Ok 42)))` supplies the absent error type.
-See the [executable tests](../../../../tests/partial_ascriptions.test.dx).
+See the [executable tests](../../../../tests/partial-ascriptions.test.dx).
 
 ## Function values
 
@@ -2373,7 +2373,7 @@ When different receivers constrain the same enum or record, the checker combines
 The receivers can use unrelated parameter names.
 A concrete result takes precedence over partial information.
 Each call still checks the resulting signature.
-See [callback result tests](../../../../tests/callback_results.test.dx) for complementary slots and record fields.
+See [callback result tests](../../../../tests/callback-results.test.dx) for complementary slots and record fields.
 
 A supplied `:optional` argument contributes its payload type.
 In this example `step` receives a function and dX wraps it in `Some` at the call.
@@ -3381,7 +3381,7 @@ Methods may use the fixed types inside other types, including callbacks.
 Generic and static methods remain unsupported.
 Only the first parameter and the [supported result positions](#returning-a-packed-receiver) may use `Self`.
 An additional parameter, error payload or mutable array cannot contain `Self`.
-See [view tests](../../../../tests/trait_views.test.dx).
+See [view tests](../../../../tests/trait-views.test.dx).
 
 ### Generic trait views
 
@@ -3410,7 +3410,7 @@ Here `n` has type `(SourceOf i32/T)` and `flag` has type `(SourceOf bool/T)`.
 Putting them in one homogeneous array is a type error.
 The view can declare multiple parameters and use them in different item bindings.
 Each method still has a fixed signature for a given application of the view.
-See [view tests](../../../../tests/trait_views.test.dx) for private views, inheritance and callbacks.
+See [view tests](../../../../tests/trait-views.test.dx) for private views, inheritance and callbacks.
 
 ### Trait declarations and implementations
 
@@ -3526,7 +3526,7 @@ They never break ties between overlapping rules.
 
 Ordinary and static methods use the same receiver matching.
 Associated types, inherited methods and derived field bounds use the same remaining arguments.
-See [executable examples](../../../../tests/fixed_impl.test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
+See [executable examples](../../../../tests/fixed-impl.test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
 
 ### Repeated receiver arguments
 
@@ -3556,7 +3556,7 @@ It overlaps with `(pair/T text/T V)` because both match `(pair/T text/T text/T)`
 
 Parameter names belong to their own implementation.
 Overlap checks combine the equality constraints on positions from both declarations.
-See [receiver tests](../../../../tests/repeated_impl.test.dx) and [shared folds](standard-library.md#shared-folds).
+See [receiver tests](../../../../tests/repeated-impl.test.dx) and [shared folds](standard-library.md#shared-folds).
 
 ### Array patterns in trait implementations
 
@@ -3591,7 +3591,7 @@ For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist.
 Matching both would require `X` to equal an array of itself.
 `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
 
-See [array receiver tests](../../../../tests/nested_impl.test.dx) for callback inference, static methods and inheritance.
+See [array receiver tests](../../../../tests/nested-impl.test.dx) for callback inference, static methods and inheritance.
 
 ### Struct and enum patterns in trait implementations
 
@@ -3635,7 +3635,7 @@ A second one for `(array/T (p/T A A))` overlaps with it whenever the key and val
 Type aliases expand before matching.
 For example, `(type/alias (Duo A) (p/T A A))` makes `(array/T (Duo A))` require equal element types in every pair.
 An alias cannot hide an unused receiver parameter.
-See the [executable examples](../../../../tests/nominal_impl.test.dx).
+See the [executable examples](../../../../tests/nominal-impl.test.dx).
 
 ### Function patterns in trait implementations
 
@@ -3736,7 +3736,7 @@ The same trait can have implementations for `(-> R)`, `(FnRef I O)` and `(cont/T
 A declaration for `(-> I I)` would overlap with the unary implementation above.
 The compiler rejects the overlap in either declaration order.
 Native and continuation methods can project individual results from a signature such as `(FnRef A [A B])`.
-See the [ordinary](../../../../tests/callback_impl.test.dx) and [native](../../../../tests/native_impl.test.dx) callback tests.
+See the [ordinary](../../../../tests/callback-impl.test.dx) and [native](../../../../tests/native-impl.test.dx) callback tests.
 
 ### Nullable reference patterns
 
@@ -3782,7 +3782,7 @@ A separate implementation for `(array/T A)` can handle non-null arrays without a
 The compiler checks the argument of `Nullable` when it reads the implementation.
 It must be a non-null reference type after alias expansion.
 A bare parameter `A` could be a scalar, so `(Nullable A)` is invalid.
-See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable_impl.test.dx).
+See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable-impl.test.dx).
 
 ### Option propagation
 
@@ -4112,7 +4112,7 @@ A later argument can supply a shared type parameter.
 Argument expressions still run in source order.
 Callback and result aliases can supply a constructor owner.
 For a record, use `(new {value expression})` when the callback result identifies the record.
-See [callback result tests](../../../../tests/callback_results.test.dx).
+See [callback result tests](../../../../tests/callback-results.test.dx).
 
 Two callbacks in one generic call can contribute different arguments of the same result type.
 In this example the first callback supplies `A` and the second supplies `E`.

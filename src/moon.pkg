@@ -817,7 +817,7 @@ rule(
 dev_build(
   rule: "embed-scanner-corpus",
   input: "../tests/scanner-corpus.json",
-  output: "scanner_corpus_wbtest.mbt",
+  output: "scanner-corpus_wbtest.mbt",
 )
 
 rule(
@@ -828,7 +828,7 @@ rule(
 dev_build(
   rule: "embed-leaf-corpus",
   input: "../tests/leaf-corpus.json",
-  output: "leaf_corpus_wbtest.mbt",
+  output: "leaf-corpus_wbtest.mbt",
 )
 
 import {

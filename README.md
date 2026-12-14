@@ -813,7 +813,7 @@ wasmtime "$work/measure.wasm" --unit bytes '🙂'
 
 The example prints `4`.
 For automatic rebuilds, use `"$work/seed.wasm"` as the input to the installation step above.
-To run selected tests, run `./dx test --compiler "$work/dx.wasm" tests/enum_values.test.dx tests/random.test.dx` from the same shell.
+To run selected tests, run `./dx test --compiler "$work/dx.wasm" tests/enum-values.test.dx tests/random.test.dx` from the same shell.
 Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
 The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.

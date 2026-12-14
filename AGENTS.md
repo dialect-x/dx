@@ -6,6 +6,8 @@ Write one complete sentence per line in prose, including Markdown and source com
 Separate paragraphs with a blank line.
 Omit the serial comma before the final “and” in a list.
 
+Use lowercase file names with hyphens between words, including `*.test.dx` suites.
+Keep tool-required extensions and test suffixes.
 Name reusable dX modules with singular nouns, such as `std/argument.dx` and `std/byte-array.dx`.
 Command names may describe actions on multiple items, such as `find-files`.
 

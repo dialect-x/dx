@@ -5,7 +5,7 @@
 For repeated source compilations in one MoonBit process, create a `CompileSession` instance per active entry and pass it as `session` to `compile_source_with_loader`.
 Every call reloads reachable import contents and reuses parsed forms and source locations for exact matches.
 The checker revalidates symbolic bodies when an import, signature, generic body or other declaration changes.
-See [generic check reuse](../../../../src/generic_checks.mbt).
+See [generic check reuse](../../../../src/generic-checks.mbt).
 
 Keep concrete body reuse separate from symbolic success.
 A later body or data declaration can still fail.
@@ -106,7 +106,7 @@ Run `tests/run-wasm.sh --compiler dx.wasm branch-hints` for nested conditionals 
 When names are present, `wasm-tools print` can use symbolic call targets and export references.
 Follow the printed reference to its definition before comparing instruction offsets.
 
-For [segment encoding and lookup](../../dx/references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source_map.test.dx` and compare a two-file sidecar before and after the edit at the same output path.
+For [segment encoding and lookup](../../dx/references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source-map.test.dx` and compare a two-file sidecar before and after the edit at the same output path.
 Verify the final unmapped segment directly as one field.
 Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset.
 Give the independent Node reader a line terminator and pass the original mappings to dX.

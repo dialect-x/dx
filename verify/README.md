@@ -61,7 +61,7 @@ It cannot inspect a free input.
 Because the reductions need only the newly constructed outer node, the same steps apply to every item and list length.
 An unsupported expression on the reduction path fails the check.
 Changing the nonempty arm of `head` to return `None` in an isolated copy made the head assertion fail with MoonBit 0.1.20261207.
-[Symbolic check](../src/list_law_wbtest.mbt)
+[Symbolic check](../src/list-law_wbtest.mbt)
 
 The executable check runs the compiled functions at i32 boundaries and on WasmGC records with identical field values and distinct identities.
 It observes both the selected record and the original tail by identity for empty and nonempty tails.
