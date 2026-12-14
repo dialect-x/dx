@@ -4050,6 +4050,7 @@
 ; Initializers inherit the outer scope while bodies see all completed bindings.
 (enum/private PendingValue
   (Local Scope BindingSite i32/T reader/Form (option/T signature/Constructor))
+  (Returned Scope BindingSite i32/T reader/Form reader/Form)
   (Body BindingSite)
   (Sequence Scope reader/Form reader/Form (vector/T Expr)))
 
@@ -4077,6 +4078,10 @@
       (match result
         ((Err problem) (finish-values rest (variant _ Err (tail-error (get site form) (get site body) problem))))
         ((Ok value) (finish-values rest (variant _ Ok (wrap-bindings site value))))))
+    ((Link (Returned scope site i token init) rest)
+      (match result
+        ((Err problem) (finish-values rest (variant _ Err (tail-error (get site form) init problem))))
+        ((Ok value) (bound-value scope site i (new Binding token value) rest))))
     ((Link (Local scope site i token annotation) rest)
       (let/* [
         (value (try/result result))
@@ -4126,9 +4131,42 @@
       (do (vector/push (get site out) entry)
         (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))))
 
+; Bare aliases and local callbacks must remain available for specialization at each use.
+(fn/private returned-expression [(init reader/Form)] bool/T
+  (match (get init value)
+    ((Group 40 (:array {value (Symbol (:or "lambda" "variant/fn" "method/ref" "method/bind"))} :rest)) false)
+    ((Group 40 _) true)
+    (_ false)))
+
+; Only scan later entries when the tail actually names the current binding.
+; Defer malformed patterns to the ordinary checker to preserve diagnostic order.
+(fn/private still-visible [(scope Scope) (items (array/T reader/Form)) (i i32/T) (name text/T)] bool/T
+  (match (array/maybe-get items i)
+    ((None) true)
+    ((Some {value (Group 40 (:array binder _))})
+      (let token (match (get binder value)
+        ((Group 40 (:array token _)) :when (! (pattern/binding-form binder)) token)
+        (_ binder))
+        (and (match (get token value)
+          ((Symbol other) (! (text/= name other)))
+          (_ (match (pattern/binds (get scope source) token name)
+            ((Ok false) true)
+            (_ false))))
+          (still-visible scope items (+ i 1) name))))
+    (_ false)))
+
 (fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
   (binder reader/Form) (init reader/Form) (stack (list/T PendingValue))] (result/T Expr signature/Error)
   (do
+    ; Keep the binding so its initializer runs once and references retain their declaration.
+    (match (get binder value)
+      ((Symbol name) :when (and (! (text/= name "_"))
+        (match (get (get site body) value) ((Symbol used) (text/= used name)) (_ false))
+        (returned-expression init)
+        (or (= i 0) (still-visible scope (get site items) (+ i 1) name)))
+        (return (descend-tail scope init (get site expected) (get site guide)
+          (list/prepend (variant PendingValue Returned scope site i binder init) stack))))
+      (_ ()))
     (if (nested-value init)
       (match (get binder value)
         ((Symbol _)

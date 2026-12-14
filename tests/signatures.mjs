@@ -3880,9 +3880,13 @@ function checkSignatures() {
   const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
   const nested = expr => '(fn (empty A) [] (array/T A) (array/literal _)) ' +
     '(fn (id A) [(x A)] A x) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) ' + expr + ')'
-  // A let initializer has no expected result.
-  // Only sibling branches can supply the type.
-  const branch = expr => '(enum (E A) (Some A) (None)) (fn f [(v (E i32/T))] (E i32/T) (let x ' + expr + ' x))'
+  // Keep the initializer independent of the enclosing result when testing sibling inference.
+  const branch = (expr, tail = '(do x v)') =>
+    '(enum (E A) (Some A) (None)) (fn f [(v (E i32/T))] (E i32/T) (let x ' + expr + ' ' + tail + '))'
+  // Returning the local directly supplies a context even when the other arm exits.
+  body(nested('(let x (pick (empty) (trap)) x)'))
+  body(nested('(let x (if true (empty) (array/literal i32/T)) x)'))
+  body(branch('(if true (variant _ Some 1) (trap))', 'x'))
   const pick = args => '(fn pick [(x i32/T) (flag bool/T) (y i32/T :default 1)] i32/T (if flag x y)) ' +
     '(fn f [] i32/T (pick ' + args + '))'
   const keyTrait = '(trait Key (value [Self] i32/T)) '
@@ -4080,11 +4084,11 @@ function checkSignatures() {
     host + '(h :x 0))',
     host + '(h))',
     nested('(pick (empty) (array/literal bool/T true))'),
-    nested('(let x (pick (empty) (trap)) x)'),
+    nested('(let x (pick (empty) (trap)) (id x))'),
     nested('(id (pick (empty)))'),
     // Unresolved inner calls should be retried only when a slot was filled.
     nested('(do ' + '(id '.repeat(24) + '(empty)' + ')'.repeat(24) + ' (array/literal i32/T))'),
-    nested('(let x (if true (empty) (array/literal i32/T)) x)'),
+    nested('(let x (if true (empty) (array/literal i32/T)) (id x))'),
     branch('(if true (variant _ Some true) v)'),
     branch('(if true (variant _ Some 1) (trap))'),
     '(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',

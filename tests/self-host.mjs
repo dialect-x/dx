@@ -107,6 +107,44 @@ function checkScripts(command, cwd) {
   (and (first true) (first false) (= (last true) 1) (= (last false) 42)))`)
     invoke('test', [`factory-${choice}.dx`], 0)
   }
+  write('returned.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
+(global (mut visits) i32/T 0)
+(fn (next A B) [(f (-> A B))] (Step A B)
+  (do
+    (global/set visits (+ (global/get visits) 1))
+    (variant _ Next f)))
+(fn factory [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (let g (next (lambda [x] (+ x 1))) g)
+      (variant Step Seed 40))
+    (match step
+      ((Seed n) n)
+      ((Next f) (f 41)))))
+(fn direct [(flag bool/T)] i32/T
+  (let step
+    (if flag
+      (variant Step Seed true)
+      (let/* [
+        (g 42)
+        (g (do () (variant Step Next (lambda [x] (if x g 0)))))]
+        g))
+    (match step
+      ((Seed b) (if b 1 0))
+      ((Next f) (f true)))))
+(test "a returned local keeps the sibling input and evaluates once"
+  (and (= (factory false) 40)
+    (= (global/get visits) 0)
+    (= (factory true) 42)
+    (= (global/get visits) 1)
+    (= (direct true) 1)
+    (= (direct false) 42)))`)
+  invoke('test', ['returned.dx'], 0)
+  assert.equal(invoke('type', ['returned.dx', '21', '54'], 0).stdout, 'bool/T\n')
+  for (const [line, column, binder] of [[21, 56, 20], [22, 9, 21]]) {
+    assert.equal(invoke('definition', ['returned.dx', String(line), String(column)], 0).stdout,
+      join(script, 'returned.dx') + ':' + binder + ':10\n')
+  }
   const pending = '(keep '.repeat(24) + '(next (lambda [x] x))' + ')'.repeat(24)
   write('pending.dx', `(enum (Step A B) (Next (-> A B)))
 (fn (keep T) [(x T)] T x)

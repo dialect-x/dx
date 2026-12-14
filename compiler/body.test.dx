@@ -33,6 +33,26 @@
   (reports "(fn f [] unit/T (let f (lambda []\n  (trap)) ()))"
     "input.dx:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body" true))
 
+(fn/private returned-local [(body text/T)] text/T
+  (text/format
+    "(enum (Step A B) (Seed A) (Next (-> A B))) "
+    "(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
+    "(struct Box [(g (Step i32/T i32/T))]) "
+    "(fn f [] (Step i32/T i32/T) " body ")"))
+
+(test "a later field label leaves the result binding visible"
+  (let index (index-of (returned-local
+    "(let/* [(g (next (lambda [x] x))) ({g other} (new Box (variant Step Seed 7)))] g)"))
+    (result/is-ok (body/check index (signature index "f")))))
+
+(test "unrelated and shadowed initializers cannot borrow the result type"
+  (let missing "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"
+    (and
+      (reports (returned-local "(let g (next (lambda [x] x)) (variant Step Seed 7))") missing)
+      (reports (returned-local "(let _ (next (lambda [x] x)) _)") missing)
+      (reports (returned-local "(let/* [(g (next (lambda [x] x))) ((g (Step i32/T i32/T)) (variant Step Seed 7))] g)") missing)
+      (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] g)") missing))))
+
 (test "a factory without a seed still needs a callback input"
   (reports "(enum (Step A B) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
     "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
@@ -759,11 +779,17 @@
   (let index (index-of "(struct (Box T) [(x T)]) (fn (make T) [] (Box T) (trap)) (fn f [(v (Box i32/T))] i32/T (let item (if false (make) v) (get item x)))")
     (result/is-ok (body/check index (signature index "f")))))
 
-(test "a bare result variable cannot determine a factory family"
+(test "a sibling alone cannot specialize a factory with a bare result variable"
+  (reports "(fn (make T) [] T (trap)) (fn f [] i32/T (let item (if false (make) 3) (+ item 1)))"
+    "cannot infer type argument 'T' for 'make'"))
+
+(test "a directly returned binding supplies the enclosing type to a factory"
   (let index (index-of "(fn (make T) [] T (trap)) (fn f [] i32/T (let item (if false (make) 3) item))")
-    (match (body/check index (signature index "f"))
-      ((Err {message message}) (text/contains message "cannot infer type argument"))
-      (_ false))))
+    (result/is-ok (body/check index (signature index "f")))))
+
+(test "a returned function alias remains generic at earlier calls"
+  (let index (index-of "(fn (identity A) [(x A)] A x) (fn f [] (-> i32/T i32/T) (let/* [(id identity) (flag (id true))] id))")
+    (result/is-ok (body/check index (signature index "f")))))
 
 (test "loop labels are visible only inside the current function and loop body"
   (and

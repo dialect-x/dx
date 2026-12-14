@@ -789,7 +789,11 @@ In this example the first branch supplies the payload type and the second suppli
     (= (o/value-or v 0) 42)))
 ```
 
-In a standalone initializer such as `(let v (variant o/T Some 42) ...)`, keep the enum name.
+When the body returns the local directly, the standalone checker can use the enclosing return type.
+For example, a function returning `(o/T i32/T)` can use `(let v (variant _ None) v)`.
+The MoonBit bootstrap needs an explicit `(variant (o/T i32/T) None)` in that initializer.
+
+If the body uses the local in another expression, keep the enum name in the initializer as in `(let v (variant o/T Some 42) (o/value-or v 0))`.
 A case name alone cannot select an enum.
 In `(variant (r/T _ text/T) Ok 42)`, the hole requests only the missing type argument.
 A whole-owner hole can also receive the result context from `try/result`.
@@ -3983,6 +3987,11 @@ Here `next` takes a function of type `(-> A B)` and returns `(Step A B)`.
 The seed fixes `A` to `i32/T` and the lambda body supplies the same type for `B`.
 This also works with `(choose flag a b)` when a generic function takes both alternatives as the same type `T`.
 Either argument can supply the seed.
+
+Naming the result with `(let g (next (lambda [x] x)) g)` preserves the same inference.
+In `let/*`, the result type guides the initializer of the unannotated name returned by the body.
+A later `{:g}` pattern binds a new `g`, while `{g other}` binds only `other`.
+A generic function bound by name can still be called at another type before the body returns it.
 
 An enclosing generic signature can leave some or all inputs unknown.
 In this example, `increment` determines the open input of `twice`.

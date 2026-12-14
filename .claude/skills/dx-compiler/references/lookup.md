@@ -719,6 +719,10 @@ In `compiler/body.dx`, follow `applied-input` and `applied-lambda` for immediate
 Check argument expressions in the calling scope before introducing parameter bindings.
 For deep bindings, trace `descend-value` and `finish-values` in `compiler/body.dx`.
 Keep the initializer’s scope on its pending frame and propagate partial type evidence only from result positions.
+For a directly returned local, follow `still-visible`, `pattern/binds` and the `Returned` frame.
+Use pattern syntax to distinguish field labels from bindings and keep generic aliases on the delayed specialization path.
+Pair a positive result-context test with one where the body computes with the local instead of returning it.
+A direct return can supply an expected type and mask a missing inference constraint in the initializer.
 Follow `local-steps` in `compiler/emit.dx` for evaluation order and `visit` in `compiler/position.dx` for cursor lookup.
 
 For a constant command result, follow `fold/scalar` from `emit/strict`.

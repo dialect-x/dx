@@ -189,6 +189,12 @@
 (fn validate [(file source/Source) (form reader/Form)] (result/T unit/T signature/Error)
   (syntax file form (set/create) false))
 
+; Checks whether a pattern introduces a name without resolving its type.
+(fn binds [(file source/Source) (form reader/Form) (name text/T)] (result/T bool/T signature/Error)
+  (let names ((set/create text/T))
+    (do (try/result (syntax file form names false))
+      (variant _ Ok (set/contains names name)))))
+
 ; Brace patterns have a synthetic map head.
 ; Expand shorthand only in label position and keep separate occurrences for the label and binder.
 (fn/private entries [(scope Scope) (items (array/T reader/Form)) (i i32/T) (out (vector/T reader/Form))]

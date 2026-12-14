@@ -1311,6 +1311,12 @@ For example, `(choose flag (next (lambda [x] x)) (variant Step Seed 42))` works 
 The seed refines the partial `Step` type even though the call cannot yet determine all of `T`.
 Reversing the arguments preserves the inferred types and each call evaluates its arguments in written order.
 
+When a `let` or `let/*` body directly returns an unannotated name, the standalone checker can use the result context for its initializer.
+For example, `(let g (next (lambda [x] x)) g)` can infer the input from a sibling seed.
+Later bindings can shadow the name, including through destructuring.
+The initializer still runs once in its original scope.
+A generic function alias remains available at different types before its final use.
+
 The standalone compiler can infer an earlier callback’s input from a later local function that shadows a top-level declaration.
 The MoonBit checker may need a parameter annotation here.
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
@@ -1341,23 +1347,22 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Preserve sibling inference when a branch names its result with a local binding.
-The standalone checker accepts the following expression without the inner `let`.
-With that binding it needs an explicit `(x i32/T)` annotation.
+Combine an incomplete local annotation with a sibling’s type when the branch returns that local.
+The standalone checker infers `x` as `i32/T` when the binder is just `g` but loses the input type with `(g (Step _ _))`.
 
 ```dx
 (enum (Step A B) (Seed A) (Next (-> A B)))
 (fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
 (fn answer [(flag bool/T)] i32/T
-  (let step (if flag (let g (next (lambda [x] x)) g) (variant Step Seed 42))
+  (let step (if flag (let (g (Step _ _)) (next (lambda [x] x)) g) (variant Step Seed 42))
     (match step
       ((Seed x) x)
       ((Next f) (f 42)))))
 ```
 
-Check both direct variants and factory calls.
-Only pass the result context to an initializer when the tail returns that binding.
-Test shadowing, unrelated initializers and a side effect that must run exactly once.
+Use the sibling to fill only open slots and keep explicit arguments authoritative.
+Check both branch orders, a reordered alias and a conflict with a written type.
+Preserve the source location of each unresolved hole.
 
 ## Design goals
 
