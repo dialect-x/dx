@@ -12,10 +12,17 @@ const fixtures = ['packed-view', 'bound-method', 'method-reference'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /26 passed, 0 failed/)
+assert.match(suite.stdout, /28 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
+  writeFileSync(join(cwd, 'trail.dx'), `(import std/option :as o)
+(trait Trail (maybe-next [Self] (o/T Self)))`, {flag: 'wx'})
+  writeFileSync(join(cwd, 'other.dx'), '(enum (T A) (None) (Some A))', {flag: 'wx'})
+  writeFileSync(join(cwd, 'view.dx'), `(import trail)
+(import other :as o)
+(trait Read :extends trail/Trail (type Item) (read [Self] Item))
+(trait/view (Cursor A) :of (Read (Item A)) :pack pack)`, {flag: 'wx'})
   writeFileSync(join(cwd, 'api.dx'), `(trait Step (step [Self] Self))
 (trait Read :extends Step (type Item) (read [Self] Item))
 (trait/view (Cursor A) :of (Read (Item A)) :pack cursor)
@@ -53,13 +60,29 @@ try {
     (= (make) 42)))
 (test "packed method reference"
   (let step (method/ref c/Step step (c/Cursor i32/T))
-    (= (method c/Read read (step (c/cursor 41))) 42)))`, {flag: 'wx'})
+    (= (method c/Read read (step (c/cursor 41))) 42)))
+(import trail)
+(import view)
+(import std/option :as maybe)
+(fn next [(n i32/T)] (maybe/T i32/T)
+  (if (< n 42) (variant _ Some (+ n 1)) (variant _ None)))
+(impl trail/Trail i32/T (maybe-next next))
+(impl view/Read i32/T (type Item i32/T) (read identity))
+(test "an inherited optional result retains the specialized child view"
+  (let advance (method/ref view/Read maybe-next (view/Cursor i32/T))
+    (match (advance (view/pack 41))
+      ((None) false)
+      ((Some item)
+        (and (= (method view/Read read item) 42)
+          (match (advance item) ((None) true) (_ false)))))))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /8 passed, 0 failed/)
+  assert.match(query('test'), /9 passed, 0 failed/)
+  assert.equal(query('type', '41', '38'), '(-> (view/Cursor i32/T) (maybe/T (view/Cursor i32/T)))')
+  assert.equal(query('definition', '41', '38'), join(cwd, 'trail.dx') + ':2:15')
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
   assert.equal(query('type', '7', '29'), '(-> (c/Cursor i32/T) (c/Cursor i32/T))')
   assert.equal(query('definition', '7', '29'), join(cwd, 'api.dx') + ':1:14')
@@ -183,13 +206,26 @@ try {
 (fn increment [(n i32/T)] i32/T (+ n 1))
 (impl Step i32/T (step increment))
 (fn leak [] i32/T (step (cursor 0)))`, /function result expects i32\/T, got Cursor/)
+  reject('lookalike', `(import other :as option)
+(import std/option :as actual)
+(trait/object Step :type Cursor :pack cursor (next [Self] (option/T Self)))`,
+    /Self is only allowed/)
+  reject('optional-argument', `(import std/option)
+(trait/object Step :type Cursor :pack cursor (next [Self (option/T Self)] Self))`,
+    /Self is only allowed/)
+  reject('hidden-error', `(import std/result)
+(trait/object Step :type Cursor :pack cursor (next [Self] (result/T Self Self)))`,
+    /Self is only allowed/)
+  reject('nested-option', `(import std/option)
+(trait/object Step :type Cursor :pack cursor (next [Self] (option/T (array/T Self))))`,
+    /Self is only allowed/)
   for (const [name, method] of [
     ['argument', '(combine [Self Self] Self)'],
     ['nested', '(copies [Self] (array/T Self))'],
   ]) {
     reject(name, `(trait Base ${method})
 (trait Child :extends Base)
-(trait/view Packed :of Child :pack pack)`, /Self is only allowed as the first object method parameter or the entire result/)
+(trait/view Packed :of Child :pack pack)`, /Self is only allowed as the first object method parameter, the entire result or the success payload of option\/T or result\/T/)
   }
 } finally {
   rmSync(cwd, {recursive: true, force: true})

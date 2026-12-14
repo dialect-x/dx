@@ -1,3 +1,6 @@
+(import std/option :as o)
+(import std/result :as r)
+
 (trait Counter
   (advance [Self i32/T] Self)
   (value [Self] i32/T))
@@ -47,3 +50,59 @@
 
 (test "default method returns a usable packed receiver"
   (= (current (reset (state 42))) 42))
+
+(trait/object Walk :type Walker :pack walker
+  (maybe-step [Self i32/T] (o/T Self))
+  (remaining [Self] i32/T))
+
+(struct Countdown [(left i32/T) (calls (array/T i32/T))])
+
+(fn/private advance-countdown [(x Countdown) (distance i32/T)] (o/T Countdown)
+  (let calls (get x calls)
+    (do
+      (array/set calls 0 (+ (array/get calls 0) 1))
+      (if (< (get x left) distance) (variant _ None)
+        (variant _ Some (new Countdown (- (get x left) distance) calls))))))
+
+(fn/private left [(x Countdown)] i32/T (get x left))
+(impl Walk Countdown (maybe-step advance-countdown) (remaining left))
+
+(test "a packed step runs once for each present or absent result"
+  (let/* [
+    (calls (array/literal _ 0))
+    (start (walker (new Countdown 5 calls)))]
+    (match (maybe-step start 3)
+      ((None) false)
+      ((Some next)
+        (and (= (remaining next) 2) (= (remaining start) 5)
+          (= (array/get calls 0) 1)
+          (match (maybe-step next 3) ((None) true) (_ false))
+          (= (array/get calls 0) 2))))))
+
+(trait Move
+  (type Failure)
+  (try-step [Self i32/T] (r/T Self Failure)))
+(trait Measured :extends Move (position-of [Self] i32/T))
+(trait/view (Path E) :of (Measured (Failure E)) :pack path)
+
+(fn/private try-countdown [(x Countdown) (distance i32/T)] (r/T Countdown (array/T i32/T))
+  (match (advance-countdown x distance)
+    ((Some next) (variant _ Ok next))
+    ((None) (variant _ Err (get x calls)))))
+
+(impl Move Countdown (type Failure (array/T i32/T)) (try-step try-countdown))
+(impl Measured Countdown (position-of left))
+
+(test "a fallible step keeps child methods on success and the original error on failure"
+  (let/* [
+    (calls (array/literal _ 0))
+    (start (path (new Countdown 8 calls)))
+    (step-once (method/ref Move try-step _))]
+    (match (step-once start 3)
+      ((Err _) false)
+      ((Ok next)
+        (and (= (method Measured position-of next) 5)
+          (= (array/get calls 0) 1)
+          (match (step-once next 6)
+            ((Ok _) false)
+            ((Err reason) (and (ref/same reason calls) (= (array/get calls 0) 2)))))))))

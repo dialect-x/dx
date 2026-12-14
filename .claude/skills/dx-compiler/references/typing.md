@@ -22,6 +22,9 @@ Run `./dx test tests/trait_views.test.dx` and `moon test --filter '*trait views*
 
 For direct `Self` results, [view expansion](../../../../compiler/view.dx) calls the pack function with the enclosing view parameters and the hidden concrete type.
 Use the child packer even for methods declared on a parent.
+For `(option/T Self)` and `(result/T Self E)`, resolve the wrapper in the declaring namespace and qualify it for the packing namespace.
+Keep the method call inside a single `try/option` or `try/result` operand and specialize the error type separately.
+Test an alias collision between namespaces and verify both call counts and the identity of a reference error.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" packed-view` for dispatch and rejection cases.
 Run `node tests/signatures.mjs --views` to compare the two generations of the dX emitter.
 When a previously rejected signature becomes valid, check the shared rejection cases for an obsolete expectation and keep a nearby invalid case.

@@ -69,7 +69,7 @@
   (result/T Form signature/Error)
   (match (get part value)
     ((Symbol "Self") (raise (signature/problem (get trait source) part
-      "Self is only allowed as the first object method parameter or the entire result")))
+      "Self is only allowed as the first object method parameter, the entire result or the success payload of option/T or result/T")))
     ((Symbol name)
       (match (map/get items name)
         ((Some value) (variant _ Ok value))
@@ -82,6 +82,28 @@
         (variant _ Ok (with part {value (variant _ Group c args)}))))
     (_ (variant _ Ok part))))
 
+(enum/private Packing (Plain) (Direct) (Wrapped Form text/T text/T))
+
+; Resolve the wrapper in the declaring trait before qualifying it for the view's namespace.
+; The error type still follows the ordinary restrictions on nested Self.
+(fn/private packing [(v View) (trait symbol/Definition) (items Names) (result Form)] (result/T Packing signature/Error)
+  (match (get result value)
+    ((Symbol "Self") (variant _ Ok (variant _ Direct)))
+    ((Group 40 (:as (:array (:as {value (Symbol name)} head) {value (Symbol "Self")} :rest) parts))
+      (match (symbol/lookup (get v index) (get trait owner) (variant _ Type) name)
+        ((Ok (:as {owner owner token {value (Symbol "T")}} item))
+          (let wrapper (lambda [] (atom head (qualify v (variant _ Type) item)))
+            (match parts
+              ((:array _ _) :when (text/= owner "std/option")
+                (let ret (call (wrapper) (array/literal Form (get v type)))
+                  (variant _ Ok (variant _ Wrapped ret "try/option" "Some"))))
+              ((:array _ _ failure) :when (text/= owner "std/result")
+                (let ret (call (wrapper) (array/literal Form (get v type) (try/result (specialize v trait items failure))))
+                  (variant _ Ok (variant _ Wrapped ret "try/result" "Ok"))))
+              (_ (variant _ Ok (variant _ Plain))))))
+        (_ (variant _ Ok (variant _ Plain)))))
+    (_ (variant _ Ok (variant _ Plain)))))
+
 (fn/private forward [(v View) (trait symbol/Definition) (target Form) (items Names)
   (label Form) (params Forms) (result Form) (named bool/T) (private bool/T)] (result/T Form signature/Error)
   (let/* [
@@ -93,14 +115,22 @@
     (receiver (s "[receiver]"))
     (types (try/result (array/try-init (- (array/length params) 2) (lambda [i]
       (specialize v trait items (array/get params (+ 2 i)))))))
-    (repack (match (get result value) ((Symbol "Self") true) (_ false)))
-    (ret (if repack (get v type) (try/result (specialize v trait items result))))
+    (plan (try/result (packing v trait items result)))
+    (ret (match plan
+      ((Direct) (get v type))
+      ((Wrapped type _ _) type)
+      ((Plain) (try/result (specialize v trait items result)))))
     (args (array/init (array/length types) (lambda [i] (s (text/format "[arg]" (text/of-i32 i))))))
     (bindings (array/init (array/length types) (lambda [i]
       (call (array/get args i) (array/literal Form (array/get types i))))))
     (invoke (call (s "method") (join (array/literal Form target label receiver) args)))
     ; Reuse the concrete receiver specialization even for an inherited method.
-    (returned (if repack (call (get v pack) (array/literal Form invoke)) invoke))
+    (returned (match plan
+      ((Plain) invoke)
+      ((Direct) (call (get v pack) (array/literal Form invoke)))
+      ((Wrapped _ propagate tag)
+        (let payload (call (s propagate) (array/literal Form invoke))
+          (call (s "variant") (array/literal Form ret (s tag) (call (get v pack) (array/literal Form payload))))))))
     (closure (call (s "lambda") (array/literal Form (bracket label bindings) ret returned)))
     (fn-type (call (s "->") (join types (array/literal Form ret))))
     (self (call receiver (array/literal Form (get v type))))

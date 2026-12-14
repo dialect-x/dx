@@ -474,10 +474,12 @@ Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
 An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
 
-The self-hosted compiler supports [direct `Self` results](.claude/skills/dx/references/types.md#returning-a-packed-receiver) on packed methods.
+The self-hosted compiler supports [packed methods returning their own type](.claude/skills/dx/references/types.md#returning-a-packed-receiver) as `Self`, `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
-Additional parameters and nested result types cannot contain `Self`.
-The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults and repeated calls.
+Each call runs once and preserves `None` or the original `Err` payload.
+Only the standard option and result declarations qualify, including through import aliases.
+Additional parameters, error types and other nested results cannot contain `Self`.
+The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults, typed errors and repeated calls.
 
 The self-hosted compiler supports [bound instance methods](.claude/skills/dx/references/types.md#binding-an-instance-method) with `(method/bind Trait label receiver)`.
 It evaluates the receiver once and returns a closure over the remaining arguments.
@@ -1293,10 +1295,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Allow a packed trait view to return `(option/T Self)` so a cursor can signal exhaustion or return its next state.
-Recognize the standard option by declaration identity, including through import aliases.
-Evaluate the method once, preserve `None` and pack a `Some` payload in the original child view.
-Exercise inherited methods and generic views while continuing to reject mutable containers of `Self` and additional receiver parameters.
+Make a packed persistent cursor usable as the step function for `iter/unfold`.
+Support the return shape `(option/T (pair/T Item Self))` and preserve the associated item type and value while packing the successor.
+Test heterogeneous cursors in one array, repeated iteration from the same initial state and exhaustion without an extra step.
+Keep mutable containers of `Self` and additional receiver parameters invalid.
 
 ## Design goals
 

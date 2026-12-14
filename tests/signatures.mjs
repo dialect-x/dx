@@ -2299,6 +2299,25 @@ function checkViews() {
   const made = query(factory + '(apply (method/ref Make make i32/T)))', 0, {kind: 'emit'})
   assert.deepEqual(made, query(factory + '(method/static Make make i32/T))', 0, {kind: 'emit'}))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(made)).exports.f(), 42)
+  writeFileSync(entry, `(import std/option :as o)
+(trait Path
+  (maybe-next [Self] (o/T Self) :default next)
+  (open [Self] bool/T)
+  (value [Self] i32/T))
+(fn (next (A Path)) [(x A)] (o/T A)
+  (if (method Path open x) (variant _ Some x) (variant _ None)))
+(fn positive [(n i32/T)] bool/T (> n 0))
+(fn identity [(n i32/T)] i32/T n)
+(impl Path i32/T (open positive) (value identity))
+(trait/view Cursor :of Path :pack pack)
+(fn f [(n i32/T)] i32/T
+  (let x (pack n)
+    (match (method Path maybe-next x)
+      ((None) -1)
+      ((Some y) (if (ref/same x y) -2 (method Path value y))))))`)
+  const optional = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  const walk = new WebAssembly.Instance(new WebAssembly.Module(optional)).exports.f
+  for (const n of [-1, 0, 1, 42]) assert.equal(walk(n), n > 0 ? n : -1)
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
     ['(read [Self] (array/T Self))', /Self is only allowed/],

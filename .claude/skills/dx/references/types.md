@@ -3277,7 +3277,35 @@ This lets a caller chain operations without knowing the concrete type.
 Here `step` has type `(-> Cursor Cursor)` and `answer` returns 42.
 An inherited method returns the full child view with its associated types intact.
 The packer creates a fresh wrapper even when the implementation returns its receiver unchanged.
-See the [executable examples](../../../../tests/fixtures/packed-view.dx).
+
+Use `(option/T Self)` when there may be no next state or `(result/T Self E)` when the caller needs a typed failure.
+The method runs once and the packer wraps only the value inside `Some` or `Ok`.
+`None` stays absent and `Err` preserves the original error payload.
+
+```lisp
+(import std/option)
+
+(trait/object Walk :type Cursor :pack cursor
+  (maybe-next [Self] (option/T Self))
+  (position [Self] i32/T))
+
+(fn next [(n i32/T)] (option/T i32/T)
+  (if (< n 42) (variant _ Some (+ n 1)) (variant _ None)))
+(fn read [(n i32/T)] i32/T n)
+(impl Walk i32/T (maybe-next next) (position read))
+
+(test "the last step yields a cursor and the next step stops"
+  (match (maybe-next (cursor 41))
+    ((Some last)
+      (and (= (position last) 42)
+        (match (maybe-next last) ((None) true) (_ false))))
+    ((None) false)))
+```
+
+The outer type must resolve directly to the standard option or result in the namespace declaring the method.
+Import aliases work even when the view uses that alias for a different module.
+The error type can be a fixed associated type.
+See the [executable examples](../../../../tests/fixtures/packed-view.dx) for a generic child view that preserves error identity.
 
 ### Packing a view with fixed associated types
 
@@ -3312,7 +3340,8 @@ Two paths to one declaration share a binding.
 Separate declarations with the same name cannot share one view.
 Methods may use the fixed types inside other types, including callbacks.
 Generic and static methods remain unsupported.
-Only the first parameter and the [entire result](#returning-a-packed-receiver) may use `Self`.
+Only the first parameter and the [supported result positions](#returning-a-packed-receiver) may use `Self`.
+An additional parameter, error payload or mutable array cannot contain `Self`.
 See [view tests](../../../../tests/trait_views.test.dx).
 
 ### Generic trait views
