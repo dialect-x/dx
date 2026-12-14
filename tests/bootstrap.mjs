@@ -32,7 +32,7 @@ function verify() {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (['pkg', 'app'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
+        (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
@@ -96,6 +96,12 @@ function verify() {
     input: '(fn/private hidden [] i32/T 0)\n(fn size [] i32/T 1)',
   })
   assert.equal(outline, '2\tsize\n')
+  for (const [ticks, checksum] of [[0, -1575238379], [256, 1696810863], [256, 1696810863]]) {
+    const replay = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'replay', '--ticks', String(ticks)], {
+      cwd: join(cwd, 'app/replay'), env, encoding: 'utf8',
+    })
+    assert.equal(replay, `(replay (ticks "${ticks}") (checksum "${checksum}"))\n`)
+  }
   const adapter = join(work, 'adapter.wasm')
   run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
   const standaloneSeed = join(work, 'standalone-seed.wasm')

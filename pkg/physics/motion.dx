@@ -1,0 +1,59 @@
+; @module
+; Advances independent points above a floor in a fixed time step.
+; Coordinates use metres with positive y pointing up and velocities use metres per second.
+
+(import std/array)
+(import std/f32x4)
+
+; Describes a point with finite coordinates and velocity at or above the floor.
+(struct Body [(x f32/T) (y f32/T) (vx f32/T) (vy f32/T)])
+
+; Stores four points per vector with positions and velocities in separate arrays.
+(struct/opaque T [(count i32/T) (x (array/T f32x4/T)) (y (array/T f32x4/T))
+  (vx (array/T f32x4/T)) (vy (array/T f32x4/T))])
+
+(fn/private pack [(bodies (array/T Body)) (field (-> Body f32/T))] (array/T f32x4/T)
+  (let/* [
+    (count (array/length bodies))
+    (read (lambda [(i i32/T)]
+      (if (< i count) (apply field (array/get bodies i)) (f32/literal "0"))))]
+    (array/init (i32/>>> (+ count 3) 2) (lambda [group]
+      (let i (* group 4)
+        (f32x4/pack (apply read i) (apply read (+ i 1)) (apply read (+ i 2)) (apply read (+ i 3))))))))
+
+; Copies the points into independent simulation storage in input order.
+(fn of-array [(bodies (array/T Body))] T
+  (new T (array/length bodies)
+    (pack bodies (lambda [b] (get b x)))
+    (pack bodies (lambda [b] (get b y)))
+    (pack bodies (lambda [b] (get b vx)))
+    (pack bodies (lambda [b] (get b vy)))))
+
+(fn/private lane [(values (array/T f32x4/T)) (index i32/T)] f32/T
+  (f32x4/lane (array/get values (i32/>>> index 2)) (i32/& index 3)))
+
+; Copies the current points in input order without exposing unused lanes.
+(fn snapshot [(state T)] (array/T Body)
+  (array/init (get state count) (lambda [i]
+    (new Body (lane (get state x) i) (lane (get state y) i)
+      (lane (get state vx) i) (lane (get state vy) i)))))
+
+(fn/private advance [(state T) (i i32/T)] unit/T
+  (if (= i (array/length (get state x))) ()
+    (let/* [
+      (dt (f32x4/splat (f32/literal "0.015625")))
+      (zero (f32x4/splat (f32/literal "0")))
+      (vy (f32x4/+ (array/get (get state vy) i) (f32x4/splat (f32/literal "-0.15625"))))
+      (x (f32x4/+ (array/get (get state x) i) (f32x4/* (array/get (get state vx) i) dt)))
+      (y (f32x4/+ (array/get (get state y) i) (f32x4/* vy dt)))
+      (hit (f32x4/< y zero))
+      (bounce (f32x4/* vy (f32x4/splat (f32/literal "-0.75"))))]
+      (do
+        (array/set (get state x) i x)
+        (array/set (get state y) i (v128/bit-select zero y hit))
+        (array/set (get state vy) i (v128/bit-select bounce vy hit))
+        (advance state (+ i 1))))))
+
+; Advances all points in place by 1/64 second under downward acceleration of 10 m/s².
+; Clamps points that cross below zero to the floor and reverses 75% of their vertical speed.
+(fn step [(state T)] unit/T (advance state 0))

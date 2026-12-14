@@ -1155,3 +1155,23 @@ Running an empty Wasm module with moonrun took 28 ms and running the compiler wi
 Assembling the CLI print WAT through `wasm-tools strip -d '^name$' -` took 2.2 ms.
 Variation across fresh processes was large enough that subtraction cannot reliably isolate emission time.
 Reusing the loaded compiler improved both edit workloads while preserving compiler selection and source validation.
+
+## Fixed-step motion
+
+Run `./dx run --workspace . --allow-clock bench/motion/main.dx` with the self-hosted compiler and Wasmtime C SDK.
+The [benchmark](motion/main.dx) compares the [motion package](../pkg/physics/motion.dx) with a scalar loop that also uses separate arrays for each coordinate and velocity.
+Both paths start from the same points, update vertical velocity before position and apply the same floor response.
+The timed interval includes only repeated steps on resident arrays.
+Each sample starts with fresh arrays and compares every final field bit for bit after timing.
+The benchmark alternates execution order and reports the median of nine pairs after two warmup pairs.
+
+On an Intel Core i9-9980HK with Wasmtime 48.0.11 on Linux x86-64, pinning the command to one logical CPU with `taskset -c 4` gave the following sample.
+
+| Points | Steps | Scalar ms | SIMD ms | Speedup |
+| ---: | ---: | ---: | ---: | ---: |
+| 17 | 123,360 | 50.43 | 16.37 | 3.08× |
+| 4,099 | 512 | 47.40 | 11.81 | 4.01× |
+| 65,536 | 32 | 46.90 | 11.88 | 3.95× |
+
+These numbers describe the integration loop for independent points.
+Packing, snapshots, startup and interactions between bodies would change the cost of a complete frame.

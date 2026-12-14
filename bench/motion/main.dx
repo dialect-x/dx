@@ -1,0 +1,91 @@
+(import physics/motion)
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/text)
+
+; Keeps the same field layout as the packed integrator with one body per slot.
+(struct/private Scalar [(x (array/T f32/T)) (y (array/T f32/T))
+  (vx (array/T f32/T)) (vy (array/T f32/T))])
+
+(fn/private body [(i i32/T)] motion/Body
+  (new motion/Body (f32/from-i32 i) (f32/from-i32 (i32/& i 31))
+    (f32/from-i32 (- (i32/& (* i 5) 15) 8))
+    (f32/from-i32 (- (i32/& (* i 13) 31) 16))))
+
+(fn/private scalar [(bodies (array/T motion/Body))] Scalar
+  (new Scalar
+    (array/map bodies (lambda [b] (get b x)))
+    (array/map bodies (lambda [b] (get b y)))
+    (array/map bodies (lambda [b] (get b vx)))
+    (array/map bodies (lambda [b] (get b vy)))))
+
+(fn/private step [(state Scalar) (i i32/T)] unit/T
+  (if (= i (array/length (get state x))) ()
+    (let/* [
+      (dt (f32/literal "0.015625"))
+      (vy (f32/+ (array/get (get state vy) i) (f32/literal "-0.15625")))
+      (y (f32/+ (array/get (get state y) i) (f32/* vy dt)))
+      (hit (f32/< y (f32/literal "0")))]
+      (do
+        (array/set (get state x) i
+          (f32/+ (array/get (get state x) i) (f32/* (array/get (get state vx) i) dt)))
+        (array/set (get state y) i (if hit (f32/literal "0") y))
+        (array/set (get state vy) i (if hit (f32/* vy (f32/literal "-0.75")) vy))
+        (step state (+ i 1))))))
+
+(fn/private repeat [(count i32/T) (advance (-> unit/T))] unit/T
+  (if (= count 0) ()
+    (do (apply advance) (repeat (- count 1) advance))))
+
+(fn/private time [(steps i32/T) (advance (-> unit/T))] duration/T
+  (let start (clock/now)
+    (do (repeat steps advance) (clock/since start))))
+
+(fn/private same [(a f32/T) (b f32/T)] bool/T
+  (= (i32/reinterpret-f32 a) (i32/reinterpret-f32 b)))
+
+(fn/private compare [(state Scalar) (result (array/T motion/Body)) (i i32/T)] unit/T
+  (if (= i (array/length result)) ()
+    (let b (array/get result i)
+      (if (and (same (get b x) (array/get (get state x) i))
+        (same (get b y) (array/get (get state y) i))
+        (same (get b vx) (array/get (get state vx) i))
+        (same (get b vy) (array/get (get state vy) i)))
+        (compare state result (+ i 1))
+        (do (cli/eprintln (text/format "Motion mismatch at body " i)) (cli/exit 1))))))
+
+(struct/private Sample [(scalar duration/T) (packed duration/T)])
+
+(fn/private sample [(bodies (array/T motion/Body)) (steps i32/T) (first bool/T)] Sample
+  (let/* [
+    (reference (scalar bodies))
+    (packed (motion/of-array bodies))
+    (a (lambda [] (step reference 0)))
+    (b (lambda [] (motion/step packed)))
+    (elapsed (if first
+      (new Sample (time steps a) (time steps b))
+      (let t (time steps b) (new Sample (time steps a) t))))
+    (result (motion/snapshot packed))]
+    (do
+      (if (!= (array/length bodies) (array/length result)) (trap) ())
+      (compare reference result 0)
+      elapsed)))
+
+(fn/private measure [(count i32/T) (steps i32/T)] unit/T
+  (let/* [
+    (bodies (array/init count body))
+    (_ (sample bodies steps true))
+    (_ (sample bodies steps false))
+    (samples (array/init 9 (lambda [i] (sample bodies steps (= (i32/& i 1) 0)))))
+    (a (array/get (array/sorted (array/map samples (lambda [s] (get s scalar)))) 4))
+    (b (array/get (array/sorted (array/map samples (lambda [s] (get s packed)))) 4))]
+    (cli/println (text/format count " bodies x " steps " steps, scalar " a ", SIMD " b))))
+
+; Compares median integration times after two warmups and checks every final body.
+(fn main [] unit/T
+  (do
+    (measure 17 123360)
+    (measure 4099 512)
+    (measure 65536 32)))

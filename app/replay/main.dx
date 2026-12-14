@@ -1,0 +1,31 @@
+; @module
+; Replays a fixed scene and emits a checksum of all positions and velocities.
+
+(import physics/motion)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private point [(index i32/T)] motion/Body
+  (new motion/Body (f32/from-i32 (- index 128)) (f32/from-i32 (i32/% index 13))
+    (f32/from-i32 (- (i32/% index 7) 3)) (f32/from-i32 (- (i32/% index 11) 5))))
+
+(fn/private mix [(hash i32/T) (value f32/T)] i32/T
+  (* (i32/^ hash (i32/reinterpret-f32 value)) 16777619))
+
+(fn/private checksum [(hash i32/T) (body motion/Body)] i32/T
+  (mix (mix (mix (mix hash (get body x)) (get body y)) (get body vx)) (get body vy)))
+
+(fn/private advance [(state motion/T) (ticks i32/T)] unit/T
+  (if (= ticks 0) ()
+    (do (motion/step state) (advance state (- ticks 1)))))
+
+; Prints a tagged replay record for the requested number of fixed steps.
+(fn main [] unit/T
+  (let/* [
+    (ticks (cli/parse-as "replay" "Simulate 257 points above a floor at 64 ticks per second."
+      (cli/integer-or "ticks" 256 "n" "N" :min 0 :max 100000 :help "Number of simulation steps.")))
+    (state (motion/of-array (array/init 257 point)))
+    (_ (advance state ticks))
+    (hash (array/fold (motion/snapshot state) -2128831035 checksum))]
+    (cli/println (text/format "(replay (ticks \"" ticks "\") (checksum \"" hash "\"))"))))

@@ -34,3 +34,20 @@ Follow the [host walkthrough](../host/README.md#viewport) to try the same compon
 
 The [label component](label/label.dx) counts Unicode scalars in a string supplied by a host.
 The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 through a fixed input page.
+
+## Replay
+
+The [replay command](replay/main.dx) advances 257 independent points in the [motion package](../pkg/physics/motion.dx) at 64 ticks per second.
+Run from the checkout root with the self-hosted compiler.
+
+```sh
+(cd app/replay && ../../dx run --workspace ../.. --target replay --ticks 256)
+```
+
+The command prints `(replay (ticks "256") (checksum "1696810863"))`.
+Changing the tick count changes the state before the command hashes the bit patterns of all four fields in input order.
+The last vector contains a single active lane.
+The [tests](../pkg/physics/motion.test.dx) also cover two and three active lanes and compare each tick with scalar arithmetic.
+
+This example models gravity and a bounce when a point crosses the floor.
+Points pass through one another and the model has no rotation, friction or resting contacts.

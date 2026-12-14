@@ -44,6 +44,8 @@ An agent can review the proposed edit, apply it with `--write` and run `./dx che
 - **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` on functions in the self-hosted compiler.
   The checker follows known callbacks and concrete trait implementations and shows the call path when a check fails.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
+- **[WebAssembly SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions)** with six lane layouts.
+  The [replay example](app/README.md#replay) advances four points at once and prints a state checksum.
 - **[Structural tools](#finding-and-editing-code)** for looking up types and definitions, previewing patches and repairing missing delimiters.
 - **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.
 - **[Scripting](#running-scripts)** with argument parsing, generated help and explicit grants for host access.

@@ -1,0 +1,3 @@
+(library "motion-benchmark"
+  (depend physics (path "../../pkg/physics"))
+  (target motion (command "main.dx")))

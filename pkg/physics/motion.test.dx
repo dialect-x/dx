@@ -1,0 +1,53 @@
+(import motion)
+(import std/array)
+
+(fn/private scalar [(body motion/Body)] motion/Body
+  (let/* [
+    (dt (f32// (f32/from-i32 1) (f32/from-i32 64)))
+    (vy (f32/- (get body vy) (f32/* (f32/from-i32 10) dt)))
+    (x (f32/+ (get body x) (f32/* (get body vx) dt)))
+    (y (f32/+ (get body y) (f32/* vy dt)))]
+    (if (f32/< y (f32/from-i32 0))
+      (new motion/Body x (f32/from-i32 0) (get body vx) (f32/* vy (f32/literal "-0.75")))
+      (new motion/Body x y (get body vx) vy))))
+
+(fn/private same [(a f32/T) (b f32/T)] bool/T
+  (= (i32/reinterpret-f32 a) (i32/reinterpret-f32 b)))
+
+(fn/private equal [(left (array/T motion/Body)) (right (array/T motion/Body)) (i i32/T)] bool/T
+  (if (!= (array/length left) (array/length right)) false
+    (if (= i (array/length left)) true
+      (let/* [
+        (a (array/get left i))
+        (b (array/get right i))]
+        (and (same (get a x) (get b x)) (same (get a y) (get b y))
+          (same (get a vx) (get b vx)) (same (get a vy) (get b vy))
+          (equal left right (+ i 1)))))))
+
+(fn/private compare [(state motion/T) (expected (array/T motion/Body)) (ticks i32/T)] bool/T
+  (and (equal (motion/snapshot state) expected 0)
+    (or (= ticks 0)
+      (do
+        (motion/step state)
+        (compare state (array/map expected scalar) (- ticks 1))))))
+
+(fn/private trial [(count i32/T)] bool/T
+  (let points (array/init count (lambda [i]
+    (new motion/Body (f32/from-i32 (- i 5)) (f32/from-i32 (i32/% i 3))
+      (f32/from-i32 (- 2 i)) (f32/from-i32 (- i 4)))))
+    (compare (motion/of-array points) points 256)))
+
+(test "SIMD matches scalar bits at every tick with empty, full and partial batches"
+  (array/all (array/literal i32/T 0 1 2 3 4 5 6 7 8 9 17) trial))
+
+(test "landing exactly on the floor retains velocity until the point crosses below it"
+  (let/* [
+    (zero (f32/literal "0"))
+    (point (new motion/Body zero (f32/literal "0.015625") zero (f32/literal "-0.84375")))
+    (state (motion/of-array (array/literal motion/Body point)))
+    (_ (motion/step state))
+    (first (array/get (motion/snapshot state) 0))
+    (_ (motion/step state))
+    (second (array/get (motion/snapshot state) 0))]
+    (and (same (get first y) zero) (same (get first vy) (f32/literal "-1"))
+      (same (get second y) zero) (same (get second vy) (f32/literal "0.8671875")))))

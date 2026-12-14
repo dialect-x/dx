@@ -197,6 +197,11 @@ For a known literal index, `extract-lane` selects the instruction directly.
     (f32/= (samples/lane scaled 2) (f32/from-i32 6))))
 ```
 
+The [motion package](../../../../pkg/physics/motion.dx) stores each coordinate in a separate array of vectors.
+Keep a batch packed across steps and extract lanes at the boundary.
+Mask or exclude unused lanes before a reduction.
+Use standard SIMD operations for reproducible simulations and compare against scalar results at every step.
+
 Use `i32x4/splat` to construct a `v128/T`, `i32x4/extract-lane` to read a lane and `i32x4/replace-lane` to produce a modified vector.
 All SIMD shapes support `+` and `-`.
 Integer arithmetic wraps at lane width.
