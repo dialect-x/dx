@@ -1,0 +1,23 @@
+(import std/adler32)
+(import std/byte-array)
+(import std/cli)
+(import std/crc32)
+(import std/hex)
+(import std/text)
+
+(fn/private checksum [(initial i32/T) (update (-> i32/T byte-array/T i32/T))] unit/T
+  (match (cli/fold-stdin initial (lambda [sum data] (variant _ Ok (update sum data))))
+    ((Err _) (do (cli/eprintln "cannot read stdin") (cli/exit 1)))
+    ((Ok sum)
+      (let out (byte-array/create 4)
+        (do
+          (byte-array/write-i32-be out 0 sum)
+          (cli/println (hex/encode out)))))))
+
+; Prints the checksum of binary standard input as eight hexadecimal digits.
+(fn main [] unit/T
+  (let algorithm (cli/parse-as "checksum" "Compute a checksum of stdin."
+    (cli/required-choice "algorithm" (array/literal text/T "crc32" "adler32") (lambda [s] s)))
+    (if (text/= algorithm "crc32")
+      (checksum 0 crc32/update)
+      (checksum 1 adler32/update))))

@@ -1,0 +1,62 @@
+(import std/array)
+(import std/byte-array)
+(import std/crc32 :as crc)
+(import std/utf8)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok data) data) (_ (trap))))
+
+(test "CRC-32 matches empty input, the standard check value and binary data"
+  (and
+    (= (crc/checksum (byte-array/literal)) 0)
+    (= (crc/checksum (bytes "123456789")) -873187034)
+    (= (crc/checksum (bytes "abc")) 891568578)
+    (= (crc/checksum (byte-array/literal 0 255 0 128)) 1919183057)
+    (= (crc/checksum (byte-array/of-array (array/init 256 (lambda [i] i)))) 688229491)))
+
+(test "CRC-32 updates accept a prior result and preserve it across empty chunks"
+  (let/* [
+    (prefix (crc/update 0 (bytes "123")))
+    (empty (crc/update prefix (byte-array/literal)))
+    (middle (crc/update empty (bytes "456")))]
+    (and (= empty prefix)
+      (= (crc/update middle (bytes "789")) -873187034)
+      (= (crc/update 305419896 (bytes "123456789")) 32800891)
+      (= (crc/update -1 (byte-array/literal)) -1))))
+
+; Advances one byte one bit at a time independently of the table.
+(fn/private bits [(word i32/T) (left i32/T)] i32/T
+  (if (= left 0) word
+    (let shifted (i32/>>> word 1)
+      (bits (if (= (i32/& word 1) 0) shifted (i32/^ shifted -306674912)) (- left 1)))))
+
+(fn/private splits [(data byte-array/T) (at i32/T) (expected i32/T)] bool/T
+  (match (crc/update-range 0 data 3 at)
+    ((None) false)
+    ((Some prefix)
+      (if (and (= prefix expected)
+        (match (crc/update-range prefix data at 259)
+          ((Some n) (= n 688229491))
+          ((None) false)))
+        (if (= at 259) true
+          (let mixed (i32/^ (i32/^ expected -1) (byte-array/get data at))
+            (splits data (+ at 1) (i32/^ (bits mixed 8) -1))))
+        false))))
+
+(test "CRC-32 agrees with a bitwise reference at every split of an unaligned subrange"
+  (let data (byte-array/of-array (array/init 263 (lambda [i] (- i 3))))
+    (splits data 3 0)))
+
+(test "CRC-32 permits empty end ranges and rejects invalid indices"
+  (let data (bytes "dX")
+    (and
+      (match (crc/update-range 0 data 0 2) ((Some 637035930) true) (_ false))
+      (match (crc/update-range -1 data 2 2) ((Some -1) true) (_ false))
+      (match (crc/update-range 0 data -1 1) ((None) true) (_ false))
+      (match (crc/update-range 0 data 1 0) ((None) true) (_ false))
+      (match (crc/update-range 0 data 3 3) ((None) true) (_ false))
+      (match (crc/update-range 0 data 0 2147483647) ((None) true) (_ false))
+      (match data ((:bytes 100 88) true) (_ false)))))
+
+(test "CRC-32 handles buffers longer than two Wasm pages"
+  (= (crc/checksum (byte-array/repeat 255 131073)) 1841809048))

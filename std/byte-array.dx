@@ -168,3 +168,26 @@
       (put-i32-be data (+ offset 4) (i64/low-bits value))
       true)
     false))
+
+(fn/private combined-length [(chunks (array/T byte-array/T)) (at i32/T) (size i32/T) (limit i32/T)] i32/T
+  (if (= at (array/length chunks)) size
+    (let n (byte-array/length (array/get chunks at))
+      (if (> n (- limit size)) -1
+        (combined-length chunks (+ at 1) (+ size n) limit)))))
+
+(fn/private copy-chunks [(chunks (array/T byte-array/T)) (at i32/T) (out byte-array/T) (pos i32/T)] byte-array/T
+  (if (= at (array/length chunks)) out
+    (let/* [
+      (chunk (array/get chunks at))
+      (n (byte-array/length chunk))]
+      (do
+        (byte-array/copy out pos chunk 0 n)
+        (copy-chunks chunks (+ at 1) out (+ pos n))))))
+
+; Joins chunks into one fresh buffer after checking their total size.
+; @returns None before allocation if the limit is negative or the result would exceed it.
+(fn concat [(chunks (array/T byte-array/T)) (limit i32/T :default 2147483647)] (option/T byte-array/T)
+  (if (< limit 0) (variant _ None)
+    (let size (combined-length chunks 0 0 limit)
+      (if (< size 0) (variant _ None)
+        (variant _ Some (copy-chunks chunks 0 (create size) 0))))))

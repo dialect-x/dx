@@ -1437,6 +1437,14 @@ The [text extension](examples/extension.dx) applies a host-independent edit to a
 The [example host](examples/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
 Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
 
+### Checksums and decompression
+
+The [binary library guide](.claude/skills/dx/references/standard-library.md#checksums-and-compressed-data) covers incremental IEEE CRC-32 and Adler-32, bounded raw DEFLATE and the gzip and zlib wrappers.
+Raw DEFLATE supports stored, fixed and dynamic blocks.
+Gzip validates optional header checksums, member lengths and CRC-32 across concatenated members.
+Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
+Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
+
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 programs with two helpers.
@@ -1444,10 +1452,9 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Add pure incremental CRC-32 and Adler-32 checksums as the first step toward compression support.
-Use the same implementations on byte arrays and chunked standard input.
-Compare empty input, published vectors and split buffers with independent implementations.
-Then use the checksums to validate bounded decompression with explicit errors for truncated data and excessive output.
+Add a pure DEFLATE writer starting with stored blocks and tests around the 65,535-byte block boundary.
+Use the existing checksums for deterministic gzip and zlib wrappers and verify the output with independent decoders.
+Then add fixed Huffman coding with bounded match search and retain stored blocks for incompressible data.
 
 ## Design goals
 

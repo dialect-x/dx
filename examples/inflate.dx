@@ -1,0 +1,68 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/deflate)
+(import std/gzip)
+(import std/result)
+(import std/text)
+(import std/vector)
+(import std/zlib)
+
+(fn/private read-input [(parts (vector/T byte-array/T)) (room i32/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (chunk (try/result (cli/read-bytes) :map-error (lambda [_] "cannot read stdin")))
+    (size (byte-array/length chunk))]
+    (if (> size room) (raise "compressed input limit exceeded")
+      (if (= size 0)
+        (match (byte-array/concat (array/of-vector parts))
+          ((Some input) (variant _ Ok input))
+          ((None) (raise "compressed input limit exceeded")))
+        (do
+          (vector/push parts chunk)
+          (read-input parts (- room size)))))))
+
+(fn/private raw-error [(error deflate/Error)] text/T
+  (match error
+    ((Incomplete) "truncated input")
+    ((OutputLimit) "output limit exceeded")
+    ((TrailingData) "trailing data")
+    (_ "invalid deflate stream")))
+
+(fn/private gzip-error [(error gzip/Error)] text/T
+  (match error
+    ((Incomplete) "truncated input")
+    ((OutputLimit) "output limit exceeded")
+    ((TrailingData) "trailing data")
+    ((Deflate e) (raw-error e))
+    ((HeaderChecksumMismatch) "gzip header checksum mismatch")
+    ((ChecksumMismatch) "gzip checksum mismatch")
+    ((LengthMismatch) "gzip size mismatch")
+    (_ "invalid gzip header")))
+
+(fn/private zlib-error [(error zlib/Error)] text/T
+  (match error
+    ((Incomplete) "truncated input")
+    ((OutputLimit) "output limit exceeded")
+    ((TrailingData) "trailing data")
+    ((Deflate e) (raw-error e))
+    ((DictionaryRequired _) "preset dictionary required")
+    ((ChecksumMismatch) "zlib checksum mismatch")
+    (_ "invalid zlib header")))
+
+(fn/private decode [(format text/T) (limit i32/T) (input-limit i32/T)] (result/T byte-array/T text/T)
+  (let input (try/result (read-input (vector/create) input-limit))
+    (match format
+      ("gzip" (result/map-error (gzip/decode input limit) gzip-error))
+      ("zlib" (result/map-error (zlib/decode input limit) zlib-error))
+      (_ (result/map-error (deflate/decode input limit) raw-error)))))
+
+; Validates compressed standard input before writing any decompressed bytes.
+(fn main [] unit/T
+  (match (cli/parse-as "inflate" "Decompress binary stdin with explicit size limits."
+    (cli/combine3
+      (cli/required-choice "format" (array/literal text/T "gzip" "zlib" "raw") (lambda [s] s))
+      (cli/integer-or "limit" 16777216 :min 0 :max 67108864 :help "Maximum output bytes.")
+      (cli/integer-or "input-limit" 16777216 :min 0 :max 67108864 :help "Maximum input bytes.")
+      decode))
+    ((Ok output) (cli/write-bytes output))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))))

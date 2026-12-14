@@ -14127,6 +14127,30 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "compression libraries decode and checksum without host access" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/adler32 :as adler)
+        #|(import std/crc32 :as crc)
+        #|(import std/deflate :as raw)
+        #|(import std/gzip :as gz)
+        #|(import std/zlib :as z)
+        #|(fn run [(input byte-array/T)] i32/T
+        #|  (match (gz/decode input 512)
+        #|    ((Ok data) (crc/checksum data))
+        #|    (_ (match (z/decode input 512)
+        #|      ((Ok data) (adler/checksum data))
+        #|      (_ (match (raw/decode input 512)
+        #|        ((Ok data) (byte-array/length data))
+        #|        (_ -1)))))))
+      ),
+    ),
+  )
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "standard codecs support aliased hex, URL and UUID imports without host calls" {
   let wat = @dx.compile_wat(
     @dx.read(

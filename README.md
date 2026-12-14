@@ -443,6 +443,17 @@ printf 'aGVsbG8=' | ./dx run examples/base64.dx -d
 # hello
 ```
 
+The [checksum command](examples/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
+The [inflate command](examples/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
+Both input and output limits default to 16 MiB and can be set independently up to 64 MiB.
+
+```sh
+printf '123456789' | ./dx run examples/checksum.dx crc32
+# cbf43926
+printf 'hello' | gzip -c | ./dx run examples/inflate.dx gzip --limit 5
+# hello
+```
+
 The [CSV writer](examples/csv-row.dx) turns its arguments into one row.
 The [column filter](examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
 Indices start at zero.

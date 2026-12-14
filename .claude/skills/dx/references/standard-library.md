@@ -1634,6 +1634,38 @@ Call `hex/finish-decode` to detect an odd digit count at EOF.
 It resets the decoder on success.
 A failed decoder retains the error and subsequent chunks yield an empty prefix.
 
+### Checksums and compressed data
+
+Call `crc32/checksum` or `adler32/checksum` for a byte array.
+For chunks, pass the previous result to `update`, starting with 0 for IEEE CRC-32 and 1 for Adler-32.
+The result holds the unsigned checksum bits in an `i32/T`.
+Both modules expose `update-range previous data start end` for a half-open slice and return `None` for invalid bounds.
+Use `byte-array/concat chunks :limit n` to join buffers after checking their total length.
+
+```dx
+(import std/byte-array)
+(import std/crc32)
+(import std/deflate)
+
+(test "an empty final block fits a zero-byte budget"
+  (match (deflate/decode (byte-array/literal 3 0) 0)
+    ((Ok data) (= (crc32/checksum data) 0))
+    (_ false)))
+```
+
+Call `deflate/decode`, `zlib/decode` or `gzip/decode` with compressed bytes and a nonnegative output byte limit.
+Each returns a result containing all decoded bytes or a format-specific error.
+The limit applies to the combined output of all gzip members.
+It bounds the result size, and temporary buffers can require additional memory.
+All three reject trailing bytes including padding.
+
+For an embedded raw stream use `deflate/decode-prefix data start end limit`.
+Its result contains `data` and the absolute byte offset `next` where the enclosing format resumes.
+Use `deflate/decode-range` with the same arguments to require exact consumption.
+Both accept `:window` from 1 through 32768 to bound back-reference distances.
+The decoder rejects dynamic alphabets declaring reserved distance symbols 30 or 31.
+The zlib reader enforces the advertised window and reports `DictionaryRequired` with the dictionary identifier when a preset dictionary is requested.
+
 ### SHA-256
 
 `sha256/digest` takes a byte array and returns a new 32-byte digest.

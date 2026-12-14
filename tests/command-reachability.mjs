@@ -1774,7 +1774,7 @@ try {
     }
     const empty = '(fn main [] unit/T ())'
     const baseline = build(empty)
-    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url']) {
+    for (const name of ['tcp', 'http', 'hex', 'uuid', 'url', 'adler32', 'crc32', 'deflate', 'gzip', 'zlib']) {
       assert.deepEqual(build(`(import std/${name} :as unused) ` + empty), baseline, name)
     }
     await checkAliases(build)

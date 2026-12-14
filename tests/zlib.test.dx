@@ -1,0 +1,41 @@
+(import std/byte-array)
+(import std/hex)
+(import std/zlib)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (hex/decode s) ((Ok data) data) (_ (trap))))
+
+(test "zlib checks the big-endian Adler-32 and accepts the exact output limit"
+  (let data (bytes "789c4b890000012200bd")
+    (and
+      (match (zlib/decode (bytes "789c030000000001") 0) ((Ok (:bytes)) true) (_ false))
+      (match (zlib/decode data 2) ((Ok (:bytes 100 88)) true) (_ false))
+      (match (zlib/decode data 1) ((Err (OutputLimit)) true) (_ false))
+      (match (zlib/decode data -1) ((Err (InvalidLimit)) true) (_ false))
+      (do
+        (byte-array/set data 9 0)
+        (match (zlib/decode data 2) ((Err (ChecksumMismatch)) true) (_ false))))))
+
+(fn/private bad-header [(s text/T)] bool/T
+  (match (zlib/decode (bytes s) 0) ((Err (InvalidHeader)) true) (_ false)))
+
+(test "zlib validates the method, maximum window, header check and dictionary identifier"
+  (and (bad-header "7709") (bad-header "881c") (bad-header "789d")
+    (match (zlib/decode (bytes "78200102") 0) ((Err (Incomplete)) true) (_ false))
+    (match (zlib/decode (bytes "782001020304") 0)
+      ((Err (DictionaryRequired 16909060)) true) (_ false))))
+
+(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+  (if (= end (byte-array/length data)) true
+    (match (byte-array/slice data 0 end)
+      ((Some prefix)
+        (match (zlib/decode prefix 9)
+          ((Err (Incomplete)) (prefixes data (+ end 1)))
+          (_ false)))
+      (_ false))))
+
+(test "zlib distinguishes truncation from trailing bytes and invalid compressed data"
+  (and
+    (prefixes (bytes "789c33343236313533b7b00400091e01de") 0)
+    (match (zlib/decode (bytes "789c03000000000100") 0) ((Err (TrailingData)) true) (_ false))
+    (match (zlib/decode (bytes "789c07") 0) ((Err (Deflate (InvalidBlock))) true) (_ false))))

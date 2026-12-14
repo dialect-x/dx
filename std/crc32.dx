@@ -1,0 +1,37 @@
+(import std/option)
+
+; Each entry advances its index by four reflected steps with polynomial 0xEDB88320.
+(fn/private remainders [] (array/T i32/T)
+  (array/literal i32/T
+    0 498536548 997073096 651767980
+    1994146192 1802195444 1303535960 1342533948
+    -306674912 -267414716 -690576408 -882789492
+    -1687895376 -2032938284 -1609899400 -1111625188))
+
+(fn/private nibble [(table (array/T i32/T)) (word i32/T)] i32/T
+  (i32/^ (i32/>>> word 4) (array/get table (i32/& word 15))))
+
+(fn/private scan [(table (array/T i32/T)) (data byte-array/T) (at i32/T) (end i32/T) (word i32/T)] i32/T
+  (if (= at end) (i32/^ word -1)
+    (let mixed (i32/^ word (byte-array/get data at))
+      (scan table data (+ at 1) end (nibble table (nibble table mixed))))))
+
+(fn/private extend [(previous i32/T) (data byte-array/T) (start i32/T) (end i32/T)] i32/T
+  (if (= start end) previous
+    (scan (remainders) data start end (i32/^ previous -1))))
+
+; Extends an IEEE CRC-32 over bytes from start up to end without copying.
+; @returns None for negative, reversed or out-of-bounds indices.
+(fn update-range [(previous i32/T) (data byte-array/T) (start i32/T) (end i32/T)] (option/T i32/T)
+  (if (or (< start 0) (< end start) (> end (byte-array/length data)))
+    (variant _ None)
+    (variant _ Some (extend previous data start end))))
+
+; Extends an IEEE CRC-32 with the next chunk.
+; Start with zero and pass the returned bits unchanged to the next call.
+(fn update [(previous i32/T) (data byte-array/T)] i32/T
+  (extend previous data 0 (byte-array/length data)))
+
+; Computes the IEEE CRC-32 used by gzip and returns its 32 bits in an i32.
+(fn checksum [(data byte-array/T)] i32/T
+  (update 0 data))

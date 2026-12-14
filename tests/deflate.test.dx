@@ -1,0 +1,101 @@
+(import std/deflate :as raw)
+(import std/hex)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (hex/decode s) ((Ok data) data) (_ (trap))))
+
+(fn/private repeated [(data byte-array/T) (value i32/T) (i i32/T)] bool/T
+  (if (= i (byte-array/length data)) true
+    (if (= value (byte-array/get data i)) (repeated data value (+ i 1)) false)))
+
+(test "DEFLATE stored blocks validate the complemented length and aligned data"
+  (and
+    (match (raw/decode (bytes "010300fcff00ff42") 3)
+      ((Ok (:bytes 0 255 66)) true) (_ false))
+    (match (raw/decode (bytes "010300fcff00ff42") 2)
+      ((Err (OutputLimit)) true) (_ false))
+    (match (raw/decode (bytes "010300fcff00ff") 3)
+      ((Err (Incomplete)) true) (_ false))
+    (match (raw/decode (bytes "010300fdff00ff42") 3)
+      ((Err (InvalidLength)) true) (_ false))))
+
+(test "DEFLATE fixed blocks permit overlapping back-references up to the window"
+  (let data (bytes "4b4c4a1c600800")
+    (and
+      (match (raw/decode-range data 0 7 130 :window 2)
+        ((Ok output)
+          (and (= (byte-array/length output) 130)
+            (= (byte-array/get output 128) 97) (= (byte-array/get output 129) 98)))
+        (_ false))
+      (match (raw/decode-range data 0 7 130 :window 1) ((Err (InvalidDistance)) true) (_ false))
+      (match (raw/decode data 129) ((Err (OutputLimit)) true) (_ false)))))
+
+(test "DEFLATE dynamic blocks can expand to many times their compressed size"
+  (let data (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901")
+    (and
+      (match (raw/decode data 4096)
+        ((Ok output) (and (= (byte-array/length output) 4096) (repeated output 126 0)))
+        (_ false))
+      (match (raw/decode data 4095) ((Err (OutputLimit)) true) (_ false)))))
+
+(test "DEFLATE prefix decoding returns an absolute cursor and exact decoding rejects suffixes"
+  (let data (bytes "aa4b4c4a06000300")
+    (and
+      (match (raw/decode-prefix data 1 8 3)
+        ((Ok prefix) (and (= (get prefix next) 6)
+          (match (get prefix data) ((:bytes 97 98 99) true) (_ false))))
+        (_ false))
+      (match (raw/decode-range data 1 8 3) ((Err (TrailingData)) true) (_ false))
+      (match (raw/decode-range data 1 5 3) ((Err (Incomplete)) true) (_ false))
+      (match (raw/decode-range data 6 8 0) ((Ok output) (= (byte-array/length output) 0)) (_ false)))))
+
+(test "DEFLATE validates ranges and limits before reading input"
+  (let data (bytes "0300")
+    (and
+      (match (raw/decode-range data -1 2 0) ((Err (InvalidRange)) true) (_ false))
+      (match (raw/decode-range data 1 0 0) ((Err (InvalidRange)) true) (_ false))
+      (match (raw/decode-range data 0 3 0) ((Err (InvalidRange)) true) (_ false))
+      (match (raw/decode data -1) ((Err (InvalidLimit)) true) (_ false))
+      (match (raw/decode-range data 0 2 0 :window 0) ((Err (InvalidWindow)) true) (_ false))
+      (match (raw/decode-range data 0 2 0 :window 32769) ((Err (InvalidWindow)) true) (_ false))
+      (match (raw/decode data 2147483647) ((Ok output) (= (byte-array/length output) 0)) (_ false)))))
+
+(test "DEFLATE fixed blocks can reference bytes from earlier stored blocks"
+  (match (raw/decode (bytes "000300fcff616263032200") 6)
+    ((Ok (:bytes 97 98 99 97 98 99)) true) (_ false)))
+
+(test "DEFLATE rejects reserved block types, reserved symbols and references before the output"
+  (and
+    (match (raw/decode (bytes "07") 10) ((Err (InvalidBlock)) true) (_ false))
+    (match (raw/decode (bytes "1b03") 10) ((Err (InvalidSymbol)) true) (_ false))
+    (match (raw/decode (bytes "033e00") 10) ((Err (InvalidSymbol)) true) (_ false))
+    (match (raw/decode (bytes "030200") 10) ((Err (InvalidDistance)) true) (_ false))))
+
+(fn/private bad-tree [(s text/T)] bool/T
+  (match (raw/decode (bytes s) 0) ((Err (InvalidTree)) true) (_ false)))
+
+(test "DEFLATE rejects dynamic counts covering reserved literal or distance symbols"
+  (and (bad-tree "f50000") (bad-tree "051e00")))
+
+(test "DEFLATE rejects overfilled or incomplete code trees, bad repeats and absent end markers"
+  (and
+    (bad-tree "05009200")
+    (bad-tree "05002400")
+    (bad-tree "05001200")
+    (bad-tree "050080e4ff1f")
+    (bad-tree "050080e47f1b")))
+
+(test "DEFLATE accepts a single end marker and an empty distance alphabet"
+  (match (raw/decode (bytes "05c0810800000000207feb03") 0)
+    ((Ok data) (= (byte-array/length data) 0)) (_ false)))
+
+(fn/private truncated [(data byte-array/T) (end i32/T)] bool/T
+  (if (= end (byte-array/length data)) true
+    (match (raw/decode-range data 0 end 4096)
+      ((Err (Incomplete)) (truncated data (+ end 1)))
+      (_ false))))
+
+(test "DEFLATE reports every truncated prefix even when more bytes exist beyond the range"
+  (and
+    (truncated (bytes "000300fcff616263032200") 0)
+    (truncated (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901") 0)))

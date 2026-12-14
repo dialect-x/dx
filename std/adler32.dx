@@ -1,0 +1,30 @@
+(import std/option)
+
+; With two 16-bit initial sums, the high sum after n bytes is bounded by 65535 * (n + 1) + 255 * n * (n + 1) / 2.
+; The largest n that fits in an unsigned 32-bit word is 5552.
+(fn/private fold-block [(data byte-array/T) (at i32/T) (end i32/T) (a i32/T) (b i32/T)] i32/T
+  (if (= at end)
+    (i32/| (i32/<< (i32/rem-unsigned b 65521) 16) (i32/rem-unsigned a 65521))
+    (let next (+ a (byte-array/get data at))
+      (fold-block data (+ at 1) end next (+ b next)))))
+
+(fn/private extend [(previous i32/T) (data byte-array/T) (at i32/T) (end i32/T)] i32/T
+  (if (= at end) previous
+    (let/* [
+      (stop (if (> (- end at) 5552) (+ at 5552) end))
+      (value (fold-block data at stop (i32/& previous 65535) (i32/>>> previous 16)))]
+      (extend value data stop end))))
+
+; Extends an Adler-32 checksum with bytes in the half-open range [start, end).
+; Returns None for invalid bounds and preserves the previous checksum for an empty range.
+(fn update-range [(previous i32/T) (data byte-array/T) (start i32/T) (end i32/T)] (option/T i32/T)
+  (if (or (< start 0) (< end start) (> end (byte-array/length data))) (variant _ None)
+    (variant _ Some (extend previous data start end))))
+
+; Extends a checksum with one chunk, starting with 1 for a new stream.
+(fn update [(previous i32/T) (data byte-array/T)] i32/T
+  (extend previous data 0 (byte-array/length data)))
+
+; Computes the Adler-32 checksum as a 32-bit bit pattern.
+(fn checksum [(data byte-array/T)] i32/T
+  (update 1 data))

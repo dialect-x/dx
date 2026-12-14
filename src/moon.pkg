@@ -80,6 +80,61 @@ dev_build(
 )
 
 rule(
+  name: "embed-adler32",
+  command: "moon tool embed --text --name adler32_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-adler32",
+  input: "../std/adler32.dx",
+  output: "adler32_source.mbt",
+)
+
+rule(
+  name: "embed-crc32",
+  command: "moon tool embed --text --name crc32_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-crc32",
+  input: "../std/crc32.dx",
+  output: "crc32_source.mbt",
+)
+
+rule(
+  name: "embed-deflate",
+  command: "moon tool embed --text --name deflate_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-deflate",
+  input: "../std/deflate.dx",
+  output: "deflate_source.mbt",
+)
+
+rule(
+  name: "embed-gzip",
+  command: "moon tool embed --text --name gzip_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-gzip",
+  input: "../std/gzip.dx",
+  output: "gzip_source.mbt",
+)
+
+rule(
+  name: "embed-zlib",
+  command: "moon tool embed --text --name zlib_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-zlib",
+  input: "../std/zlib.dx",
+  output: "zlib_source.mbt",
+)
+
+rule(
   name: "embed-hex",
   command: "moon tool embed --text --name hex_source -i $input -o $output",
 )

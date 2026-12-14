@@ -1,0 +1,90 @@
+(import std/array)
+(import std/byte-array)
+(import std/crc32)
+(import std/deflate)
+(import std/result)
+(import std/vector)
+
+; Reports a malformed member, a missing byte or an exceeded output budget.
+(enum Error (InvalidLimit) (Incomplete) (InvalidHeader) (HeaderChecksumMismatch)
+  (OutputLimit) (Deflate deflate/Error) (ChecksumMismatch) (LengthMismatch) (TrailingData))
+
+(fn/private translate [(error deflate/Error)] Error
+  (match error
+    ((Incomplete) (variant _ Incomplete))
+    ((OutputLimit) (variant _ OutputLimit))
+    (_ (variant _ Deflate error))))
+
+(fn/private skip-extra [(data byte-array/T) (at i32/T)] (result/T i32/T Error)
+  (match (byte-array/read-u16-le data at)
+    ((None) (raise (variant Error Incomplete)))
+    ((Some n)
+      (if (> n (- (byte-array/length data) (+ at 2))) (raise (variant Error Incomplete))
+        (variant _ Ok (+ (+ at 2) n))))))
+
+(fn/private skip-string [(data byte-array/T) (at i32/T)] (result/T i32/T Error)
+  (if (= at (byte-array/length data)) (raise (variant Error Incomplete))
+    (if (= (byte-array/get data at) 0) (variant _ Ok (+ at 1))
+      (skip-string data (+ at 1)))))
+
+(fn/private check-header [(data byte-array/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
+  (match (byte-array/read-u16-le data at)
+    ((None) (raise (variant Error Incomplete)))
+    ((Some expected)
+      (match (crc32/update-range 0 data start at)
+        ((None) (raise (variant Error Incomplete)))
+        ((Some crc)
+          (if (= (i32/& crc 65535) expected) (variant _ Ok (+ at 2))
+            (raise (variant Error HeaderChecksumMismatch))))))))
+
+(fn/private header [(data byte-array/T) (start i32/T)] (result/T i32/T Error)
+  (let remaining (- (byte-array/length data) start)
+    (do
+      (if (= remaining 0) (raise (variant Error Incomplete)) ())
+      (if (or (!= (byte-array/get data start) 31)
+        (and (> remaining 1) (!= (byte-array/get data (+ start 1)) 139)))
+        (if (= start 0) (raise (variant Error InvalidHeader)) (raise (variant Error TrailingData))) ())
+      (if (< remaining 10) (raise (variant Error Incomplete)) ())
+      (let/* [
+        (flags (byte-array/get data (+ start 3)))
+        (_ (if (or (!= (byte-array/get data (+ start 2)) 8) (>= flags 32))
+          (raise (variant Error InvalidHeader)) ()))
+        (a (+ start 10))
+        (b (if (= (i32/& flags 4) 0) a (try/result (skip-extra data a))))
+        (c (if (= (i32/& flags 8) 0) b (try/result (skip-string data b))))
+        (d (if (= (i32/& flags 16) 0) c (try/result (skip-string data c))))]
+        (if (= (i32/& flags 2) 0) (variant _ Ok d) (check-header data start d))))))
+
+(fn/private trailer [(data byte-array/T) (at i32/T) (out byte-array/T)] (result/T i32/T Error)
+  (do
+    (if (< (- (byte-array/length data) at) 8) (raise (variant Error Incomplete)) ())
+    (match (byte-array/read-i32-le data at)
+      ((Some crc) (if (!= crc (crc32/checksum out)) (raise (variant Error ChecksumMismatch)) ()))
+      ((None) (raise (variant Error Incomplete))))
+    (match (byte-array/read-i32-le data (+ at 4))
+      ((Some size) (if (!= size (byte-array/length out)) (raise (variant Error LengthMismatch)) ()))
+      ((None) (raise (variant Error Incomplete))))
+    (variant _ Ok (+ at 8))))
+
+(fn/private members [(data byte-array/T) (at i32/T) (room i32/T) (parts (vector/T byte-array/T))]
+  (result/T byte-array/T Error)
+  (let/* [
+    (start (try/result (header data at)))
+    (end (byte-array/length data))
+    (decoded (try/result (deflate/decode-prefix data start end room) :map-error translate))
+    (out (get decoded data))
+    (next (try/result (trailer data (get decoded next) out)))]
+    (if (and (= next end) (= (vector/length parts) 0)) (variant _ Ok out)
+      (do
+        (if (> (byte-array/length out) 0) (vector/push parts out) ())
+        (if (< next end) (members data next (- room (byte-array/length out)) parts)
+          (match (byte-array/concat (array/of-vector parts))
+            ((Some joined) (variant _ Ok joined))
+            ((None) (raise (variant Error OutputLimit)))))))))
+
+; Decodes one or more complete gzip members with a shared output byte limit.
+; Validates optional header checksums, each CRC-32 and each uncompressed size.
+; Rejects trailing data and returns no partial output on failure.
+(fn decode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+  (if (< limit 0) (raise (variant Error InvalidLimit))
+    (members data 0 limit (vector/create))))

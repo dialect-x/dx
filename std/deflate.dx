@@ -1,0 +1,282 @@
+(import std/array)
+(import std/result)
+
+; Distinguishes invalid bounds, truncated input, malformed blocks and output exhaustion.
+(enum Error (InvalidRange) (InvalidLimit) (InvalidWindow) (Incomplete) (TrailingData)
+  (InvalidBlock) (InvalidLength) (InvalidTree) (InvalidSymbol) (InvalidDistance) (OutputLimit))
+
+; Holds the inflated bytes and the absolute offset of the first byte after the final block.
+(struct Decoded [(data byte-array/T) (next i32/T)])
+
+(struct/private Input [(data byte-array/T) (mut at i32/T) (end i32/T) (mut word i32/T) (mut available i32/T)])
+(struct/private Output [(mut data byte-array/T) (mut size i32/T) (limit i32/T) (window i32/T)])
+
+; Never reads ahead beyond the byte that contains the requested field.
+(fn/private take [(r Input) (width i32/T)] i32/T
+  (let/* [
+    (n (get r available))
+    (word (get r word))]
+    (if (>= n width)
+      (do
+        (set r available (- n width))
+        (set r word (i32/>>> word width))
+        (i32/& word (- (i32/<< 1 width) 1)))
+      (let at (get r at)
+        (if (= at (get r end)) -1
+          (do
+            (set r word (i32/| word (i32/<< (byte-array/get (get r data) at) n)))
+            (set r at (+ at 1))
+            (set r available (+ n 8))
+            (take r width)))))))
+
+(fn/private bits [(r Input) (width i32/T)] (result/T i32/T Error)
+  (let value (take r width)
+    (if (< value 0) (raise (variant Error Incomplete)) (variant _ Ok value))))
+
+(fn/private reserve [(out Output) (count i32/T)] (result/T unit/T Error)
+  (let/* [
+    (size (get out size))
+    (limit (get out limit))
+    (data (get out data))
+    (capacity (byte-array/length data))]
+    (do
+      (if (> count (- limit size)) (raise (variant Error OutputLimit)) ())
+      (if (> (+ size count) capacity)
+        (let/* [
+          (grown (if (> capacity (- limit capacity)) limit (* capacity 2)))
+          (next (byte-array/repeat 0 (if (> grown (+ size count)) grown (+ size count))))]
+          (do (byte-array/copy next 0 data 0 size) (set out data next))) ())
+      (variant _ Ok ()))))
+
+; Each copy makes more bytes available for the next even when the source overlaps the match.
+(fn/private expand [(data byte-array/T) (at i32/T) (distance i32/T) (left i32/T)] unit/T
+  (let n (if (< left distance) left distance)
+    (do
+      (byte-array/copy data at data (- at distance) n)
+      (if (= n left) () (expand data (+ at n) (* 2 distance) (- left n))))))
+
+(fn/private copy-match [(out Output) (distance i32/T) (length i32/T)] (result/T unit/T Error)
+  (let at (get out size)
+    (do
+      (if (or (> distance at) (> distance (get out window))) (raise (variant Error InvalidDistance)) ())
+      (try/result (reserve out length))
+      (expand (get out data) at distance length)
+      (set out size (+ at length))
+      (variant _ Ok ()))))
+
+(fn/private stored [(r Input) (out Output)] (result/T unit/T Error)
+  (do
+    (set r available 0)
+    (set r word 0)
+    (let/* [
+      (length (try/result (bits r 16)))
+      (inverse (try/result (bits r 16)))
+      (at (get r at))]
+      (do
+        (if (!= (+ length inverse) 65535) (raise (variant Error InvalidLength)) ())
+        (if (> length (- (get r end) at)) (raise (variant Error Incomplete)) ())
+        (try/result (reserve out length))
+        (byte-array/copy (get out data) (get out size) (get r data) at length)
+        (set out size (+ (get out size) length))
+        (set r at (+ at length))
+        (variant _ Ok ())))))
+
+; Canonical codes are ordered first by width and then by symbol.
+(struct/private Tree [(counts (array/T i32/T)) (symbols (array/T i32/T)) (depth i32/T)])
+(struct/private Codes [(literal Tree) (distance Tree)])
+(enum/private Alphabet (Lengths) (Literals) (Distances))
+
+(fn/private tally [(widths (array/T i32/T)) (start i32/T) (end i32/T) (counts (array/T i32/T)) (depth i32/T)] i32/T
+  (if (= start end) depth
+    (let n (array/get widths start)
+      (do
+        (array/set counts n (+ (array/get counts n) 1))
+        (tally widths (+ start 1) end counts (if (> n depth) n depth))))))
+
+; Count available nodes at each depth before assigning any symbol.
+(fn/private offsets [(counts (array/T i32/T)) (positions (array/T i32/T)) (i i32/T)
+  (depth i32/T) (free i32/T) (at i32/T)] i32/T
+  (if (or (< free 0) (> i depth)) free
+    (let n (array/get counts i)
+      (do
+        (array/set positions i at)
+        (offsets counts positions (+ i 1) depth (- (* 2 free) n) (+ at n))))))
+
+(fn/private assign [(widths (array/T i32/T)) (start i32/T) (symbols (array/T i32/T))
+  (positions (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i (array/length symbols)) ()
+    (let n (array/get widths (+ start i))
+      (do
+        (if (> n 0)
+          (let at (array/get positions n)
+            (do
+              (array/set symbols at i)
+              (array/set positions n (+ at 1)))) ())
+        (assign widths start symbols positions (+ i 1))))))
+
+(fn/private tree [(kind Alphabet) (widths (array/T i32/T)) (start i32/T) (end i32/T)] (result/T Tree Error)
+  (let/* [
+    (counts (array/new-default i32/T 16))
+    (positions (array/new-default i32/T 16))
+    (depth (tally widths start end counts 0))
+    (free (offsets counts positions 1 depth 1 0))
+    (symbols (array/new-default i32/T (- end start)))]
+    (do
+      ; Only the distance alphabet may be empty and only the data alphabets may have a lone one-bit code.
+      (if (or (< free 0) (and (> free 0)
+        (match kind
+          ((Lengths) true)
+          ((Literals) (!= depth 1))
+          ((Distances) (> depth 1)))))
+        (raise (variant Error InvalidTree)) ())
+      (assign widths start symbols positions 0)
+      (variant _ Ok (new Tree counts symbols depth)))))
+
+; A code arrives most significant bit first within the little-endian bit stream.
+(fn/private symbol [(r Input) (t Tree) (width i32/T) (index i32/T) (offset i32/T)] (result/T i32/T Error)
+  (if (> width (get t depth)) (raise (variant Error InvalidSymbol))
+    (let/* [
+      (bit (take r 1))
+      (code (+ (* 2 index) bit))
+      (n (array/get (get t counts) width))]
+      (if (< bit 0) (raise (variant Error Incomplete))
+        (if (< code n) (variant _ Ok (array/get (get t symbols) (+ offset code)))
+          (symbol r t (+ width 1) (- code n) (+ offset n)))))))
+
+(fn/private fixed-width [(symbol i32/T)] i32/T
+  (match symbol
+    ((:range 0 143) 8)
+    ((:range 144 255) 9)
+    ((:range 256 279) 7)
+    (_ 8)))
+
+(fn/private fixed [] (result/T Codes Error)
+  (let/* [
+    (literal (try/result (tree (variant Alphabet Literals) (array/init 288 fixed-width) 0 288)))
+    (distance (try/result (tree (variant Alphabet Distances) (array/repeat 5 32) 0 32)))]
+    (variant _ Ok (new Codes literal distance))))
+
+(fn/private read-order [(r Input) (order (array/T i32/T)) (widths (array/T i32/T)) (i i32/T) (n i32/T)]
+  (result/T Tree Error)
+  (if (= i n) (tree (variant Alphabet Lengths) widths 0 19)
+    (do
+      (array/set widths (array/get order i) (try/result (bits r 3)))
+      (read-order r order widths (+ i 1) n))))
+
+; The repeat sequence may cross the boundary between the two alphabets.
+(fn/private read-widths [(r Input) (t Tree) (widths (array/T i32/T)) (i i32/T)] (result/T unit/T Error)
+  (if (= i (array/length widths)) (variant _ Ok ())
+    (let code (try/result (symbol r t 1 0 0))
+      (if (< code 16)
+        (do (array/set widths i code) (read-widths r t widths (+ i 1)))
+        (let/* [
+          (value (if (= code 16)
+            (if (= i 0) (raise (variant Error InvalidTree)) (array/get widths (- i 1))) 0))
+          (extra (match code (16 2) (17 3) (_ 7)))
+          (n (+ (if (= code 18) 11 3) (try/result (bits r extra))))]
+          (do
+            (if (> n (- (array/length widths) i)) (raise (variant Error InvalidTree)) ())
+            (array/fill widths i value n)
+            (read-widths r t widths (+ i n))))))))
+
+(fn/private dynamic [(r Input)] (result/T Codes Error)
+  (let/* [
+    (nl (+ 257 (try/result (bits r 5))))
+    (nd (+ 1 (try/result (bits r 5))))
+    (nc (+ 4 (try/result (bits r 4))))
+    (order (array/literal i32/T 16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15))]
+    (do
+      (if (or (> nl 286) (> nd 30)) (raise (variant Error InvalidTree)) ())
+      (let/* [
+        (t (try/result (read-order r order (array/new-default i32/T 19) 0 nc)))
+        (widths (array/new-default i32/T (+ nl nd)))
+        (_ (try/result (read-widths r t widths 0)))
+        (_ (if (= (array/get widths 256) 0) (raise (variant Error InvalidTree)) ()))
+        (literal (try/result (tree (variant Alphabet Literals) widths 0 nl)))
+        (distance (try/result (tree (variant Alphabet Distances) widths nl (+ nl nd))))]
+        (variant _ Ok (new Codes literal distance))))))
+
+(fn/private length [(r Input) (code i32/T)] (result/T i32/T Error)
+  (match code
+    ((:range 257 264) (variant _ Ok (- code 254)))
+    ((:range 265 284)
+      (let/* [
+        (index (- code 265))
+        (width (+ 1 (i32/>>> index 2)))
+        (base (+ 3 (i32/<< (+ 4 (i32/& index 3)) width)))]
+        (variant _ Ok (+ base (try/result (bits r width))))))
+    (285 (variant _ Ok 258))
+    (_ (raise (variant Error InvalidSymbol)))))
+
+(fn/private distance [(r Input) (code i32/T)] (result/T i32/T Error)
+  (match code
+    ((:range 0 3) (variant _ Ok (+ 1 code)))
+    ((:range 4 29)
+      (let/* [
+        (width (- (i32/>>> code 1) 1))
+        (base (+ 1 (i32/<< (+ 2 (i32/& code 1)) width)))]
+        (variant _ Ok (+ base (try/result (bits r width))))))
+    (_ (raise (variant Error InvalidSymbol)))))
+
+(fn/private tokens [(r Input) (out Output) (codes Codes)] (result/T unit/T Error)
+  (let code (try/result (symbol r (get codes literal) 1 0 0))
+    (if (= code 256) (variant _ Ok ())
+      (do
+        (if (< code 256)
+          (do
+            (try/result (reserve out 1))
+            (byte-array/set (get out data) (get out size) code)
+            (set out size (+ (get out size) 1)))
+          (let/* [
+            (n (try/result (length r code)))
+            (d (try/result (symbol r (get codes distance) 1 0 0)))
+            (back (try/result (distance r d)))]
+            (try/result (copy-match out back n))))
+        (tokens r out codes)))))
+
+(fn/private blocks [(r Input) (out Output) (standard Codes)] (result/T unit/T Error)
+  (let header (try/result (bits r 3))
+    (do
+      (try/result (match (i32/>>> header 1)
+        (0 (stored r out))
+        (1 (tokens r out standard))
+        (2 (tokens r out (try/result (dynamic r))))
+        (_ (raise (variant Error InvalidBlock)))))
+      (if (= (i32/& header 1) 1) (variant _ Ok ()) (blocks r out standard)))))
+
+(fn/private finish [(out Output)] byte-array/T
+  (let/* [
+    (size (get out size))
+    (data (get out data))]
+    (if (= size (byte-array/length data)) data
+      (let result (byte-array/repeat 0 size)
+        (do (byte-array/copy result 0 data 0 size) result)))))
+
+; Inflates one raw DEFLATE stream in the half-open range and leaves trailing bytes unread.
+; Rejects dynamic alphabets that declare reserved distance symbols 30 or 31.
+; @param limit Maximum number of output bytes, independent of the compressed length.
+; @param window Maximum back-reference distance from 1 through 32,768.
+(fn decode-prefix [(data byte-array/T) (start i32/T) (end i32/T) (limit i32/T) (window i32/T :default 32768)]
+  (result/T Decoded Error)
+  (do
+    (if (or (< start 0) (< end start) (> end (byte-array/length data))) (raise (variant Error InvalidRange)) ())
+    (if (< limit 0) (raise (variant Error InvalidLimit)) ())
+    (if (or (< window 1) (> window 32768)) (raise (variant Error InvalidWindow)) ())
+    (let/* [
+      (r (new Input data start end 0 0))
+      (out (new Output (byte-array/literal) 0 limit window))
+      (standard (try/result (fixed)))]
+      (do
+        (try/result (blocks r out standard))
+        (variant _ Ok (new Decoded (finish out) (get r at)))))))
+
+; Inflates exactly one stream in the half-open range and rejects trailing bytes.
+(fn decode-range [(data byte-array/T) (start i32/T) (end i32/T) (limit i32/T) (window i32/T :default 32768)]
+  (result/T byte-array/T Error)
+  (let result (try/result (decode-prefix data start end limit window))
+    (if (= (get result next) end) (variant _ Ok (get result data))
+      (raise (variant Error TrailingData)))))
+
+; Inflates a raw DEFLATE stream with an explicit output limit and no preset dictionary.
+(fn decode [(data byte-array/T) (limit i32/T)] (result/T byte-array/T Error)
+  (decode-range data 0 (byte-array/length data) limit))

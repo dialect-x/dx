@@ -269,6 +269,11 @@ fn standard_source(name : String) -> String? {
       "std/map" => map_source
       "std/order" => order_source
       "std/hash" => hash_source
+      "std/adler32" => adler32_source
+      "std/crc32" => crc32_source
+      "std/deflate" => deflate_source
+      "std/gzip" => gzip_source
+      "std/zlib" => zlib_source
       "std/hex" => hex_source
       "std/http" => http_source
       "std/enum" => enum_source

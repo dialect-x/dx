@@ -1,0 +1,66 @@
+(import std/adler32 :as adler)
+(import std/array)
+(import std/byte-array)
+(import std/utf8)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (utf8/encode s) ((Ok data) data) (_ (trap))))
+
+(test "Adler-32 matches empty, single-byte and text vectors"
+  (and
+    (= (adler/checksum (byte-array/literal)) 1)
+    (= (adler/checksum (byte-array/literal 0)) 65537)
+    (= (adler/checksum (byte-array/literal 255)) 16777472)
+    (= (adler/checksum (bytes "123456789")) 152961502)
+    (= (adler/checksum (bytes "Wikipedia")) 300286872)
+    (= (adler/checksum (byte-array/repeat 0 65521)) 1)))
+
+(test "Adler-32 accepts successive chunks and preserves all bits on empty updates"
+  (let first (adler/checksum (bytes "Wiki"))
+    (and
+      (= (adler/update first (bytes "pedia")) 300286872)
+      (= (adler/update first (byte-array/literal)) first)
+      (= (adler/update -1 (byte-array/literal)) -1)
+      (= (adler/update 0 (byte-array/literal 0)) 0))))
+
+(test "Adler-32 rejects invalid ranges and permits empty ranges at either boundary"
+  (let data (bytes "abc")
+    (and
+      (match (adler/update-range 1 data -1 2) ((None) true) (_ false))
+      (match (adler/update-range 1 data 2 1) ((None) true) (_ false))
+      (match (adler/update-range 1 data 0 4) ((None) true) (_ false))
+      (match (adler/update-range 1 data 4 4) ((None) true) (_ false))
+      (match (adler/update-range 1 data 1 2147483647) ((None) true) (_ false))
+      (match (adler/update-range 42 data 0 0) ((Some 42) true) (_ false))
+      (match (adler/update-range -1 data 3 3) ((Some -1) true) (_ false)))))
+
+(fn/private split [(data byte-array/T) (at i32/T)] bool/T
+  (match (adler/update-range 1 data 1 at)
+    ((Some prefix)
+      (match (adler/update-range prefix data at 257)
+        ((Some checksum) (= checksum -1376354431))
+        (_ false)))
+    (_ false)))
+
+(test "Adler-32 accepts every split of all byte values without reading padding"
+  (let data (byte-array/of-array (array/init 258 (lambda [i] (- i 1))))
+    (array/all (array/init 257 (lambda [i] (+ i 1))) (lambda [at] (split data at)))))
+
+(test "Adler-32 reduces unsigned sums before overflowing a 32-bit word"
+  (and
+    (= (adler/checksum (byte-array/repeat 255 5551)) 1443076749)
+    (= (adler/checksum (byte-array/repeat 255 5552)) -242246772)
+    (= (adler/checksum (byte-array/repeat 255 5553)) -1909875573)
+    (= (adler/update -1 (byte-array/repeat 255 5552)) 195795865)
+    (= (adler/update -983056 (byte-array/repeat 255 5553)) 1657183369)
+    (= (adler/checksum (byte-array/repeat 255 120001)) -1217132643)))
+
+(test "Adler-32 handles a nonzero range spanning several blocks and a short tail"
+  (let/* [
+    (data (byte-array/repeat 255 12360))
+    (input (byte-array/of-array (array/init 12349 (lambda [i] (+ (* i 23) (i32/div i 11))))))]
+    (do
+      (byte-array/copy data 5 input 0 12349)
+      (match (adler/update-range 1 data 5 12354)
+        ((Some value) (= value -1372650052))
+        (_ false)))))

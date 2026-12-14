@@ -44,3 +44,18 @@
   (match (byte-array/literal 255)
     ((:bytes n) (match (+ n 1) (256 true) (_ false)))
     (_ false)))
+
+(test "byte concatenation checks the whole size and owns the joined bytes"
+  (let/* [
+    (part (byte-array/literal 255 0))
+    (chunks (array/literal byte-array/T part (byte-array/literal) part))]
+    (and
+      (match (byte-array/concat chunks :limit 3) ((None) true) (_ false))
+      (match (byte-array/concat (array/literal _) :limit -1) ((None) true) (_ false))
+      (match (byte-array/concat (array/literal _) :limit 0) ((Some (:bytes)) true) (_ false))
+      (match (byte-array/concat chunks :limit 4)
+        ((Some data)
+          (do
+            (byte-array/set part 0 3)
+            (match data ((:bytes 255 0 255 0) true) (_ false))))
+        (_ false)))))

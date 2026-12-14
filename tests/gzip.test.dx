@@ -1,0 +1,64 @@
+(import std/byte-array)
+(import std/gzip)
+(import std/hex)
+
+(fn/private bytes [(s text/T)] byte-array/T
+  (match (hex/decode s) ((Ok data) data) (_ (trap))))
+
+(fn/private member [] byte-array/T
+  (bytes "1f8b081f0000000000ff0400414200006e006300f62a4b8900009a65f82502000000"))
+
+(fn/private empty [] byte-array/T
+  (bytes "1f8b08000000000002ff03000000000000000000"))
+
+(fn/private join [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts) ((Some data) data) (_ (trap))))
+
+(test "gzip validates extra data, name, comment and header CRC before decoding"
+  (let data (member)
+    (and
+      (match (gzip/decode data 2) ((Ok (:bytes 100 88)) true) (_ false))
+      (do
+        (byte-array/set data 16 65)
+        (match (gzip/decode data 2) ((Err (HeaderChecksumMismatch)) true) (_ false))))))
+
+(test "gzip enforces a cumulative limit across members including empty members"
+  (let data (join (array/literal byte-array/T (empty) (member) (empty) (member) (empty)))
+    (and
+      (match (gzip/decode (empty) 0) ((Ok (:bytes)) true) (_ false))
+      (match (gzip/decode data 4) ((Ok (:bytes 100 88 100 88)) true) (_ false))
+      (match (gzip/decode data 3) ((Err (OutputLimit)) true) (_ false))
+      (match (gzip/decode data -1) ((Err (InvalidLimit)) true) (_ false)))))
+
+(fn/private prefixes [(data byte-array/T) (end i32/T)] bool/T
+  (if (= end (byte-array/length data)) true
+    (match (byte-array/slice data 0 end)
+      ((Some prefix)
+        (match (gzip/decode prefix 2)
+          ((Err (Incomplete)) (prefixes data (+ end 1)))
+          (_ false)))
+      (_ false))))
+
+(test "gzip reports every unfinished prefix including optional fields and trailers"
+  (prefixes (member) 0))
+
+(test "gzip rejects a bad trailer even after a complete earlier member"
+  (let data (join (array/literal byte-array/T (member) (empty)))
+    (do
+      (byte-array/set data (- (byte-array/length data) 8) 1)
+      (and
+        (match (gzip/decode data 2) ((Err (ChecksumMismatch)) true) (_ false))
+        (do
+          (byte-array/set data (- (byte-array/length data) 8) 0)
+          (byte-array/set data (- (byte-array/length data) 1) 128)
+          (match (gzip/decode data 2) ((Err (LengthMismatch)) true) (_ false)))))))
+
+(test "gzip rejects reserved flags, unsupported methods and trailing garbage"
+  (let data (empty)
+    (and
+      (match (gzip/decode (join (array/literal byte-array/T data (byte-array/literal 0))) 0)
+        ((Err (TrailingData)) true) (_ false))
+      (do (byte-array/set data 3 32)
+        (match (gzip/decode data 0) ((Err (InvalidHeader)) true) (_ false)))
+      (do (byte-array/set data 3 0) (byte-array/set data 2 9)
+        (match (gzip/decode data 0) ((Err (InvalidHeader)) true) (_ false))))))
