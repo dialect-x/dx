@@ -55,11 +55,14 @@ Exercise native result annotations inside a namespace as well as at the root.
 Use an alias with multiple results and an empty result list to catch name resolution treating brackets as a type.
 For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`.
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
-Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" fresh-results native-bindings table-bindings import-bindings` for fresh returns, callbacks, table calls and named imports.
+Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" match-results fresh-results native-bindings table-bindings import-bindings` for fresh returns, callbacks, table calls and named imports.
 Return noncanonical boolean values from a raw Wasm provider and check the exact integers received by a host import.
 A branch on a nonzero value alone cannot detect missing normalization.
 Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
 A temporary pair created by the emitter can introduce a nominal type absent from the input module.
+For a recovered conditional, compare bytes after the first and second rebuilds.
+An extra conversion between `bool/T` and Wasm i32 can grow the module on every pass while preserving its results.
+Use different field types and arities for a match subject and its arm result to catch accidental reuse of the subject layout.
 Inspect the native entry separately from the ordinary function.
 When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
 Run both `node tests/source-map.mjs --compiler dx.wasm` and `node tests/arithmetic-map.mjs --compiler dx.wasm` after changing native tail calls.

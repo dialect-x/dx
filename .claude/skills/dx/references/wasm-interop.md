@@ -322,6 +322,9 @@ A direct or indirect tail call can forward the full result list without unpackin
 
 When a positional pattern immediately binds or ignores every slot, the standalone compiler can call the native entry of a nongeneric dX function directly.
 A private helper can use this convention without adding a public export.
+A pattern such as `[n bytes]` can also bind the results of an `if` directly.
+The binding body can return a different number of results in a different order.
+Guards still run after their pattern matches and a failed guard continues to the next arm.
 Keeping the whole pair or a nested pair as a value preserves the ordinary pair representation.
 
 A two-result `export/values` function can return an enum reference in either component of `pair/T`.

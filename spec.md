@@ -701,6 +701,9 @@ The decoder preserves source errors and reports an invalid sequence once after a
 [Native exports](.claude/skills/dx/references/wasm-interop.md) can return fresh right-nested pairs as separate Wasm results.
 The standalone compiler emits the fields of positional `new pair/T` and `pair/make` in order through sequential bindings, explicit returns and final conditionals.
 An existing pair is evaluated once before the compiler reads its fields.
+The self-hosted compiler can destructure a conditional directly and return a different set of results from the binding body.
+Guarded matches and dense integer dispatch can return multiple values while preserving pattern order and guard effects.
+[Recovery tests](tests/cli-recovery.mjs) verify that compiling a recovered two-result conditional twice produces identical bytes.
 Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
@@ -1327,25 +1330,28 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Preserve multiple results when an immediate pair pattern consumes a conditional and the body returns another pair.
-The reader recovers the following module into a `let/*` that binds both slots of an `if` and constructs the return value with `pair/make`.
-The standalone compiler currently boxes both the conditional and the enclosing match.
-A second recovery reports `unsupported control flow at instruction 3`.
+Infer callback inputs independently of the order of match arms.
+The standalone checker accepts the callback chain in declaration order and fails on the first lambda below in reverse order.
+The reference checker accepts both.
 
-```wat
-(module
-  (func (export "choose") (param i32) (result i32 i64)
-    local.get 0
-    if (result i32 i64)
-      i32.const 1 i64.const 2
-    else
-      i32.const 3 i64.const 4
-    end))
+```dx
+(enum (Steps A B C D) (Start A) (First (-> A B)) (Second (-> B C)) (Third (-> C D)))
+(fn answer [(n i32/T)] i32/T
+  (let step
+    (match n
+      (0 (variant Steps Third (lambda [x] x)))
+      (1 (variant Steps Second (lambda [x] x)))
+      (2 (variant Steps First (lambda [x] x)))
+      (_ (variant Steps Start 42)))
+    (match step
+      ((Start x) x)
+      ((First f) (f 42))
+      ((Second f) (f 42))
+      ((Third f) (f 42)))))
 ```
 
-Check two recovery passes and execute both branches after each rebuild.
-Preserve branch hints, condition effects, early exits and the identity of existing reference fields.
-Keep the ordinary match path for guards and patterns that retain a pair.
+Propagate newly discovered types across pending arms until no more variables gain information.
+Execute all branches in both orders and check the diagnostics for unresolved and conflicting inputs.
 
 ## Design goals
 

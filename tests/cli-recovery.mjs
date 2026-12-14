@@ -92,6 +92,29 @@ for (const [result, produce, consume] of [
   })
 }
 if (compiler) {
+  // Repeated recovery must preserve the result vector without growing a chain of i32 comparisons.
+  let choice = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (func (export "choose") (param i32) (result i32 i64)
+      local.get 0
+      if (result i32 i64)
+        i32.const 1 i64.const 2
+      else
+        i32.const 3 i64.const 4
+      end))`})
+  for (let pass = 0; pass < 2; pass++) {
+    writeFileSync(binaryPath, choice)
+    const recovered = reverse('choose')
+    assert.equal(recovered.status, 0, recovered.stderr)
+    const rebuilt = compileFile('--file', file('choice.dx', recovered.stdout))
+    const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+    assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
+    const {choose} = new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports
+    assert.deepEqual(choose(0), [3, 4n])
+    assert.deepEqual(choose(1), [1, 2n])
+    assert.deepEqual(choose(-7), [1, 2n])
+    if (pass) assert.deepEqual(rebuilt, choice)
+    choice = rebuilt
+  }
   // Recover a private helper alone and again with its native entry exported.
   for (const expose of [false, true]) {
     let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module

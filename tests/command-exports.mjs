@@ -662,6 +662,68 @@ function checkStartup() {
   assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
 }
 
+function checkMatchResults() {
+  writeFileSync(entry, `(import std/pair)
+(import/fn mark "host" "mark" [i32/T] i32/T)
+(type/alias Reply (pair/T byte-array/T (pair/T i64/T i32/T)))
+(fn buffer [] byte-array/T (byte-array/literal 0))
+(fn choose [(data byte-array/T) (n i32/T)] Reply
+  (let [x saved]
+    (if/likely (> (mark n) 0)
+      (pair/make (mark 2) data)
+      (if/unlikely (= n 0)
+        (return (pair/make data (pair/make (i64/literal "7") (mark 8))))
+        (new pair/T (mark 3) data)))
+    (pair/make saved (pair/make (i64/from-i32 x) (mark 4)))))
+(fn dense [(n i32/T)] (pair/T i32/T i32/T)
+  (match n
+    (0 (pair/make 10 11))
+    (1 (pair/make 12 13))
+    (_ (pair/make 14 15))))
+(fn main [] unit/T ())
+(export "buffer" buffer)
+(export/values "choose" choose)
+(export/values "dense" dense)`)
+  const bytes = build(selected, 'match-results.wasm')
+  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
+  assert.match(wat, /br_table/)
+  assert.deepEqual([...wat.matchAll(/@metadata\.code\.branch_hint "(.*?)"\)\s+if\b/g)].map(m => m[1]), ['\\01', '\\00'])
+  const events = []
+  const host = {mark(n) { events.push(n); return n }}
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+  const data = api.buffer()
+  for (const [n, expected, trace] of [[1, [2n, 4], [1, 2, 4]], [-1, [3n, 4], [-1, 3, 4]], [0, [7n, 8], [0, 8]]]) {
+    const [saved, ...values] = api.choose(data, n)
+    assert.equal(saved, data)
+    assert.deepEqual(values, expected)
+    assert.deepEqual(events.splice(0), trace)
+  }
+  assert.deepEqual(api.dense(0), [10, 11])
+  assert.deepEqual(api.dense(1), [12, 13])
+  assert.deepEqual(api.dense(-1), [14, 15])
+
+  writeFileSync(entry, `(import std/pair)
+(import/fn mark "host" "mark" [i32/T] i32/T)
+(type/alias Reply (pair/T i32/T i32/T))
+(fn make [] Reply (pair/make 20 22))
+(fn keep [(n i32/T) (pair Reply)] (pair/T Reply i32/T)
+  (match (if (> n 0) (pair/make 1 pair) (pair/make 0 pair))
+    ([x rest] :when (> (mark x) 0) (pair/make rest 5))
+    ([_ rest] (pair/make rest 6))))
+(fn main [] unit/T ())
+(export "make" make)
+(export/values "keep" keep)`)
+  const guarded = new WebAssembly.Instance(new WebAssembly.Module(build(selected, 'guarded.wasm')), {host}).exports
+  const pair = guarded.make()
+  for (const n of [1, 0]) {
+    const [saved, value] = guarded.keep(n, pair)
+    assert.equal(saved, pair)
+    assert.equal(value, n ? 5 : 6)
+    assert.deepEqual(events.splice(0), [n])
+  }
+}
+
 function checkFreshResults() {
   writeFileSync(entry, `(import std/pair)
 (import/fn mark "host" "mark" [i32/T] i32/T)
@@ -887,6 +949,7 @@ const checks = new Map([
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', () => checkSegments(checkIndirect)],
+  ['match-results', checkMatchResults],
   ['fresh-results', checkFreshResults],
   ['native-bindings', checkNativeBindings],
   ['table-bindings', () => checkHostBindings(true)],

@@ -779,7 +779,7 @@
 
 ; Branch to the outer result block after a successful arm.
 ; A failed guard resumes at the next arm, never the next alternative.
-(fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T)]
+(fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results (array/T binary/Value))]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (predicate state index (get item pattern)))
@@ -794,7 +794,7 @@
         ((None) ()))
       (vector/push out 4)
       (vector/push out 64)
-      (try/result (expression (nested state) (get item body) tail))
+      (try/result (emit-results (nested state) (get item body) results :tail tail))
       (vector/push out 12)
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
@@ -836,7 +836,7 @@
   (let/* [
     (out (get state out))
     (count (array/length results))]
-    (if (or (= count 0) (signature/exits (get expr type))) (expression state expr false)
+    (if (or (= count 0) (signature/exits (get expr type))) (expression state expr tail)
       (match (get expr op)
         ((Block label value)
           (do (vector/push out 2)
@@ -851,6 +851,8 @@
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
         ((:or (Let _ _) (Do _)) :when (> count 1)
           (do (try/result (locals state expr tail results)) (variant _ Ok ())))
+        ((Match subject arms) :when (> count 1)
+          (branches state (get expr type) subject arms tail :results results))
         ((If _ _ _) :when (> count 1)
           (do (try/result (branch-steps out tail results (list/prepend (variant _ Arm state expr) (list/empty))))
             (variant _ Ok ())))
@@ -896,16 +898,14 @@
       (do (vector/push out first) (result-binders rest out)))
     (_ false)))
 
-(fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)]
+; The subject and the arm body can have different result vectors.
+(fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
+  (outputs (array/T binary/Value))]
   (result/T bool/T signature/Error)
   (let/* [
     (skip (variant (result/T bool/T signature/Error) Ok false))
     (arm (match arms
       ((:array (:as {guard (None) pattern {op (Record _ _)}} item)) item)
-      (_ (return skip))))
-    (_ (match (get subject op)
-      ((:or (Block _ _) (Resume _ _) (ResumeThrow _ _) (Switch _ _ _) (Suspend _ _) (Primitive "cont/resume" _)) ())
-      ((:or (Call _ _) (Indirect _ _ _)) :when (> (result-arity state subject) 1) ())
       (_ (return skip))))
     (parts ((vector/create pattern/T)))
     (_ (if (result-binders (get arm pattern) parts) () (return skip)))
@@ -924,7 +924,7 @@
           (match (get part op)
             ((Wildcard) (vector/push (get state out) 26))
             (_ (vector/push (get state slots) (new Binding (get part form) (save state (array/get results i)))))))))
-      (try/result (expression state (get arm body) tail))
+      (try/result (emit-results state (get arm body) outputs :tail tail))
       (variant _ Ok true))))
 
 ; Consecutive i32 literals starting at zero share a single unsigned dispatch.
@@ -939,7 +939,8 @@
           ({guard (None) pattern {op (Wildcard)}} (= i last))
           (_ false)))))))
 
-(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)]
+(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
+  (results (array/T binary/Value))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -956,21 +957,25 @@
       (iter/try-for-each (iter/range 0 (+ last 1)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
         (let depth (- last i)
           (do (vector/push out 11)
-            (try/result (expression (array/get scopes depth) (get (array/get arms i) body) tail))
+            (try/result (emit-results (array/get scopes depth) (get (array/get arms i) body) results :tail tail))
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))))))
 
-(fn/private branches [(state State) (type signature/Type) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)]
+(fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
+  (results (array/T binary/Value) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (_ (if (try/result (direct-results state subject arms tail)) (return (variant _ Ok ())) ()))
+    (arms (if (get (get state plan) command) (fold/candidates subject cases) cases))
+    (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok ())) ()))
     (_ (try/result (expression state subject false)))
     (index (try/result (store state (get subject type))))]
     (do (vector/push out 2)
-      (binary/value out (try/result (layout state type)))
-      (try/result (if (dense arms) (dispatch (nested state) index arms tail)
-        (array/try-for-each arms (lambda [item] (arm (nested state) index item tail)))))
+      (if (> (array/length results) 1)
+        (binary/block-results (get (get state plan) heap) out results)
+        (binary/value out (try/result (layout state type))))
+      (try/result (if (dense arms) (dispatch (nested state) index arms tail results)
+        (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results)))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))
@@ -1848,6 +1853,13 @@
   (Else State body/Expr)
   (End bool/T))
 
+; Wasm if already tests an i32 for nonzero.
+; Avoid introducing another comparison each time recovered source is compiled.
+(fn/private condition-input [(test body/Expr)] body/Expr
+  (match (get test op)
+    ((Primitive (:or "!=" "i32/!=") (:array value {op (Int 0)})) value)
+    (_ test)))
+
 ; Keep both arms on the work list so either side can contain a deep conditional.
 ; A local exit skips the rest of its arm while the other arm still needs code.
 (fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results (array/T binary/Value)) (steps (list/T BranchStep))]
@@ -1866,7 +1878,7 @@
         ((If {op (Bool flag)} yes no)
           (branch-steps out tail results (list/prepend (variant _ Arm state (if flag yes no)) rest)))
         ((If test yes no)
-          (if (try/result (strict state test false))
+          (if (try/result (strict state (condition-input test) false))
             (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results rest)))
             (let inner (nested state)
               (do (match (get (get expr form) value)
@@ -1993,9 +2005,7 @@
         (do (try/result (expression state base false))
           (variant _ Ok (access out 2 (try/result (shape state base)) field))))
       ((Set base _ field value) (assignment state base field value (list/empty)))
-      ((Match subject arms)
-        (branches state (get expr type) subject
-          (if (get (get state plan) command) (fold/candidates subject arms) arms) tail))
+      ((Match subject arms) (branches state (get expr type) subject arms tail))
       ((Text value) (variant _ Ok (literal state value)))
       ((Int n) (variant _ Ok (constant out n)))
       ((Vector128 bytes)
