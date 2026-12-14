@@ -12,13 +12,14 @@ const fixtures = ['packed-view', 'bound-method'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /9 passed, 0 failed/)
+assert.match(suite.stdout, /11 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
   writeFileSync(join(cwd, 'api.dx'), `(trait Step (step [Self] Self))
 (trait Read :extends Step (type Item) (read [Self] Item))
-(trait/view (Cursor A) :of (Read (Item A)) :pack cursor)`, {flag: 'wx'})
+(trait/view (Cursor A) :of (Read (Item A)) :pack cursor)
+(trait Keep ((keep A) [Self A] A))`, {flag: 'wx'})
   const client = join(cwd, 'main.dx')
   writeFileSync(client, `(import api :as c)
 (fn increment [(n i32/T)] i32/T (+ n 1))
@@ -30,19 +31,27 @@ try {
     (= (method c/Read read next) 42)))
 (test "bound parent method"
   (let advance (method/bind c/Step step (c/cursor 41))
-    (= (method c/Read read (advance)) 42)))`, {flag: 'wx'})
+    (= (method c/Read read (advance)) 42)))
+(fn (keep A) [(n i32/T) (x A)] A x)
+(impl c/Keep i32/T (keep keep))
+(test "applied generic method"
+  (let result (apply (method/bind c/Keep keep 0) 42)
+    (= result 42)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /2 passed, 0 failed/)
+  assert.match(query('test'), /3 passed, 0 failed/)
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
   assert.equal(query('type', '7', '29'), '(-> (c/Cursor i32/T) (c/Cursor i32/T))')
   assert.equal(query('definition', '7', '29'), join(cwd, 'api.dx') + ':1:14')
   assert.equal(query('type', '10', '8'), '(-> (c/Cursor i32/T))')
   assert.equal(query('type', '10', '36'), '(-> (c/Cursor i32/T))')
   assert.equal(query('definition', '10', '36'), join(cwd, 'api.dx') + ':1:14')
+  assert.equal(query('type', '15', '8'), 'i32/T')
+  assert.equal(query('type', '15', '42'), '(-> i32/T i32/T)')
+  assert.equal(query('definition', '15', '42'), join(cwd, 'api.dx') + ':4:15')
 
   function reject(name, source, diagnostic) {
     const file = join(cwd, name + '.dx')
@@ -64,6 +73,19 @@ try {
 (trait Convert ((convert (A Read)) [Self A] i32/T))
 (fn (bad (T Convert)) [(x T)] (-> bool/T i32/T) (method/bind Convert convert x))`,
     /:3:70: 'convert' requires bool\/T to implement Read/)
+  reject('apply-bounds', `(trait Read (value [Self] i32/T))
+(trait Convert ((convert (A Read)) [Self A] i32/T))
+(fn (bad (T Convert)) [(x T)] i32/T (apply (method/bind Convert convert x) false))`,
+    /:3:65: 'convert' requires bool\/T to implement Read/)
+  reject('apply-static', `(trait Make (make [] Self :static))
+(fn (bad (T Make)) [(x T)] T (apply (method/bind Make make x)))`,
+    /:2:55: use method\/static for a static method/)
+  reject('apply-arity', `(trait Keep ((keep A) [Self A] A))
+(fn (bad (T Keep)) [(x T)] i32/T (apply (method/bind Keep keep x)))`,
+    /:2:35: 'apply' expects 1 argument, got 0/)
+  reject('apply-conflict', `(trait Choose ((choose A) [Self A A] A))
+(fn (bad (T Choose)) [(x T)] i32/T (apply (method/bind Choose choose x) 1 false))`,
+    /:2:75: argument 2 of 'apply' expects i32\/T, got bool\/T/)
   reject('hidden', `(trait/object Step :type Cursor :pack cursor (step [Self] Self))
 (fn increment [(n i32/T)] i32/T (+ n 1))
 (impl Step i32/T (step increment))

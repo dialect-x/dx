@@ -127,6 +127,11 @@
           (_ ())))
       (_ ())) ()))
 
+(fn/private method-site [(form reader/Form)] reader/Form
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "apply")} callee :rest)) callee)
+    (_ form)))
+
 (fn/private follow-method [(q Query) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
   (if (and (get q definition) (hit q token))
     (match (trait/method-token item name)
@@ -222,7 +227,7 @@
         (Return value) (Raise _ value) (GlobalSet _ value)) (visit q value))
       ((Method item name _ _ inputs args)
         (do
-          (match (get form value)
+          (match (get (method-site form) value)
             ((Group 40 (:array {value (Symbol (:as (:or "method" "method/static" "method/bind") kind))} label token :rest))
               (do
                 (follow q label (variant _ Trait))

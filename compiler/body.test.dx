@@ -504,6 +504,13 @@
           (! (ref/same left right))))
       (_ false))))
 
+(test "immediately applying a bound method infers the method argument without a closure"
+  (let index (index-of "(trait Keep ((keep A) [Self A] A)) (fn (f (T Keep)) [(x T)] i32/T (apply (method/bind Keep keep x) 42))")
+    (match (body/check index (signature index "f"))
+      ((Ok {type result op (Method _ "keep" receiver (:array item) _ (:array {type input} {op (Int 42)}))})
+        (and (signature/same receiver input) (signature/same item result)))
+      (_ false))))
+
 (test "a static method has a receiver type without a runtime receiver"
   (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")

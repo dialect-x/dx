@@ -483,6 +483,9 @@ The self-hosted compiler supports [bound instance methods](.claude/skills/dx/ref
 It evaluates the receiver once and returns a closure over the remaining arguments.
 The receiver determines associated types and the expected callback signature can specialize generic methods.
 The [binding tests](tests/fixtures/bound-method.dx) cover shared cursor state, escaping callbacks, packed results and argument order.
+An immediate `(apply (method/bind Trait label receiver) args ...)` infers method parameters from the arguments and expected result.
+It lowers to a direct method call with the receiver evaluated first.
+Editor queries show the specialized callback type without the receiver and argument errors count from the first supplied argument.
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
@@ -1267,10 +1270,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer generic method arguments from immediate applications such as `(apply (method/bind Keep keep x) 42)`.
-Compare this form with `(method Keep keep x 42)` for evaluation order, return type and trait bounds.
-Keep the receiver evaluation before the arguments and preserve the bound signature in editor queries.
-An unconstrained binding still needs an expected callback type.
+Infer one callback signature for a local generic method binding such as `(let save (method/bind Keep keep x) (save 42))`.
+Let a later direct call or `apply` supply the missing type information.
+Evaluate the receiver once at the original binding, even when the first call follows a side effect or shadows a receiver name.
+Reject conflicting uses and keep the original method diagnostic when no use determines the signature.
 
 ## Design goals
 

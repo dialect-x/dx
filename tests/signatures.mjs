@@ -2271,8 +2271,18 @@ function checkViews() {
   const bound = counter.replace('(method Counter advance (pack n) 1)',
     '(apply (method/bind Counter advance (pack n)) 1)')
   assert.notEqual(bound, counter)
-  const callback = new WebAssembly.Instance(new WebAssembly.Module(query(bound, 0, {kind: 'emit'}))).exports
+  const applied = query(bound, 0, {kind: 'emit'})
+  assert.deepEqual(applied, bytes)
+  const callback = new WebAssembly.Instance(new WebAssembly.Module(applied)).exports
   for (const n of [39, -3, 2147483647]) assert.equal(callback.f(n), f(n))
+  const keep = `(trait Keep ((keep A) [Self A] A))
+(fn (keep A) [(x bool/T) (a A)] A a)
+(impl Keep bool/T (keep keep))
+(fn f [(n i32/T)] i32/T `
+  const direct = query(keep + '(method Keep keep true n))', 0, {kind: 'emit'})
+  const immediate = query(keep + '(apply (method/bind Keep keep true) n))', 0, {kind: 'emit'})
+  assert.deepEqual(immediate, direct)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(immediate)).exports.f(42), 42)
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
     ['(read [Self] (array/T Self))', /Self is only allowed/],

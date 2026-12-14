@@ -29,6 +29,9 @@ When a previously rejected signature becomes valid, check the shared rejection c
 For [bound methods](../../dx/references/types.md#binding-an-instance-method), check the receiver binding outside the lambda and one distinct token per forwarded parameter.
 Keep synthetic tokens at zero width so editor queries reach the source label.
 Run `./dx test --filter 'bound method' compiler/body.test.dx` for binder identity and the `packed-view` command group for runtime behavior, bounds and imported method queries.
+For immediate application, keep the outer call span for emission and the inner method label for editor queries.
+Count only the arguments written after the binding in `apply` diagnostics.
+Run `node tests/signatures.mjs --views --quick` to compare the emitted bytes with direct calls.
 
 For [type projections](../../dx/references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result.
 Early unification can leave a nested projection unchecked.

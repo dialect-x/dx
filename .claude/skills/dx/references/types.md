@@ -3076,8 +3076,22 @@ For example, `(method/bind iter/Cursor next cursor)` advances the same cursor on
 The method label links to its original declaration and `dx type` shows the callback signature at the binding site.
 
 The receiver fixes the associated types.
-A generic method also needs enough information from the expected callback type to resolve its method parameters.
-For example, `(let (pick (-> i32/T i32/T i32/T)) (method/bind Choose choose false) (pick 0 42))` selects the integer specialization in the [bound method tests](../../../../tests/fixtures/bound-method.dx).
+When you apply a bound method immediately, the compiler infers the method’s type arguments from the supplied arguments and expected result.
+It evaluates the receiver first and the arguments from left to right.
+It emits the same direct call as `method` without allocating a callback.
+
+```lisp
+(trait Choose ((choose A) [Self A A] A))
+(fn (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
+(impl Choose bool/T (choose pick))
+
+(fn answer [] i32/T
+  (apply (method/bind Choose choose false) 0 42))
+```
+
+Here `choose` has callback type `(-> i32/T i32/T i32/T)` and `answer` returns 42.
+For a stored callback, supply an expected type when the method has unresolved type parameters.
+For example, `(let (pick (-> i32/T i32/T i32/T)) (method/bind Choose choose false) (pick 0 42))` selects the same specialization in the [bound method tests](../../../../tests/fixtures/bound-method.dx).
 Use `method/static` for static methods.
 
 ### Static trait methods
