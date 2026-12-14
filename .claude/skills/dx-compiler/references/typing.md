@@ -25,6 +25,9 @@ Use the child packer even for methods declared on a parent.
 For `(option/T Self)` and `(result/T Self E)`, resolve the wrapper in the declaring namespace and qualify it for the packing namespace.
 Keep the method call inside a single `try/option` or `try/result` operand and specialize the error type separately.
 Test an alias collision between namespaces and verify both call counts and the identity of a reference error.
+For an [unfold step](../../dx/references/types.md#iterating-from-a-packed-cursor), resolve both the option and pair in the declaring trait.
+Bind the returned pair once and pack only its second field.
+Verify the original item's identity and call counts after exhaustion.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" packed-view` for dispatch and rejection cases.
 Run `node tests/signatures.mjs --views` to compare the two generations of the dX emitter.
 When a previously rejected signature becomes valid, check the shared rejection cases for an obsolete expectation and keep a nearby invalid case.

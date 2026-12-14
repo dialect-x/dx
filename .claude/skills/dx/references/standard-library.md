@@ -904,6 +904,8 @@ Each pull invokes `step` with the current state.
 Returning `Some (pair/make item next-state)` yields one item and saves the next state.
 Returning `None` exhausts the cursor.
 Construction and subsequent pulls on an exhausted cursor make no calls to `step`.
+With the self-hosted compiler, a [packed cursor](types.md#iterating-from-a-packed-cursor) can supply both the initial state and the step method.
+When each step leaves its input unchanged, two calls to `iter/unfold` can start independent traversals from the same value.
 
 ### Adapting a mutable cursor
 

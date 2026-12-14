@@ -2318,6 +2318,20 @@ function checkViews() {
   const optional = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
   const walk = new WebAssembly.Instance(new WebAssembly.Module(optional)).exports.f
   for (const n of [-1, 0, 1, 42]) assert.equal(walk(n), n > 0 ? n : -1)
+  writeFileSync(entry, `(import std/option)
+(import std/pair)
+(import std/iter)
+(trait/object Countdown :type Cursor :pack cursor
+  (maybe-step [Self] (option/T (pair/T i32/T Self))))
+(fn step [(n i32/T)] (option/T (pair/T i32/T i32/T))
+  (if (<= n 0) (variant _ None)
+    (variant _ Some (pair/make n (- n 1)))))
+(impl Countdown i32/T (maybe-step step))
+(fn f [(n i32/T)] i32/T
+  (iter/fold (iter/unfold (cursor n) maybe-step) 0 (lambda [sum x] (+ sum x))))`)
+  const countdown = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  const sum = new WebAssembly.Instance(new WebAssembly.Module(countdown)).exports.f
+  for (const n of [-1, 0, 1, 2, 42, 10000]) assert.equal(sum(n), n <= 0 ? 0 : n * (n + 1) / 2)
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
     ['(read [Self] (array/T Self))', /Self is only allowed/],

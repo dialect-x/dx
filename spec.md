@@ -474,12 +474,15 @@ Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
 An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
 
-The self-hosted compiler supports [packed methods returning their own type](.claude/skills/dx/references/types.md#returning-a-packed-receiver) as `Self`, `(option/T Self)` or `(result/T Self E)`.
+The self-hosted compiler supports [packed methods returning their own type](.claude/skills/dx/references/types.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
 Each call runs once and preserves `None` or the original `Err` payload.
-Only the standard option and result declarations qualify, including through import aliases.
-Additional parameters, error types and other nested results cannot contain `Self`.
 The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults, typed errors and repeated calls.
+
+A [packed cursor](tests/fixtures/persistent-cursor.dx) can return `(option/T (pair/T Item Self))` directly to `iter/unfold`.
+The step keeps the item and packs the successor into the original child view.
+Only the standard option, result and pair declarations qualify, including through import aliases.
+Additional parameters, yielded items, error types and other nested results cannot contain `Self`.
 
 The self-hosted compiler supports [bound instance methods](.claude/skills/dx/references/types.md#binding-an-instance-method) with `(method/bind Trait label receiver)`.
 It evaluates the receiver once and returns a closure over the remaining arguments.
@@ -1295,10 +1298,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Make a packed persistent cursor usable as the step function for `iter/unfold`.
-Support the return shape `(option/T (pair/T Item Self))` and preserve the associated item type and value while packing the successor.
-Test heterogeneous cursors in one array, repeated iteration from the same initial state and exhaustion without an extra step.
-Keep mutable containers of `Self` and additional receiver parameters invalid.
+Shorten the self-hosting verification cycle before adding more compiler features.
+Measure the independent phases of `tests/commands.sh --timings self-host` and overlap compatible checks against the same immutable rebuilt command.
+Retain a serial path, isolate fixture directories and wait for all children before cleanup on success or failure.
+Compare the full run with the serial baseline and preserve byte comparisons, acceptance checks and diagnostics.
 
 ## Design goals
 

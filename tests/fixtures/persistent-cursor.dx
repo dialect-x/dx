@@ -1,0 +1,77 @@
+(import std/array)
+(import std/iter)
+(import std/option :as o)
+(import std/pair :as p)
+
+(trait Source
+  (type Item)
+  (maybe-step [Self] (o/T (p/T Item Self))))
+
+(trait Indexed :extends Source (index [Self] i32/T))
+(trait/view (Cursor A) :of (Indexed (Item A)) :pack cursor)
+
+(struct Token [(number i32/T)])
+(struct Forward [(items (array/T Token)) (offset i32/T) (calls (array/T i32/T))])
+(struct Backward [(items (array/T Token)) (offset i32/T)])
+
+(fn/private forward-index [(x Forward)] i32/T (get x offset))
+(fn/private backward-index [(x Backward)] i32/T (get x offset))
+
+(fn/private maybe-forward [(x Forward)] (o/T (p/T Token Forward))
+  (let/* [
+    (i (get x offset))
+    (items (get x items))
+    (calls (get x calls))]
+    (do
+      (array/set calls 0 (+ 1 (array/get calls 0)))
+      (if (= i (array/length items)) (variant _ None)
+        (variant _ Some (p/make (array/get items i) (new Forward items (+ i 1) calls)))))))
+
+(fn/private maybe-backward [(x Backward)] (o/T (p/T Token Backward))
+  (let/* [
+    (i (get x offset))
+    (items (get x items))]
+    (if (< i 0) (variant _ None)
+      (variant _ Some (p/make (array/get items i) (new Backward items (- i 1)))))))
+
+(impl Source Forward (type Item Token) (maybe-step maybe-forward))
+(impl Source Backward (type Item Token) (maybe-step maybe-backward))
+(impl Indexed Forward (index forward-index))
+(impl Indexed Backward (index backward-index))
+
+(fn/private (stream A) [(x (Cursor A))] (iter/T A)
+  (iter/unfold x (method/ref Source maybe-step _)))
+
+(test "packed cursors share an item type and retain their own traversal order"
+  (let/* [
+    (a (new Token 17))
+    (b (new Token 42))
+    (items (array/literal _ a b))
+    (states (array/literal _
+      (cursor (new Forward items 0 (array/literal _ 0)))
+      (cursor (new Backward items 1))))
+    (left (array/of-iter (stream (array/get states 0))))
+    (right (array/of-iter (stream (array/get states 1))))]
+    (and (= (array/length left) 2) (= (array/length right) 2)
+      (ref/same (array/get left 0) a) (ref/same (array/get left 1) b)
+      (ref/same (array/get right 0) b) (ref/same (array/get right 1) a))))
+
+(test "restarting a cursor leaves its index intact and exhaustion stops further calls"
+  (let/* [
+    (calls (array/literal _ 0))
+    (token (new Token 42))
+    (start (cursor (new Forward (array/literal _ token) 0 calls)))
+    (first (stream start))
+    (second (stream start))]
+    (and (= (array/get calls 0) 0)
+      (match (iter/next first) ((Some item) (ref/same token item)) (_ false))
+      (= (array/get calls 0) 1)
+      (match (iter/next first) ((None) true) (_ false))
+      (match (iter/next first) ((None) true) (_ false))
+      (= (array/get calls 0) 2)
+      (match (iter/next second) ((Some item) (ref/same token item)) (_ false))
+      (= (array/get calls 0) 3)
+      (= (method Indexed index start) 0)
+      (match (method Source maybe-step start)
+        ((Some entry) (= (method Indexed index (get entry second)) 1))
+        (_ false)))))

@@ -3307,6 +3307,35 @@ Import aliases work even when the view uses that alias for a different module.
 The error type can be a fixed associated type.
 See the [executable examples](../../../../tests/fixtures/packed-view.dx) for a generic child view that preserves error identity.
 
+### Iterating from a packed cursor
+
+With the self-hosted compiler, a packed step can return `(option/T (pair/T Item Self))`.
+The first field holds the yielded item and the second holds the successor in the same packed view.
+The compiler leaves the item untouched, including its identity when it is a reference.
+Both type constructors must resolve to their standard declarations in the trait's namespace.
+
+```lisp
+(import std/iter)
+(import std/option)
+(import std/pair)
+
+(trait/object Countdown :type Cursor :pack cursor
+  (maybe-step [Self] (option/T (pair/T i32/T Self))))
+
+(fn step [(n i32/T)] (option/T (pair/T i32/T i32/T))
+  (if (<= n 0) (variant _ None)
+    (variant _ Some (pair/make n (- n 1)))))
+(impl Countdown i32/T (maybe-step step))
+
+(test "a countdown yields three, two and one"
+  (let items (iter/unfold (cursor 3) maybe-step)
+    (= (iter/fold items 0 (lambda [digits n] (+ (* digits 10) n))) 321)))
+```
+
+For a `trait/view`, pass `(method/ref Source maybe-step _)` as the step function.
+The initial cursor determines the receiver type.
+The [persistent cursor tests](../../../../tests/fixtures/persistent-cursor.dx) combine forward and backward implementations of one trait with an associated item type.
+
 ### Packing a view with fixed associated types
 
 A view can hold values from different implementations of a trait when they agree on the types used by its methods.

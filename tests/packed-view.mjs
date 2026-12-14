@@ -8,19 +8,22 @@ import {fileURLToPath} from 'node:url'
 const [flag, compiler] = process.argv.slice(2)
 if (flag !== '--compiler' || !compiler) throw new Error('Expected --compiler FILE.wasm')
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
-const fixtures = ['packed-view', 'bound-method', 'method-reference'].map(name =>
+const fixtures = ['packed-view', 'bound-method', 'method-reference', 'persistent-cursor'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /28 passed, 0 failed/)
+assert.match(suite.stdout, /30 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
   writeFileSync(join(cwd, 'trail.dx'), `(import std/option :as o)
-(trait Trail (maybe-next [Self] (o/T Self)))`, {flag: 'wx'})
+(trait Trail (maybe-next [Self] (o/T Self)) (maybe-step [Self] (o/T (p/T i32/T Self))))
+(import std/pair :as p)`, {flag: 'wx'})
   writeFileSync(join(cwd, 'other.dx'), '(enum (T A) (None) (Some A))', {flag: 'wx'})
+  writeFileSync(join(cwd, 'tuple.dx'), '(struct (T A B) [(first A) (second B)])', {flag: 'wx'})
   writeFileSync(join(cwd, 'view.dx'), `(import trail)
 (import other :as o)
+(import tuple :as p)
 (trait Read :extends trail/Trail (type Item) (read [Self] Item))
 (trait/view (Cursor A) :of (Read (Item A)) :pack pack)`, {flag: 'wx'})
   writeFileSync(join(cwd, 'api.dx'), `(trait Step (step [Self] Self))
@@ -66,7 +69,7 @@ try {
 (import std/option :as maybe)
 (fn next [(n i32/T)] (maybe/T i32/T)
   (if (< n 42) (variant _ Some (+ n 1)) (variant _ None)))
-(impl trail/Trail i32/T (maybe-next next))
+(impl trail/Trail i32/T (maybe-next next) (maybe-step step))
 (impl view/Read i32/T (type Item i32/T) (read identity))
 (test "an inherited optional result retains the specialized child view"
   (let advance (method/ref view/Read maybe-next (view/Cursor i32/T))
@@ -74,13 +77,23 @@ try {
       ((None) false)
       ((Some item)
         (and (= (method view/Read read item) 42)
-          (match (advance item) ((None) true) (_ false)))))))`, {flag: 'wx'})
+          (match (advance item) ((None) true) (_ false)))))))
+(import std/pair)
+(fn step [(n i32/T)] (maybe/T (pair/T i32/T i32/T))
+  (variant _ Some (pair/make n (try/option (next n)))))
+(test "the parent resolves the pair even when its alias is shadowed in the view"
+  (match (method trail/Trail maybe-step (view/pack 41))
+    ((Some entry)
+      (and (= (get entry first) 41)
+        (= (method view/Read read (get entry second)) 42)))
+    (_ false)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /9 passed, 0 failed/)
+  assert.match(query('test'), /10 passed, 0 failed/)
+  assert.equal(query('type', '51', '32'), '(-> (view/Cursor i32/T) (maybe/T (pair/T i32/T (view/Cursor i32/T))))')
   assert.equal(query('type', '41', '38'), '(-> (view/Cursor i32/T) (maybe/T (view/Cursor i32/T)))')
   assert.equal(query('definition', '41', '38'), join(cwd, 'trail.dx') + ':2:15')
   assert.equal(query('type', '7', '8'), '(c/Cursor i32/T)')
@@ -219,13 +232,27 @@ try {
   reject('nested-option', `(import std/option)
 (trait/object Step :type Cursor :pack cursor (next [Self] (option/T (array/T Self))))`,
     /Self is only allowed/)
+  reject('pair-lookalike', `(import std/option)
+(import tuple :as pair)
+(trait/object Step :type Cursor :pack cursor (next [Self] (option/T (pair/T i32/T Self))))`,
+    /Self is only allowed/)
+  for (const [name, payload] of [
+    ['first', '(pair/T Self i32/T)'],
+    ['both', '(pair/T Self Self)'],
+    ['mutable', '(pair/T (array/T Self) Self)'],
+  ]) {
+    reject('step-' + name, `(import std/option)
+(import std/pair)
+(trait/object Step :type Cursor :pack cursor (next [Self] (option/T ${payload})))`,
+      /Self is only allowed/)
+  }
   for (const [name, method] of [
     ['argument', '(combine [Self Self] Self)'],
     ['nested', '(copies [Self] (array/T Self))'],
   ]) {
     reject(name, `(trait Base ${method})
 (trait Child :extends Base)
-(trait/view Packed :of Child :pack pack)`, /Self is only allowed as the first object method parameter, the entire result or the success payload of option\/T or result\/T/)
+(trait/view Packed :of Child :pack pack)`, /Self is only allowed as the first object method parameter.*successor in an optional pair/)
   }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
