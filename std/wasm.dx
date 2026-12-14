@@ -66,24 +66,30 @@
         (do (byte-array/copy out (put-length out 0 n) data 0 n)
           (variant result/T Ok out))))))
 
+(fn/private start-custom-section [(label byte-array/T) (length i32/T)] (result/T byte-array/T WriteError)
+  (let n (byte-array/length label)
+    (do
+      (if (> n (- 2147483647 length)) (raise (variant WriteError SectionTooLarge)) ())
+      (let/* [
+        (size (+ n length))
+        (header (+ 1 (leb128/size-u32 size)))]
+        (if (> size (- 2147483647 header)) (raise (variant WriteError SectionTooLarge))
+          (let out (byte-array/create (+ header size))
+            (do
+              (byte-array/set out 0 0)
+              (byte-array/copy out (put-length out 1 size) label 0 n)
+              (variant _ Ok out))))))))
+
 ; Attaches named metadata to a module.
 ; Encodes the section identifier, length, name and raw payload.
 (fn encode-custom-section [(name text/T) (payload byte-array/T)] (result/T byte-array/T WriteError)
   (let/* [
     (label (try/result (encode-name name)))
-    (n (byte-array/length label))
-    (m (byte-array/length payload))]
+    (length (byte-array/length payload))
+    (out (try/result (start-custom-section label length)))]
     (do
-      (if (> n (- 2147483647 m)) (raise (variant WriteError SectionTooLarge)) ())
-      (let/* [
-        (size (+ n m))
-        (header (+ 1 (leb128/size-u32 size)))]
-        (if (> size (- 2147483647 header)) (variant result/T Err (variant WriteError SectionTooLarge))
-          (let out (byte-array/create (+ header size))
-            (do (byte-array/set out 0 0)
-              (byte-array/copy out (put-length out 1 size) label 0 n)
-              (byte-array/copy out (+ header n) payload 0 m)
-              (variant result/T Ok out))))))))
+      (byte-array/copy out (- (byte-array/length out) length) payload 0 length)
+      (variant _ Ok out))))
 
 ; Tag precedes global.
 ; Data count precedes code and data.
@@ -387,6 +393,84 @@
 (fn custom-sections [(bytes byte-array/T) (name text/T)] (result/T (array/T byte-array/T) NameSectionError)
   (let directory (try/result (sections bytes) :map-error name-section-read-error)
     (collect-custom bytes directory name (vector/create))))
+
+; Identifies one producer and its version, which can be empty.
+(struct Producer [(name text/T) (version text/T)])
+
+; Keeps a metadata field and its producers in binary order.
+(struct ProducerField [(name text/T) (values (array/T Producer))])
+
+(fn/private producer-chunks [(chunks (vector/T byte-array/T)) (field ProducerField)] (result/T unit/T WriteError)
+  (do
+    (vector/push chunks (try/result (encode-name (get field name))))
+    (vector/push chunks (leb128/encode-u32 (array/length (get field values))))
+    (array/try-for-each (get field values) (lambda [(value Producer)] (result/T unit/T WriteError)
+      (do
+        (vector/push chunks (try/result (encode-name (get value name))))
+        (vector/push chunks (try/result (encode-name (get value version))))
+        (variant _ Ok ()))))))
+
+(fn/private add-chunk-length [(total i32/T) (chunk byte-array/T)] (result/T i32/T WriteError)
+  (let n (byte-array/length chunk)
+    (if (> total (- 2147483647 n)) (raise (variant WriteError SectionTooLarge))
+      (variant _ Ok (+ total n)))))
+
+; Encodes a complete `producers` custom section in the supplied field and value order.
+(fn encode-producers [(fields (array/T ProducerField))] (result/T byte-array/T WriteError)
+  (let chunks ((vector/create byte-array/T))
+    (do
+      (vector/push chunks (leb128/encode-u32 (array/length fields)))
+      (try/result (array/try-for-each fields (lambda [field] (producer-chunks chunks field))))
+      (let/* [
+        (length (try/result (vector/try-fold chunks 0 add-chunk-length)))
+        (label (try/result (encode-name "producers")))
+        (out (try/result (start-custom-section label length)))]
+        (do
+          (vector/fold chunks (- (byte-array/length out) length) (lambda [at chunk]
+            (let n (byte-array/length chunk)
+              (do (byte-array/copy out at chunk 0 n) (+ at n)))))
+          (variant _ Ok out))))))
+
+(fn/private read-producer-values [(bytes byte-array/T) (at i32/T) (end i32/T)
+  (remaining i32/T) (values (vector/T Producer))] (result/T i32/T NameSectionError)
+  (if (= remaining 0) (variant _ Ok at)
+    (let/* [
+      (name (try/result (name-section-string bytes at end)))
+      (version (try/result (name-section-string bytes (get name end) end)))]
+      (do
+        (vector/push values (new Producer (get name value) (get version value)))
+        (read-producer-values bytes (get version end) end (- remaining 1) values)))))
+
+(fn/private read-producer-fields [(bytes byte-array/T) (at i32/T) (end i32/T)
+  (remaining i32/T) (fields (vector/T ProducerField))] (result/T unit/T NameSectionError)
+  (if (= remaining 0)
+    (if (= at end) (variant _ Ok ()) (raise (variant NameSectionError TrailingBytes at)))
+    (let/* [
+      (name (try/result (name-section-string bytes at end)))
+      (count (try/result (name-u32 bytes (get name end) end)))
+      (values ((vector/create Producer)))
+      (next (try/result (read-producer-values bytes (get count end) end (get count value) values)))]
+      (do
+        (vector/push fields (new ProducerField (get name value) (array/of-vector values)))
+        (read-producer-fields bytes next end (- remaining 1) fields)))))
+
+(fn/private collect-producers [(bytes byte-array/T) (directory (list/T Section)) (fields (vector/T ProducerField))]
+  (result/T (array/T ProducerField) NameSectionError)
+  (match (try/result (next-custom bytes directory "producers"))
+    ((None) (variant _ Ok (array/of-vector fields)))
+    ((Some payload)
+      (let/* [
+        (end (get payload end))
+        (count (try/result (name-u32 bytes (get payload start) end)))]
+        (do
+          (try/result (read-producer-fields bytes (get count end) end (get count value) fields))
+          (collect-producers bytes (get payload rest) fields))))))
+
+; Reads fields from every `producers` section without merging duplicate names.
+; @returns an empty array when the module has no producer fields.
+(fn producers [(bytes byte-array/T)] (result/T (array/T ProducerField) NameSectionError)
+  (let directory (try/result (sections bytes) :map-error name-section-read-error)
+    (collect-producers bytes directory (vector/create))))
 
 (fn/private find-debug-name [(bytes byte-array/T) (directory (list/T Section)) (query NameQuery) (found (option/T text/T))]
   (result/T (option/T text/T) NameSectionError)

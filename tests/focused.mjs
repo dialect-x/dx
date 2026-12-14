@@ -30,7 +30,7 @@ const groups = {
   'wasm-sections': (work, compile, standalone) => {
     checkBinaryEmission(compile, selected, work)
     checkTypeSection(compile)
-    checkWasmSections(compile, standalone)
+    checkWasmSections(compile, standalone, work)
   },
 }
 

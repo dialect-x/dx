@@ -37,6 +37,36 @@ The [source-map encoder](../../../../tools/source-map.dx) first encodes the esca
 Test section size boundaries and Unicode names with `tests/run-wasm.sh wasm-interface`.
 Run `node tests/source-map.mjs` for the build path.
 
+## Producer metadata
+
+Use `(wasm/producers bytes)` to read the fields of every `producers` section in a core module.
+The result is `(result/T (array/T wasm/ProducerField) wasm/NameSectionError)`.
+An absent section yields an empty array.
+Each field has a `name` and an array of `values`.
+Each `wasm/Producer` has a `name` and a `version`, which may be empty.
+
+Field names are open text so unfamiliar fields survive decoding.
+The reader keeps order and duplicates, including repeated fields across sections.
+It discards section boundaries.
+Malformed strings, lengths and trailing bytes fail the whole read with an absolute byte offset.
+
+Use `wasm/encode-producers` to write one complete custom section with the supplied fields.
+Append the returned bytes to a module without adding a second section header.
+An empty field array encodes a zero field count.
+`InvalidText` identifies a UTF-16 offset within the offending string.
+
+```dx
+(import std/wasm)
+
+(test "encode the source language without a version"
+  (let/* [
+    (languages (array/literal _ (new wasm/Producer "dX" "")))
+    (fields (array/literal _ (new wasm/ProducerField "language" languages)))]
+    (match (wasm/encode-producers fields)
+      ((Ok (:bytes 0 25 9 :rest)) true)
+      (_ false))))
+```
+
 ## Sections and imports
 
 The Wasm binary reader is written in dX and ships as `std/wasm`.

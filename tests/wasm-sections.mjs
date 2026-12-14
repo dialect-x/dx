@@ -1,3 +1,4 @@
+import {foreignText} from './utf8.mjs'
 import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {bulkFunctions, checkBulkMemory} from './bulk-memory.mjs'
@@ -13,7 +14,8 @@ import {checkAtomicEncodings, checkAtomicRecovery} from './atomic-recovery.mjs'
 import {checkLaneEncodings, checkSimdRecovery} from './simd-recovery.mjs'
 import {checkRecoveredWide} from './wide.mjs'
 
-const client = `(import std/result)
+const client = `(import std/array)
+(import std/result)
 (import std/list)
 (import std/option)
 (import std/pair)
@@ -63,6 +65,37 @@ const client = `(import std/result)
     ((Err (Read e)) (read-error e))
     ((Err (InvalidUtf8 at)) (pair/make 9 at))
     ((Err (TrailingBytes at)) (pair/make 11 at))))
+(import/fn emit-field "test" "producerField" [] unit/T)
+(import/fn emit-producer "test" "producer" [i32/T] unit/T)
+(fn/private producers [(input byte-array/T)] (pair/T i32/T i32/T)
+  (match (wasm/producers input)
+    ((Err e) (send-debug-name (variant _ Err e)))
+    ((Ok fields)
+      (do
+        (array/for-each fields (lambda [field]
+          (do
+            (send-name (get field name) 0)
+            (emit-field)
+            (array/for-each (get field values) (lambda [value]
+              (do
+                (send-name (get value name) 0)
+                (send-name (get value version) 0)
+                (emit-producer (text/code-unit-length (get value name)))))))))
+        (pair/make 0 0)))))
+(export/values "producers" producers)
+(fn rewriteProducers [(input byte-array/T)] byte-array/T
+  (match (wasm/producers input)
+    ((Ok fields) (match (wasm/encode-producers fields) ((Ok bytes) bytes) (_ (trap))))
+    (_ (trap))))
+(fn byteCount [(data byte-array/T)] i32/T (byte-array/length data))
+(fn byteAt [(data byte-array/T) (at i32/T)] i32/T (byte-array/get data at))
+(fn badVersion [(version text/T)] i32/T
+  (let/* [
+    (values (array/literal _ (new wasm/Producer "tool" version)))
+    (fields (array/literal _ (new wasm/ProducerField "sdk" values)))]
+    (match (wasm/encode-producers fields)
+      ((Err (InvalidText at)) at)
+      (_ -1))))
 (fn/private module-name [(input byte-array/T)] (pair/T i32/T i32/T) (send-debug-name (wasm/module-name input)))
 (fn/private function-name [(input byte-array/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/function-name input index)))
@@ -655,7 +688,7 @@ function checkDefinedMemories(moduleBinaries) {
 
 // Test the reader against executable modules from either compiler.
 // Only the bootstrap has a separate WAT assembly path.
-export function checkWasmSections(compile, standalone) {
+export function checkWasmSections(compile, standalone, work) {
   const moduleBinaries = (source, modules) => [compile(source, modules, standalone ? undefined : 'moon-wasm-opt')]
   const mixed = compile(`(module/exports explicit)
     (memory heap 1) (table slots funcref 1) (global n i32/T 42) (tag pause [])
@@ -706,6 +739,14 @@ export function checkWasmSections(compile, standalone) {
           entries.push([name, kind, count, index])
           name = ''
         },
+        producerField() {
+          entries.push([name, []])
+          name = ''
+        },
+        producer(split) {
+          entries.at(-1)[1].push([name.slice(0, split), name.slice(split)])
+          name = ''
+        },
         entry(kind, index) {
           entries.push({name, kind: kinds[kind], index: index >>> 0})
           name = ''
@@ -753,6 +794,44 @@ export function checkWasmSections(compile, standalone) {
     }
     const custom = customSection('unrelated', [255])
     const prefix = [...header, ...custom]
+    function producerFields(bytes, status = [0, 0]) {
+      name = ''
+      entries.length = 0
+      assert.deepEqual(api.producers(buffer(bytes)), status)
+      return entries.slice()
+    }
+    const generated = execFileSync('wasm-tools', ['metadata', 'add', '--language', 'dX=',
+      '--processed-by', 'dX=0.1', '--processed-by', '測🙂=2'], {input: '(module)'})
+    const metadata = JSON.parse(execFileSync('wasm-tools', ['metadata', 'show', '--json'], {input: generated}))
+    assert.deepEqual(producerFields(generated),
+      metadata.module.producers.map(([field, values]) => [field, Object.entries(values)]))
+    const producers = data => customSection('producers', data)
+    const tool = [...wasmName('tool'), ...wasmName('v'.repeat(130))]
+    const repeated = producers([1, ...wasmName('sdk'), 2, ...tool, ...tool])
+    const sdk = ['sdk', [['tool', 'v'.repeat(130)], ['tool', 'v'.repeat(130)]]]
+    assert.deepEqual(producerFields(prefix), [])
+    assert.deepEqual(producerFields([...prefix, ...repeated, ...custom, ...producers([0]),
+      ...producers([1, ...wasmName('extra'), 0]), ...repeated]), [sdk, ['extra', []], sdk])
+    function rewriteProducers(bytes) {
+      const out = api.rewriteProducers(buffer(bytes))
+      return Array.from({length: api.byteCount(out)}, (_, i) => api.byteAt(out, i))
+    }
+    assert.deepEqual(rewriteProducers(prefix), producers([0]))
+    assert.deepEqual(rewriteProducers(generated), [...generated.subarray(header.length)])
+    assert.deepEqual(rewriteProducers([...prefix, ...repeated, ...custom, ...repeated]),
+      producers([2, ...wasmName('sdk'), 2, ...tool, ...tool, ...wasmName('sdk'), 2, ...tool, ...tool]))
+    assert.equal(api.badVersion(foreignText(work)('A\ud800')), 1)
+    // A malformed later section must fail before publishing any earlier fields.
+    const before = [...header, ...repeated]
+    const start = before.length + producers([]).length
+    for (const [data, code, offset] of [
+      [[], 1, 0], [[128], 1, 1], [[0, 1], 11, 1], [[1, 1, 255], 9, 2],
+      [[1, 0, 128], 1, 3], [[1, 0, 1, 1, 255], 9, 4], [[1, 0, 1, 0, 1, 255], 9, 5],
+      [[1, 0, 1, 0, 128], 1, 5], [[1, 0, 1, 0, 2, 65], 6, 5],
+      [[255, 255, 255, 255, 15], 1, 5], [[1, 0, 255, 255, 255, 255, 15], 1, 7],
+    ]) {
+      assert.deepEqual(producerFields([...before, ...producers(data), ...custom], [code, start + offset]), [])
+    }
     const urlSection = data => customSection('sourceMappingURL', data)
     function checkURL(bytes, status, expected = '') {
       name = ''

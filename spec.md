@@ -808,6 +808,10 @@ Library suites also track the granted workspace, each manifest, the presence and
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
+[Producer metadata](.claude/skills/dx/references/wasm-reader.md#producer-metadata) is optional.
+`wasm/producers` reads ordered fields from all matching sections and `wasm/encode-producers` writes one complete custom section.
+Both preserve duplicate names and empty versions.
+
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
 
@@ -1235,10 +1239,9 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Read WebAssembly `producers` metadata through `std/wasm`.
-Expose field names and their ordered name and version pairs without conflating producers with the same name in different fields.
-Check absent sections, empty versions, repeated sections, malformed UTF-8 and truncated lengths.
-Compare a real encoded fixture with an independent reader.
+Extend binary recovery for nested typed function references by one more acyclic level.
+Cover a callback that accepts another callback whose own signature takes a typed function reference.
+Check the recovered source, reassemble and execute it and retain explicit diagnostics for cycles and unsupported reference types.
 
 ## Design goals
 

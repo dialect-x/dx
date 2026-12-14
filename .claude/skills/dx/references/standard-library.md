@@ -1183,6 +1183,8 @@ Construction also traps on a selected unit outside 0 through 65535.
 An empty range yields empty text.
 Later writes to the input array leave the text intact.
 
+To test how a consumer handles malformed host text, pass a string with an unpaired surrogate through `foreignText(work)` from [the UTF-8 tests](../../../../tests/utf8.mjs).
+
 Commands can compute a literal's length, an in-bounds read with a literal index and equality between two literals during compilation.
 This also works through immutable local aliases and captures.
 A dynamic index still reads the actual text.
