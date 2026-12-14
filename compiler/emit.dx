@@ -950,6 +950,11 @@
 (fn/private propagate [(state State) (target signature/Type) (value body/Expr)
   (failure i32/T) (handler (option/T body/Expr))] (result/T unit/T signature/Error)
   (let/* [
+    ; A fresh success evaluates its payload once and never constructs the failure handler.
+    (_ (match (get value op)
+      ((Variant _ item (:array arg)) :when (!= (get item index) failure)
+        (return (expression state arg false)))
+      (_ ())))
     (out (get state out))
     (input (try/result (enum-group state (get value type))))
     (output (try/result (enum-group state target)))
@@ -1808,6 +1813,8 @@
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
+      ; Both arms have been checked but only the selected arm can require host imports.
+      ((If {op (Bool flag)} yes no) (expression state (if flag yes no) tail))
       ((If test yes no)
         (do (try/result (expression state test false))
           (match (get (get expr form) value)

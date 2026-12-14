@@ -805,6 +805,9 @@ Use [the propagation tests](../../../../tests/propagation.test.dx) to check that
 Join the branches in `probe.errors` separately from successful returns before checking the lambda again.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
+For a fresh success, `emit/propagate` lowers the payload directly after the checker validates the entire expression.
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches` and `tests/commands.sh command-reachability` to check the same payloads and conditional arms.
+Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
 See `checkPropagation` in the comparison suite for executable examples.
 
 For a wrong `leave` destination, compare the binder token in `leave-block` with the stack in `emit.dx`.

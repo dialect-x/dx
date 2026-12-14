@@ -1,6 +1,7 @@
 // Execute remapped references independently of the compiler's WAT names.
 import assert from 'node:assert/strict'
 import {checkBindingDepth} from './depth.mjs'
+import {checkKnownBranches} from './known-branch.mjs'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -195,34 +196,7 @@ try {
     return binary
   }
   checkBindingDepth(build)
-  {
-    // A fresh Some or Ok can disappear, but the payload must stay live.
-    for (const [result, constructor, extract] of [
-      ['(o/T i32/T)', 'o/T Some', '(try/option VALUE)'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/result VALUE)'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/option VALUE :error (missing 0))'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/result VALUE :map-error (lambda [e] (missing (+ x e))))'],
-    ]) {
-      const program = value => `(import std/result :as r)
-(import std/option :as o)
-(import/fn missing "absent" "missing" [i32/T] i32/T)
-(import/fn observe "host" "observe" [i32/T] i32/T)
-(fn required [(x i32/T)] ${result}
-  (let n ${value} (variant ${constructor} n)))
-(fn main [] unit/T (do (required 42) ()))`
-      const wrapper = extract.startsWith('(try/option') ? 'o/T Some' : '(r/T i32/T i32/T) Ok'
-      for (const payload of ['(observe x)', '(i32/div (observe x) 0)']) {
-        const wrapped = extract.replace('VALUE', `(variant ${wrapper} ${payload})`)
-        const bytes = build(program(wrapped))
-        assert.deepEqual(bytes, build(program(payload)), wrapped)
-        const seen = []
-        const {instance} = await WebAssembly.instantiate(bytes, {host: {observe(x) { seen.push(x); return x }}})
-        if (payload.includes('i32/div')) assert.throws(() => instance.exports._start(), WebAssembly.RuntimeError)
-        else instance.exports._start()
-        assert.deepEqual(seen, [42])
-      }
-    }
-  }
+  await checkKnownBranches(build)
   {
     // The callback body is lazy, but constructing the callback is strict.
     const program = body => `(import std/option :as o)
@@ -1164,9 +1138,6 @@ try {
   assert.deepEqual(history, [1, 2, 3, 4, 2, 3])
   assert.equal(seq.instance.exports.countdown(100000), 1)
 
-  const folded = build(`(import/fn missing "absent" "missing" [] unit/T)
-(fn main [] unit/T (if/likely false (missing) (if true () (trap))))`)
-  assert.deepEqual(folded, build('(fn main [] unit/T ())'))
   const dynamic = build(`(import/fn trace "host" "trace" [i32/T] unit/T)
 (fn run [(flag bool/T)] unit/T
   (if/likely (do (trace 1) flag)

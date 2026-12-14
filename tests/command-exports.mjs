@@ -1,4 +1,5 @@
 import {checkImportOrder} from './link.mjs'
+import {checkKnownBranches} from './known-branch.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
@@ -561,6 +562,7 @@ function checkDeclarations() {
 
 function checkErrors() {
   for (const [extra, problem] of [
+    ['(fn bad [] i32/T (if true 1 false))', /i32\/T.*bool\/T/],
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
     ['(fn bad [] Reply (apply (ref/func read) true 0))', /non-null-funcref/],
     ['(import/values bad "host" "bad" [] i32/T)', /import\/values requires/],
@@ -675,6 +677,13 @@ const checks = new Map([
   ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
+  ['known-branches', () => {
+    let index = 0
+    return checkKnownBranches(program => {
+      writeFileSync(entry, program)
+      return build(selected, 'known-' + ++index + '.wasm')
+    })
+  }],
   ['order', () => {
     for (const args of [[], selected]) {
       checkImportOrder(source => {

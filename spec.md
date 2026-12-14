@@ -437,13 +437,16 @@ Use `option/or-else` to try another optional lookup.
 It preserves a present option by identity and invokes the fallback once on absence.
 Use `result/or-else` for fallible recovery, including a change of error type.
 Success wraps the original payload in a fresh `Ok` of the output type.
-Commands discard the callback body for a fresh success.
+The bootstrap discards the callback body for a fresh success in command builds.
 For a runtime input they test the tag once and can call a literal lambda directly on failure, passing its captures without a closure allocation.
 Both argument expressions still run in order.
 
-[Known propagation outcomes](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch.
-An immediate `None` or `Err` can remove subsequent calls and their imports.
-The compiler checks both paths before discarding unreachable work.
+Both compilers eliminate the failure branch of [immediate successful propagation](tests/known-branch.mjs) through `try/option` and `try/result`.
+The payload of a fresh `Some` or `Ok` still runs once, including any side effects or trap.
+Both compilers also omit the unused arm of a literal `if` after checking both paths.
+A command can omit imports used only on these unreachable paths.
+The operands of `select` remain eager even with a constant condition.
+The bootstrap can also remove subsequent calls and their imports after an immediate `None` or `Err`.
 [Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 
 [Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`.
@@ -1009,9 +1012,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Omit unreachable host functions from standalone commands when an `if` has a literal condition or a propagation operand is a fresh `Some` or `Ok`.
-Continue checking every branch and preserve effects and traps in the successful payload.
-Compare imports and runtime results with the bootstrap on the same command sources.
+Omit calls that follow a known propagation failure in standalone commands.
+Start with the `None` and `Err` cases in [command reachability](tests/command-reachability.mjs).
+Preserve earlier effects, evaluate a required fallback or error mapper once and ensure an immediate lambda returns to its own caller.
+Instantiate the command without the skipped host function and compare the full event trace.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
