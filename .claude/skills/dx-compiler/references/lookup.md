@@ -807,6 +807,11 @@ A record field can default to a case without a payload.
 Its declaring namespace determines which cases are accessible.
 Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
 
+The `if-let` helper in `compiler/body.dx` builds two arms for the same checker that handles `match`.
+Preserve written tokens when constructing arms so editor queries resolve shadowed bindings.
+Give the implicit wildcard its own identity and the fallback span so diagnostics can distinguish a synthetic pattern from a written expression.
+Check locations with `./dx test --filter if/let compiler/body.test.dx` and compare emitted bytes with an explicit match in the `booleans` group.
+
 For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards.
 In `pattern/collect-choices`, flatten adjacent `:or` groups before choosing the canonical binding tokens.
 Keep unions inside constructors, aliases and fields local to the child pattern.

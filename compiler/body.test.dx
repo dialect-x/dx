@@ -573,9 +573,9 @@
         (and (signature/same a b) (signature/same b c) (signature/same c (get sig result))))
       (_ false))))
 
-(test "a pending match arm retains its own shadowing binder"
+(fn/private shadowed-arm [(choice text/T)] bool/T
   (let/* [
-    (index (index-of "(enum E (A i32/T) (B)) (fn f [(x E)] E (let y (match x ((A x) (variant _ A x)) ((B) x)) y))"))
+    (index (index-of (text/format "(enum E (A i32/T) (B)) (fn f [(x E)] E (let y " choice " y))")))
     (sig (signature index "f"))]
     (match (body/check index sig)
       ((Ok {op (Let (:array {value {op (Match _ (:array
@@ -587,6 +587,22 @@
             ((:array {token original}) (ref/same outer original))
             (_ false))))
       (_ false))))
+
+(test "a pending match arm retains its own shadowing binder"
+  (shadowed-arm "(match x ((A x) (variant _ A x)) ((B) x))"))
+
+(test "if/let retains the pattern binder when a sibling resolves a pending variant"
+  (shadowed-arm "(if/let (A x) x (variant _ A x) x)"))
+
+(test "if/let diagnoses arity, coverage and scope at the written forms"
+  (and
+    (reports "(fn f [] i32/T (if/let true false 42))" "'if/let' expects 4 arguments, got 3")
+    (reports "(fn f [] i32/T (if/let (:or true false) true 0\n  1))"
+      "input.dx:2:3: unreachable else branch of 'if/let'" true)
+    (reports "(fn f [] i32/T (if/let true false 42\n  false))"
+      "input.dx:2:3: else branch of 'if/let' expects i32/T, got bool/T" true)
+    (reports "(fn f [] i32/T (if/let (:array x) (array/literal _ 1) x\n  x))"
+      "input.dx:2:3: unbound name 'x'" true)))
 
 (test "a callback learns its enum owner from the signature and element from a later payload"
   (let index (index-of "(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) (fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))")

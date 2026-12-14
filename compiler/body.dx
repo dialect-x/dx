@@ -227,7 +227,7 @@
   (result/T Branch signature/Error)
   (match part
     ((Pending scope (:as {value (Group 40 (:or
-      (:array {value (Symbol (:or "lambda" "if" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
+      (:array {value (Symbol (:or "lambda" "if" "if/let" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
       (:array {value (Symbol "variant")} _ :rest)
       (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} :rest)))} form) _)
       (match (inference/partial state pattern)
@@ -452,8 +452,28 @@
     (subject (try/result (infer scope (array/get items 1))))
     (checked (try/result (collect-arms scope form (get subject type) items expected guide)))
     (result (try/result (iter/try-fold (iter/range 1 (array/length checked)) (get (get (array/get checked 0) body) type)
-      (lambda [prior i] (join-result scope form prior (get (array/get checked i) body) (text/format "match arm " (+ i 1)))))))]
+      (lambda [prior i] (join-result scope form prior (get (array/get checked i) body)
+        (match (get (array/get items 0) value)
+          ((Symbol "if/let") "else branch of 'if/let'")
+          (_ (text/format "match arm " (+ i 1)))))))))]
     (variant _ Ok (new Expr form result (variant Op Match subject checked)))))
+
+; Keep the written tokens for scope and position queries and anchor the implicit wildcard at the fallback.
+(fn/private if-let [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 "if/let" 4)))
+    (pattern (array/get items 1))
+    (yes (array/get items 3))
+    (no (array/get items 4))
+    (wildcard (with no {value (variant _ Symbol "_")}))
+    (success (with pattern {value (variant _ Group 40 (array/literal reader/Form pattern yes))}))
+    (fallback (with no {value (variant _ Group 40 (array/literal reader/Form wildcard no))}))
+    (arms (array/literal reader/Form (array/get items 0) (array/get items 2) success fallback))]
+    (result/map-error (branches scope form arms expected guide)
+      (lambda [problem]
+        (if (ref/same (get problem token) wildcard)
+          (error scope no "unreachable else branch of 'if/let'") problem)))))
 
 ; A single irrefutable arm evaluates the initializer once before exposing its projections.
 (fn/private projected [(form reader/Form) (value Expr) (binding pattern/Alternative) (result Expr)] Expr
@@ -3965,6 +3985,8 @@
         (annotated scope (array/get items 1) (array/get items 2) (variant _ None) (list/empty))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
       (branches scope form items expected guide))
+    ((Group 40 (:as (:array {value (Symbol "if/let")} :rest) items))
+      (if-let scope form items expected guide))
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
       (variant-function scope form head token name (callback-hints expected context) guide))
     ((Group 40 (:array {value (Symbol "variant/fn")} :rest))

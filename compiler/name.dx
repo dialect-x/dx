@@ -93,7 +93,7 @@
       "byte-array/repeat" "byte-array/set" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
       "enum/opaque" "enum/private" "eq/of-ref" "export/values" "fn/private" "global/get" "global/set"
-      "i31/from-i32" "if/likely" "if/unlikely" "import/fn" "import/global" "import/memory" "import/table"
+      "i31/from-i32" "if/let" "if/likely" "if/unlikely" "import/fn" "import/global" "import/memory" "import/table"
       "import/tag" "import/values" "method/static" "module/exports" "module/name" "ref/cast" "ref/func"
       "ref/is-null" "ref/null" "ref/null-func" "ref/nullable" "ref/require-non-null" "ref/same" "ref/test"
       "ref/values" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"

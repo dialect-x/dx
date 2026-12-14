@@ -293,6 +293,21 @@ A value `block` with the same name only receives `leave`.
 
 ## Bindings and conditionals
 
+Use `(if/let pattern value then else)` in the self-hosted compiler when one pattern selects the successful branch.
+The compiler evaluates `value` once and runs only the selected branch.
+Names introduced by the pattern are visible only in `then`.
+
+```dx
+(fn first-or [(values (array/T i32/T)) (fallback i32/T)] i32/T
+  (if/let (:array first :rest) values
+    first
+    fallback))
+```
+
+This works like `(match value (pattern then) (_ else))`, including type inference between branches.
+A pattern that always matches makes the fallback unreachable and the compiler reports the error at the fallback expression.
+Use `let` for unconditional destructuring.
+
 Commands type-check both branches of an `if` before selecting the arm of a literal `true` or `false` condition.
 A comparison of two known `i32/T` values also gives a constant condition.
 This includes signed and unsigned comparisons and values from folded literal text operations.

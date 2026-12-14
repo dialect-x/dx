@@ -328,6 +328,10 @@ The compiler builds only the retained suffix.
 [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order.
 [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when every result is ignored.
 
+The self-hosted compiler checks [conditional pattern bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) as a two-arm match.
+In `(if/let pattern value then else)`, the subject runs once and only the successful branch sees the new bindings.
+The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit matches and check evaluation order.
+
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
 The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
@@ -1170,10 +1174,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Support `(if/let pattern value then else)` through the self-hosted compiler's existing match checker.
-Evaluate the subject once and expose pattern bindings only in the successful branch.
-Preserve branch inference, coverage diagnostics and editor locations for the written pattern.
-Compare behavior with a two-arm match on options, record payloads and array prefixes.
+Support `(if/let pattern value :when guard then else)` through the existing match guard checker.
+Evaluate the guard only after the pattern matches and expose its bindings to the guard and successful branch.
+Check that a false guard selects the fallback in the outer scope and that a guarded wildcard leaves the fallback reachable.
+Compare effects, inferred types and diagnostics with an explicit guarded match.
 
 ## Design goals
 
