@@ -33,6 +33,12 @@ The callback either returns zero without effects or reaches the import immediate
 Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
+The conditional callback model checks 324 programs.
+A helper takes two callbacks by label in reverse order and invokes neither, either or both.
+Each callback chooses between two branches using the same flag.
+Each branch can name either of two local functions or the host import.
+The reference evaluates both flag values and rejects the program if either reaches the import in an invoked slot.
+
 A separate comparison covers 112 programs with derived equality, hashing and ordering.
 A record or a populated enum case contains one key with three explicit methods.
 Each of the eight possible subsets of those methods can call the host.
@@ -49,7 +55,8 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One mutation ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
-A fourth hides record fields from the checker while leaving the emitted default intact.
+A fourth drops the false branch when combining callback targets.
+A fifth hides record fields from the checker while leaving the emitted default intact.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.

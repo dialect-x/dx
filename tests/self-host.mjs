@@ -108,12 +108,15 @@ function checkScripts(command, cwd) {
 (import std/text)
 (import std/cli)
 (fn clean [(s text/T)] text/T (text/replace s "a" "b"))
-(fn edit [(items (array/T text/T))] (array/T text/T) :effects []
-  (array/map items clean))
-(fn main [] unit/T (cli/print (array/get (edit (array/literal _ "abc")) 0)))`
+(fn keep [(s text/T)] text/T s)
+(fn edit [(items (array/T text/T)) (flag bool/T)] (array/T text/T) :effects []
+  (let transform (if flag clean keep) (array/map items transform)))
+(fn main [] unit/T
+  (let items (array/literal _ "abc")
+    (cli/print (text/format (array/get (edit items true) 0) (array/get (edit items false) 0)))))`
   write('mapped.dx', mapped)
   write('plain-map.dx', mapped.replace(' :effects []', ''))
-  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbc')
+  assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabc')
   for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
   const ordered = `(import std/array)

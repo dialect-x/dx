@@ -32,7 +32,11 @@ Start with the relevant stage.
 | Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body.test.dx` |
 
 For [host-access bounds](../../dx/references/language.md#host-access-bounds), inspect the checked operation tree before specialization or emission.
-`demand/inspect` includes unused branches and callbacks and resolves aliases by binder identity.
+`demand/inspect` visits unused branches and callbacks.
+`effect/inspect-body` seeds parameter tokens and `effect/observe` records immutable aliases by binder identity.
+Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
+When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
+Follow the set only when called and compare it independently of branch order in each argument slot.
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
 All roots with the empty bound share a visited set in one pass.
 A failure ends the pass before another root can use a partially checked result.
@@ -40,7 +44,6 @@ Reuse a visit only when the function, concrete type arguments and known callback
 Substitute type arguments at the call site and check expanding recursion before following a new specialization.
 Run `node verify/effect.mjs --mutate` to check the visit key against the recursive and derived-method models.
 Match arguments by resolved slot because source order changes with labels.
-Seed the callee’s parameter tokens before following its local aliases.
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.

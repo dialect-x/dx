@@ -22,7 +22,12 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
-(type/alias/private Callbacks (list/T body/Argument))
+(enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure) (Unknown))
+(type/alias/private Targets (list/T Target))
+(struct/private Callback [(slot i32/T) (targets Targets)])
+(type/alias/private Callbacks (list/T Callback))
+(struct/private Alias [(token reader/Form) (targets Targets)])
+(type/alias/private Scope (map/T i32/T (list/T Alias)))
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
@@ -33,48 +38,70 @@
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute bindings type)))
 
-; Freeze named callbacks in the caller's type environment before forwarding them.
-; A callback bound by an earlier call has already been specialized in its own scope.
-(fn/private target-of [(work Work) (bindings inference/T) (live demand/T) (expr body/Expr)] body/Expr
-  (let target (demand/callee live expr)
-    (match (get target op)
-      ((:or (Function item types) (Native item types))
-        (if (or (= (array/length types) 0)
-          (list/any (get work callbacks) (lambda [arg] (ref/same target (get arg value))))) target
-          (let/* [
-            (args (array/map types (lambda [type] (specialize bindings type))))
-            (op (match (get target op)
-              ((Native _ _) (variant body/Op Native item args))
-              (_ (variant body/Op Function item args))))]
-            (with target {op op}))))
-      (_ target))))
-
-; Retain only statically known targets, leaving unknown parameters unbound.
-(fn/private callbacks [(work Work) (bindings inference/T) (live demand/T) (args (array/T body/Argument))] Callbacks
-  (array/fold args ((list/empty body/Argument)) (lambda [out arg]
-    (let target (target-of work bindings live (get arg value))
-      (match (get target op)
-        ((:or (Function _ _) (Native _ _) (Lambda _ _))
-          (list/prepend (with arg {value target}) out))
-        (_ out))))))
-
 ; Lambda bodies are inspected in their defining environment, including captured callbacks.
-(fn/private same-target [(a body/Expr) (b body/Expr)] bool/T
-  (match (get a op)
-    ((:or (Function item types) (Native item types))
-      (match (get b op)
-        ((:or (Function other args) (Native other args))
-          (and (ref/same item other) (signature/same-types types args)))
+(fn/private same-target [(a Target) (b Target)] bool/T
+  (match a
+    ((Named item types)
+      (match b
+        ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
-    ((Lambda _ _) (match (get b op) ((Lambda _ _) true) (_ false)))
-    (_ false)))
+    ((Closure) (match b ((Closure) true) (_ false)))
+    ((Unknown) (match b ((Unknown) true) (_ false)))))
 
-; Named arguments can arrive in different orders at different calls.
+(fn/private contains [(items Targets) (target Target)] bool/T
+  (list/any items (lambda [item] (same-target item target))))
+
+; A repeated choice in a recursive helper must converge to the same finite set.
+(fn/private union [(left Targets) (right Targets)] Targets
+  (list/fold right left (lambda [items item]
+    (if (contains items item) items (list/prepend item items)))))
+
+(fn/private single [(target Target)] Targets
+  (list/prepend target (list/empty)))
+
+; Generated binders can share a source position, so resolve names by token identity.
+(fn/private bind [(scope Scope) (token reader/Form) (items Targets)] unit/T
+  (let start (get token start)
+    (map/put scope start (list/prepend (new Alias token items)
+      (option/value-or (map/get scope start) (list/empty))))))
+
+; Specialize named targets once in their defining scope before forwarding the set.
+(fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
+  (match (get expr op)
+    ((:or (Function item types) (Native item types))
+      (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
+    ((Lambda _ _) (single (variant _ Closure)))
+    ((Local token)
+      (let entries (option/value-or (map/get scope (get token start)) (list/empty))
+        (match (list/find entries (lambda [entry] (ref/same (get entry token) token)))
+          ((Some entry) (get entry targets))
+          (_ (single (variant _ Unknown))))))
+    ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
+    (_ (single (variant _ Unknown)))))
+
+; An absent binding already denotes an unknown target.
+(fn/private known [(bindings inference/T) (scope Scope) (expr body/Expr)] (option/T Targets)
+  (match (get expr op)
+    ((:or (Function _ _) (Native _ _) (Lambda _ _) (Local _) (If _ _ _))
+      (match (targets bindings scope expr)
+        ((Link (Unknown) (Empty)) (variant _ None))
+        ((:as _ items) (variant _ Some items))))
+    (_ (variant _ None))))
+
+(fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
+  (array/fold args ((list/empty Callback)) (lambda [out arg]
+    (match (known bindings scope (get arg value))
+      ((Some items) (list/prepend (new Callback (get arg slot) items) out))
+      (_ out)))))
+
+; Named arguments and the alternatives in each slot can arrive in different orders.
 (fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [x]
       (list/any b (lambda [y]
-        (and (= (get x slot) (get y slot)) (same-target (get x value) (get y value)))))))))
+        (and (= (get x slot) (get y slot))
+          (= (list/length (get x targets)) (list/length (get y targets)))
+          (list/all (get x targets) (lambda [item] (contains (get y targets) item))))))))))
 
 ; The same concrete type can have separate equality, ordering and hashing implementations.
 (fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T
@@ -113,13 +140,14 @@
       (unknown search work "expanding generic call")
       (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
 
-(fn/private call [(search Search) (work Work) (bindings inference/T) (live demand/T)
+(fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument))] unit/T
-  (match (get (target-of work bindings live target) op)
-    ((:or (Function item types) (Native item types))
-      (follow search work item types (callbacks work bindings live args)))
-    ((Lambda _ _) ())
-    (_ (unknown search work "indirect call"))))
+  (let actual (callbacks bindings scope args)
+    (list/for-each (targets bindings scope target) (lambda [item]
+      (match item
+        ((Named decl types) (follow search work decl types actual))
+        ((Closure) ())
+        ((Unknown) (unknown search work "indirect call")))))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
   (match (get (get item form) value)
@@ -166,8 +194,7 @@
             (get item output) fields cases kind))))
       (_ (trap))))
     (bindings (inference/of-binders (array/literal reader/Form)))]
-    (variant _ Ok (demand/inspect expr (array/literal function/Parameter) (list/empty)
-      (lambda [live node] (observe index search work bindings live node))))))
+    (variant _ Ok (inspect-body index search work bindings expr (array/literal function/Parameter)))))
 
 ; Queue nested derivations so recursive data types use the ordinary specialization guard.
 (fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
@@ -183,18 +210,31 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
+(fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
+  (expr body/Expr) (parameters (array/T function/Parameter))] unit/T
+  (let scope ((map/create i32/T (list/T Alias)))
+    (do
+      (list/for-each (get work callbacks) (lambda [arg]
+        (bind scope (get (array/get parameters (get arg slot)) token) (get arg targets))))
+      (demand/inspect expr (lambda [node] (observe index search work bindings scope node))))))
+
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (live demand/T) (expr body/Expr)] unit/T
+  (scope Scope) (expr body/Expr)] unit/T
   (match (get expr op)
-    ((Call target args) (call search work bindings live target args))
-    ((TryResult _ _ (Some target)) (call search work bindings live target (array/literal body/Argument)))
+    ((Let entries _)
+      (array/for-each entries (lambda [entry]
+        (match (known bindings scope (get entry value))
+          ((Some items) (bind scope (get entry token) items))
+          (_ ())))))
+    ((Call target args) (call search work bindings scope target args))
+    ((TryResult _ _ (Some target)) (call search work bindings scope target (array/literal body/Argument)))
     ((Method decl name receiver extra inputs args)
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
         (actual (array/init (array/length args)
           (lambda [i] (new body/Argument i (variant _ None) (array/get args i)))))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
-          (apply-type (get expr type)) (array/map extra apply-type) (callbacks work bindings live actual))))
+          (apply-type (get expr type)) (array/map extra apply-type) (callbacks bindings scope actual))))
     ((Try _ handlers)
       (array/for-each handlers (lambda [handler]
         (match (get handler tag)
@@ -247,8 +287,7 @@
           (match (get checked body)
             ((None) (raise (problem index root site work "host import")))
             ((Some expr)
-              (variant _ Ok (demand/inspect expr (get sig parameters) (get work callbacks)
-                (lambda [live node] (observe index search work bindings live node)))))))))))
+              (variant _ Ok (inspect-body index search work bindings expr (get sig parameters))))))))))
 
 ; Standard library bodies are normally checked on demand.
 ; A failed search stops the pass, so earlier searches have proved every node they visited.

@@ -11,10 +11,29 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-effects-'))
 const entry = join(work, 'cycle.dx')
 const size = 500
-const modes = ['none', 'one', 'all']
+const modes = ['none', 'one', 'all', 'choices']
+
+// Each alias doubles the number of paths while the set of targets stays fixed.
+function choices(value, host) {
+  const lines = [
+    '(import/fn read "host" "read" [] i32/T)',
+    '(fn one [] i32/T ' + value + ')',
+    '(fn two [] i32/T 2)',
+    '(fn invoke [(f (-> i32/T))] i32/T (f))',
+    '(fn root [(flag bool/T)] i32/T :effects []',
+    '  (let/* [',
+    '    (c0 (if flag one ' + (host ? 'read' : 'two') + '))',
+  ]
+  for (let i = 1; i < size; i++) {
+    lines.push(`    (c${i} (if flag c${i - 1} c${i - 1}))`)
+  }
+  lines.push('    ]', `    (invoke c${size - 1})))`)
+  return lines.join('\n')
+}
 
 // Change a literal on every request to force a fresh check of the same graph.
 function program(mode, value, host) {
+  if (mode === 'choices') return choices(value, host)
   const lines = ['(import/fn read "host" "read" [] i32/T)']
   for (let i = 0; i < size; i++) {
     const bound = mode === 'all' || (mode === 'one' && i === 0) ? ' :effects []' : ''
@@ -39,7 +58,9 @@ async function check(mode, value, host = false) {
   const reply = JSON.parse(line)
   if (host && mode !== 'none') {
     assert.equal(reply.ok, false)
-    assert.match(reply.diagnostic, /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
+    assert.match(reply.diagnostic, mode === 'choices'
+      ? /cannot verify :effects \[\]: root -> invoke -> read -> host\.read$/
+      : /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
   } else {
     assert.deepEqual(reply, {ok: true})
   }
@@ -47,7 +68,7 @@ async function check(mode, value, host = false) {
 }
 
 try {
-  const samples = {none: [], one: [], all: []}
+  const samples = Object.fromEntries(modes.map(mode => [mode, []]))
   for (const mode of modes) {
     await check(mode, 1, true)
     await check(mode, 2)
@@ -73,7 +94,7 @@ try {
   }
   const plain = build('', 'plain.wasm')
   assert.deepEqual(build(':effects []', 'bound.wasm'), plain)
-  console.log(JSON.stringify({functions: size, command_bytes: plain.length, median_ms: median, samples_ms: samples}, null, 2))
+  console.log(JSON.stringify({functions: size, aliases: size, command_bytes: plain.length, median_ms: median, samples_ms: samples}, null, 2))
 } finally {
   proc.kill()
   rmSync(work, {recursive: true, force: true})

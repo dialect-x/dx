@@ -191,7 +191,8 @@ The diagnostic points to `:effects` and shows a path such as `edit -> helper -> 
 
 The checker follows resolved calls across namespaces, immutable aliases and recursive groups.
 When a helper calls a callback parameter, passing a known function lets the checker follow that function through the helper.
-For example, this transformation can call `array/map` because the checker can inspect `clean`.
+An `if` expression can choose between callbacks at runtime.
+Here `array/map` can call either `clean` or `keep` because the checker can verify both functions.
 
 ```dx
 (import std/array)
@@ -200,11 +201,14 @@ For example, this transformation can call `array/map` because the checker can in
 (fn clean [(s text/T)] text/T
   (text/replace s "a" "b"))
 
-(fn edit [(items (array/T text/T))] (array/T text/T) :effects []
-  (array/map items clean))
+(fn keep [(s text/T)] text/T s)
+
+(fn edit [(items (array/T text/T)) (flag bool/T)] (array/T text/T) :effects []
+  (let transform (if flag clean keep)
+    (array/map items transform)))
 ```
 
-Passing a file-reading callback to the same helper fails the check.
+Replacing either branch with a file-reading callback fails the check, even with a constant condition.
 Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
 A helper can accept a function without invoking it.
 An annotation on the helper itself must hold for any caller, so invoking an unrestricted callback parameter there still fails.
@@ -256,7 +260,7 @@ A derived enum value list only constructs cases, while an explicit implementatio
 
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
 It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
-A callback selected at runtime or retrieved from a data structure may still be unresolved.
+A callback selected by `match` or retrieved from a data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.
 It neither restricts startup or other exports nor grants a capability at runtime.

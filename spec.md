@@ -1401,7 +1401,8 @@ The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/referenc
 `:effects []` checks resolved calls across helpers and recursive groups before tree shaking.
 The checker follows immutable aliases and diagnoses a path to an imported operation or an unresolved call.
 It tracks known callback arguments through generic helpers, named arguments and recursive calls.
-For example, a bounded caller can use `array/map` with a known text transformation.
+For example, a bounded caller can use `array/map` with a text transformation chosen by `if`.
+The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
 It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.
@@ -1611,12 +1612,12 @@ It retains indexed documents in WasmGC across session requests.
 The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow derived methods through concrete recursive types.
-The [effect model](verify/README.md#host-access-through-callbacks) covers field defaults as well as equality, hashing and ordering.
+[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow callbacks chosen by `if` through aliases and recursive helpers.
+The [effect model](verify/README.md#host-access-through-callbacks) exercises every combination of two conditional callbacks and four choices of which slots to invoke.
 
-Next, track callbacks selected by `if` through local bindings and helper parameters under `:effects []`.
-Accept the call when both targets are host-independent and compare the Wasm with an unannotated build.
-Reject a host call on either branch and keep unknown targets unresolved.
+Next, extend `:effects []` to callbacks chosen by `match`.
+Check every arm and guard before tree shaking, including nested `if` choices.
+Keep unresolved payload callbacks unknown and compare accepted programs with unannotated builds.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

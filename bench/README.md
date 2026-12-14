@@ -37,7 +37,9 @@ Compare results on the same machine under similar load.
 Run `node bench/effect.mjs` with a self-hosted compiler that supports `:effects []`.
 Set `DX_COMPILER` to compare compiler builds.
 The benchmark checks one cycle of 500 functions with zero, one or all functions annotated.
-Before timing, it redirects the last call to a host import, checks the expected diagnostic for each bounded case and restores the cycle.
+The `choices` case passes a conditional callback through 500 immutable bindings.
+Each step chooses between two references to the previous binding, so the checker should keep just two distinct targets.
+Before timing, the benchmark introduces a host import at the end of the cycle or in one callback branch, checks the expected diagnostic for each bounded case and restores the safe program.
 Each timed request changes an integer literal to avoid measuring an unchanged-file cache hit.
 The report gives nine warm `check --stdio` samples per case and their medians in milliseconds.
 The order rotates between rounds.

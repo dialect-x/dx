@@ -1,5 +1,4 @@
 (import body)
-(import function)
 (import std/reader)
 (import std/array)
 (import std/list)
@@ -46,10 +45,9 @@
     (_ expr)))
 
 ; Learn targets in source order before scanning reads in reverse.
-(fn/private define [(live T) (binding body/Binding) (inspect-only bool/T :default false)] unit/T
+(fn/private define [(live T) (binding body/Binding)] unit/T
   (let target (callee live (get binding value))
     (match (get target op)
-      ((:or (Native _ _) (Lambda _ _)) :when inspect-only (insert live (get binding token) (variant _ Some target) false))
       ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
       (_ ()))))
 
@@ -132,29 +130,19 @@
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
 
-(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> T body/Expr unit/T))] unit/T
+(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
       (inspect-steps live (need (get binding value) rest) visit))
     ((Link (Visit expr _) rest)
       (do
-        (match (get expr op)
-          ((Let bindings _) (array/for-each bindings (lambda [binding] (define live binding :inspect-only true))))
-          (_ ()))
-        (apply visit live expr)
+        (apply visit expr)
         (inspect-steps live (children live expr true (lambda [_] false) rest true) visit)))))
 
-; Visits checked expressions before optimization while tracking immutable callee aliases.
-; Seeds parameter bindings by resolved slot before following local aliases.
-(fn inspect [(expr body/Expr) (parameters (array/T function/Parameter)) (callbacks (list/T body/Argument))
-  (visit (-> T body/Expr unit/T))] unit/T
-  (let live (new T (map/create))
-    (do
-      (list/for-each callbacks (lambda [arg]
-        (let param (array/get parameters (get arg slot))
-          (insert live (get param token) (variant _ Some (get arg value)) false))))
-      (inspect-steps live (need expr (list/empty)) visit))))
+; Visits all checked expressions before optimization, including unused bindings and both branches.
+(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T))] unit/T
+  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

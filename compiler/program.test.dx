@@ -989,3 +989,37 @@
         "(fn unsafe [] (Box Mode) :effects [] (method/static d/T value (Box Mode)))") "")
         ((Err {message "cannot verify :effects []: unsafe -> Box -> load -> signal -> env.signal"}) true)
         (_ false)))))
+
+(test "host effects preserve both callback alternatives through aliases and generic helpers"
+  (let helpers (text/format
+    "(fn (invoke A) [(f (-> A A)) (x A)] A (let alias f (apply alias x))) "
+    "(fn inc [(x i32/T)] i32/T (+ x 1)) (fn dec [(x i32/T)] i32/T (- x 1)) "
+    "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+    "(fn edit [(flag bool/T) (other (-> i32/T i32/T))] i32/T :effects [] ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(let/* [(f (if flag inc dec)) (g (if flag f inc))] (invoke g 1)))") ""))
+      (result/is-ok (check (text/format helpers "(apply (if flag inc dec) 1))") ""))
+      (match (check (text/format helpers "(invoke (if flag read inc) 1))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers "(invoke (if true inc read) 1))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers "(invoke (if flag inc other) 1))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers "(invoke (if flag other read) 1))") "")
+        ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects converge when recursive callback choices gain a target"
+  (let helpers (text/format
+    "(fn local [] i32/T 1) (fn other [] i32/T 2) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn loop [(f (-> i32/T)) (g (-> i32/T)) (n i32/T)] i32/T "
+    "(if (= n 0) (f) (loop (if (= n 1) f g) g (- n 1)))) ")
+    (and
+      (result/is-ok (check (text/format helpers "(fn safe [] i32/T :effects [] (loop local other 1))") ""))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (loop local read 1))") "")
+        ((Err {message "cannot verify :effects []: bad -> loop -> loop -> read -> env.read"}) true)
+        (_ false)))))

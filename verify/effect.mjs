@@ -133,10 +133,36 @@ function* defaults() {
   }
 }
 
+// Either slot can choose the host on either branch, but only invoked slots matter.
+function* choices() {
+  const names = ['one', 'two', 'read']
+  for (const a of names) for (const b of names) {
+    for (const c of names) for (const d of names) {
+      for (const used of [0, 1, 2, 3]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn one [] i32/T 1)
+(fn two [] i32/T 2)
+(fn invoke [(f (-> i32/T)) (g (-> i32/T))] i32/T
+  (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    (left (if flag ${a} ${b}))
+    (right (if flag ${c} ${d}))]
+    (invoke :g right :f left)))`
+        const expected = [[a, c], [b, d]].some(pair =>
+          pair.some((name, slot) => (used & (1 << slot)) && name === 'read'))
+        yield {text, expected}
+      }
+    }
+  }
+}
+
 const models = [
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
   [derived, 112, '(same-method (get known derived) derived)', 'true'],
+  [choices, 324, '(union (targets bindings scope yes) (targets bindings scope no))',
+    '(targets bindings scope yes)'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]
@@ -166,7 +192,7 @@ async function verify(args, source, count, witness = false) {
           const reached = new Error('Reached env.read')
           const module = new WebAssembly.Module(readFileSync(wasm))
           const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
-          assert.throws(() => instance.exports.root(), error => error === reached)
+          assert.throws(() => instance.exports.root(0), error => error === reached)
           console.log('Mutation accepted and executed a reachable import:\n' + text)
           return
         }
