@@ -133,14 +133,16 @@ export function checkArgs(compile, work) {
     const left = word.slice(0, i)
     const right = word.slice(i)
     typos.add(left + 'x' + right)
+    typos.add(left + '🍋' + right)
     if (right.length) {
       typos.add(left + right.slice(1))
       typos.add(left + 'x' + right.slice(1))
+      typos.add(left + '🍋' + right.slice(1))
     }
     if (right.length >= 2) typos.add(left + right[1] + right[0] + right.slice(2))
   }
   for (const typo of typos) assert.match(parse(['--' + typo]), /Did you mean '--verbose'\?/, typo)
-  for (const typo of ['--verboXX', '--xverbos', '--verbsoeX', '-q', '--v', '--', '--missing']) {
+  for (const typo of ['--ver🍋oXe', '--verboXX', '--xverbos', '--verbsoeX', '-q', '--v', '--', '--missing']) {
     assert.doesNotMatch(parse([typo]), /Did you mean/, typo)
   }
   for (const arg of ['-🙂', '-q', '--missing']) assert.match(parse([arg]), /unknown option/)

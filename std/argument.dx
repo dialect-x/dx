@@ -538,28 +538,6 @@
           (array/for-each shared (lambda [spec] (describe out spec)))))
       (text/of-builder out))))
 
-; After the first mismatch only one edit is allowed.
-; Compare the remaining suffix directly so long arguments never need a distance matrix.
-(fn/private same-tail [(a text/T) (i i32/T) (b text/T) (j i32/T)] bool/T
-  (or (= i (text/code-unit-length a))
-    (and (= (text/code-unit-at a i) (text/code-unit-at b j))
-      (same-tail a (+ i 1) b (+ j 1)))))
-
-(fn/private one-edit [(a text/T) (b text/T) (i i32/T)] bool/T
-  (let/* [
-    (n (text/code-unit-length a))
-    (m (text/code-unit-length b))
-    (next (+ i 1))]
-    (if (or (= i n) (= i m)) (!= n m)
-      (if (= (text/code-unit-at a i) (text/code-unit-at b i)) (one-edit a b next)
-        (if (> n m) (same-tail a next b i)
-          (if (< n m) (same-tail a i b next)
-            (or (same-tail a next b next)
-              (and (< next n)
-                (= (text/code-unit-at a i) (text/code-unit-at b next))
-                (= (text/code-unit-at a next) (text/code-unit-at b i))
-                (same-tail a (+ i 2) b (+ i 2))))))))))
-
 (fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)] (option/T text/T)
   (let/* [
     (n (text/code-unit-length key))
@@ -567,8 +545,7 @@
       (lambda [name]
         (let m (text/code-unit-length name)
           (and (>= n (+ prefix 2)) (>= m (+ prefix 3))
-            (>= (- n m) -1) (<= (- n m) 1)
-            (one-edit key name prefix))))))]
+            (text/one-edit-apart key name))))))]
     (match (iter/next matches)
       ((Some name)
         (match (iter/next matches)

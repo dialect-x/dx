@@ -14138,6 +14138,16 @@ test "TCP exchange uses a dedicated buffer and typed host calls" {
 }
 
 ///|
+test "Unicode scalar edits need no host imports" {
+  let source =
+    #|(import std/text)
+    #|(fn near [(a text/T) (b text/T)] bool/T (text/one-edit-apart a b))
+    #|(fn distance [(a text/T) (b text/T)] i32/T (text/levenshtein a b))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "radix trie lookup returns stored keys without host imports" {
   let source =
     #|(import std/radix-trie :as trie)

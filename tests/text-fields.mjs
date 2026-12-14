@@ -2,6 +2,18 @@ import assert from 'node:assert/strict'
 import {checkDecimal} from './decimal.mjs'
 import {foreignText} from './utf8.mjs'
 
+function levenshtein(a, b) {
+  const rows = Array.from({length: a.length + 1}, (_, i) => [i])
+  rows[0] = Array.from({length: b.length + 1}, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + Number(a[i - 1] !== b[j - 1]))
+    }
+  }
+  return rows[a.length][b.length]
+}
+
 export function checkTextFields(compile, work) {
   checkDecimal(compile)
   // Only host-supplied text can contain isolated surrogate units.
@@ -104,12 +116,41 @@ export function checkTextFields(compile, work) {
           (iter/for-each (iter/range 0 32767) (lambda [_] (text/append out block)))
           (text/append out (text/slice block 0 65535))
           out)))
+    (fn distance [(a text/T) (b text/T)] i32/T (text/levenshtein a b))
+    (fn near [(a text/T) (b text/T)] bool/T (text/one-edit-apart a b))
     (fn same [(a text/T) (b text/T)] bool/T (text/= a b))
     (fn many [(n i32/T)] i32/T
       (let/* [(s (text/from-code-units (array/repeat 58 n) 0 n))
         (fields (text/split s ":"))]
         (if (text/= s (text/join fields ":")) (array/length fields) -1)))`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
+  // Generate edits by position, including pairs that share a high or low surrogate.
+  const alphabet = ['a', 'b', '🍋', '🍊', '𐍋']
+  let words = ['']
+  for (let n = 0; n < 3; n++) words = ['', ...words.flatMap(s => alphabet.map(c => s + c))]
+  const packed = new Map(words.map(s => [s, pack(s)]))
+  for (const [word, a] of packed) {
+    const chars = [...word]
+    const edits = new Set()
+    for (let i = 0; i <= chars.length; i++) {
+      const edit = (count, insert) => edits.add(chars.toSpliced(i, count, ...insert).join(''))
+      for (const symbol of alphabet) edit(0, [symbol])
+      if (i === chars.length) break
+      edit(1, [])
+      for (const symbol of alphabet) edit(1, [symbol])
+      if (i + 1 < chars.length) edit(2, [chars[i + 1], chars[i]])
+    }
+    edits.delete(word)
+    for (const [other, b] of packed) {
+      const label = JSON.stringify([word, other])
+      assert.equal(api.near(a, b), Number(edits.has(other)), label)
+      assert.equal(api.distance(a, b), levenshtein(chars, [...other]), label)
+    }
+  }
+  const long = 'ab'.repeat(50000)
+  assert.equal(api.near(pack(long), pack(long + '🍋')), 1)
+  assert.equal(api.near(pack(long), pack('🍋' + long)), 1)
+  assert.equal(api.distance(pack(long), pack('a')), long.length - 1)
   assert.equal(api.formatted(), 1)
   assert.equal(api.stopped(), 1)
   const literal = s => api.literal(strings.indexOf(s))

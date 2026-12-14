@@ -912,3 +912,9 @@
         ((Err (MissingArgument "samples")) true) (_ false))
       (match (argument/parse "demo" "" (array/literal _ tail) (array/literal _ "1s" "0.1ns" "3h"))
         ((Err (InvalidDuration "samples" "0.1ns")) true) (_ false)))))
+
+(test "option corrections count a supplementary character as one edit"
+  (let specs (array/literal _ (argument/flag "loud"))
+    (match (argument/parse "demo" "" specs (array/literal _ "--lo🍋ud"))
+      ((Err (UnknownOption "--lo🍋ud" (Some "--loud"))) true)
+      (_ false))))

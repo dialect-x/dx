@@ -1045,7 +1045,7 @@ Try 'greet --help' for usage.
 Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser error.
 The key retains the spelling before any attached option value.
 The hint has type `(option/T text/T)`.
-A suggested name must be the only visible name one insertion, deletion, substitution or adjacent swap away.
+A suggested name must be the only visible name one Unicode scalar insertion, deletion, substitution or adjacent swap away.
 The parser checks names at least three characters long against input at least two characters long, excluding the leading `--`.
 It considers built-in help, shared options and options local to the selected command.
 Short flags never receive hints.

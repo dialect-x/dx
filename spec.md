@@ -1526,11 +1526,21 @@ The [compressed radix trie](.claude/skills/dx/references/standard-library.md#sto
 Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
 Use `node bench/prefix.mjs` to compare repeated lookups with a linear scan before changing an existing caller.
 
+### Spelling suggestions
+
+The compiler and argument parser use `text/one-edit-apart` for a single Unicode scalar insertion, deletion, substitution or adjacent transposition.
+Both callers suppress ambiguous hints and apply their own name eligibility rules.
+Run `tests/run-wasm.sh text args` for exhaustive short strings and option diagnostics.
+
+`text/levenshtein` measures general scalar edit distance with one row of working storage.
+It counts an adjacent swap as two edits.
+The text suite checks it against an independent full matrix.
+
 ## Next small milestone
 
-Share a Unicode scalar edit check between compiler and CLI spelling suggestions.
-Cover insertion, deletion, substitution and adjacent transposition without allocating an array per candidate.
-Keep ambiguity and qualification rules with the caller and compare existing diagnostic behavior before migration.
+Add text indentation and common margin removal for multiline strings.
+Specify how tabs, empty lines, mixed line endings and a final newline behave.
+Exercise both operations on source snippets and command help.
 
 ## Design goals
 
@@ -1603,7 +1613,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add case conversion, indentation and Unicode edit distance.
+   Add case conversion and indentation.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

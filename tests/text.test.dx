@@ -7,3 +7,20 @@
     (text/= (text/replace "a" "a" "aa") "aa")
     (text/= (text/replace "λ" "" "x") "λ")
     (text/= (text/replace "" "a" "x") "")))
+
+(test "one edit counts Unicode scalars and excludes equality"
+  (and (text/one-edit-apart "" "🍋")
+    (text/one-edit-apart "🍋" "")
+    (text/one-edit-apart "a🍋b" "a🍊b")
+    (text/one-edit-apart "a🍋b" "ab🍋")
+    (! (text/one-edit-apart "" ""))
+    (! (text/one-edit-apart "🍋🍋" "🍋🍋"))
+    (! (text/one-edit-apart "a🍋b" "a🍊c"))))
+
+(test "Levenshtein counts substitutions and charges twice for a swap"
+  (and (= (text/levenshtein "plan" "plants") 2)
+    (= (text/levenshtein "" "🍋λ") 2)
+    (= (text/levenshtein "🍋λ" "") 2)
+    (= (text/levenshtein "🍋" "🍋") 0)
+    (= (text/levenshtein "a🍋b" "ab🍋") 2)
+    (= (text/levenshtein "é" "é") 2)))

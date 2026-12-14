@@ -1789,6 +1789,17 @@ The [lookup benchmark](../../../../bench/README.md#stored-prefix-lookup) compare
 
 ## Text
 
+Use `text/one-edit-apart` for spelling hints.
+It accepts exactly one insertion, deletion, substitution or adjacent swap of Unicode scalars.
+For example, `(text/one-edit-apart "a🍋b" "ab🍋")` is true.
+Equal strings return false and the comparison does no normalization or case folding.
+It scans in linear time with constant auxiliary space.
+
+Use `text/levenshtein` for the minimum number of scalar insertions, deletions and substitutions.
+For example, `(text/levenshtein "a🍋b" "ab🍋")` returns 2 because swapping two scalars requires two edits.
+The algorithm stores one row of distances and the scalars of the input with fewer UTF-16 units.
+Its worst-case running time grows with the product of the input lengths.
+
 Import `std/text` for `text/Builder`.
 Create one with `(text/builder)`, append fragments with `(text/append out fragment)` and call `(text/of-builder out)` for the accumulated immutable text.
 Use `(text/builder-length out)` for the UTF-16 code-unit count without taking a snapshot.

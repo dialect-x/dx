@@ -59,6 +59,72 @@
           ((:range 56320 57343) (variant _ None))
           (_ (variant _ Some high)))))))
 
+(fn/private edit-symbol [(s text/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length s)) -1
+    (let unit (text/code-unit-at s i)
+      (match unit
+        ((:range 55296 56319) (option/value-or (scalar-at s i) unit))
+        (_ unit)))))
+
+(fn/private width [(symbol i32/T)] i32/T
+  (if (> symbol 65535) 2 1))
+
+; Both offsets are scalar boundaries so the remaining units must match exactly.
+(fn/private same-tail [(a text/T) (i i32/T) (b text/T) (j i32/T)] bool/T
+  (and (= (- (text/code-unit-length a) i) (- (text/code-unit-length b) j))
+    (or (= i (text/code-unit-length a))
+      (and (= (text/code-unit-at a i) (text/code-unit-at b j))
+        (same-tail a (+ i 1) b (+ j 1))))))
+
+(fn/private edit-from [(a text/T) (b text/T) (i i32/T)] bool/T
+  (let/* [
+    (x (edit-symbol a i))
+    (y (edit-symbol b i))
+    (next-a (+ i (width x)))
+    (next-b (+ i (width y)))]
+    (if (= x y) (and (!= x -1) (edit-from a b next-a))
+      (or (and (!= x -1) (same-tail a next-a b i))
+        (and (!= y -1) (same-tail a i b next-b))
+        (and (!= x -1) (!= y -1)
+          (or (same-tail a next-a b next-b)
+            (and (= (edit-symbol a next-a) y) (= (edit-symbol b next-b) x)
+              (let end (+ next-a (width y))
+                (same-tail a end b end)))))))))
+
+; Checks for exactly one Unicode scalar insertion, deletion, replacement or adjacent swap.
+; Equal strings never match.
+(fn one-edit-apart [(left text/T) (right text/T)] bool/T
+  (let delta (- (text/code-unit-length left) (text/code-unit-length right))
+    (and (>= delta -2) (<= delta 2) (edit-from left right 0))))
+
+; Each update replaces the distance above the cell and carries that old value diagonally.
+(fn/private distance-row [(row (array/T i32/T)) (symbols (array/T i32/T))
+  (symbol i32/T) (i i32/T) (left i32/T) (diagonal i32/T)] unit/T
+  (if (= i (array/length symbols)) ()
+    (let/* [
+      (above (array/get row i))
+      (gap (if (< above left) above left))
+      (cost (if (= symbol (array/get symbols i)) diagonal
+        (+ 1 (if (< diagonal gap) diagonal gap))))]
+      (do
+        (array/set row i cost)
+        (distance-row row symbols symbol (+ i 1) cost above)))))
+
+; Counts the minimum number of Unicode scalar insertions, deletions and substitutions.
+; An adjacent transposition costs two edits.
+(fn levenshtein [(a text/T) (b text/T)] i32/T
+  (if (text/= a b) 0
+    (if (> (text/code-unit-length a) (text/code-unit-length b)) (levenshtein b a)
+      (let/* [
+        (symbols (array/of-iter (iter/of-text a)))
+        (n (array/length symbols))
+        (row (array/init n (lambda [i] (+ i 1))))
+        (length (iter/fold (iter/of-text b) 0
+          (lambda [count symbol]
+            (do (distance-row row symbols symbol 0 (+ count 1) count)
+              (+ count 1)))))]
+        (if (= n 0) length (array/get row (- n 1)))))))
+
 ; Constructs text from Unicode scalar values.
 ; Encodes the scalars in order or reports the index of the first invalid value.
 (fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
