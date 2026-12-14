@@ -127,7 +127,7 @@
                   (initializer index unit form token name starts))
                 ((Group 40 (:array {value (Symbol "start")} :rest))
                   (raise (signature/problem (get unit source) form "expected (start function)")))
-                ((Group 40 (:array {value (Symbol "import/tag")} token {value (Text module)} {value (Text field)} _))
+                ((Group 40 (:array {value (Symbol "import/tag")} token {value (Text module)} {value (Text field)} _ :rest))
                   (let tag (try/result (body/resolve-tag index owner (get unit source) token))
                     (variant _ Ok (vector/push imports (variant _ Tag module field tag)))))
                 ((Group 40 (:array {value (Symbol "import/table")} token :rest))

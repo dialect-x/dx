@@ -45,8 +45,12 @@
 (enum TableOrigin (Local Expr) (Host text/T text/T))
 ; Describes a reference table with its limits and active segments.
 (struct Table [(item symbol/Definition) (type signature/Type) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)])
-; Identifies an exception tag and the values carried by each throw.
-(struct Tag [(item symbol/Definition) (payload (array/T signature/Type))])
+; Identifies a tag with its payload and the reply types expected after suspension.
+(struct Tag [(item symbol/Definition) (payload (array/T signature/Type)) (replies (array/T signature/Type))])
+; Binds a suspension payload and its remaining continuation to the handler body.
+(struct Suspension [(tag Tag) (names (array/T reader/Form)) (rest signature/Type) (body Expr)])
+; Preserves the declaration order of suspension handlers and switches.
+(enum Clause (Handle Suspension) (Switch Tag))
 ; Describes a handler with optional tag filtering and exception capture.
 (struct Handler [(tag (option/T Tag)) (binders (array/T reader/Form)) (capture bool/T)])
 ; Dispatches on expression behavior.
@@ -69,6 +73,7 @@
   (New (array/T Initializer)) (With Expr (array/T Initializer))
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
+  (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
   (Try Expr Handler Expr) (Throw Tag (array/T Expr)) (Rethrow Expr)
   (Block reader/Form Expr) (Leave reader/Form Expr)
   (Trap) (Return Expr) (While Expr Expr) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
@@ -710,7 +715,9 @@
 
 (fn/private check-count [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T) (count i32/T)]
   (result/T unit/T signature/Error)
-  (arity scope (array/get items 0) (if (= start 2) "apply" name) count (- (array/length items) start)))
+  (let token (array/get items 0)
+    (arity scope token (match (get token value) ((Symbol "apply") "apply") (_ name))
+      count (- (array/length items) start))))
 
 (fn/private check-argument [(scope Scope) (name text/T) (i i32/T) (expected signature/Type) (arg Expr)]
   (result/T unit/T signature/Error)
@@ -2545,10 +2552,10 @@
 (fn/private tag-type [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx token))
     (match (reference/heap type)
-      ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid exception payload type")))
+      ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid tag value type")))
       (_ (variant _ Ok type)))))
 
-; Resolves a tag and checks its payload types in the declaring namespace.
+; Resolves a tag and checks its payload and reply types in the declaring namespace.
 (fn resolve-tag [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
   (result/T Tag signature/Error)
   (let/* [
@@ -2557,32 +2564,173 @@
       (_ (raise (signature/problem source token "expected a tag name")))))
     (item (try/result (symbol/lookup index owner (variant _ Tag) name)
       :map-error (lambda [_] (signature/problem source token (text/format "unknown tag " name)))))
-    (ctx (signature/context index item (get item owner)))]
-    (match (get (get item form) value)
-      ((:or (Group 40 (:array {value (Symbol "tag")} _ {value (Group 91 parts)}))
-        (Group 40 (:array {value (Symbol "import/tag")} _ {value (Text _)} {value (Text _)} {value (Group 91 parts)})))
-        (let payload (try/result (array/try-init (- (array/length parts) 1) (lambda [i]
-          (tag-type ctx (array/get parts (+ i 1))))))
-          (variant _ Ok (new Tag item payload))))
-      (_ (raise (signature/error ctx (get item form) "expected a tag payload list"))))))
+    (ctx (signature/context index item (get item owner)))
+    (parts (match (get (get item form) value)
+      ((Group 40 (:as (:array {value (Symbol "tag")} _ _ :rest) items)) items)
+      ((Group 40 (:as (:array {value (Symbol "import/tag")} _ {value (Text _)} {value (Text _)} _ :rest) items)) items)
+      (_ (raise (signature/error ctx (get item form) "expected a tag payload list")))))
+    (start (if (match (get (array/get parts 0) value) ((Symbol "tag") true) (_ false)) 2 4))
+    (parse (lambda [(form reader/Form)] (result/T (array/T signature/Type) signature/Error)
+      (match (get form value)
+        ((Group 91 slots)
+          (array/try-init (- (array/length slots) 1) (lambda [i] (tag-type ctx (array/get slots (+ i 1))))))
+        (_ (raise (signature/error ctx form "expected a tag payload list"))))))
+    (payload (try/result (parse (array/get parts start))))
+    (replies (match (- (array/length parts) start)
+      (1 (array/literal signature/Type))
+      (2 (let reply (array/get parts (+ start 1))
+        (match (get reply value)
+          ((Group 91 slots) :when (> (array/length slots) 2) (try/result (parse reply)))
+          ((Group 91 _) (raise (signature/error ctx reply "expected at least two reply types in brackets")))
+          (_ (array/literal signature/Type (try/result (tag-type ctx reply)))))))
+      (_ (raise (signature/error ctx (get item form) "expected at most one reply annotation")))))]
+    (do (symbol/refer index source token (get item source) (get item token))
+      (variant _ Ok (new Tag item payload replies)))))
 
-(fn/private catch-arm [(scope Scope) (form reader/Form) (body reader/Form) (arm Handler)
-  (handler reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
-  (result/T Expr signature/Error)
+(fn/private exception-tag [(scope Scope) (token reader/Form)] (result/T Tag signature/Error)
+  (let tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) token))
+    (if (= (array/length (get tag replies)) 0) (variant _ Ok tag)
+      (raise (error scope token "an exception tag cannot have replies")))))
+
+(fn/private native-reply [(scope Scope) (form reader/Form) (slots (array/T signature/Type))] signature/Type
+  (match slots
+    ((:array one) one)
+    (_ (with (builtin scope form "[values]") {args slots}))))
+
+(fn/private switch-result [(scope Scope) (label reader/Form) (tag Tag)] (result/T signature/Type signature/Error)
+  (if (= (array/length (get tag payload)) 0)
+    (variant _ Ok (native-reply scope label (get tag replies)))
+    (raise (error scope label "a switch tag requires an empty payload"))))
+
+; The last input of the peer is the outgoing continuation supplied by Wasm.
+; Its inputs become the values returned by the switch expression.
+(fn/private switch-to [(scope Scope) (form reader/Form) (items (array/T reader/Form))] (result/T Expr signature/Error)
   (let/* [
-    (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
+    (_ (if (< (array/length items) 3) (raise (error scope form "expected a switch target and tag")) ()))
+    (site (array/get items 1))
+    (label (array/get items 2))
+    (target (try/result (infer scope site)))
+    (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
+    (result (try/result (switch-result scope label tag)))
+    (parts (match (reference/heap (get (as-result target) type))
+      ({head (Builtin) name "cont/T" args parts} :when (> (array/length parts) 1) parts)
+      (_ (raise (error scope site "expected a continuation with an outgoing continuation parameter")))))
+    (count (- (array/length parts) 2))
+    (back (match (reference/heap (array/get parts count))
+      ({head (Builtin) name "cont/T" args args} args)
+      (_ (raise (error scope site "expected a continuation as the last parameter")))))
+    (size (- (array/length back) 1))
+    (_ (if (and (signature/accepts result (array/get parts (+ count 1)))
+      (signature/accepts (array/get back size) result)) ()
+      (raise (error scope label "switch results must match the tag and both continuations"))))
+    (args (try/result (arguments scope items 3 "cont/switch" count (lambda [i] (array/get parts i)))))
+    (operands (array/init (+ count 1) (lambda [i] (if (= i 0) target (array/get args (- i 1))))))
+    (reply (native-reply scope form (array/init size (lambda [i] (array/get back i)))))
+    (type (try/result (signature/packed (get scope index) reply)))]
+    (variant _ Ok (strict-operation form type (variant Op Switch tag size operands) operands))))
+
+(fn/private suspend [(scope Scope) (form reader/Form) (items (array/T reader/Form))] (result/T Expr signature/Error)
+  (let/* [
+    (_ (if (< (array/length items) 2) (raise (error scope form "expected a tag name")) ()))
+    (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) (array/get items 1))))
+    (types (get tag payload))
+    (args (try/result (arguments scope items 2 "cont/suspend" (array/length types) (lambda [i] (array/get types i)))))
+    (result (try/result (signature/packed (get scope index) (native-reply scope form (get tag replies)))))]
+    (variant _ Ok (strict-operation form result (variant Op Suspend tag args) args))))
+
+(fn/private handler-scope [(scope Scope) (form reader/Form) (names (array/T reader/Form))
+  (payload (array/T signature/Type)) (extra (option/T signature/Type))] (result/T Scope signature/Error)
+  (let/* [
     (count (array/length payload))
-    (names (get arm binders))
     (seen ((set/create text/T)))
-    (_ (if (= (array/length names) (+ count (if (get arm capture) 1 0))) ()
+    (_ (if (= (array/length names) (+ count (match extra ((Some _) 1) (_ 0)))) ()
       (raise (error scope form "handler bindings must match the tag payload"))))
     (local (try/result (iter/try-fold (iter/range 0 (array/length names)) scope
       (lambda [(local Scope) (i i32/T)] (result/T Scope signature/Error)
         (let token (array/get names i)
           (match (get token value)
             ((Symbol name) :when (or (text/= name "_") (set/insert seen name))
-              (variant _ Ok (bind local token (if (= i count) (builtin scope token "exception") (array/get payload i)))))
-            (_ (raise (error scope token "expected a distinct handler binding")))))))))
+              (variant _ Ok (bind local token (if (= i count) (match extra ((Some type) type) (_ (trap))) (array/get payload i)))))
+            (_ (raise (error scope token "expected a distinct handler binding")))))))))]
+    (variant _ Ok local)))
+
+(fn/private suspension [(scope Scope) (clause reader/Form) (output signature/Type) (result signature/Type)]
+  (result/T Clause signature/Error)
+  (match (get clause value)
+    ((Group 40 (:array {value (Keyword "on")} label {value (Keyword "switch")}))
+      (let/* [
+        (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
+        (reply (try/result (switch-result scope label tag)))]
+        (if (signature/same output reply) (variant _ Ok (variant _ Switch tag))
+          (raise (error scope label "switch tag replies must match the continuation results")))))
+    ((Group 40 (:array {value (Keyword "on")} label {value (Group 91 params)} body))
+      (let/* [
+        (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
+        (replies (get tag replies))
+        (count (array/length replies))
+        (parts (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get replies i)))))
+        (rest (with (builtin scope clause "cont/T") {args parts}))
+        (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
+        (local (try/result (handler-scope scope clause names (get tag payload) (variant _ Some rest))))
+        (value (try/result (infer local body (variant _ Some result))))]
+        (do (try/result (require-type scope result value "suspension handler"))
+          (variant _ Ok (variant _ Handle (new Suspension tag names rest value))))))
+    (_ (raise (error scope clause "expected (:on tag [payload ... rest] body)")))))
+
+(fn/private resume-throw [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (if (< (array/length items) 3) (raise (error scope form "expected a continuation and an exception")) ()))
+    (target (try/result (infer scope (array/get items 1))))
+    (parts (match (reference/heap (get (as-result target) type))
+      ({head (Builtin) name "cont/T" args parts} parts)
+      (_ (raise (error scope (array/get items 1) "expected a continuation")))))
+    (result (try/result (signature/packed (get scope index) (array/get parts (- (array/length parts) 1)))))
+    (tag (if (text/= name "cont/resume-throw")
+      (variant option/T Some (try/result (exception-tag scope (array/get items 2))))
+      (variant option/T None)))
+    (payload (match tag
+      ((Some item) (let types (get item payload)
+        (try/result (arguments scope items 3 name (array/length types) (lambda [i] (array/get types i))))))
+      ((None)
+        (let/* [
+          (_ (try/result (check-count scope items 1 name 2)))
+          (arg (try/result (infer scope (array/get items 2))))]
+          (match (reference/heap (get arg type))
+            ((:or {head (Builtin) name "exception"} {head (Exit _)}) (array/literal Expr arg))
+            (_ (raise (error scope (get arg form) "expected an exception reference"))))))))
+    (args (array/init (+ (array/length payload) 1) (lambda [i] (if (= i 0) target (array/get payload (- i 1))))))]
+    (variant _ Ok (strict-operation form result (variant Op ResumeThrow tag args) args))))
+
+(fn/private resume [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (let/* [
+    (count (array/length items))
+    (start (iter/fold (iter/range 2 count) count (lambda [first i]
+      (match (get (array/get items i) value)
+        ((Group 40 (:array {value (Keyword "on")} :rest)) :when (= first count) i)
+        (_ first)))))
+    (direct (if (= start count) items (array/init start (lambda [i] (array/get items i)))))
+    (call (try/result (if (text/= name "cont/resume") (continuation scope form direct name expected guide)
+      (resume-throw scope form direct name))))]
+    (if (= start count) (variant _ Ok call)
+      (let/* [
+        (args (match (get call op) ((:or (Primitive _ args) (ResumeThrow _ args) (Do args)) args) (_ (trap))))
+        (parts (get (reference/heap (get (as-result (array/get args 0)) type)) args))
+        (output (array/get parts (- (array/length parts) 1)))
+        (result (get (as-result call) type))
+        (arms (try/result (array/try-init (- count start) (lambda [i]
+          (suspension scope (array/get items (+ start i)) output result)))))]
+        (variant _ Ok (if (signature/exits (get call type)) call (new Expr form result (variant Op Resume call arms))))))))
+
+(fn/private catch-arm [(scope Scope) (form reader/Form) (body reader/Form) (arm Handler)
+  (handler reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
+    (names (get arm binders))
+    (capture (if (get arm capture) (variant option/T Some (builtin scope form "exception")) (variant _ None)))
+    (local (try/result (handler-scope scope form names payload capture)))
     (a (try/result (branch scope body expected guide)))
     (b (try/result (branch local handler expected guide)))
     (hint (try/result (sibling-hint (array/literal Branch a b) :site (variant _ Some form))))
@@ -2710,14 +2858,14 @@
           ((:array _ body {value (Group 40 (:array {value (Symbol (:as (:or "catch" "catch/ref") mode))}
             label {value (Group 91 params)} handler))})
             (let/* [
-              (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
+              (tag (try/result (exception-tag scope label)))
               (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))]
               (catch-arm scope form body (new Handler (variant _ Some tag) names (text/= mode "catch/ref")) handler expected guide)))
           (_ (raise (error scope form "expected a single exception handler")))))
       ("throw"
         (let/* [
           (_ (if (< (array/length items) 2) (raise (error scope form "expected a tag name")) ()))
-          (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) (array/get items 1))))
+          (tag (try/result (exception-tag scope (array/get items 1))))
           (types (get tag payload))
           (args (try/result (arguments scope items 2 name (array/length types) (lambda [i] (array/get types i)))))]
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Throw tag args)))))
@@ -2818,8 +2966,11 @@
           ((:array _ (:as {value (Symbol id)} token))
             (named-reference scope form token id expected guide (text/= name "ref/values")))
           (_ (raise (error scope form "expected a function name")))))
+      ("cont/switch" (switch-to scope form items))
+      ("cont/suspend" (suspend scope form items))
       ("cont/new" (new-continuation scope form items expected))
-      ((:or "cont/bind" "cont/resume") (continuation scope form items name expected guide))
+      ((:or "cont/resume" "cont/resume-throw" "cont/resume-throw-ref") (resume scope form items name expected guide))
+      ("cont/bind" (continuation scope form items name expected guide))
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)

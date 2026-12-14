@@ -583,3 +583,38 @@
         "(fn f [(k (cont/T bool/T i32/T))] unit/T (do " body " ()))") "")))))
     (! (result/is-ok (check "(fn f [(k (cont/T [i32/T]))] unit/T ())" "")))
     (! (result/is-ok (check "(fn f [(k (cont/T []))] (cont/T unit/T) k)" "")))))
+
+(test "suspension tags distinguish replies from exception payloads"
+  (and
+    (result/is-ok (check (text/format
+      "(import/tag ask \"worker\" \"ask\" [i32/T] i64/T) "
+      "(fn f [] i64/T (cont/suspend ask 42))") ""))
+    (array/all (array/literal text/T
+      "(tag ask [] [])" "(tag ask [] [i32/T])" "(tag ask [] bool/T)"
+      "(tag ask [] i32/T i64/T)" "(import/tag ask \"worker\" \"ask\" [] [i32/T])"
+      "(tag ask [] i32/T) (fn f [] unit/T (throw ask))"
+      "(tag ask [] i32/T) (fn f [] unit/T (try () (catch ask [] ())))"
+      "(tag ask [i32/T]) (fn f [] unit/T (cont/suspend ask true))"
+      "(tag ask [] i64/T) (fn f [] i32/T (cont/suspend ask))")
+      (lambda [source] (! (result/is-ok (check source "")))))))
+
+(test "resume handlers bind the payload followed by a continuation with the declared reply types"
+  (array/all (array/literal text/T
+    "(cont/resume k (:on ask [n] n))" "(cont/resume k (:on ask [n n] 0))"
+    "(cont/resume k (:on ask [n rest] true))"
+    "(cont/resume k (:on ask [n rest] (cont/resume rest n)))"
+    "(cont/resume k (:on ask [n rest] (cont/resume rest)))"
+    "(cont/resume-throw k ask 1)" "(cont/resume-throw-ref k 1)"
+    "(cont/resume k (:on ask [n rest] n) 1)")
+    (lambda [body] (! (result/is-ok (check (text/format
+      "(tag ask [i32/T] i64/T) (fn f [(k (cont/T i32/T))] i32/T " body ")") ""))))))
+
+(test "a switch requires an empty tag payload and matching native continuation results"
+  (array/all (array/literal text/T
+    "(cont/resume k (:on payload :switch))" "(cont/resume k (:on wrong :switch))"
+    "(cont/switch k done)" "(cont/switch peer wrong)" "(cont/switch peer payload)"
+    "(cont/switch peer done 42)" "(cont/switch bad done)")
+    (lambda [body] (! (result/is-ok (check (text/format
+      "(tag done [] i32/T) (tag wrong [] i64/T) (tag payload [i32/T] i32/T) "
+      "(fn f [(k (cont/T i32/T)) (peer (cont/T (cont/T i32/T) i32/T)) "
+      "(bad (cont/T (cont/T i64/T) i32/T))] unit/T (do " body " ()))") ""))))))

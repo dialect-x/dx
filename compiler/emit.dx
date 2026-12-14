@@ -37,7 +37,7 @@
 (enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
-  (symbols symbol/T) (items (vector/T program/Function))
+  (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
@@ -1097,7 +1097,8 @@
           (pack-results state packed (array/length (get output args))))
         (variant _ Ok ())))))
 
-(fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
+(fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
+  (arms (array/T body/Clause) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1111,12 +1112,35 @@
       (do (if (> i 0) (try/result (expression state arg false)) ())
         (variant _ Ok (+ i 1)))))))]
     (do (load out local)
-      (vector/push out (if (text/= name "cont/bind") 225 227))
+      (vector/push out (match (get expr op)
+        ((Switch _ _ _) 230)
+        ((ResumeThrow (Some _) _) 228)
+        ((ResumeThrow (None) _) 229)
+        (_ (if (text/= name "cont/bind") 225 227))))
       (binary/unsigned out index)
+      (match (get expr op)
+        ((Switch tag size _)
+          (do (vector/push (get (get state plan) outgoing)
+            (reference/heap (array/get (get base args) (- (array/length args) 1))))
+            (binary/unsigned out (try/result (tag-slot state tag 0)))
+            (return (if (= size 1) (variant _ Ok ()) (pack-results state (concrete state (get expr type)) size)))))
+        ((ResumeThrow (Some tag) _) (binary/unsigned out (try/result (tag-slot state tag 0))))
+        (_ ()))
       (if (text/= name "cont/bind")
         (variant _ Ok (binary/unsigned out (try/result (callback-index state (get expr type)))))
         (let parts (get base args)
-          (do (vector/push out 0)
+          (do (binary/unsigned out (array/length arms))
+            (try/result (array/try-fold arms 0 (lambda [i arm]
+              (match arm
+                ((Switch tag)
+                  (do (vector/push out 1)
+                    (binary/unsigned out (try/result (tag-slot state tag 0)))
+                    (variant _ Ok i)))
+                ((Handle handler)
+                  (do (vector/push out 0)
+                    (binary/unsigned out (try/result (tag-slot state (get handler tag) 0)))
+                    (binary/unsigned out i)
+                    (variant _ Ok (+ i 1))))))))
             (if (vector-result parts)
               (pack-results state (concrete state (get expr type)) (array/length (get (array/get parts (- (array/length parts) 1)) args)))
               (variant _ Ok ()))))))))
@@ -1129,10 +1153,44 @@
     (match (vector/maybe-get tags i)
       ((Some known) (if (ref/same token known) (variant _ Ok i) (tag-slot state tag (+ i 1))))
       ((None)
-        (let params (try/result (array/try-map (get tag payload) (lambda [type] (layout state type))))
+        (let/* [
+          (params (try/result (array/try-map (get tag payload) (lambda [type] (layout state type)))))
+          (results (try/result (array/try-map (get tag replies) (lambda [type] (layout state type)))))]
           (do (vector/push tags token)
-            (binary/add-tag (get plan heap) params)
+            (binary/add-tag (get plan heap) params results)
             (variant _ Ok i)))))))
+
+; Only ordinary handlers introduce blocks, with the first handler innermost.
+; Each normal path branches past all remaining handlers with the packed result.
+(fn/private resume-arms [(state State) (call body/Expr) (arms (array/T body/Clause)) (i i32/T)
+  (depth i32/T) (tail bool/T)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (if (< i 0)
+      (match (get call op)
+        ((:or (Primitive _ args) (ResumeThrow _ args))
+          (do (try/result (continuation state call "cont/resume" args arms))
+            (vector/push out 12)
+            (variant _ Ok (binary/unsigned out depth))))
+        (_ (trap)))
+      (let/* [
+        (arm (match (array/get arms i)
+          ((Switch _) (return (resume-arms state call arms (- i 1) depth tail)))
+          ((Handle value) value)))
+        (params (get (get arm tag) payload))
+        (names (get arm names))
+        (count (array/length names))
+        (types (try/result (array/try-init count (lambda [j]
+          (layout state (if (= j (array/length params)) (get arm rest) (array/get params j)))))))]
+        (do (vector/push out 2)
+          (binary/block-results (get (get state plan) heap) out types)
+          (try/result (resume-arms (nested state) call arms (- i 1) (+ depth 1) tail))
+          (vector/push out 11)
+          (iter/for-each (iter/range 0 count) (lambda [n]
+            (let j (- (- count 1) n)
+              (vector/push (get state slots) (new Binding (array/get names j) (save state (array/get types j)))))))
+          (try/result (expression state (get arm body) tail))
+          (vector/push out 12)
+          (variant _ Ok (binary/unsigned out depth)))))))
 
 ; The inner block receives the payload and optional exception reference.
 ; Keep calls inside the protected expression on the stack until the handler is out of scope.
@@ -1253,6 +1311,19 @@
     (match (get expr op)
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arm handler) (catch-arm state (get expr type) body arm handler tail))
+      ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
+      ((Suspend tag args)
+        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+          (vector/push out 226)
+          (binary/unsigned out (try/result (tag-slot state tag 0)))
+          (let count (array/length (get tag replies))
+            (if (= count 1) (variant _ Ok ())
+              (pack-results state (concrete state (get expr type)) count)))))
+      ((Resume call arms)
+        (do (vector/push out 2)
+          (binary/value out (try/result (layout state (get expr type))))
+          (try/result (resume-arms (nested state) call arms (- (array/length arms) 1) 0 tail))
+          (variant _ Ok (vector/push out 11))))
       ((Throw tag args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (vector/push out 8)
@@ -1908,10 +1979,12 @@
         (variant _ Ok ())))
     ((Tag owner name target)
       (let/* [
-        (params (try/result (array/try-map (get target payload) (lambda [type]
-          (storage/value (get plan types) (signature/underlying type))))))]
+        (lower (lambda [(type signature/Type)] (result/T binary/Value signature/Error)
+          (storage/value (get plan types) (signature/underlying type))))
+        (params (try/result (array/try-map (get target payload) lower)))
+        (results (try/result (array/try-map (get target replies) lower)))]
         (do (vector/push (get plan tags) (get (get target item) token))
-          (variant _ Ok (binary/import-tag (get plan heap) owner name params)))))))
+          (variant _ Ok (binary/import-tag (get plan heap) owner name params results)))))))
 
 (fn/private offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
   (let out (get state out)
@@ -1962,13 +2035,20 @@
   (exports (array/T Export)) (command bool/T :default false)
   (externals (array/T External) :default (array/literal _))]
   (result/T byte-array/T signature/Error)
+  (lower-module entry index checked-graph exports command externals (array/literal _)))
+
+(fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
+  (exports (array/T Export)) (command bool/T) (externals (array/T External)) (first (array/T signature/Type))]
+  (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
+      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
+    (_ (try/result (array/try-for-each first (lambda [type]
+      (do (try/result (storage/value (get plan types) type)) (variant _ Ok ()))))))
     (_ (if command
       (let/* [
         (target (get (array/get exports (- (array/length exports) 1)) target))
@@ -1991,6 +2071,10 @@
         (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
       ((None) -1)))
     (functions (try/result (reachable plan (vector/create))))
+    ; Wasmtime 48 looks up captured stacks by canonical index.
+    ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
+    (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
+      (return (lower-module entry index checked-graph exports command externals (array/of-vector (get plan outgoing)))) ()))
     (_ (if command
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]

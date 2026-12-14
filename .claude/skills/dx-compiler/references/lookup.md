@@ -374,6 +374,17 @@ In `body.dx`, follow `fresh-continuation` for a generic reference inside a direc
 In `layout.dx`, the continuation depends on its corresponding `FnRef` node, including when a recursive record closes the cycle.
 In `emit.dx`, save the callee before evaluating arguments and reload it last for the Wasm instruction.
 
+Trace `body/resolve-tag` for the payload and reply signatures of local and imported tags.
+A tag with replies cannot be thrown or caught as an exception.
+A suspension handler binds the payload followed by the captured continuation.
+In `emit.dx`, `resume-arms` creates blocks in reverse clause order so the first ordinary handler targets the innermost block.
+Switch clauses appear in the Wasm handler table without introducing a block.
+
+Wasmtime 48 uses the canonical type index to look up a switched stack.
+If a reachable function switches stacks, `lower-module` repeats lowering with the concrete outgoing signatures registered first.
+Test this by executing a peer that resumes the outgoing stack.
+A validator alone cannot detect a failed runtime lookup.
+
 Validate recursive layouts independently with `wasm-tools validate --features stack-switching`.
 Wasmtime can reject execution when a continuation uses GC allocation even if the binary passes validation.
 Keep an executable fixture with scalar arguments alongside any validation-only fixture.

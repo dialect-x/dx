@@ -192,9 +192,11 @@
                   (follow-method q token item name))))
             (_ ()))
           (array/for-each args child)))
+      ((Resume value arms) (do (visit q value) (array/for-each arms (lambda [clause]
+        (match clause ((Handle arm) (visit q (get arm body))) ((Switch _) ()))))))
       ((Indirect _ _ args) (array/for-each args child))
       ((:or (Do args) (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
-        (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args))
+        (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args))
         (array/for-each args child))
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)
         (Default) (Absent) (Trap)) ()))))

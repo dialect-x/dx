@@ -886,10 +886,16 @@ A fresh generic callback can learn from the supplied arguments and the expected 
 Bindings consume their input even when they bind no arguments.
 The [runtime requirements](.claude/skills/dx/references/commands.md#running-commands) depend on the host and the Wasm features used by the callback.
 
+Suspension tags can carry a payload and return zero, one or several values.
+The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/resume-throw`, `cont/resume-throw-ref` and `cont/switch`.
+A captured continuation accepts the tag replies and retains the original computation's native result signature.
+Only empty payloads can serve as switch tags.
+
 ## Next small milestone
 
-Port suspension tags, reply types and `:on` handlers to the standalone compiler.
-Exercise handler order, discarded bindings, resuming the captured continuation and exceptions raised across a suspension.
+Emit plain modules from the standalone compiler with public functions and explicit exports.
+A provider exporting a suspension tag should load alongside a client without a command wrapper.
+Use the existing Wasm fixtures to compare both compilers with the same host assertions.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

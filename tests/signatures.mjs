@@ -3076,6 +3076,118 @@ function checkContinuations() {
       }
     }
   }
+  const imported = query(`(import/tag ask "worker" "ask" [i32/T] i64/T)
+(fn f [] i64/T (cont/suspend ask 42))`, 0, {kind: 'emit'})
+  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: imported})
+  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: imported, encoding: 'utf8'}),
+    /\(import "worker" "ask" \(tag/)
+  // Wasmtime 48 cannot execute a switch that replies with a typed function reference.
+  const typed = query(`(tag handoff [] i32/T)
+(fn/private answer [] i32/T 42)
+(fn/private peer [(back (cont/T (FnRef i32/T) i32/T))] i32/T
+  (cont/resume back (ref/func answer)))
+(fn/private work [] i32/T (apply (cont/switch (cont/new (ref/func peer)) handoff)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))`, 0, {kind: 'emit'})
+  execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: typed})
+  run(`(import std/pair)
+(tag handoff [] i32/T)
+(fn/private peer [(back (cont/T i32/T i64/T i32/T))] i32/T
+  (cont/resume back 40 (i64/literal "2")))
+(fn/private work [] i32/T
+  (let [x y] (cont/switch (cont/new (ref/func peer)) handoff)
+    (+ x (i64/low-bits y))))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))`)
+  run(`(tag handoff [] i32/T)
+(fn/private peer [(back (cont/T i64/T i32/T))] i32/T
+  (cont/resume back (i64/literal "40")))
+(fn/private work [] i32/T
+  (+ 2 (i64/low-bits (cont/switch (cont/new (ref/func peer)) handoff))))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))`)
+  run(`(tag handoff [] i32/T)
+(tag pause [i32/T])
+(fn/private peer [(n i32/T) (back (cont/T i32/T))] i32/T n)
+(fn/private work [] i32/T
+  (do (cont/switch (cont/new (ref/func peer)) handoff 42) (trap)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on pause [_ _] (trap))
+    (:on handoff :switch)))`)
+  run(`(tag handoff [] i32/T)
+(tag pause [i32/T])
+(fn/private work [] i32/T (do (cont/suspend pause 42) (trap)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on handoff :switch)
+    (:on pause [value _] value)))`)
+  run(`(tag pause [])
+(fn/private work [] i32/T (do (cont/suspend pause) 0))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on pause [rest] (cont/resume-throw-ref rest (ref/null exception)))))`, /null/i)
+  run(`(tag pause [])
+(tag failed [i32/T])
+(tag again [i32/T])
+(fn/private work [] i32/T
+  (try (do (cont/suspend pause) 0)
+    (catch failed [code] (do (cont/suspend again code) 2))))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on pause [rest]
+      (cont/resume-throw rest failed 40
+        (:on again [n next] (+ n (cont/resume next)))))))`)
+  run(`(tag event [i32/T])
+(fn/private work [] i32/T (do (cont/suspend event 42) (trap)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on event [value _] (return value))))`)
+  run(`(global (mut n) i32/T 0)
+(tag event [i32/T])
+(fn/private work [] unit/T (cont/suspend event 42))
+(fn f [] i32/T
+  (do
+    (cont/resume (cont/new (ref/values work))
+      (:on event [value rest] (do (global/set n value) (cont/resume rest))))
+    (global/get n)))`)
+  run(`(tag pause [])
+(tag failed [i32/T])
+(fn/private work [] i32/T
+  (try (do (cont/suspend pause) 0) (catch failed [code] code)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on pause [rest] (cont/resume-throw rest failed 42))))`)
+  run(`(tag pause [])
+(tag failed [i32/T])
+(fn/private work [] i32/T
+  (try (do (cont/suspend pause) 0) (catch failed [code] code)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on pause [rest]
+      (try (throw failed 42) (catch/ref failed [_ e] (cont/resume-throw-ref rest e))))))`)
+  run(`(tag yield [i32/T])
+(fn/private work [] i32/T
+  (do (cont/suspend yield 40) 2))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on yield [n rest] (+ n (cont/resume rest)))))`)
+  run(`(tag skip [])
+(tag ask [i32/T] i32/T)
+(fn/private work [] i32/T (cont/suspend ask 40))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on skip [_] (trap))
+    (:on ask [n rest] (cont/resume rest (+ n 2)))
+    (:on ask [_ _] (trap))))`)
+  run(`(import std/pair)
+(tag ask [i32/T] [i64/T i32/T])
+(fn/private work [] i32/T
+  (let [x y] (cont/suspend ask 40)
+    (- (i64/low-bits x) y)))
+(fn f [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))`)
   run(`(fn/private (id A) [(x A)] A x)
 (fn f [] i32/T (cont/resume (cont/new (ref/func id)) 42))`)
   run(`(import std/pair)
