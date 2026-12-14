@@ -790,14 +790,19 @@
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
 
+(fn/private native-result-count [(parts (array/T signature/Type))] i32/T
+  (if (vector-result parts) (array/length (get (array/get parts (- (array/length parts) 1)) args)) 1))
+
 (fn/private result-arity [(state State) (expr body/Expr)] i32/T
   (match (get expr op)
     ((Switch _ count _) count)
     ((Suspend tag _) (array/length (get tag replies)))
     ((Resume call _) (result-arity state call))
+    ((Call callee _)
+      (let type (concrete state (get callee type))
+        (if (text/= (get type name) "FnRef") (native-result-count (get type args)) 1)))
     ((:or (Primitive "cont/resume" args) (ResumeThrow _ args))
-      (let parts (get (reference/heap (concrete state (get (array/get args 0) type))) args)
-        (if (vector-result parts) (array/length (get (array/get parts (- (array/length parts) 1)) args)) 1)))
+      (native-result-count (get (reference/heap (concrete state (get (array/get args 0) type))) args)))
     (_ 1)))
 
 ; Use native results across the join only when the consumer takes the entire vector.
@@ -818,6 +823,8 @@
           (do (try/result (expression state first false))
             (if (= count 2) (expression state rest false)
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
+        ((Call callee args) :when (and (> count 1) (= count (result-arity state expr)))
+          (invoke state (get expr form) callee args false :raw true))
         ((Resume call arms) :when (= count (result-arity state call))
           (do (vector/push out 2)
             (binary/block-results (get (get state plan) heap) out results)
@@ -855,6 +862,7 @@
       (_ (return skip))))
     (_ (match (get subject op)
       ((:or (Block _ _) (Resume _ _) (ResumeThrow _ _) (Switch _ _ _) (Suspend _ _) (Primitive "cont/resume" _)) ())
+      ((Call _ _) :when (> (result-arity state subject) 1) ())
       (_ (return skip))))
     (parts ((vector/create pattern/T)))
     (_ (if (result-binders (get arm pattern) parts) () (return skip)))
@@ -1441,7 +1449,7 @@
           (variant _ Ok (load out slot)))))))
 
 (fn/private invoke [(state State) (site reader/Form) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
-  (payload (option/T i32/T) :default (variant _ None))]
+  (payload (option/T i32/T) :default (variant _ None)) (raw bool/T :default false)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -1462,7 +1470,7 @@
               (try/result (applications state token arg (list/empty) native local base arg)))
             (_ (try/result (arguments state (get type args) args))))))
       (invoke-saved state site native local base (and tail (bool/= multiple (native-body state))))
-      (if multiple
+      (if (and multiple (! raw))
         (let/* [
           (output (array/get (get type args) (array/length args)))
           (packed (try/result (signature/packed (get (get state plan) symbols) output)))]

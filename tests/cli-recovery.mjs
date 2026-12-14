@@ -30,6 +30,30 @@ const shared = file('shared.wat', `(module
 const binaryPath = join(root, 'out.wasm')
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, moduleCompiler(root, compiler))
 checkContinuations()
+if (compiler) {
+  // Destructuring a native result vector must not introduce a nominal pair into the next recovery pass.
+  const types = `(type $a (array (mut i32)))
+    (type $f (func (result i32 (ref null $a) i64)))`
+  const supply = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
+    input: `(module ${types}
+      (func (export "supply") (type $f)
+        i32.const 19 i32.const 23 array.new_fixed $a 1 i64.const 77))`,
+  }))).exports.supply
+  let bytes = execFileSync('wasm-tools', ['parse'], {
+    input: `(module ${types}
+      (func (export "sum") (param (ref $f)) (result i32)
+        local.get 0 call_ref $f drop i32.const 0 array.get $a i32.add))`,
+  })
+  for (let pass = 0; pass < 2; pass++) {
+    writeFileSync(binaryPath, bytes)
+    const recovered = reverse('sum')
+    assert.equal(recovered.status, 0, recovered.stderr)
+    bytes = compileFile('--file', file('native-binding.dx', recovered.stdout))
+    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+    assert.doesNotMatch(wat, /struct\.new/)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.sum(supply), 42)
+  }
+}
 {
   const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
     (func (export "lane") (param v128) (result i32) local.get 0 i8x16.extract_lane_u 15)

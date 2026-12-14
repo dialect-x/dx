@@ -661,6 +661,39 @@ function checkStartup() {
   assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
 }
 
+function checkNativeBindings() {
+  const callback = `(type $f (func (param i32) (result i32 i64 i32)))`
+  const provider = new WebAssembly.Instance(new WebAssembly.Module(execFileSync('wasm-tools', ['parse'], {
+    input: `(module ${callback}
+      (global $count (export "count") (mut i32) (i32.const 0))
+      (func (export "supply") (type $f)
+        global.get $count i32.const 1 i32.add global.set $count
+        local.get 0 i32.eqz if unreachable end
+        local.get 0 i64.const 11 i32.const 7))`,
+  }))).exports
+  for (const [name, pattern, body, expected, boxed] of [
+    ['all', '[a [b c]]', '(+ a (+ (i64/low-bits b) c))', 42, false],
+    ['skip', '[a [_ c]]', '(- a c)', 17, false],
+    ['discard', '[_ [_ _]]', '9', 9, false],
+    ['suffix', '[a rest]', '(+ a (get rest second))', 31, true],
+  ]) {
+    writeFileSync(entry, `(import std/pair)
+(type/alias Supply (FnRef i32/T [i32/T i64/T i32/T]))
+(fn run [(f Supply) (n i32/T)] i32/T
+  (let ${pattern} (apply f n) ${body}))
+(fn main [] unit/T ())
+(export "run" run)`)
+    const bytes = build(selected, name + '.wasm')
+    const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+    assert.equal(/struct\.new/.test(wat), boxed, name)
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const before = provider.count.value
+    assert.equal(run(provider.supply, 24), expected)
+    assert.throws(() => run(provider.supply, 0), WebAssembly.RuntimeError)
+    assert.equal(provider.count.value, before + 2)
+  }
+}
+
 function checkIndirect(compile) {
   const bytes = compile(`
 (import std/pair)
@@ -730,6 +763,7 @@ const checks = new Map([
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
   ['indirect', () => checkSegments(checkIndirect)],
+  ['native-bindings', checkNativeBindings],
   ['extern', () => checkSegments(checkExternReferences)],
   ['active-elements', checkActiveElements],
   ['table-limits', checkTableLimits],

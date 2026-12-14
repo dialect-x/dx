@@ -55,6 +55,9 @@ Exercise native result annotations inside a namespace as well as at the root.
 Use an alias with multiple results and an empty result list to catch name resolution treating brackets as a type.
 For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`.
 Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws.
+Run `node tests/command-exports.mjs --compiler "$(node tools/local-compiler.mjs)" native-bindings` for the direct callback path.
+Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
+A temporary pair created by the emitter can introduce a nominal type absent from the input module.
 Inspect the native entry separately from the ordinary function.
 When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
 Run both `node tests/source-map.mjs --compiler dx.wasm` and `node tests/arithmetic-map.mjs --compiler dx.wasm` after changing native tail calls.

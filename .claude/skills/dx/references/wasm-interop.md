@@ -601,6 +601,9 @@ A local binding of the same name shadows ordinary calls, while both reference fo
 For `ref/values`, match the expected native results against the function’s dX return type.
 An empty list implies `unit/T`.
 Two or more slots imply a right-nested pair.
+With the self-hosted compiler, `(let [a [_ c]] (apply f n) (+ a c))` binds the first and third native results directly and drops the second.
+The call still runs once even when every result is ignored.
+Use `[a rest]` when you want to retain the last two values as a pair.
 A type argument can come entirely from [one known result slot](types.md#partially-known-callback-results), even inside a choice of callbacks.
 Every occurrence of a repeated parameter must agree.
 

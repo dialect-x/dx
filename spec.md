@@ -295,6 +295,9 @@ Applying or resuming it produces a dX unit value.
 For multiple results, write the slots in order, as in `(FnRef i32/T [i32/T i64/T])`.
 A matching `ref/values` entry returns both fields of a pair on the Wasm stack.
 Applying it or resuming its continuation produces a right-nested pair in dX.
+When a positional pattern immediately consumes every native result of `apply`, the self-hosted compiler binds or drops each stack value without constructing a temporary pair.
+Keeping a pair suffix as one value still uses the ordinary pair representation.
+The [recovery check](tests/cli-recovery.mjs) rebuilds a callback returning an integer, a nullable array and a wide integer twice.
 Typed locals, block results, typed selections and direct function calls preserve continuation identity.
 Wasm imports and exports can exchange nullable and non-null continuations through functions and globals.
 [Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to 16 function signatures along a chain of typed callbacks and continuations.
@@ -1316,10 +1319,25 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Keep native callback results on the Wasm stack when an immediate positional binding consumes the whole result vector.
-Verify two recovery passes for a callback returning an integer and a nullable array.
-Check mixed widths, wildcards, calls that throw and retained pair values.
-Preserve the ordinary boxed representation when a program needs the pair itself.
+Extend direct result binding to `table/call-values`.
+Preserve index evaluation before argument evaluation and read the table slot only after all arguments have run.
+Check boolean normalization in every slot, mixed widths, ignored values and trapping calls.
+Verify that a table call returning a nullable array and a scalar survives two Wasm recovery passes.
+The reader currently rejects the indexed signature below at `call_indirect`.
+Resolve array aliases before emitting the table call and keep the existing import and cast identity checks.
+
+```wat
+(module
+  (type $a (array (mut i32)))
+  (type $f (func (result i32 (ref null $a))))
+  (table (export "slots") 1 funcref)
+  (func (export "run") (result i32)
+    i32.const 0 call_indirect (type $f)
+    i32.const 0 array.get $a i32.add))
+```
+
+To isolate the emitter, replace `(ref null $a)` with `i64` and `i32.const 0 array.get $a` with `i32.wrap_i64`.
+The scalar version recovers once and fails on the generated pair in the second pass.
 
 ## Design goals
 
