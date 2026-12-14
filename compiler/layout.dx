@@ -52,7 +52,7 @@
     ({head (Builtin) name "f64/T"} (variant _ Some (variant _ F64)))
     ({head (Builtin) name "v128/T"} (variant _ Some (variant _ V128)))
     ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Some (variant _ I32)))
-    ({head (Exit)} (variant _ Some (variant _ I32)))
+    ({head (Exit _)} (variant _ Some (variant _ I32)))
     (_ (variant _ None))))
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)

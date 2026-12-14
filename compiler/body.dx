@@ -256,7 +256,9 @@
 ; An exiting operand skips later arguments and the instruction itself.
 (fn/private strict-operation [(form reader/Form) (type signature/Type) (op Op) (args (array/T Expr))] Expr
   (match (array/find args (lambda [arg] (signature/exits (get arg type))))
-    ((Some exit) (new Expr form (get exit type) (variant Op Do args)))
+    ((Some exit)
+      (let result (with (get exit type) {head (variant _ Exit type)})
+        (new Expr form result (variant Op Do args))))
     (_ (new Expr form type op))))
 
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
@@ -1909,9 +1911,16 @@
           (_ (display scope arg)))))))
     (variant _ Ok (literal scope form "text/T" (variant Op Primitive "text/format" args)))))
 
+; Reads and repeated values need the operand's declared type even when it exits.
+; Keep the exit in the operation so evaluation still stops at the same point.
+(fn/private as-result [(expr Expr)] Expr
+  (match (get (get expr type) head)
+    ((Exit type) (new Expr (get expr form) type (variant Op Do (array/literal Expr expr))))
+    (_ expr)))
+
 (fn/private array-value [(scope Scope) (form reader/Form) (name text/T) (element signature/Type)
   (args (array/T Expr))] Expr
-  (new Expr form (array-type/of-element (get scope source) form element) (variant Op Primitive name args)))
+  (strict form (array-type/of-element (get scope source) form element) name args))
 
 (fn/private literal-items [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (element signature/Type) (prefix (array/T Branch))] (result/T Expr signature/Error)
@@ -1955,7 +1964,8 @@
     (plan (try/result (signature/open-type ctx annotation)))
     (pattern (get plan type))
     (state (inference/of-binders (get plan variables)))
-    (outer (try/result (array-type/literal-hint (get scope source) (array/get items 0) expected)))
+    (outer (if (= (array/length (get plan variables)) 0) (variant option/T None)
+      (try/result (array-type/literal-hint (get scope source) (array/get items 0) expected))))
     (item-guide (match guide
       ((Some ctor) (match (array-type/element (get ctor type))
         ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
@@ -1975,7 +1985,7 @@
       ((None)
         (let/* [
           (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern))))
-          (actual (try/result (array-type/require-element (get value type) (get scope source) form)))
+          (actual (try/result (array-type/require-element (get (as-result value) type) (get scope source) form)))
           (_ (try/result (lambda-type/resolve ctx plan actual "array element")))]
           (variant _ Ok value))))))
 
@@ -1984,7 +1994,7 @@
   (let/* [
     (_ (try/result (check-count scope items 1 "array/repeat" 2)))
     (hint (match expected ((Some type) (array-type/element type)) ((None) (variant _ None))))
-    (value (try/result (infer scope (array/get items 1) hint)))
+    (value (as-result (try/result (infer scope (array/get items 1) hint))))
     (int (builtin scope form "i32/T"))
     (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
     (do (try/result (check-argument scope "array/repeat" 1 int count))
@@ -1997,7 +2007,8 @@
   (let/* [
     (arity (match name ("array/length" 1) ("array/get" 2) ("array/set" 3) ("array/fill" 4) ("array/copy" 5) (_ (trap))))
     (_ (try/result (check-count scope items 1 name arity)))
-    (input (try/result (infer scope (array/get items 1))))
+    (receiver (try/result (infer scope (array/get items 1))))
+    (input (if (< arity 3) (as-result receiver) receiver))
     (_ (match (signature/underlying (get input type))
       ({head (Builtin) name "arrayref"} :when (text/= name "array/length")
         (return (variant _ Ok (literal scope form "i32/T" (variant Op Primitive name (array/literal Expr input))))))
@@ -2242,7 +2253,7 @@
     (variant _ Ok (new Expr form type (variant Op Lambda params value)))))
 
 (fn/private exit-type [(scope Scope) (form reader/Form)] signature/Type
-  (new signature/Type (get scope source) form "never" (variant _ Exit) (array/literal signature/Type)))
+  (new signature/Type (get scope source) form "never" (variant _ Exit (builtin scope form "unit/T")) (array/literal signature/Type)))
 
 (fn/private standard-label [(scope Scope) (path text/T) (fallback text/T)] text/T
   (match (symbol/lookup (get scope index) path (variant _ Type) "T")

@@ -14,7 +14,7 @@
 
 ; Identifies a type independently of its arguments.
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
-(enum Head (Exit) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
+(enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
@@ -562,7 +562,7 @@
 ; Detects expressions without a normal result.
 ; Checks whether the type marks an early exit.
 (fn exits [(type Type)] bool/T
-  (match (get type head) ((Exit) true) (_ false)))
+  (match (get type head) ((Exit _) true) (_ false)))
 
 ; Checks an expression against an expected type.
 ; Accepts matching types, native function reference widening and expressions that exit early.

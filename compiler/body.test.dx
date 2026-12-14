@@ -400,7 +400,7 @@
   (let index (index-of "(fn f [(b bool/T)] i64/T (do (while b (return (i64/from-i32 7))) (i64/from-i32 0)))")
     (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array {type {name "unit/T"} op (While {type {name "bool/T"}}
-        {type {head (Exit)} op (Return {type {name "i64/T"}})})} _))}) true)
+        {type {head (Exit _)} op (Return {type {name "i64/T"}})})} _))}) true)
       (_ false))))
 
 (test "a method retains the trait declaration and the bounded receiver before specialization"

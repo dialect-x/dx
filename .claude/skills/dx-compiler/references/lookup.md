@@ -630,6 +630,9 @@ Use `signature/open-type` for nested holes in literal annotations.
 `reference/can-copy` checks widening of individual elements while the mutable arrays remain invariant.
 
 Use `node tests/signatures.mjs --arrays --quick` to compare array effects and results with the bootstrap.
+An `Exit` carries the result type that a strict operation would have produced.
+Use `as-result` when a receiver or repeated value needs that type and preserve the inner exit for Wasm validation after nested blocks.
+An explicit literal annotation supplies its own element type, so only consult `literal-hint` when the annotation contains holes.
 In `array-operation`, an exiting destination supplies no element hint for a write.
 Check the source array and remaining indices independently before calling `strict` to preserve effects through the first exit.
 

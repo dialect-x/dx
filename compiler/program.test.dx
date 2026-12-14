@@ -555,3 +555,18 @@
       "(byte-array/copy (return 42) 0 1 0 0)")
       (lambda [call] (! (result/is-ok (check (text/format
         "(fn f [(xs (array/T bool/T))] i32/T (do " call " 0))") "")))))))
+
+(test "array constructors preserve the result type of an exiting operand for reads"
+  (and
+    (array/all (array/literal text/T
+      "(array/literal bool/T (return 42))" "(array/repeat true (return 42))"
+      "(array/new-default i64/T (return 42))" "(array/length (array/literal _ (return 42) false))"
+      "(array/length (array/get (array/literal (array/T bool/T) (return 42)) 0))")
+      (lambda [body] (result/is-ok (check (text/format "(fn f [] i32/T " body ")") ""))))
+    (array/all (array/literal text/T
+      "(array/literal bool/T true)" "(array/literal bool/T (return 42) 1)"
+      "(array/literal _ (return 42) true)" "(array/repeat (return 42) 1)"
+      "(array/get (array/literal bool/T (return 42)) 0)"
+      "(array/get (array/literal i32/T (return 42)) false)"
+      "(array/length (array/literal _ (return 42) (trap)))")
+      (lambda [body] (! (result/is-ok (check (text/format "(fn f [] i32/T " body ")") "")))))))

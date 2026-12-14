@@ -879,6 +879,14 @@ function checkReferenceArrays(pack, read) {
     '(array/set (return (global/get visits)) 0 (trap))',
     '(byte-array/get (return (global/get visits)) (trap))',
     '(array/length (array/new-default bool/T (return (global/get visits))))',
+    '(array/new-default bool/T (return 42))',
+    '(array/repeat (array/get (mark xs) 0) (return (global/get visits)))',
+    '(array/literal bool/T (array/get (mark xs) 0) (return (global/get visits)) (trap))',
+    '(array/length (array/literal _ (return 42) true (trap)))',
+    '(array/length (array/repeat (return 42) (trap)))',
+    '(array/length (array/repeat (if (array/get (mark xs) 0) (trap) (return (global/get visits))) (trap)))',
+    '(array/length (array/get (array/literal (array/T bool/T) (return 42)) 0))',
+    '(array/length (array/get (array/literal (array/T bool/T) xs) (return 42)))',
   ]) {
     compareEmission(`(global (mut visits) i32/T 0)
 (fn/private mark [(xs (array/T bool/T))] (array/T bool/T)

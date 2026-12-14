@@ -876,12 +876,16 @@ Definition queries on the shorthand select the field while later uses select the
 The standalone checker accepts early returns in array indices, write destinations and copy sources.
 Earlier effects run once and later operands still undergo type checking even when execution skips them.
 
+Array constructors retain their declared array type when an operand exits.
+For example, `(fn f [] i32/T (array/literal bool/T (return 42)))` returns 42.
+A surrounding read still checks the element type and index.
+A literal with an inferred element requires an array context or enough evidence from its elements.
+
 ## Next small milestone
 
-Handle early returns in array constructors when the surrounding result type is unrelated to arrays.
-For example, `(fn f [] i32/T (array/literal bool/T (return 42)))` should return 42.
-Preserve the array type for nested reads and reject ordinary array results in scalar contexts.
-Check explicit element annotations and inferred elements separately.
+Port continuation signatures, construction, partial application and direct resumption to the standalone compiler.
+Check nullable operands and native result vectors with Wasmtime.
+Preserve the existing restriction on stack switching in the embedded host.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
