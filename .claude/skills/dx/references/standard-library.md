@@ -196,6 +196,25 @@ Import `std/array` to collect a snapshot.
 `array/of-vector` copies the occupied slots into a fresh fixed-length array.
 The snapshot shares its elements with the vector and can be edited independently.
 
+Use `vector/any` or `vector/all` to test a condition and stop as soon as the answer is known.
+On an empty vector, `any` returns false and `all` returns true.
+Use `vector/find` for the first matching item, `vector/find-index` for its zero-based position or `vector/find-map` for the first successful conversion.
+All three return `None` on a miss.
+Each search visits only the elements present at the start, even if a callback grows the vector.
+
+```dx
+(import std/vector)
+
+(test "find the first negative reading"
+  (let readings ((vector/create i32/T))
+    (do
+      (vector/push readings 5)
+      (vector/push readings -2)
+      (match (vector/find-index readings (lambda [n] (< n 0)))
+        ((Some 1) true)
+        (_ false)))))
+```
+
 Vectors support `equal/same` and `order/compare` when the element type implements the corresponding trait.
 Equality checks lengths first.
 Ordering compares elements from index zero and sorts a proper prefix first.
@@ -471,6 +490,7 @@ Use `(array/init n (lambda [i] ...))` for per-index construction, including fres
 Use `(array/map xs transform)` to produce a fresh array in source order.
 `(array/fold xs initial step)` passes the accumulator first.
 `(array/find xs predicate)` returns an option and stops at the first successful predicate.
+Use `(array/find-index xs predicate)` for the zero-based position of that match or `None`.
 Use `(array/find-map xs transform)` when the callback returns an option.
 It runs once per visited element in order and stops at the first `Some`, returning that option unchanged.
 For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation.
@@ -834,9 +854,9 @@ For example, `(array/of-iter (iter/take cursor 3))` leaves the fourth item avail
 Use `(lookup/get source key)` when a caller can accept several kinds of key-value collection.
 The source determines both the key type and the value type through [lookup/Lookup](../../../../std/lookup.dx).
 A map uses its existing hash table and requires `hash/Hash`.
-An array or list of pairs needs only `equal/Eq` on the key.
+An array, list or vector of pairs needs only `equal/Eq` on the key.
 It scans in order and stops at the first match.
-All three leave the collection intact.
+Lookup leaves each collection intact.
 
 ```dx
 (import std/list)
@@ -866,7 +886,9 @@ See the [lookup tests](../../../../tests/lookup.test.dx) for custom keys and nes
 
 Use `lookup/of` to give different sources the same read-only [trait view](types.md#generic-trait-views).
 It infers both parameters of `(lookup/T K V)`.
-Put the views in an array or list, highest priority first.
+Put the views in an array, list or vector, highest priority first.
+Use a vector when more sources can be appended after the group is created.
+Each lookup sees the layers present at its start.
 The collection itself supports `lookup/get`, so a group can also be a layer.
 
 ```dx

@@ -76,8 +76,7 @@
           (text/format "cannot derive '" name "' because case '" (get item name) "' takes a payload"))))))))
 
 (fn/private schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
-  (let found (vector/fold (get state schemas) (variant (option/T Schema) None) (lambda [previous entry]
-    (if (ref/same item (get entry item)) (variant _ Some entry) previous)))
+  (let found (vector/find (get state schemas) (lambda [entry] (ref/same item (get entry item))))
     (match found
       ((Some entry) (variant _ Ok entry))
       ((None)
@@ -115,17 +114,16 @@
 (struct/private Target [(entry Schema) (rule Rule)])
 
 ; A container can require a different trait on each parameter or several on one.
-(fn/private mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)
-  (slot i32/T :default 0)] bool/T
-  (let variables (get (get target entry) variables)
-    (if (= slot (array/length variables)) false
-      (if (! (ref/same binder (array/get variables slot))) (mark state target binder trait (+ slot 1))
-        (let needed (get (get target rule) needed)
-          (do
-            (if (vector/fold needed false (lambda [found bound]
-              (or found (and (= slot (get bound slot)) (ref/same trait (get bound trait)))))) ()
-              (do (vector/push needed (new Requirement slot trait)) (set state changed true)))
-            true))))))
+(fn/private mark [(state State) (target Target) (binder reader/Form) (trait symbol/Definition)] bool/T
+  (match (array/find-index (get (get target entry) variables) (lambda [token] (ref/same binder token)))
+    ((None) false)
+    ((Some slot)
+      (let needed (get (get target rule) needed)
+        (do
+          (if (vector/any needed (lambda [bound]
+            (and (= slot (get bound slot)) (ref/same trait (get bound trait))))) ()
+            (do (vector/push needed (new Requirement slot trait)) (set state changed true)))
+          true)))))
 
 (fn/private require [(state State) (owner text/T) (target (option/T Target))
   (trait symbol/Definition) (raw signature/Type)] (result/T (option/T text/T) signature/Error)

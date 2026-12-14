@@ -4,6 +4,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/vector)
 
 ; Supports generic key-based queries.
 ; Specifies key and value types and returns None for a missing key.
@@ -40,6 +41,15 @@
   (type Value V)
   (get get-list))
 
+(fn/private (get-vector (K equal/Eq) V) [(items (vector/T (pair/T K V))) (key K)] (option/T V)
+  (let entry (try/option (vector/find items (lambda [item] (equal/same key (get item first)))))
+    (variant _ Some (get entry second))))
+
+(impl Lookup (vector/T (pair/T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-vector))
+
 ; Combines lookup sources with different concrete types.
 ; Packs each source behind a common key and value interface.
 (trait/view (T K V) :of (Lookup (Key K) (Value V)) :pack of)
@@ -59,3 +69,11 @@
   (type Key K)
   (type Value V)
   (get get-list-layers))
+
+(fn/private (get-vector-layers K V) [(items (vector/T (T K V))) (key K)] (option/T V)
+  (vector/find-map items (lambda [source] (method Lookup get source key))))
+
+(impl Lookup (vector/T (T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-vector-layers))

@@ -493,12 +493,17 @@ The compiler checks explicit arguments and other inferred types for agreement.
 Knowing the item alone cannot select a receiver.
 
 [Shared key lookup](.claude/skills/dx/references/standard-library.md#shared-key-lookup) infers `Key` and `Value` from a `lookup/Lookup` receiver.
-`lookup/get` uses the map’s hash index or returns the first equal key’s value in an array or list of pairs.
+`lookup/get` uses the map’s hash index or returns the first equal key’s value in an array, list or vector of pairs.
 The returned option distinguishes missing keys from stored `None` values.
 
 [Layered lookup](.claude/skills/dx/references/standard-library.md#layered-lookup) uses `lookup/of` to pack sources as live `(lookup/T K V)` views.
-Arrays and lists of views implement `lookup/Lookup` and stop at the first hit.
-`array/find-map` joins the list and iterator operations for ordered searches that return a transformed value.
+Arrays, lists and vectors of views implement `lookup/Lookup` and stop at the first hit.
+`vector/find-map` and `array/find-map` join the list and iterator operations for ordered searches that return a transformed value.
+
+[Vector searches](tests/vector.test.dx) visit the original elements in order and ignore later appends.
+`vector/any`, `vector/all` and `vector/find` stop as soon as the result is known.
+`array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
+The compiler uses these operations to locate declaration parameters, detect duplicate bounds and check for overlapping implementations.
 
 [Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators, homogeneous pairs and user-defined collections.
 Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`.
@@ -1210,9 +1215,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add short-circuiting vector searches and index lookup on arrays and vectors.
-Exercise empty inputs, mutation, first-match order and appends during traversal.
-Use the searches in trait checking so finding an existing bound or implementation stops the scan immediately.
+Explain inferred trait requirements through nested generic records in the self-hosted checker.
+When a map key lacks hashing, identify the field that introduced the bound and show the chain from the enclosing record to the map.
+Retain the original call or declaration position and use the caller’s visible names.
+Keep recursive explanations finite and test aliases, repeated requirements and two independent missing bounds.
 
 ## Design goals
 

@@ -53,6 +53,51 @@
 (fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
   (array/copy out start (get xs items) 0 (get xs size)))
 
+(fn/private (first-index Item)
+  [(items (array/T Item)) (i i32/T) (end i32/T) (test (-> Item bool/T)) (stop bool/T)] i32/T
+  (if (= i end) end
+    (if (equal/same (test (array/get items i)) stop) i
+      (first-index items (+ i 1) end test stop))))
+
+; Checks whether any original element passes the test.
+; Stops at the first match and ignores later appends.
+(fn (any Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
+  (let end (length xs)
+    (< (first-index (get xs items) 0 end test true) end)))
+
+; Checks whether every original element passes the test.
+; Stops at the first failure and ignores later appends.
+(fn (all Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
+  (let end (length xs)
+    (= (first-index (get xs items) 0 end test false) end)))
+
+; Returns the zero-based index of the first original match or `None`.
+(fn (find-index Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T i32/T)
+  (let/* [
+    (end (length xs))
+    (i (first-index (get xs items) 0 end test true))]
+    (if (= i end) (variant _ None) (variant _ Some i))))
+
+; Finds the first matching element among those present at the start.
+(fn (find Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T Item)
+  (let/* [
+    (items (get xs items))
+    (end (length xs))
+    (i (first-index items 0 end test true))]
+    (if (= i end) (variant _ None) (variant _ Some (array/get items i)))))
+
+(fn/private (find-map-range A B)
+  [(items (array/T A)) (i i32/T) (end i32/T) (transform (-> A (option/T B)))] (option/T B)
+  (if (= i end) (variant _ None)
+    (let candidate (transform (array/get items i))
+      (match candidate
+        ((Some _) candidate)
+        ((None) (find-map-range items (+ i 1) end transform))))))
+
+; Returns the first successful conversion or `None` if every original element was skipped.
+(fn (find-map A B) [(xs (T A)) (transform (-> A (option/T B)))] (option/T B)
+  (find-map-range (get xs items) 0 (length xs) transform))
+
 (fn/private (fold-range Item Acc) [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item Acc))] Acc
   (if (= i end) acc
     (fold-range items (+ i 1) end (step acc (array/get items i)) step)))

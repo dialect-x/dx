@@ -2,6 +2,7 @@
 (import std/vector :as v)
 (import std/equal)
 (import std/order)
+(import std/option)
 
 (struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
 
@@ -94,3 +95,46 @@
       (v/push rows (v/of-iter (cursor/range 3 5)))
       (equal/same (v/of-iter (cursor/flat-map (walk rows) walk))
         (v/of-iter (cursor/range 1 5))))))
+
+(test "empty vector searches never call a callback"
+  (let xs ((v/create i32/T))
+    (and (! (v/any xs (lambda [_] (trap))))
+      (v/all xs (lambda [_] (trap)))
+      (match (v/find-index xs (lambda [_] (trap))) ((None) true) (_ false))
+      (match (v/find xs (lambda [_] (trap))) ((None) true) (_ false))
+      (match ((v/find-map i32/T bool/T) xs (lambda [_] (trap))) ((None) true) (_ false)))))
+
+(fn/private second [(item Item)] bool/T
+  (match (get item n)
+    (1 false)
+    (2 true)
+    (_ (trap))))
+
+(test "vector searches stop at the first decisive element"
+  (let xs (triple 2)
+    (and (v/any xs second)
+      (! (v/all xs (lambda [item] (! (second item)))))
+      (match (v/find-index xs second) ((Some 1) true) (_ false))
+      (match (v/find xs second)
+        ((Some item) (match (v/maybe-get xs 1) ((Some original) (ref/same item original)) (_ false)))
+        (_ false))
+      (match (v/find-map xs (lambda [item]
+        (if (second item) (variant option/T Some 42) (variant option/T None))))
+        ((Some 42) true) (_ false)))))
+
+(test "search ignores spare capacity and appends even across reallocation"
+  (let/* [
+    (xs (v/of-iter (cursor/range 1 4)))
+    (extend (lambda [(n i32/T)] (do (v/push xs 4) (= n 4))))]
+    (and (! (v/any xs extend))
+      (= (v/length xs) 6)
+      (v/all xs (lambda [n] (do (v/push xs 5) (< n 5))))
+      (= (v/length xs) 12)
+      (match (v/find xs (lambda [n] (do (v/push xs 6) (= n 6)))) ((None) true) (_ false))
+      (= (v/length xs) 24)
+      (match (v/find-map xs (lambda [n]
+        (do (v/push xs 7) (if (= n 7) (variant option/T Some n) (variant option/T None)))))
+        ((None) true) (_ false))
+      (= (v/length xs) 48)
+      (match (v/find-index xs (lambda [n] (do (v/push xs 8) (= n 8)))) ((None) true) (_ false))
+      (= (v/length xs) 96))))

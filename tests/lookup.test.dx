@@ -4,6 +4,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/vector)
 
 (fn/private (answer (Source (l/Lookup (Key text/T) (Value i32/T)))) [(source Source)] bool/T
   (and
@@ -107,3 +108,26 @@
       (match (l/get group (new Key 17 false))
         ((Some value) (equal/same value "value"))
         (_ false)))))
+
+(test "a vector view sees later appends and needs only equality"
+  (let/* [
+    (key (new Key 7 false))
+    (items ((vector/create (pair/T Key i32/T))))
+    (source (l/of items))]
+    (and
+      (match (l/get source key) ((None) true) (_ false))
+      (do
+        (vector/push items (pair/make key 42))
+        (vector/push items (pair/make (new Key 7 true) 1))
+        (match (l/get source key) ((Some 42) true) (_ false))))))
+
+(test "a vector of layers stops at a stored None"
+  (let/* [
+    (layers ((vector/create (l/T i32/T (option/T bool/T)))))
+    (group (l/of layers))
+    (entries ((vector/create (pair/T i32/T (option/T bool/T)))))]
+    (do
+      (vector/push layers (l/of entries))
+      (vector/push layers (l/of (new Unreachable)))
+      (vector/push entries (pair/make 1 (variant _ None)))
+      (match (l/get group 1) ((Some (None)) true) (_ false)))))

@@ -443,8 +443,8 @@
             (_ (if (and (get ctx public-interface) (get item private))
               (raise (error ctx token (text/format "private trait in public signature: " name))) ()))
             (_ (if (contains-definition stack item) (raise (error ctx token (text/format "cyclic trait requirement: " name))) ()))
-            (seen (vector/fold out false (lambda [found bound]
-              (or found (and (= slot (get bound slot)) (ref/same item (get bound trait)))))))]
+            (seen (vector/any out (lambda [bound]
+              (and (= slot (get bound slot)) (ref/same item (get bound trait))))))]
             (do
               (if seen ()
                 (do (vector/push out (new Bound slot binder token item (array/literal Associated)))

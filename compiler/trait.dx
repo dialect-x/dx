@@ -297,7 +297,7 @@
 ; Check the full group once, including implementations imported with the trait.
 (fn/private check-overlap [(index symbol/T) (trait symbol/Definition) (checked (vector/T symbol/Definition))]
   (result/T unit/T signature/Error)
-  (if (vector/fold checked false (lambda [seen item] (or seen (ref/same item trait)))) (variant _ Ok ())
+  (if (vector/any checked (lambda [item] (ref/same item trait))) (variant _ Ok ())
     (let/* [
       (items (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl))))
       (prior ((vector/create signature/Type)))]
@@ -305,7 +305,7 @@
         (vector/push checked trait)
         (array/try-for-each items (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
           (let type (try/result (receiver-pattern index impl))
-            (if (vector/fold prior false (lambda [found other] (or found (overlap/matches other type))))
+            (if (vector/any prior (lambda [other] (overlap/matches other type)))
               (raise (signature/problem (get impl source) (get impl receiver)
                 (text/format "overlapping implementations of " (symbol/spelling index (get impl owner) trait))))
               (variant _ Ok (vector/push prior type))))))))))

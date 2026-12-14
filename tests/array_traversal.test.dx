@@ -134,3 +134,16 @@
     (out (array/filter items (lambda [_] true)))]
     (do (array/set items 0 (array/literal _ 0))
       (ref/same item (array/get out 0)))))
+
+(test "find-index stops at the first match and sees edits to later slots"
+  (let items (array/literal _ 0 1 2)
+    (and
+      (match (array/find-index (array/literal i32/T) (lambda [_] (trap))) ((None) true) (_ false))
+      (match (array/find-index items (lambda [n] (= n 0))) ((Some 0) true) (_ false))
+      (match (array/find-index items (lambda [n] (= n 42))) ((None) true) (_ false))
+      (match (array/find-index items (lambda [n]
+        (match n
+          (0 (do (array/set items 1 42) false))
+          (42 true)
+          (_ (trap)))))
+        ((Some 1) true) (_ false)))))

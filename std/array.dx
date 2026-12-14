@@ -121,20 +121,25 @@
 (fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
   (try-fold items () (lambda [_ item] (visit item))))
 
-(fn/private (check-until T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (stop bool/T)] bool/T
-  (if (= index (array/length items)) (! stop)
-    (if (equal/same (test (array/get items index)) stop) stop
-      (check-until items (+ index 1) test stop))))
+(fn/private (first-index T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (stop bool/T)] i32/T
+  (if (= index (array/length items)) index
+    (if (equal/same (test (array/get items index)) stop) index
+      (first-index items (+ index 1) test stop))))
 
 ; Checks whether an array contains a match.
 ; Stops at the first match and returns false for an empty array.
 (fn (any T) [(items (array/T T)) (test (-> T bool/T))] bool/T
-  (check-until items 0 test true))
+  (< (first-index items 0 test true) (array/length items)))
 
 ; Checks a condition across the entire array.
 ; Stops at the first failure and returns true for an empty array.
 (fn (all T) [(items (array/T T)) (test (-> T bool/T))] bool/T
-  (check-until items 0 test false))
+  (= (first-index items 0 test false) (array/length items)))
+
+; Returns the zero-based index of the first match or `None`.
+(fn (find-index Item) [(items (array/T Item)) (test (-> Item bool/T))] (option/T i32/T)
+  (let i (first-index items 0 test true)
+    (if (= i (array/length items)) (variant _ None) (variant _ Some i))))
 
 (fn/private (find-from T) [(items (array/T T)) (index i32/T) (keep (-> T bool/T))] (option/T T)
   (if (= index (array/length items)) (variant option/T None)
