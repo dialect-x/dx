@@ -1240,7 +1240,7 @@
 (fn/private infer-inputs [(scope Scope) (state inference/T) (result signature/Type)
   (expected (option/T signature/Type)) (count i32/T)
   (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
-  (learn (option/T (-> inference/T (result/T unit/T signature/Error))) :default (variant _ None))
+  (learn (option/T (-> inference/T bool/T (result/T unit/T signature/Error))) :default (variant _ None))
   (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)]
   (result/T (array/T Expr) signature/Error)
   (let/* [
@@ -1248,7 +1248,7 @@
       (let/* [
         (pattern (type-at i))
         (context (inference/with-result state result expected guide))
-        (_ (match learn ((Some update) (try/result (apply update context))) (_ ())))
+        (_ (match learn ((Some update) (try/result (apply update context true))) (_ ())))
         (site (form-at i))
         (value (match (generic-argument scope site context pattern receiver)
           ((Ok value) value)
@@ -1273,7 +1273,13 @@
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
       (if (needs-input scope state (form-at i) (type-at i))
         (variant _ Ok (variant Operand Deferred))
-        (attempt (inference/bound-count state) (check-one i)))))))]
+        (attempt (inference/bound-count state) (check-one i)))))))
+    ; A receiver can explain why an earlier callback still lacks an input.
+    ; Check actual arguments without borrowing the expected result before retrying.
+    (_ (match learn
+      ((Some update) :when (array/any early (lambda [item] (match item ((Checked _) false) (_ true))))
+        (try/result (apply update state false)))
+      (_ ())))]
     (finish-inputs state early check-one)))
 
 (fn/private type-count [(scope Scope) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)]
@@ -1363,7 +1369,7 @@
       (try/result (infer-inputs scope state result expected (array/length supplied)
         (lambda [i] (get (array/get supplied i) value)) type-at
         (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
-          (variant _ Some (lambda [context] (trait/learn (get scope index) (get scope caller) token signature context application)))
+          (variant _ Some (lambda [context speculative] (trait/learn (get scope index) (get scope caller) token signature context application speculative)))
           (variant _ None)) guide true)
         :map-error (lambda [problem]
           (match (get problem demand)
@@ -3499,15 +3505,15 @@
               (state (inference/of-binders variables))
               (params (get sig parameters))
               (offset (if static 0 1))
-              (learn (lambda [(context inference/T)] (result/T unit/T signature/Error)
-                (trait/learn-bounds (get scope index) (get scope caller) site variables (get sig bounds) context (variant _ None))))
+              (learn (lambda [(context inference/T) (speculative bool/T)] (result/T unit/T signature/Error)
+                (trait/learn-bounds (get scope index) (get scope caller) site variables (get sig bounds) context (variant _ None) speculative)))
               (others (try/result (infer-inputs scope state (get sig result) expected (- count offset)
                 (lambda [i] (array/get items (+ 4 i))) (lambda [i] (array/get params (+ offset i))) (variant _ Some learn) guide)))
               (args (match arg
                 ((None) others)
                 ((Some value) (array/init count (lambda [i] (if (= i 0) value (array/get others (- i 1))))))))
               (_ (inference/collect-result state (get sig result) expected guide))
-              (_ (try/result (learn state)))
+              (_ (try/result (learn state false)))
               (instances (try/result (inference/finish state) :map-error (lambda [variable]
                 (unresolved scope (variant _ Argument) site (text/format "cannot infer method type argument '" variable "'")))))
               (_ (try/result (trait/check-bounds (get scope index) (get scope caller) site method variables (get sig bounds) instances)))

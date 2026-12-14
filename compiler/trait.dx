@@ -156,21 +156,31 @@
     (variables (get sig variables))
     (_ (if (= (array/length variables) (+ offset (array/length tokens))) () (return false)))
     (available (array/of-vector declared))]
-    (allows-bounds sig prefix (method-types trait tokens available) available)))
+    (match (bound-gap sig prefix (method-types trait tokens available) available)
+      ((None) true)
+      (_ false))))
 
-(fn/private allows-bounds [(sig function/T) (prefix (array/T signature/Type)) (types (array/T signature/Type))
-  (available (array/T signature/Bound))] bool/T
+(enum/private Gap (Stronger) (Extra text/T))
+
+(fn/private bound-gap [(sig function/T) (prefix (array/T signature/Type)) (types (array/T signature/Type))
+  (available (array/T signature/Bound))] (option/T Gap)
   (let/* [
     (offset (array/length prefix))
     (bindings (inference/of-arguments (get sig variables) (combined prefix types)))]
-    (array/all (get sig bounds) (lambda [need]
-      (let position (- (get need slot) offset)
-        (if (< position 0) (= (array/length (get need items)) 0) (array/any available (lambda [bound]
-          (and (= position (get bound slot)) (ref/same (get need trait) (get bound trait))
-            (array/all (get need items) (lambda [item]
-              (match (find-item (get bound items) (get item name))
-                ((Some actual) (signature/same actual (inference/substitute bindings (get item type))))
-                (_ false)))))))))))))
+    (array/find-map (get sig bounds) (lambda [(need signature/Bound)] (option/T Gap)
+      (let/* [
+        (position (- (get need slot) offset))
+        (declared (array/find available (lambda [bound]
+          (and (= position (get bound slot)) (ref/same (get need trait) (get bound trait))))))]
+        (match (get need items)
+          ((:array) (match declared
+            ((None) :when (>= position 0) (variant _ Some (variant _ Stronger)))
+            (_ (variant _ None))))
+          (_ (array/find-map (get need items) (lambda [(item signature/Associated)] (option/T Gap)
+            (let name (get item name)
+              (match (option/and-then declared (lambda [bound] (find-item (get bound items) name)))
+                ((Some actual) :when (signature/same actual (inference/substitute bindings (get item type))) (variant _ None))
+                (_ (variant _ Some (variant _ Extra name))))))))))))))
 
 ; Each implementation function binds its type variables in implementation parameter order.
 ; Recurse only on those arguments so checking a bound always decreases the input.
@@ -258,8 +268,8 @@
           ((Group 40 (:as (:array (:as (:or {value (Symbol name)}
             {value (Group 40 (:array {value (Symbol name)} :rest))}) site) {value (Group 91 _)} _ :rest) method))
             (match (member (get impl form) name)
-              ((Some {value (Group 40 (:array _ (:as {value (Symbol target)} token)))})
-                (check-target index impl members name token target bounds))
+              ((Some {value (Group 40 (:array label (:as {value (Symbol target)} token)))})
+                (check-target index impl members name label token target bounds))
               (_ (match (get (try/result (modifiers (get (get impl trait) source) site method)) fallback)
                 ((Some _) (variant _ Ok ()))
                 (_ (raise (signature/problem (get impl source) (get impl form) (text/format "missing method '" name "'"))))))))
@@ -336,7 +346,7 @@
 
 ; Resolve both signatures with the same receiver and method binders.
 (fn/private check-target [(index symbol/T) (impl symbol/Implementation) (members Members)
-  (name text/T) (token reader/Form) (target text/T) (bounds (vector/T signature/Bound))]
+  (name text/T) (label reader/Form) (token reader/Form) (target text/T) (bounds (vector/T signature/Bound))]
   (result/T unit/T signature/Error)
   (let/* [
     (owner (get impl owner))
@@ -354,8 +364,11 @@
     (variables (get sig variables))
     (_ (if (= (array/length variables) (array/length args)) ()
       (raise (apply failure (count-message "type parameter" (array/length args) (array/length variables))))))
-    (_ (if (allows-bounds sig prefix extra (get method bounds)) ()
-      (raise (apply failure "implementation requires stronger method bounds"))))]
+    (_ (match (bound-gap sig prefix extra (get method bounds))
+      ((None) ())
+      ((Some (Extra item)) (raise (signature/problem (get impl source) label
+        (text/format "implementation requires an additional constraint on associated type '" item "'"))))
+      ((Some (Stronger)) (raise (apply failure "implementation requires stronger method bounds")))))]
     (do
       (try/result (compare-method index owner sig args method failure))
       ; Only bounds on receiver parameters constrain the implementation as a whole.
@@ -526,57 +539,68 @@
 ; Infers type arguments from associated type constraints.
 ; Collects evidence for implicit arguments and explicitly written holes.
 (fn learn [(index symbol/T) (caller function/T) (site reader/Form) (callee function/T)
-  (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
-  (learn-bounds index caller site (get callee variables) (get callee bounds) state application))
+  (state inference/T) (application (option/T inference/Application))
+  (speculative bool/T :default false)] (result/T unit/T signature/Error)
+  (learn-bounds index caller site (get callee variables) (get callee bounds) state application speculative))
 
 ; Infers earlier type arguments from function or method bounds.
 ; Visits later receivers first so chains of associated equalities need only one pass.
 (fn learn-bounds [(index symbol/T) (caller function/T) (site reader/Form)
   (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
-  (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
-  (let n (array/length bounds)
-    (array/try-for-each (array/init n (lambda [i] (array/get bounds (- (- n 1) i))))
-      (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
-        (if (= (array/length (get bound items)) 0) (variant _ Ok ())
+  (state inference/T) (application (option/T inference/Application))
+  (speculative bool/T :default false)] (result/T unit/T signature/Error)
+  (let/* [
+    (n (array/length bounds))
+    (written (match application
+      ((Some app) (variant (option/T inference/T) Some (inference/of-arguments variables (get app arguments))))
+      (_ (variant _ None))))]
+    (iter/try-for-each (iter/range 0 n) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+      (let/* [
+        (bound (array/get bounds (- (- n 1) i)))
+        (_ (if (= (array/length (get bound items)) 0) (return (variant _ Ok ())) ()))
+        (known (match application
+          ((Some app) (inference/hint state (array/get (get app arguments) (get bound slot))))
+          (_ (inference/argument state (get bound slot)))))
+        (receiver (match known ((Some value) value) (_ (return (variant _ Ok ())))))
+        (items (try/result (associated index caller site (get bound trait) receiver)))]
+        (array/try-for-each (get bound items) (lambda [(constraint signature/Associated)] (result/T unit/T signature/Error)
           (let/* [
-            (written (match application
-              ((Some app) (variant (option/T inference/T) Some (inference/of-arguments variables (get app arguments))))
-              (_ (variant _ None))))
-            (known (match application
-              ((Some app) (inference/hint state (array/get (get app arguments) (get bound slot))))
-              (_ (inference/argument state (get bound slot)))))]
-            (match known
-              ((None) (variant _ Ok ()))
-              ((Some receiver)
-                (let items (try/result (associated index caller site (get bound trait) receiver))
-                  (variant _ Ok (array/for-each (get bound items) (lambda [constraint]
-                    (match (find-item items (get constraint name))
-                      ((Some actual)
-                        (let pattern (get constraint type)
-                          (inference/collect state (match written
-                            ((Some bindings) (inference/substitute bindings pattern))
-                            (_ pattern)) actual)))
-                      (_ ()))))))))))))))
+            (name (get constraint name))
+            (actual (match (find-item items name)
+              ((Some value) value)
+              (_ (return (variant _ Ok ())))))
+            (pattern (get constraint type))
+            (expected (match written
+              ((Some bindings) (inference/substitute bindings pattern))
+              (_ pattern)))]
+            (if (or (inference/collect-item state expected actual) speculative)
+              (variant _ Ok ())
+              (raise (item-error index caller site bound name receiver pattern (variant _ Some actual))))))))))))
+
+(fn/private item-error [(index symbol/T) (caller function/T) (site reader/Form) (bound signature/Bound)
+  (name text/T) (type signature/Type) (expected signature/Type) (actual (option/T signature/Type))] signature/Error
+  (let/* [
+    (owner (get caller definition))
+    (label (symbol/spelling index (get owner owner) (get bound trait)))]
+    (signature/problem (get owner source) site
+      (text/format "expected '" name "' of '" label "' to be " (signature/render-type expected) ", got "
+        (match actual
+          ((Some value) (signature/render-type value))
+          (_ (text/format "(type/of " label " " name " " (signature/render-type type) ")")))))))
 
 (fn/private check-items [(index symbol/T) (caller function/T) (site reader/Form) (bound signature/Bound)
   (type signature/Type) (bindings inference/T)] (result/T unit/T signature/Error)
   (let/* [
-    (owner (get caller definition))
     (trait (get bound trait))
     (items (try/result (associated index caller site trait type)))]
     (array/try-for-each (get bound items) (lambda [(constraint signature/Associated)] (result/T unit/T signature/Error)
       (let/* [
         (name (get constraint name))
-        (label (symbol/spelling index (get owner owner) trait))
         (expected (inference/substitute bindings (get constraint type)))
         (actual (find-item items name))]
         (match actual
           ((Some value) :when (signature/same expected value) (variant _ Ok ()))
-          (_ (raise (signature/problem (get owner source) site
-            (text/format "expected '" name "' of '" label "' to be " (signature/render-type expected) ", got "
-              (match actual
-                ((Some value) (signature/render-type value))
-                (_ (text/format "(type/of " label " " name " " (signature/render-type type) ")")))))))))))))
+          (_ (raise (item-error index caller site bound name type expected actual)))))))))
 
 ; Both explicit and inferred arguments have their final types here.
 

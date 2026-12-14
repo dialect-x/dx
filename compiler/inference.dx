@@ -3,6 +3,7 @@
 (import signature)
 (import trait)
 (import std/array)
+(import std/iter)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -156,6 +157,30 @@
 ; @returns its specialization only when the needed bindings are known.
 (fn hint [(state T) (pattern signature/Type)] (option/T signature/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
+
+; An unresolved projection can still change when another argument supplies its receiver.
+(fn/private matches-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
+  (let/* [
+    (p (signature/underlying pattern))
+    (a (signature/underlying actual))]
+    (match (get p head)
+      ((Projection _ _ _) (match (hint state p)
+        ((Some value) (signature/same value a))
+        (_ true)))
+      ((Variable _ _) (signature/same (substitute state p) a))
+      (_ (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args)))
+        (iter/all (iter/range 0 (array/length (get p args))) (lambda [i]
+          (matches-item state (array/get (get p args) i) (array/get (get a args) i)))))))))
+
+; Learns from an associated type only when all its observable parts agree.
+; A failed speculative match leaves the caller's argument slots unchanged.
+(fn collect-item [(state T) (pattern signature/Type) (actual signature/Type)] bool/T
+  (if (known state pattern) true
+    (let trial (with state {values (array/clone (get state values))})
+      (do (collect trial pattern actual)
+        (if (matches-item trial pattern actual)
+          (do (array/copy (get state values) 0 (get trial values) 0 (array/length (get state values))) true)
+          false)))))
 
 (fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
   (let base (signature/underlying type)

@@ -1993,6 +1993,9 @@ async function checkItems() {
     if (element) {
       assert.deepEqual(await request('type 4 ' + (call.indexOf('forward') + 1)),
         {ok: true, type: `(-> i32/T ${element})`})
+    } else {
+      assert.equal((await request()).diagnostic,
+        `${file}:4:23: expected 'Item' of 'd/Read' to be (array/T A), got i32/T`)
     }
   }
   for (const declaration of [
@@ -2002,6 +2005,55 @@ async function checkItems() {
   ]) {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
+  }
+  // Matching the first slot must not commit E before the rest of the function type agrees.
+  for (const [expression, name] of [
+    ['(extract 0)', 'extract'],
+    ['((extract _ _) 0)', 'extract'],
+    ['(method Use run true 0)', 'run'],
+  ]) {
+    const use = `(fn/private call [] _ ${expression})`
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(fn (extract E (T (d/Read (Item (-> E E))))) [(v T)] E (trap))',
+      '(trait Use ((run E (T (d/Read (Item (-> E E))))) [Self T] E))',
+      '(fn (work A (B (d/Read (Item (-> A A))))) [(x bool/T) (v B)] A (trap))',
+      '(impl Use bool/T (run work))',
+      use,
+    ].join('\n'))
+    for (const [actual, valid] of [
+      ['(-> i32/T bool/T)', false], ['(-> bool/T bool/T)', true],
+      ['(-> i32/T bool/T i32/T)', false], ['(-> i32/T i32/T)', true],
+    ]) {
+      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
+      await compare(valid)
+      if (!valid) assert.equal((await request()).diagnostic,
+        `${file}:6:${use.indexOf(name) + 1}: expected 'Item' of 'd/Read' to be (-> E E), got ${actual}`)
+    }
+  }
+  // The receiver explains a deferred lambda's missing input in either argument order.
+  for (const first of [true, false]) {
+    const params = ['(f (-> E E))', '(v T)']
+    const args = ['(lambda [n] n)', '0']
+    const order = parts => (first ? parts : parts.reverse()).join(' ')
+    const use = `(fn call [] unit/T (pick ${order(args)}))`
+    writeFileSync(file, [
+      '(import dep :as d)',
+      `(fn (pick E (T (d/Read (Item (-> E E))))) [${order(params)}] unit/T ())`,
+      use,
+    ].join('\n'))
+    for (const [actual, inferred] of [
+      ['(-> bool/T bool/T)', 'bool/T'], ['(-> bool/T i32/T)', null], ['(-> i32/T i32/T)', 'i32/T'],
+    ]) {
+      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${actual}))`)
+      await compare(inferred !== null)
+      if (inferred) {
+        assert.deepEqual(await request('type 3 ' + (use.indexOf('[n]') + 2)), {ok: true, type: inferred})
+      } else {
+        assert.equal((await request()).diagnostic,
+          `${file}:3:21: expected 'Item' of 'd/Read' to be (-> E E), got ${actual}`)
+      }
+    }
   }
   // A generic view must follow a changed receiver item across warm queries.
   {
@@ -2096,6 +2148,8 @@ async function checkItems() {
       writeFileSync(dep, `(trait Source (type Item))\n(impl Source bool/T (type Item ${item}))`)
       writeFileSync(file, main(requirement))
       await compare(ok)
+      if (requirement !== 'A') assert.equal((await request()).diagnostic,
+        `${file}:5:43: implementation requires an additional constraint on associated type 'Item'`)
       if (ok) assert.deepEqual(await request('type 6 ' + (use.indexOf('copy') + 1)),
         {ok: true, type: '(-> (Box i32/T) bool/T unit/T)'})
     }
@@ -2979,7 +3033,7 @@ try {
     bindings: checkBindings, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'results')
+  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
