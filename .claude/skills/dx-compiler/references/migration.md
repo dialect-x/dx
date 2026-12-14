@@ -55,6 +55,10 @@ For [graph checks](lookup.md#checking-a-local-import-graph), compare the union o
 A passing command can silently miss a disconnected module.
 Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
 The graph comparison includes imported functions as well as dX bodies.
+The full run starts the [reference scan](../../../../tests/graph-signatures.mjs) in a worker alongside the emission checks.
+Keep compiler and library inputs stable until the run reports the declaration count and exits.
+Focused groups and `--types` skip the scan.
+
 For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
 When an implementation constrains a container element, check that bound in the current derivation pass.
 Starting a fresh solver loses the enclosing record and can exhaust the stack for a record containing an array of itself.

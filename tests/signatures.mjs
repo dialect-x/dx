@@ -2,9 +2,11 @@ import './reference.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {once} from 'node:events'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {Worker} from 'node:worker_threads'
+import {compilerBinary, createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
@@ -43,7 +45,8 @@ const wasm = join(work, 'lookup.wasm')
 const compiled = join(work, 'lookup.cwasm')
 const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
-const compiler = createCompilerSession(readFile)
+const binary = compilerBinary()
+const compiler = createCompilerSession(readFile, binary)
 
 function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
@@ -3456,7 +3459,14 @@ function bootstrap(input) {
   return compiler.type_at(entry, row + 1, [...prefix].length + 1)
 }
 
+const checkTypes = !focused.has(group) && !['--emit', '--exports', '--items'].includes(group)
+let scan
 try {
+  // The reference scan reads only compiler sources and can overlap the emission checks.
+  if (checkTypes && group !== '--types') {
+    scan = new Worker(new URL('./graph-signatures.mjs', import.meta.url), {workerData: binary})
+  }
+  const signatures = scan && once(scan, 'message')
   mkdirSync(dir)
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
@@ -3486,12 +3496,18 @@ try {
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!focused.has(group) && !['--emit', '--exports', '--items'].includes(group)) checkSignatures()
+  if (checkTypes) checkSignatures()
+  if (signatures) {
+    const [entries] = await signatures
+    checkCompilerGraphs(entries)
+    console.log(`dX checked ${entries.length} compiler declarations against the reference`)
+  }
 } finally {
+  if (scan) await scan.terminate()
   rmSync(work, {recursive: true, force: true})
 }
 
-function checkCompilerGraphs() {
+function checkCompilerGraphs(signatures) {
   // The dX checker discovers bodies from each command's local import graph.
   // Compare the union with an independent scan so a skipped file fails here.
   const checked = new Map()
@@ -3506,17 +3522,9 @@ function checkCompilerGraphs() {
       checked.set(key, type)
     }
   }
-  const files = readdirSync('compiler').sort().filter(isModuleFile)
-  for (const file of files) {
-    const path = resolve('compiler', file)
-    const lines = readFile(path).split('\n')
-    for (const [row, line] of lines.entries()) {
-      const found = /^(\((?:fn(?:\/private)?|import\/(?:fn|values))\s+\(?)([^\s)]+)/.exec(line)
-      if (!found) continue
-      const key = file.slice(0, -3) + '/' + found[2]
-      assert.equal(checked.get(key), compiler.type_at(path, row + 1, found[1].length + 1), key)
-      checked.delete(key)
-    }
+  for (const [key, type] of signatures) {
+    assert.equal(checked.get(key), type, key)
+    checked.delete(key)
   }
   assert.deepEqual([...checked.keys()], [])
 }
@@ -3742,7 +3750,6 @@ function checkSignatures() {
     assert.match(query('', 1, standardBody), diagnostic)
   }
 
-  if (process.argv[2] !== '--types') checkCompilerGraphs()
   const graph = {kind: 'check', name: []}
   assert.equal(query('(+ 40 2)', 0, graph), 'main (-> i32/T)')
   assert.match(query('(main)', 1, graph), /:1:2: unbound name 'main'/)
