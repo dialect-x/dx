@@ -19,7 +19,8 @@ export function rebuild({seed, sources, standardLibrary}) {
 
   let instance = instantiate(seed)
   for (let generation = 2; generation <= 3; generation++) {
-    const {bytes, error} = instance.compile(entry, instance.names)
+    // Verify both the declared module interface and the named-function route.
+    const {bytes, error} = instance.compile(entry, generation === 2 ? undefined : instance.names)
     assert.ifError(error)
     assert.equal(Buffer.compare(bytes, seed), 0, `compiler generation ${generation} changed the module bytes`)
     instance = instantiate(bytes)

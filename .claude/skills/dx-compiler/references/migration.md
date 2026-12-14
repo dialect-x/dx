@@ -297,6 +297,8 @@ Check `WebAssembly.Module.imports` on the actual plain module because selecting 
 [Seed preparation](../../../../tests/seed.mjs) builds the module and captures source snapshots.
 The [fresh process](../../../../tests/self-host-check.mjs) runs from a temporary directory with an empty `PATH`.
 The two following generations take source text through the same in-memory loader.
+One uses the source exports and the other requests each function by name.
+Compare both with the original CLI output.
 Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse the last instance.
 Change the contents and imports at the same path across requests, remove a definition and follow failures with a successful request.
 This catches stale state that isolated compiler runs miss.

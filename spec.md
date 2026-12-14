@@ -1159,10 +1159,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Expose plain module compilation through the in-memory API alongside selected function compilation.
-Share export resolution and validation between the command and in-memory paths.
-Verify identical bytes for renamed exports, private helpers and imported functions.
-Check that a rejected export leaves the next compilation usable.
+Build a WASI command directly from an in-memory source snapshot.
+Use the same entry validation, reachability rules and command wrapper as `./dx build`.
+Compare the command bytes, execute a script with arguments and check that invalid entry points leave the next build usable.
+Keep host permissions outside the compiler.
 
 ## Design goals
 
@@ -1335,7 +1335,7 @@ Implement one feature family at a time and test its supported behavior, diagnost
 | Scalar and control coverage | Cover all integer and float widths, conversions, multiple results, loops, branches, blocks, tail and indirect calls. Compare signedness, traps and result values with executable WebAssembly fixtures. Preserve literal precision across widths. |
 | WasmGC and module coverage | Cover recursion groups, subtyping, arrays, nullability, casts, function references, tables, globals, imports/exports, memories and segments. Validate representative positive and negative modules with a Wasm validator. |
 | Remaining instruction and proposal coverage | Exercise exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. Check each family’s feature flags and validation behavior. |
-| Binary and tooling parity | Implement assembly, validation, decoding and reverse conversion in MoonBit. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
+| Binary and tooling parity | Exercise assembly, validation, decoding and reverse conversion through the standalone toolchain. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
 | Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
 | Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
 
@@ -1405,12 +1405,14 @@ The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.
 The rebuilt command [emits a seed](tests/seed.mjs) with `./dx build --module compiler/adapter.dx`.
 The [host interface](compiler/adapter.dx) and the CLI share [source preparation and function emission](compiler/pipeline.dx).
-The [JavaScript binding](tools/in-memory.mjs) accepts source snapshots and ordered function names and returns Wasm bytes or a diagnostic.
+The [JavaScript binding](tools/in-memory.mjs) accepts source snapshots and returns Wasm bytes or a diagnostic.
+Omitting the names uses the same module exports as `./dx build --module`.
+Passing a nonempty list selects those functions in order and retains their dependencies.
 The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
 A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
-That module reads the same compiler and library sources through a callback and emits a second generation.
-The second generation repeats the build.
+That module reads the same compiler and library sources through a callback and emits a second generation using the declared module interface.
+The second generation repeats the build by selecting the same exported functions by name.
 All three modules must be byte-identical and have no host imports.
 The final generation must observe edits and deletions at the same path, report errors at the same locations as the MoonBit reference compiler and compile a valid program again.
 

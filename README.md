@@ -476,7 +476,8 @@ const {instance} = await WebAssembly.instantiate(bytes)
 console.log(instance.exports.double(21))
 ```
 
-The [JavaScript adapter](tools/in-memory.mjs) accepts a single name or an ordered array of names.
+Omit the third argument to `compiler.compile(files, 'math.dx')` to build the same interface as `./dx build --module math.dx`.
+For selected functions the [JavaScript adapter](tools/in-memory.mjs) accepts one name or a nonempty ordered array of names.
 Pass a second argument to `createCompiler` to supply the standard library as a source object keyed by paths such as `std/array.dx`.
 Use `compiler.snapshot(files)` to keep a fixed copy and call the returned function with an entry path and export names.
 Call `compiler.compile` again with updated files to see edits.

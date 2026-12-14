@@ -50,7 +50,7 @@ function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = f
     ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal((status ? result.stdout : result.stderr).length, 0, input)
-  if (kind === 'emit' && !status) return result.stdout
+  if ((kind === 'emit' || kind === 'module') && !status) return result.stdout
   return (status ? result.stderr : result.stdout).toString().trimEnd()
 }
 
@@ -3451,6 +3451,14 @@ try {
   if (process.argv[2] !== '--types') {
     if (!quick) {
       rebuilt = rebuild(prepare(wasm, work))
+      const plain = `(module/exports explicit)
+(import/fn value "host" "value" [] i32/T)
+(fn/private sum [] i32/T (+ (value) 2))
+(export "answer" sum)`
+      const expected = bootstrapQuery(plain, 0, {kind: 'module', name: []})
+      const result = rebuilt.compile({'main.dx': plain}, 'main.dx')
+      assert.ifError(result.error)
+      assert.equal(Buffer.compare(result.bytes, expected), 0, 'different plain module output')
     }
     if (focused.has(group)) {
       focused.get(group)()

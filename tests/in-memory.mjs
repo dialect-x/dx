@@ -32,6 +32,29 @@ assert.equal(instantiate(original(entry, 'answer')).answer(), 21)
 assert.match(original(entry, []).error, /expected at least one name/)
 assert.match(original(entry, ['answer', 'answer']).error, /duplicate export answer/)
 
+// With no name selection, the module's own exports determine its host interface.
+const plain = {
+  [entry]: `(module/exports explicit)
+(import helper)
+(import/fn input "env" "input" [] i32/T)
+(fn/private add [] i32/T (+ (helper/value) (input)))
+(fn unused [] i32/T 0)
+(export "renamed" add)
+(export "read" helper/value)`,
+  'helper.dx': '(fn value [] i32/T 21)',
+}
+const expected = compiler.compile(plain, entry)
+assert.ifError(expected.error)
+const plainModule = new WebAssembly.Module(expected.bytes)
+assert.deepEqual(WebAssembly.Module.exports(plainModule).map(e => e.name), ['renamed', 'read'])
+const app = new WebAssembly.Instance(plainModule, {env: {input: () => 22}})
+assert.equal(app.exports.renamed(), 43)
+assert.equal(app.exports.read(), 21)
+assert.match(compiler.compile({...plain, [entry]: plain[entry] + '\n(export "read" unused)'}, entry).error,
+  /duplicate export read/)
+assert.deepEqual(compiler.snapshot(plain)(entry).bytes, expected.bytes)
+assert.equal(instantiate(compiler.compile(files, entry)).twice(), 86)
+
 const withLibrary = createCompiler(module, {'std/sample.dx': '(fn value [] i32/T 7)'})
 const caller = {[entry]: '(import std/sample) (fn run [] i32/T (sample/value))'}
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)

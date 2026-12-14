@@ -1,5 +1,6 @@
 /**
  * Instantiates the dX compiler with source files supplied by its host.
+ * Omit the export names when compiling to use the source module’s own exports.
  * @param {WebAssembly.Module} module Built from compiler/adapter.dx.
  * @param {Record<string, string>} [standardLibrary] Library sources keyed by std/...dx paths.
  * @returns A compiler that returns {bytes} on success or {error} for a source diagnostic.
@@ -26,12 +27,18 @@ export function createCompiler(module, standardLibrary) {
 
   const library = table(standardLibrary ?? {})
   const empty = host.files()
-  function run(path, name, files, standard) {
-    const loader = host.loader(files, standard ? library : empty)
+  function select(path, name, loader, standard) {
     const requested = Array.isArray(name) ? name : [name]
     const names = host.names(requested.length)
     requested.forEach((value, i) => host.name(names, i, pack(value)))
-    const result = host.compile(pack(path), loader, names, Number(standard))
+    return host.compile(path, loader, names, standard)
+  }
+
+  function run(path, name, files, standard) {
+    const loader = host.loader(files, standard ? library : empty)
+    const result = name === undefined
+      ? host['compile-module'](pack(path), loader, Number(standard))
+      : select(pack(path), name, loader, Number(standard))
     const error = unpack(host.message(result))
     if (error) return {error}
     const data = host.bytes(result)
