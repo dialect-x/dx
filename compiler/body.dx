@@ -221,13 +221,17 @@
 
 (struct/private Inputs [(scope Scope) (slots (array/T (option/T signature/Type)))])
 
+; Only the final expression of a binding or sequence supplies its value.
 (fn/private parameter-site [(form reader/Form) (i i32/T)] reader/Form
-  (match (lambda-type/parse form)
-    ((Some input)
-      (match (get (array/get (get input tokens) (+ i 1)) value)
-        ((Group 40 (:array _ written)) written)
-        (_ form)))
-    (_ form)))
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol (:or "let" "let/*" "do"))} _ :rest) items))
+      (parameter-site (array/get items (- (array/length items) 1)) i))
+    (_ (match (lambda-type/parse form)
+      ((Some input)
+        (match (get (array/get (get input tokens) (+ i 1)) value)
+          ((Group 40 (:array _ written)) written)
+          (_ form)))
+      (_ form)))))
 
 ; Compare only resolved inputs, leaving the final result slot for ordinary sibling inference.
 (fn/private merge-inputs [(inputs Inputs) (form reader/Form) (hints (array/T (option/T signature/Type)))]

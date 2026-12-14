@@ -938,13 +938,13 @@ Ordinary builds omit generated names.
 
 The standalone checker keeps the first known callback parameter type when sibling branches supply a missing result.
 A contradictory lambda annotation reports the later type even if both results are still unknown.
+It follows the final expression of nested `let`, `let/*` and `do` forms to locate that annotation.
 An inferred array copy points at the element that conflicts with the first array.
 
 ## Next small milestone
 
-Improve source locations for callbacks wrapped in `let` and `do`.
-When the conflicting lambda is inside the later branch, point to its written parameter type.
-Test nested wrappers and make sure a non-final expression never supplies the branch type.
+Support `trait/object` through the standalone compiler’s existing trait view expansion.
+Check method visibility, parent dispatch and shared mutable receivers against the runtime suite.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

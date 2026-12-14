@@ -2616,6 +2616,13 @@ function checkSiblingInference() {
   (if flag (return (array/literal _)) (array/literal _ x)))
 (fn f [(b bool/T)] i32/T
   (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]])
+  compareEmission(`
+(fn f [(flag bool/T)] i32/T
+  (let make (if flag
+    (lambda [(n i32/T)] (array/literal _))
+    (do (lambda [(unused bool/T)] unused)
+      (let offset 1 (lambda [(n i32/T)] (array/literal _ (+ n offset))))))
+    (array/length (make 42))))`, [[true], [false]])
   const prior = '(lambda [(n i32/T)] (return (array/literal _)))'
   const conflict = '(lambda [(n bool/T)] (array/literal _ n))'
   for (const choice of [
@@ -2624,6 +2631,8 @@ function checkSiblingInference() {
     `(match true (true ${prior}) (false\n  ${conflict}))`,
     `(array/literal _ ${prior}\n  ${conflict})`,
     `(if true (let x 1 ${prior})\n  ${conflict})`,
+    `(if true ${prior} (let x 1 (do x\n  ${conflict})))`,
+    `(array/literal _ ${prior} (do (lambda [(v i32/T)] v) (let/* [(a 1) (b a)]\n  ${conflict})))`,
   ]) {
     const input = `(fn f [] i32/T (let make ${choice} 0))`
     assert.throws(() => compiler.compile(input, '{}'), input)
