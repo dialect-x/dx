@@ -1360,7 +1360,13 @@ Keep parsing pure and testable.
 Exercise both scripts and packaged executables.
 Use real tools to identify boilerplate and prefer composable declarations as commands grow.
 
-Make dX a language we reach for both to write a short script and to maintain a compiler.
+Design dX for one-off scripts, everyday tools, reusable libraries, embedded extensions, production services and full applications including games.
+Use the compiler as the first large application to exercise the language.
+Check design decisions against other workloads as well.
+
+Use WebAssembly as the common foundation across browsers, servers and embedded hosts.
+Keep portable logic independent of the host and document the Wasm features and imports each deployment requires.
+Let hosts limit what plugins and AI-generated scripts can access and bound the resources they can consume.
 Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout.
 Develop the self-hosted compiler under conformance tests and keep the bootstrap usable for independent comparisons.
 Use the [compiler coverage milestones](#milestones) to identify gaps.
@@ -1494,6 +1500,8 @@ Revisit priorities when a real workload changes the tradeoffs.
 | JSON and CSV filter | Stream input, select fields, preserve data accurately and locate malformed records. |
 | Directory search | Traverse a granted directory, handle inaccessible entries and stop at the grant boundary. |
 | HTTP client and small server | Exchange a typed payload locally and handle timeouts, cancellation and denied network access. |
+| Embedded plugin | Run a transformation on a supplied document, deny unrelated file and network access and stop a runaway extension within its budget. |
+| Multiplayer game | Replay the same inputs through a simulation in a browser and on a server and compare the resulting state. |
 | Test runner | Run the same dX test suite from source and a built command, isolate failures and reproduce a failing case. |
 | Formatter and language server | Format real projects idempotently, resolve symbols across modules and refresh diagnostics after edits. |
 | Compiler | Evaluate a bootstrap using the same conformance suite and representative compile-time and binary-size measurements. |

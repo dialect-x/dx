@@ -1,9 +1,15 @@
 # dX
 
-dX is a statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
-It’s designed for people and AI coding agents to write a short script, test it and grow it into a library, a CLI or a compiler.
+dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
+We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
+
+**WebAssembly is the foundation.**
+Our goal is to run the same dX code wherever a host supports the Wasm features it needs, from browsers to servers.
+For example, you could write a game’s simulation once, run it on the client and server and let players extend it with sandboxed mods.
+We want hosts to grant each extension or AI-generated script only the access it needs, such as reading a document without access to the rest of the filesystem.
 
 **Code, data and tools share one syntax.**
+People and AI coding agents can use S-expressions to find, change and test small parts of a program.
 Parentheses make the structure explicit, so a reader can find the boundaries of a call without resolving operator precedence.
 That makes it easy to build small domain-specific languages like the selector below.
 The same selector can query [typed tables](#typed-tables-and-reports) without running the program.
@@ -37,7 +43,8 @@ An agent can review the proposed edit, apply it with `--write` and run `./dx che
 - **[Structural tools](#finding-and-editing-code)** for looking up types and definitions, previewing patches and repairing missing delimiters.
 - **[Tests](#writing-tests)** that run in source files or Markdown, including generated inputs and reproducible failures.
 - **[Scripting](#running-scripts)** with argument parsing, generated help and explicit grants for host access.
-- **[Self-hosting](#bootstrap-the-standalone-compiler)** with a [compiler](compiler) and [standard library](std) written in dX.
+- **[Self-hosting](#bootstrap-the-standalone-compiler)** with a [standard library](std) and [compiler](compiler) written in dX.
+  The compiler is our first large dX application.
 
 We aim for fast parsing, short [edit and check cycles](bench/README.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
