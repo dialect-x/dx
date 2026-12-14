@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Checks table defaults before local initialization and segment values after it. */
 export function checkConstants(compile) {
+  checkSegmentOrder(compile)
   const provider = execFileSync('wasm-tools', ['parse'], {input: `(module
     (type $row (struct))
     (type $items (array i32))
@@ -42,4 +43,30 @@ export function checkConstants(compile) {
 (table saved exception 1 :init (global/get seed))
 (export "saved" (table saved))`)
   assert.equal(WebAssembly.validate(exception), true)
+}
+
+function checkSegmentOrder(compile) {
+  const library = `(memory bytes 1)
+(data bytes 0 [11 12])
+(passive-data patch [13])
+(table slots funcref 2)
+(fn before [] i32/T 11)
+(elements slots 0 [before before])`
+  const app = `(import library :as lib)
+(passive-data patch [44])
+(data lib/bytes 0 [42])
+(fn after [] i32/T 42)
+(elements lib/slots 0 [after])
+(fn apply-patches [] unit/T
+  (do
+    (memory/init lib/bytes lib/patch 2 0 1)
+    (memory/init lib/bytes patch 3 0 1)))
+(export "slots" (table lib/slots))
+(export "bytes" (memory lib/bytes))`
+  const module = new WebAssembly.Module(compile(app, new Map([['library', library]])))
+  const api = new WebAssembly.Instance(module).exports
+  assert.equal(api.slots.get(0)(), 42)
+  assert.equal(api.slots.get(1)(), 11)
+  api['apply-patches']()
+  assert.deepEqual([...new Uint8Array(api.bytes.buffer, 0, 4)], [42, 12, 13, 44])
 }

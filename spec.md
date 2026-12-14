@@ -71,6 +71,9 @@ A table default can read an immutable imported global while a segment can also r
 [Constant initializer tests](tests/constant.mjs) cover reference identity and signed 31-bit wrapping after integer arithmetic.
 The compiler checks every nested global read in `i31/from-i32`, including operands of addition, subtraction and multiplication.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
+Both compilers apply [data and element segments](tests/constant.mjs) from dependencies before their importers.
+If writes overlap, the last write wins.
+Named passive data retains its own bytes across namespaces.
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
@@ -1001,9 +1004,10 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Apply dependency order to active data and element segments across namespaces.
-When a dependency and its importer initialize the same byte or table slot, the importer should write last.
-Verify that named passive data still refers to the right segment after reordering.
+Check and emit deep chains of nested binding initializers on the default Wasm stack.
+Start with a single unannotated binding and cover typed bindings, `let/*` and `do` prefixes.
+Share the 1,024-level [command fixture](tests/command-reachability.mjs) across both compilers.
+Check effect order on descent and return, an early exit and a closure that captures a shadowed variable.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

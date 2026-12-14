@@ -849,6 +849,7 @@ The import accepts a matching function table with at least two current entries a
 Omitting the maximum accepts unbounded tables as well.
 An imported table can be exported under another label.
 Both compilers apply active segments to imported tables before user startup.
+An importer can overwrite slots initialized by a dependency.
 Changes to a shared table are visible to every instance that imports it.
 
 Declare tables, host table bindings and named passive element segments under local names.
@@ -1034,6 +1035,7 @@ Re-exporting `heap` returns the same object.
 Both compilers support memory imports and re-exports through a namespace alias.
 
 Use `(data heap 16 [0 127 255])` for initial bytes.
+A dependency initializes its bytes before the importing namespace writes to the same memory.
 The declaration may precede `heap`.
 The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals.
 Both compilers accept byte values and UTF-8 text in active and passive segments, including mixed lists such as `[0 "é" 255]`.

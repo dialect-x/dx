@@ -278,7 +278,9 @@ It prints qualified names and arrow types in loader and declaration order only a
 
 When a caller masks a broken import, follow `program/check-units` and `postorder`.
 After a failure the checker visits unchecked dependencies before reporting a caller error.
-Preserve loader order for function listings and visit dependencies before importers when collecting host declarations.
+Preserve loader order for function listings.
+Use `program/ordered-declarations` to collect host imports, data segments and element segments from dependencies before their importers.
+Check overlapping writes across namespaces and use both named passive segments after instantiation.
 Test a broken dependency alongside an invalid call, then fix the dependency and verify that the call error reappears.
 
 For a single entry expression, `program/check` checks the body against `i32/T` and records its synthetic definition in `Checked.expression`.

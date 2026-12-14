@@ -147,15 +147,27 @@
           (do (try/result (dependencies units visit slot slot)) (raise problem)))))))
     (variant _ Ok ())))
 
-(fn/private ordered-imports [(units (array/T source/Unit)) (groups (map/T text/T (vector/T Import)))]
-  (result/T (array/T Import) signature/Error)
-  (let out ((vector/create Import))
+; Keep the source order of overlapping writes within each namespace.
+(struct/private Declarations [(imports (vector/T Import)) (segments (vector/T memory/Segment)) (elements (vector/T body/Elements))])
+
+(fn/private declarations [] Declarations
+  (new Declarations (vector/create) (vector/create) (vector/create)))
+
+(fn/private (append A) [(out (vector/T A)) (items (vector/T A))] unit/T
+  (vector/fold items () (lambda [_ item] (vector/push out item))))
+
+(fn/private ordered-declarations [(units (array/T source/Unit)) (groups (map/T text/T Declarations))]
+  (result/T Declarations signature/Error)
+  (let out (declarations)
     (do
       (try/result (dependencies units (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (variant _ Ok (match (map/get groups (get (get unit body) owner))
-          ((Some items) (vector/fold items () (lambda [_ item] (vector/push out item))))
-          ((None) ())))) 0 -1))
-      (variant _ Ok (array/of-vector out)))))
+          ((Some items)
+            (do (append (get out imports) (get items imports))
+              (append (get out segments) (get items segments))
+              (append (get out elements) (get items elements))))
+          ((None) (trap))))) 0 -1))
+      (variant _ Ok out))))
 
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
@@ -165,9 +177,7 @@
 (fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create Function)))
-    (segments ((vector/create memory/Segment)))
-    (elements ((vector/create body/Elements)))
-    (groups ((map/create text/T (vector/T Import))))
+    (groups ((map/create text/T Declarations)))
     (checked-traits ((vector/create symbol/Definition)))
     (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
@@ -176,8 +186,9 @@
         (let/* [
           (module (get unit body))
           (owner (get module owner))
-          (imports ((vector/create Import)))
-          (_ (map/put groups owner imports))]
+          (group (declarations))
+          (imports (get group imports))
+          (_ (map/put groups owner group))]
           (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
@@ -215,7 +226,7 @@
                 ((Group 40 (:array {value (Symbol "passive-elements")}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
                 ((Group 40 (:array {value (Symbol "elements")} token offset {value (Group 91 items)}))
-                  (variant _ Ok (vector/push elements
+                  (variant _ Ok (vector/push (get group elements)
                     (try/result (body/active-elements index owner (get unit source) form token offset items)))))
                 ((Group 40 (:array {value (Symbol "elements")} :rest))
                   (raise (signature/problem (get unit source) form "expected an active element segment")))
@@ -230,7 +241,7 @@
                 ((Group 40 (:array {value (Symbol (:or "memory" "import/memory"))} :rest))
                   (raise (signature/problem (get unit source) form "invalid memory declaration")))
                 ((Group 40 (:array {value (Symbol (:or "passive-data" "data"))} :rest))
-                  (variant _ Ok (vector/push segments (try/result (memory/segment index owner (get unit source) form)))))
+                  (variant _ Ok (vector/push (get group segments) (try/result (memory/segment index owner (get unit source) form)))))
                 ((Group 40 (:array {value (Symbol "import/global")} :rest))
                   (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))
                 ((Group 40 (:array {value (Symbol "global")} :rest))
@@ -249,5 +260,8 @@
                       (vector/push expressions target)
                       (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
-      (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (try/result (ordered-imports (get input units) groups))
-        (array/of-vector segments) (array/of-vector elements))))))
+      (let ordered (try/result (ordered-declarations (get input units) groups))
+        (variant _ Ok (new Checked (array/get (get input units) 0) (array/of-vector out)
+          (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
+          (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))
+          (array/of-vector (get ordered elements))))))))
