@@ -1,0 +1,49 @@
+(trait Counter
+  (advance [Self i32/T] Self)
+  (value [Self] i32/T))
+
+(fn plus [(n i32/T) (step i32/T)] i32/T (+ n step))
+(fn identity [(n i32/T)] i32/T n)
+(impl Counter i32/T (advance plus) (value identity))
+
+(struct Reverse [(n i32/T)])
+(fn minus [(x Reverse) (step i32/T)] Reverse (new Reverse (- (get x n) step)))
+(fn read [(x Reverse)] i32/T (get x n))
+(impl Counter Reverse (advance minus) (value read))
+
+(trait/view Packed :of Counter :pack pack)
+
+(fn twice [(x Packed)] i32/T
+  (method Counter value (method Counter advance (method Counter advance x 1) 2)))
+
+(test "advancing preserves each implementation"
+  (and (= (twice (pack 10)) 13) (= (twice (pack (new Reverse 10))) 7)))
+
+(trait Tagged :extends Counter (type Tag) (tag [Self] Tag))
+(impl Tagged Reverse (type Tag i32/T) (tag read))
+(trait/view (Named A) :of (Tagged (Tag A)) :pack named)
+
+(test "inherited method returns the full specialized child view"
+  (let x (named (new Reverse 44))
+    (= (method Tagged tag (method Counter advance x 2)) 42)))
+
+(trait/object Step :type Cursor :pack cursor (step [Self] Self) (position [Self] i32/T))
+(fn increment [(n i32/T)] i32/T (+ n 1))
+(impl Step i32/T (step increment) (position identity))
+
+(fn repeat [(x Cursor) (n i32/T)] Cursor
+  (if (= n 0) x (repeat (step x) (- n 1))))
+
+(test "a named object method can return its own packed type repeatedly"
+  (let start (cursor 2)
+    (and (= (position (repeat start 10000)) 10002)
+      (= (position start) 2))))
+
+(trait/object Reset :type State :pack state
+  (reset [Self] Self :default keep)
+  (current [Self] i32/T))
+(fn (keep (A Reset)) [(x A)] A x)
+(impl Reset i32/T (current identity))
+
+(test "default method returns a usable packed receiver"
+  (= (current (reset (state 42))) 42))

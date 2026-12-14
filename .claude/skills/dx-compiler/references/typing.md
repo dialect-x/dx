@@ -20,6 +20,12 @@ Test a parent whose method returns a nominal type with the same spelling as a ch
 Also shadow a closed method argument with a generic view parameter.
 Run `./dx test tests/trait_views.test.dx` and `moon test --filter '*trait views*'`.
 
+For direct `Self` results, [view expansion](../../../../compiler/view.dx) calls the pack function with the enclosing view parameters and the hidden concrete type.
+Use the child packer even for methods declared on a parent.
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" packed-view` for dispatch and rejection cases.
+Run `node tests/signatures.mjs --views` to compare the two generations of the dX emitter.
+When a previously rejected signature becomes valid, check the shared rejection cases for an obsolete expectation and keep a nearby invalid case.
+
 For [type projections](../../dx/references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result.
 Early unification can leave a nested projection unchecked.
 Require a mismatched callback input to fail after substitution and check source order with `./dx test tests/projections.test.dx`.

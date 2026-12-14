@@ -3153,7 +3153,7 @@ Each inherited signature resolves in its declaring module.
 A diamond supplies one implementation per ancestor.
 If a more specific trait redeclares a label, naming the parent or the more specific trait selects its respective implementation.
 Unrelated parents with the same label require the caller to name the intended parent.
-The receiver-only rule for `Self` applies to every inherited signature, even a method that has a default implementation.
+The same restrictions on `Self` apply to inherited signatures and methods with default implementations.
 
 Use `trait/object&private` to make the trait, packed type, pack function and method functions file-local.
 `trait/private&object` has the same meaning.
@@ -3161,7 +3161,7 @@ The formatter writes the modifiers in alphabetical order.
 
 The packed type itself implements the trait, so generic callers can use ordinary `method` syntax.
 The method can take additional fixed-type arguments after `Self` and return a fixed type, including a record.
-Using `Self` anywhere inside an additional argument or the result is a compile-time error.
+Using `Self` in an additional argument or inside a larger result type such as `(array/T Self)` is a compile-time error.
 Packing also resolves ordinary defaults and conditional implementations, including bounds on generic record arguments.
 Both compilers lower each bound method to a typed closure that captures the shared receiver.
 The Wasm call uses a signature-checked reference call.
@@ -3181,7 +3181,30 @@ Call methods through the original trait or pass the packed value to a function w
 Methods declared by the trait and its ancestors share the captured receiver and use the concrete implementation’s overrides and defaults.
 Two views of the same trait have distinct types.
 Use `trait/private&view` to keep the type and pack function file-local.
-As with a trait object, every method must use `Self` only as its receiver.
+
+### Returning a packed receiver
+
+With the self-hosted compiler, a method of a packed view or trait object can return `Self` directly.
+The method runs on the concrete receiver and the compiler packs the returned value in the same view.
+This lets a caller chain operations without knowing the concrete type.
+
+```lisp
+(trait/object Step :type Cursor :pack cursor
+  (step [Self] Self)
+  (position [Self] i32/T))
+
+(fn increment [(n i32/T)] i32/T (+ n 1))
+(fn identity [(n i32/T)] i32/T n)
+(impl Step i32/T (step increment) (position identity))
+
+(fn answer [] i32/T
+  (position (step (step (cursor 40)))))
+```
+
+Here `step` has type `(-> Cursor Cursor)` and `answer` returns 42.
+An inherited method returns the full child view with its associated types intact.
+The packer creates a fresh wrapper even when the implementation returns its receiver unchanged.
+See the [executable examples](../../../../tests/fixtures/packed-view.dx).
 
 ### Packing a view with fixed associated types
 
@@ -3215,7 +3238,8 @@ Bind every associated type exactly once, including inherited items.
 Two paths to one declaration share a binding.
 Separate declarations with the same name cannot share one view.
 Methods may use the fixed types inside other types, including callbacks.
-Generic and static methods remain unsupported, and `Self` is allowed only as the first parameter.
+Generic and static methods remain unsupported.
+Only the first parameter and the [entire result](#returning-a-packed-receiver) may use `Self`.
 See [view tests](../../../../tests/trait_views.test.dx).
 
 ### Generic trait views

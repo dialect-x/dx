@@ -42,7 +42,7 @@
 (type/alias/private Imports (vector/T module/Binding))
 
 (struct/private View [(imports Imports) (index symbol/T) (owner text/T) (file source/Source)
-  (name Form) (params Forms) (type Form) (fixed Names)
+  (name Form) (params Forms) (type Form) (pack Form) (fixed Names)
   (fields (vector/T Form)) (closures (vector/T Form)) (out (vector/T Form))])
 
 ; A parent or a method type may be visible only from the imported trait.
@@ -69,7 +69,7 @@
   (result/T Form signature/Error)
   (match (get part value)
     ((Symbol "Self") (raise (signature/problem (get trait source) part
-      "Self is only allowed as the first object method parameter")))
+      "Self is only allowed as the first object method parameter or the entire result")))
     ((Symbol name)
       (match (map/get items name)
         ((Some value) (variant _ Ok value))
@@ -93,12 +93,15 @@
     (receiver (s "[receiver]"))
     (types (try/result (array/try-init (- (array/length params) 2) (lambda [i]
       (specialize v trait items (array/get params (+ 2 i)))))))
-    (ret (try/result (specialize v trait items result)))
+    (repack (match (get result value) ((Symbol "Self") true) (_ false)))
+    (ret (if repack (get v type) (try/result (specialize v trait items result))))
     (args (array/init (array/length types) (lambda [i] (s (text/format "[arg]" (text/of-i32 i))))))
     (bindings (array/init (array/length types) (lambda [i]
       (call (array/get args i) (array/literal Form (array/get types i))))))
     (invoke (call (s "method") (join (array/literal Form target label receiver) args)))
-    (closure (call (s "lambda") (array/literal Form (bracket label bindings) ret invoke)))
+    ; Reuse the concrete receiver specialization even for an inherited method.
+    (returned (if repack (call (get v pack) (array/literal Form invoke)) invoke))
+    (closure (call (s "lambda") (array/literal Form (bracket label bindings) ret returned)))
     (fn-type (call (s "->") (join types (array/literal Form ret))))
     (self (call receiver (array/literal Form (get v type))))
     (read (call (s "get") (array/literal Form receiver field)))
@@ -187,7 +190,8 @@
               (do (map/put names key fresh) (variant _ Ok fresh))))
           (_ (raise (signature/problem file token "expected a distinct view parameter")))))))))
     (type (header name params))
-    (v (new View imports index owner file name params type fixed (vector/create) (vector/create) out))
+    (pack-type (call pack (join params (array/literal Form (atom name "[concrete]")))))
+    (v (new View imports index owner file name params type pack-type fixed (vector/create) (vector/create) out))
     (constraints (match (get bound value) ((Group 40 (:as (:array _ _ :rest) terms)) terms) (_ (array/literal Form bound))))
     (target (array/get constraints 0))
     (trait (match (get target value)

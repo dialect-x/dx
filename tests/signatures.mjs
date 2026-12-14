@@ -17,6 +17,7 @@ const focused = new Map([
     checkAssociatedTypes()
   }],
   ['--implementations', checkUnusedImplementations],
+  ['--views', checkViews],
   ['--siblings', checkSiblingInference],
   ['--numeric', () => {
     checkNumericConversions()
@@ -2254,9 +2255,19 @@ function checkViews() {
     (count (array/literal _ 0))
     (x (pack (do (array/set count 0 (+ 1 (array/get count 0))) n)))]
     (+ (+ (method Read read x) (method Read again x)) (array/get count 0))))`, [[1], [40]])
+  const counter = `(trait Counter (advance [Self i32/T] Self) (value [Self] i32/T))
+(fn add [(n i32/T) (step i32/T)] i32/T (+ n step))
+(fn identity [(n i32/T)] i32/T n)
+(impl Counter i32/T (advance add) (value identity))
+(trait/view Packed :of Counter :pack pack)
+(fn f [(n i32/T)] i32/T
+  (method Counter value (method Counter advance (method Counter advance (pack n) 1) 2)))`
+  const bytes = query(counter, 0, {kind: 'emit'})
+  const {f} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const n of [39, -3, 2147483647]) assert.equal(f(n), (n + 3) | 0)
   for (const [trait, error] of [
     ['(type Item) (read [Self] Item)', /missing associated type/],
-    ['(read [Self] Self)', /Self is only allowed/],
+    ['(read [Self] (array/T Self))', /Self is only allowed/],
     ['(read [i32/T] i32/T)', /must take Self/]
   ]) {
     const input = `(trait Read ${trait})

@@ -474,6 +474,11 @@ Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
 An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
 
+The self-hosted compiler supports [direct `Self` results](.claude/skills/dx/references/types.md#returning-a-packed-receiver) on packed methods.
+The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
+Additional parameters and nested result types cannot contain `Self`.
+The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults and repeated calls.
+
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
@@ -1257,10 +1262,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Explore direct `Self` results in packed trait views with a small immutable counter.
-Check that advancing a packed counter produces another value of the same view and preserves dispatch for two different implementations.
-Keep rejecting `Self` in additional parameters and nested result types.
-Verify that repeated calls neither expose the hidden type nor generate unbounded specializations.
+Support `(method/bind Trait name receiver)` as a callback for an instance method with a fixed signature.
+Evaluate the receiver once at binding time and expose only the remaining parameters.
+Test a cursor with no extra arguments, a lookup with an associated key type and a packed method returning its own view.
+Reject static methods and unresolved method parameters at the method label.
 
 ## Design goals
 

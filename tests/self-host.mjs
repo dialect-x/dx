@@ -371,7 +371,7 @@ const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
-  execFileSync('tests/commands.sh', ['--compiler', command, 'derived-traits'], {stdio: 'inherit'})
+  execFileSync('tests/commands.sh', ['--compiler', command, 'derived-traits', 'packed-view'], {stdio: 'inherit'})
   execFileSync('tests/run-wasm.sh', ['--compiler', command, '--cross'], {stdio: 'inherit'})
   checkScripts(command, cwd)
   execFileSync('tests/commands.sh', ['--compiler', command, 'local-compiler', 'launcher', 'build-session', 'source-map',
