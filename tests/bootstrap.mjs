@@ -28,6 +28,7 @@ try {
       recursive: true, errorOnExist: true, force: false,
       filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
         file.endsWith('.md') || (path === 'tools' && file.endsWith('.mjs')) ||
+        (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
         (native && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })

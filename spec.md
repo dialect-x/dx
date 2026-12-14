@@ -1327,6 +1327,10 @@ Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
 Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
 Select `launcher build-session search select git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
+Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
+Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
+Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
+The bootstrap suite runs the same reference checks as part of `command-reachability`.
 Select `command-exports deps type-query` for standalone export, dependency and editor checks.
 Select `check-edits` to verify resident diagnostics for name suggestions, propagation, lambda exits, specialization growth, associated types, derived traits, constructor callbacks, sequential bindings and private result inference against fresh checks.
 Run `tests/commands.sh --compare FILE.wasm --timings` to repeat the self-host suite's five comparison groups against a local compiler.

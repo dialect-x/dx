@@ -33,22 +33,23 @@ if (comparison) {
   groups.set('acceptance', [process.execPath, 'tests/check-session.mjs', '--compare-acceptance', candidate])
 } else if (standalone) {
   process.env.DX_COMPILER = resolve(values.compiler)
+  groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
   for (const name of ['type-query', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
   }
 } else {
-  for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
+  for (const name of ['git-graph', 'git-libraries', 'search-cache', 'command-cache', 'build-session', 'source-ranges', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host', 'command-runner']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
-  for (const name of ['format-errors', 'select', 'test-report']) {
+  for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
+}
+if (!comparison) {
+  for (const name of ['libraries', 'format-errors', 'test-report', 'tree-tools']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
   groups.set('completion', ['bash', 'tests/completion.bash'])
-  for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
-}
-if (!comparison) {
   for (const name of ['dx-test', 'doc-test']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
   groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
   if (values.native) {

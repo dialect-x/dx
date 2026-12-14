@@ -5,13 +5,22 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {standaloneReader} from '../tools/reader.mjs'
+import {compileStandalone} from '../tools/standalone.mjs'
 import {run, sourceText} from '../tools/select.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx trees '))
-const session = createCompilerSession(sourceText)
+const compiler = process.env.DX_COMPILER
 const cmd = (args, input) => execFileSync('./dx', args, {cwd, encoding: 'utf8', input})
 try {
+  const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
+  const fixture = join(dir, 'fixture.dx')
+  function compile(source) {
+    if (!compiler) return session.compile(source, '{}')
+    writeFileSync(fixture, source)
+    return new WebAssembly.Module(compileStandalone(compiler, fixture, 'module'))
+  }
   const entries = []
   const rows = args => {
     entries.length = 0
@@ -70,7 +79,7 @@ try {
   const entry = join(root, 'app.dx')
   const valid = '(import std/text :as t) (import std/text :as t) ' +
     '(namespace view :as v (import model) (import std/json :as t)) (namespace model)'
-  session.compile(valid + ' (fn ok [] i32/T 1)', '{}')
+  compile(valid + ' (fn ok [] i32/T 1)')
   writeFileSync(entry, valid)
   writeFileSync(join(root, 'alone.dx'), '(fn f [] unit/T (import ignored))')
   writeFileSync(join(root, '.hidden.dx'), '(')
@@ -81,8 +90,15 @@ try {
   assert.deepEqual(report(root, 'alone'), ['alone'])
   const named = '(module/name "entry") (namespace n (module/name "inner") ' +
     '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)'
-  const wat = session.compile(named, '{}')
-  assert.ok(wat.startsWith('(module $"entry"') && wat.includes('(export "ok")'))
+  const mod = compile(named)
+  if (compiler) {
+    const [names] = WebAssembly.Module.customSections(mod, 'name')
+    // The first subsection names the module and contains a length-prefixed UTF-8 string.
+    assert.deepEqual(Buffer.from(names).subarray(0, 8), Buffer.from([0, 6, 5, ...Buffer.from('entry')]))
+    assert.deepEqual(WebAssembly.Module.exports(mod), [{name: 'ok', kind: 'function'}])
+  } else {
+    assert.ok(mod.startsWith('(module $"entry"') && mod.includes('(export "ok")'))
+  }
   writeFileSync(entry, named)
   assert.deepEqual(report(root, 'app'), ['app', 'n', 'std/text'])
   writeFileSync(entry, '(import sub/b)')
@@ -106,7 +122,8 @@ try {
     ['(namespace a (namespace b))', /InvalidModule/, 'invalid import'],
     ['(import std/text :as t)\n(import std/json :as t)', /DuplicateName/, '2:1: duplicate name t'],
   ]) {
-    assert.throws(() => session.compile(source + ' (fn ok [] i32/T 1)', '{}'), expected)
+    assert.throws(() => compile(source + ' (fn ok [] i32/T 1)'),
+      compiler ? error => error.message.endsWith(diagnostic) : expected)
     writeFileSync(entry, source)
     const result = graph(root, 'app')
     assert.equal(result.status, 1, source)

@@ -12,9 +12,11 @@ const work = mkdtempSync(join(tmpdir(), 'dx libraries '))
 const app = join(work, 'app')
 const entry = join(app, 'main.dx')
 const manifest = join(app, 'dx.lib')
+const workspace = process.env.DX_COMPILER ? ['--workspace', work] : []
 const connect = name => writeFileSync(manifest,
   '(library "app" (depend numbers (path "../' + name + '")))')
 const command = (status, ...args) => {
+  if (args[1] !== '-h') args.splice(1, 0, ...workspace)
   const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8'})
   assert.equal(result.status, status, result.stderr + result.stdout)
   if (status && args[0] === 'deps') assert.equal(result.stdout, '')
@@ -22,7 +24,7 @@ const command = (status, ...args) => {
 }
 const run = () => command(0, 'run', entry)
 mkdirSync(join(app, 'numbers'), {recursive: true})
-const proc = spawn(dx, ['check', '--stdio', entry], {cwd: app, stdio: ['pipe', 'pipe', 'inherit']})
+const proc = spawn(dx, ['check', ...workspace, '--stdio', entry], {cwd: app, stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
 const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
 async function query(message = 'check') {
@@ -48,6 +50,11 @@ try {
   assert.equal(run(), 'local\n')
   assert.deepEqual(await query(), {ok: true})
   connect('first')
+  if (workspace.length) {
+    const denied = spawnSync(dx, ['check', entry], {cwd: app, encoding: 'utf8'})
+    assert.equal(denied.status, 1)
+    assert.match(denied.stderr, /first\/dx\.lib: outside the granted directory/)
+  }
   assert.equal(run(), 'first\n')
   assert.equal(run(), 'first\n')
   assert.equal(command(0, 'type', entry, '3', '34'), '(-> text/T)\n')

@@ -17,7 +17,7 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx compact '))
 const source = join(dir, 'command.dx')
 const wasm = join(dir, 'command.wasm')
-try {
+async function checkReferences() {
   writeFileSync(join(dir, 'model.dx'), '(struct Check [(x i32/T)])')
   writeFileSync(source, `(import model)
 (import/fn record "host" "record" [i32/T] unit/T)
@@ -180,6 +180,53 @@ try {
   exported.notify.value(7)
   assert.deepEqual(events, [1, 7])
 
+  // A local alias can also escape, be shadowed or capture a host function.
+  {
+    writeFileSync(source, `(import/fn trace "host" "trace" [i32/T] i32/T)
+(import/fn notify "host" "notify" [bool/T] unit/T)
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn dec [(x i32/T)] i32/T (- x 1))
+(fn twice [(flag bool/T)] i32/T
+  (let f (if flag inc dec)
+    (f (apply f 40))))
+(fn shadow [] i32/T
+  (let f inc
+    (+ (let f dec (f 21)) (f 21))))
+(fn escape [(flag bool/T)] (-> i32/T i32/T)
+  (let f inc (if flag f (lambda [x] (f (f x))))))
+(fn dynamic [(flag bool/T)] i32/T
+  (let g (escape flag) (g 40)))
+(fn captured [(n i32/T)] i32/T
+  (let/* [(f inc) (g (lambda [(f (-> i32/T i32/T))] (f n)))]
+    (+ (g dec) (f n))))
+(fn effects [] i32/T
+  (let/* [(f trace) (g notify) (h (do (f 1) inc))]
+    (do (g true) (apply h (apply f 41)))))
+(export "twice" twice)
+(export "shadow" shadow)
+(export "dynamic" dynamic)
+(export "captured" captured)
+(export "effects" effects)
+(fn main [] unit/T ())`)
+    execFileSync(dx, ['build', source, '-o', wasm])
+    const events = []
+    const {instance} = await WebAssembly.instantiate(readFileSync(wasm), {host: {
+      trace(n) { events.push(n); return n },
+      notify(n) { events.push('notify ' + n) }
+    }})
+    const api = instance.exports
+    assert.equal(api.twice(1), 42)
+    assert.equal(api.twice(0), 38)
+    assert.equal(api.shadow(), 42)
+    assert.equal(api.dynamic(1), 41)
+    assert.equal(api.dynamic(0), 42)
+    assert.equal(api.captured(21), 42)
+    assert.equal(api.effects(), 42)
+    assert.deepEqual(events, [1, 'notify 1', 41])
+  }
+}
+
+async function checkOptimizations() {
   const direct = `(fn live [(x bool/T)] i32/T (if x 42 0))
 (fn main [] unit/T (do (live true) ()))`
   // These fixtures change one command repeatedly.
@@ -356,46 +403,6 @@ try {
     const aliases = named.replace('(apply increment (apply identity 41))',
       '(let/* [(f increment) (g f) ((id (-> i32/T i32/T)) identity)] (apply g (id 41)))')
     assert.deepEqual(build(aliases), applied)
-    const program = `(import/fn trace "host" "trace" [i32/T] i32/T)
-(import/fn notify "host" "notify" [bool/T] unit/T)
-(fn inc [(x i32/T)] i32/T (+ x 1))
-(fn dec [(x i32/T)] i32/T (- x 1))
-(fn twice [(flag bool/T)] i32/T
-  (let f (if flag inc dec)
-    (f (apply f 40))))
-(fn shadow [] i32/T
-  (let f inc
-    (+ (let f dec (f 21)) (f 21))))
-(fn escape [(flag bool/T)] (-> i32/T i32/T)
-  (let f inc (if flag f (lambda [x] (f (f x))))))
-(fn dynamic [(flag bool/T)] i32/T
-  (let g (escape flag) (g 40)))
-(fn captured [(n i32/T)] i32/T
-  (let/* [(f inc) (g (lambda [(f (-> i32/T i32/T))] (f n)))]
-    (+ (g dec) (f n))))
-(fn effects [] i32/T
-  (let/* [(f trace) (g notify) (h (do (f 1) inc))]
-    (do (g true) (apply h (apply f 41)))))
-(export "twice" twice)
-(export "shadow" shadow)
-(export "dynamic" dynamic)
-(export "captured" captured)
-(export "effects" effects)
-(fn main [] unit/T ())`
-    const events = []
-    const {instance} = await WebAssembly.instantiate(build(program), {host: {
-      trace(n) { events.push(n); return n },
-      notify(n) { events.push('notify ' + n) }
-    }})
-    const api = instance.exports
-    assert.equal(api.twice(1), 42)
-    assert.equal(api.twice(0), 38)
-    assert.equal(api.shadow(), 42)
-    assert.equal(api.dynamic(1), 41)
-    assert.equal(api.dynamic(0), 42)
-    assert.equal(api.captured(21), 42)
-    assert.equal(api.effects(), 42)
-    assert.deepEqual(events, [1, 'notify 1', 41])
   }
 
   {
@@ -1738,6 +1745,11 @@ try {
   })).instance.exports
   assert.equal(orderedApi.execute(), 5)
   assert.deepEqual(visits, [1, 2, 3, 4, 5])
+}
+
+try {
+  await checkReferences()
+  if (!process.argv.includes('--references')) await checkOptimizations()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }
