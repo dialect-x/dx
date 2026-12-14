@@ -323,6 +323,22 @@
                 (variant option/T Some batch))))
           (variant option/T None))))))
 
+; Yields each complete run of `size` consecutive items in a fresh array.
+; Advances one item between windows and consumes a short input without yielding.
+; A nonpositive size leaves the source untouched.
+(fn (windows Item) [(items (T Item)) (size i32/T)] (T (array/T Item))
+  (unfold (array/literal Item)
+    (lambda [buffer]
+      (if (= (array/length buffer) 0)
+        (let first (array/of-iter (take items size))
+          (if (or (<= size 0) (< (array/length first) size)) (variant option/T None)
+            (variant option/T Some (pair/make (array/clone first) first))))
+        (let item (try/option (next items))
+          (do
+            (array/copy buffer 0 buffer 1 (- size 1))
+            (array/set buffer (- size 1) item)
+            (variant option/T Some (pair/make (array/clone buffer) buffer))))))))
+
 ; Reads a matching prefix when the delimiter can be discarded.
 ; Consumes the first rejected item and stops.
 (fn (take-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)

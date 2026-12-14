@@ -93,6 +93,50 @@
           (_ false)))
       (_ false))))
 
+(test "windows advances one item at a time and isolates overlapping slots"
+  (let/* [
+    (c (new Countdown 5 0))
+    (windows (iter/windows (iter/of-cursor c) 3))]
+    (and
+      (= (get c pulls) 0)
+      (match (iter/next windows)
+        ((Some first)
+          (and
+            (match first ((:array 5 4 3) true) (_ false))
+            (= (get c pulls) 3)
+            (do (array/set first 1 99) true)
+            (match (iter/next windows) ((Some (:array 4 3 2)) true) (_ false))
+            (= (get c pulls) 4)
+            (match (iter/next windows) ((Some (:array 3 2 1)) true) (_ false))
+            (= (get c pulls) 5)
+            (match first ((:array 5 99 3) true) (_ false))))
+        (_ false))
+      (match (iter/next windows) ((None) true) (_ false))
+      (match (iter/next windows) ((None) true) (_ false))
+      (= (get c pulls) 6))))
+
+(test "windows consumes a short input once and skips nonpositive sizes"
+  (let/* [
+    (c (new Countdown 2 0))
+    (items (iter/of-cursor c))
+    (large (iter/windows items 2147483647))]
+    (and
+      (match (iter/next (iter/windows items 0)) ((None) true) (_ false))
+      (match (iter/next (iter/windows items -1)) ((None) true) (_ false))
+      (= (get c pulls) 0)
+      (match (iter/next large) ((None) true) (_ false))
+      (match (iter/next large) ((None) true) (_ false))
+      (= (get c pulls) 3))))
+
+(test "singleton windows retain reference items and leave the rest unread"
+  (let/* [
+    (items (iter/of-array (array/literal text/T "a" "b" "c")))
+    (windows (iter/windows items 1))]
+    (and
+      (match (iter/next windows) ((Some (:array "a")) true) (_ false))
+      (match (iter/next windows) ((Some (:array "b")) true) (_ false))
+      (match (iter/next items) ((Some "c") true) (_ false)))))
+
 (test "converting lookahead consumes its buffered item first"
   (let/* [
     (c (lookahead/of-iter (iter/range 40 43)))

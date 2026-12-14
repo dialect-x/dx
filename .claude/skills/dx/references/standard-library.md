@@ -563,6 +563,14 @@ This self-hosted script prints arguments in pairs and puts a final unpaired argu
       (cli/println (text/join batch " ")))))
 ```
 
+Use `(iter/windows items size)` for overlapping runs of exactly `size` items.
+For example, `(iter/windows (iter/range 1 5) 3)` yields the arrays `[1 2 3]` and `[2 3 4]`.
+The first pull fills the window and each later pull advances by one item.
+A short input is consumed without yielding a window.
+A nonpositive size leaves the source untouched.
+Each result has independent array slots, so overwriting one cannot affect later windows.
+The items themselves can still refer to shared objects.
+
 Use `(iter/chain first second)` to visit what remains of two cursors in order.
 Construction pulls from neither cursor.
 A direct pull from either input advances the position shared with the chain.

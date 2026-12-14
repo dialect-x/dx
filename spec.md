@@ -564,6 +564,7 @@ Iterators and lookahead cursors share this contract.
 The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
 [Iterator batches](.claude/skills/dx/references/standard-library.md#iterators) collect consecutive items into independent arrays on demand with `iter/chunks`.
+For overlapping runs, `iter/windows` yields complete windows and advances by one item between results.
 The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termination, nonpositive sizes and a short final batch.
 
 [Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
@@ -1182,10 +1183,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add lazy `iter/windows` for adjacent comparisons and rolling calculations.
-Yield full overlapping windows as independent arrays and advance by one item between windows.
-Keep large bounds safe on short inputs and leave the source untouched for nonpositive sizes.
-Check exact pull counts, mutation isolation and exhaustion with a stateful cursor.
+Support `(:as pattern name)` in irrefutable `let` and `let/*` bindings in the self-hosted compiler.
+Keep the original value alongside nested pair and record projections without evaluating the initializer twice.
+Check annotations, duplicate names, captured references and editor locations.
+Reject refutable patterns and point users to `if/let` or `match`.
 
 ## Design goals
 
