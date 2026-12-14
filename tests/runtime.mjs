@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {checkDataRuns} from './data-runs.mjs'
 import {readdirSync, readFileSync} from 'node:fs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
-import {moduleCompiler} from './fixture.mjs'
+import {memoryFixtures, moduleCompiler} from './fixture.mjs'
 import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
@@ -16,9 +16,12 @@ import {checkElementSegments} from './wasm-elements.mjs'
 import {checkScopedFile} from './scoped-file.mjs'
 
 const [work, ...args] = process.argv.slice(2)
-const selected = takeCompiler(args)
-if (!work || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm]')
-const compile = moduleCompiler(work, selected, {precompile: true})
+const command = takeCompiler(args)
+const adapter = !command && args[0] === '--adapter' && args[1] ? args.splice(0, 2)[1] : null
+if (!work || args.length) throw new Error('Usage: node tests/runtime.mjs WORK [--compiler FILE.wasm | --adapter FILE.wasm]')
+const selected = command || adapter
+const memory = adapter && memoryFixtures(adapter)
+const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
 for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(selected))
 
 {
@@ -26,6 +29,7 @@ for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(se
   const inputs = body => new Map([['example', body]])
   const run = body => new WebAssembly.Instance(new WebAssembly.Module(compile(source, inputs(body)))).exports.run()
   assert.equal(run('(fn read [] i32/T 10)'), 10)
+  if (selected) assert.throws(() => compile(source), /example\.dx: not found/)
   const file = selected ? 'example.dx' : 'example'
   assert.throws(() => run('(fn read [] i32/T false)'), error =>
     error.message.includes(file + ':1:19: function result expects i32/T, got bool/T'))
@@ -4449,7 +4453,7 @@ checkFunctionSections(compile)
 checkTypeSection(compile)
 checkWasmSections(compile, Boolean(selected))
 checkFunctionInterface(compile, work)
-checkBinaryEmission(compile, selected, work)
+checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkWide(compile)
 checkNativeWide(compile, work)
@@ -4459,4 +4463,4 @@ checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))
   return [new WebAssembly.Instance(module).exports, new WebAssembly.Instance(module).exports]
 }, work)
-console.log((selected ? 'Standalone' : 'Bootstrap') + ' WasmGC runtime checks passed')
+console.log((adapter ? 'In-memory' : command ? 'Standalone' : 'Bootstrap') + ' WasmGC runtime checks passed')

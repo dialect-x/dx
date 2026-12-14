@@ -5,7 +5,8 @@ import {join} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 
-export function checkBinaryEmission(compile, selected, work) {
+export function checkBinaryEmission(compile, commandPath, work, buildCommand) {
+  const selected = commandPath || buildCommand
   const compiler = selected ? null : createCompilerSession(path => assert.fail(path))
   function check(source, expected, args = []) {
     const bytes = compile(source)
@@ -21,10 +22,11 @@ export function checkBinaryEmission(compile, selected, work) {
     return api
   }
   function build(source) {
-    if (selected) {
+    if (buildCommand) return buildCommand(source)
+    if (commandPath) {
       const entry = join(mkdtempSync(join(work, 'command-')), 'main.dx')
       writeFileSync(entry, source, {flag: 'wx'})
-      return compileStandalone(selected, entry, 'build')
+      return compileStandalone(commandPath, entry, 'build')
     }
     const result = compiler.compile_command_fixture('main.dx', source)
     assert.match(result, /^wasm:/)

@@ -75,7 +75,11 @@ For an indirect trait requirement, check both the default spelling and a caller-
 For packed traits, collect `view/headers` before expanding method bodies so a parent can appear later in the graph.
 Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
 Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
-Omit the compiler flag for the bootstrap and its additional encoding checks.
+For fast local iterations, build `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
+Rebuild the adapter after compiler edits.
+Keep a fresh source table per fixture and verify a missing import immediately after a fixture that supplied it.
+Use the standalone command for file loading and permission checks.
+Omit both flags for the bootstrap and its additional encoding checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
 Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.

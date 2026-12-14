@@ -1014,7 +1014,9 @@ Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compil
 Append `--cross` to also link against bootstrap modules in both directions and check rejection of incompatible providers.
 
 Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
-Omit `--compiler FILE.wasm` to run the bootstrap with additional checks for its binary encoding.
+Use `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` with a module built from `compiler/adapter.dx` for faster local checks.
+The adapter shares one compiler instance and standard library across the suite and gives each fixture its own files.
+Omit both flags to run the bootstrap with additional checks for its binary encoding.
 The self-hosting check runs CLI imports, diagnostics and Wasm recovery separately.
 All focused groups in `tests/run-wasm.sh --list` accept `--compiler FILE.wasm`.
 Use `wasm-interface` for cross-module calls and `cli-recovery` for file and command round trips.
@@ -1159,10 +1161,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Measure the cost of compiling independent runtime fixtures through a shared in-memory compiler.
-Give each fixture a fresh source snapshot and test that a dependency cannot leak into a later case.
-Compare binaries and diagnostics against the standalone command before adopting the faster path.
-Keep command integration tests for host permissions and file loading.
+Reuse the prepared source graph and symbol index when an editor moves between positions in the same snapshot.
+Measure a sequence of distinct cursor positions separately from repeated requests for one answer.
+Check that a failed query cannot change the next answer or suppress whole-program diagnostics.
+Keep the retained state bounded and compare replies against the standalone checker after edits.
 
 ## Design goals
 
