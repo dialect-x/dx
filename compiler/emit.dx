@@ -1425,7 +1425,7 @@
             (load out slot)
             (invoke-saved state site native local base false)
             (vector/push out 33) (binary/unsigned out slot))))
-        (count (list/fold sites 0 (lambda [n _] (+ n 1))))]
+        (count (list/length sites))]
         (do (if (> count 8)
           (do (constant out count)
             (let remaining (save state (variant _ I32))

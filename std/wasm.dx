@@ -5077,17 +5077,12 @@
 
 (fn/private scope-fallthrough [(ctx Reconstructor) (stack (list/T Expression)) (layout ResultLayout) (position i32/T)]
   (result/T text/T ExpressionError)
-  (let/* [
-    (count (get layout count))
-    (valid (match stack
-      ((Empty) (= count 0))
-      ((Link _ (Empty)) (= count 1))
-      ((Link _ (Link _ (Empty))) (= count 2))
-      (_ (= count (list/fold stack 0 (lambda [n _] (+ n 1)))))))]
-    (if valid
-      (let values (try/result (stack-arguments ctx (variant BranchTarget Function layout) count stack position (list/empty)))
-        (finish-expression ctx (result-expression values false) (list/empty)))
-      (variant result/T Err (variant ExpressionError ResultArity)))))
+  (let count (get layout count)
+    (match (list/compare-length stack count)
+      ((Equal)
+        (let values (try/result (stack-arguments ctx (variant BranchTarget Function layout) count stack position (list/empty)))
+          (finish-expression ctx (result-expression values false) (list/empty))))
+      (_ (variant result/T Err (variant ExpressionError ResultArity))))))
 
 (fn/private branch-target [(ctx Reconstructor) (depth i32/T) (original i32/T)] (result/T BranchTarget ExpressionError)
   (match (get ctx resume)

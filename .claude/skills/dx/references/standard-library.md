@@ -20,10 +20,49 @@ Keep ordinary names where absence or failure is inherent, including `list/head`,
 Importing a bundled module loads its definitions and dependencies once.
 Calls use qualified symbols such as `list/head`.
 Generic library functions are specialized on demand.
+
+Use `(list/length items)` to count the links in one pass.
+When you only need a comparison, `(list/compare-length items count)` returns `order/T` and stops as soon as the answer is known.
+It follows at most `count` links for nonnegative counts.
+Every list compares `Greater` than a negative count.
+Neither operation needs an ordering on the elements.
+
+```dx
+(import std/list)
+(import std/order)
+
+(test "check whether a row has exactly two fields"
+  (let row (list/of-array (array/literal _ "name" "value"))
+    (match (list/compare-length row 2)
+      ((Equal) true)
+      (_ false))))
+```
+
 Use `(list/take items count)` to copy the first items in order and `(list/drop items count)` to share the rest of the list.
 A negative count behaves like zero.
 Counts larger than the length stop at the end.
 `(list/map items transform)` returns the transformed list in source order and infers both element types from its arguments.
+
+Use `(list/append left right)` to join two lists.
+For two nonempty inputs it copies the left prefix and shares the right list.
+If one input is empty, the result is the other input.
+
+Use `list/concat` to join a list of lists or `list/flat-map` to expand each item into a list.
+Both skip empty groups and share the last nonempty group as the result tail.
+The transform runs once per item from left to right.
+Joining from the right keeps the work linear in the number of groups and their combined lengths.
+
+```dx
+(import std/list)
+(import std/equal)
+
+(test "expand rows into field names"
+  (let/* [
+    (rows (list/of-array (array/literal _ true false true)))
+    (names (list/of-array (array/literal _ "city" "country")))
+    (fields (list/flat-map rows (lambda [present] (if present names (list/empty)))))]
+    (equal/same fields (list/append names names))))
+```
 
 Use `(list/filter-map items transform)` when the callback returns `(option/T B)`.
 The result is a list of the values inside `Some`, in input order.

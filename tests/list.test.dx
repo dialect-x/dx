@@ -1,0 +1,94 @@
+(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/order)
+
+(test "empty lists compare equal to zero and greater than negative counts"
+  (let xs ((list/empty bool/T))
+    (and (= (list/length xs) 0)
+      (match (list/compare-length xs -2147483648) ((Greater) true) (_ false))
+      (match (list/compare-length xs 0) ((Equal) true) (_ false))
+      (match (list/compare-length xs 1) ((Less) true) (_ false)))))
+
+(struct Item [])
+
+(test "length checks need no element ordering and preserve shared tails"
+  (let/* [
+    (tail (list/prepend (new Item) (list/empty)))
+    (xs (list/prepend (new Item) tail))]
+    (and (= (list/length xs) 2)
+      (match (list/compare-length xs -1) ((Greater) true) (_ false))
+      (match (list/compare-length xs 1) ((Greater) true) (_ false))
+      (match (list/compare-length xs 2) ((Equal) true) (_ false))
+      (match (list/compare-length xs 2147483647) ((Less) true) (_ false))
+      (ref/same (list/tail xs) tail)
+      (= (array/length (array/of-list tail)) 1))))
+
+(test "long lists use bounded stack space for counting and comparison"
+  (let xs (list/of-iter (iter/range 0 100000))
+    (and (= (list/length xs) 100000)
+      (match (list/compare-length xs 0) ((Greater) true) (_ false))
+      (match (list/compare-length xs 99999) ((Greater) true) (_ false))
+      (match (list/compare-length xs 100000) ((Equal) true) (_ false))
+      (match (list/compare-length xs 100001) ((Less) true) (_ false)))))
+
+(test "append shares the right list and reuses nonempty inputs"
+  (let/* [
+    (left (list/of-array (array/literal _ 1 2)))
+    (right (list/of-array (array/literal _ 3 4)))
+    (both (list/append left right))]
+    (and (ref/same (list/append (list/empty) right) right)
+      (ref/same (list/append left (list/empty)) left)
+      (ref/same (list/drop both 2) right)
+      (equal/same both (list/of-array (array/literal _ 1 2 3 4)))
+      (= (list/length left) 2))))
+
+(test "concat skips empty groups and shares the last nonempty list"
+  (let/* [
+    (xs (list/of-array (array/literal _ 1 2)))
+    (ys (list/prepend 3 (list/empty)))
+    (empty ((list/empty i32/T)))
+    (groups (list/of-array (array/literal _ empty xs empty ys empty)))
+    (items (list/concat groups))]
+    (and (equal/same items (list/of-array (array/literal _ 1 2 3)))
+      (ref/same (list/drop items 2) ys)
+      (= (list/length (list/concat ((list/empty (list/T bool/T))))) 0)
+      (= (list/length (list/concat (list/prepend empty (list/empty)))) 0))))
+
+(test "flat-map visits each input once in order and changes the item type"
+  (let/* [
+    (trace (array/literal _ 0))
+    (xs (list/of-array (array/literal _ 1 2 3)))
+    (ys (list/flat-map xs (lambda [n]
+      (do
+        (array/set trace 0 (+ (* 10 (array/get trace 0)) n))
+        (if (= n 2) (list/empty)
+          (list/of-array (array/literal _ (= n 1) false)))))))]
+    (and (= (array/get trace 0) 123)
+      (equal/same ys (list/of-array (array/literal _ true false false false)))
+      (= (list/length (list/flat-map ((list/empty bool/T)) (lambda [_] (list/T i32/T) (trap)))) 0))))
+
+(test "long prefixes and many short groups use bounded stack space"
+  (let/* [
+    (xs (list/of-iter (iter/range 0 50000)))
+    (joined (list/append xs xs))
+    (expanded (list/flat-map xs (lambda [n] (list/prepend n (list/empty)))))]
+    (and (ref/same (list/drop joined 50000) xs)
+      (equal/same expanded xs)
+      (= (option/value-or (list/head (list/drop expanded 49999)) 0) 49999))))
+
+(test "joining generated rows agrees with streaming the original arrays" [seed]
+  (let/* [
+    (rows (gen/sample (gen/array (gen/array (gen/below 100) 12) 20) seed))
+    (expected (list/of-iter (iter/flat-map (iter/of-array rows) (lambda [row] (iter/of-array row)))))
+    (groups (list/of-array rows))
+    (expand (lambda [(row (array/T i32/T))] (list/of-array row)))
+    (count (array/fold rows 0 (lambda [n row] (+ n (array/length row)))))
+    (joined (list/concat (list/map groups expand)))]
+    (and (equal/same joined expected)
+      (equal/same (list/flat-map groups expand) expected)
+      (= (list/length joined) count)
+      (match (list/compare-length joined count) ((Equal) true) (_ false)))))

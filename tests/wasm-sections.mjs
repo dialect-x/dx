@@ -194,16 +194,14 @@ const client = `(import std/array)
     ((Err (NonemptyGroupName at)) (pair/make 18 at))))
 (export/values "scanImports" scan-imports)
 (import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
-(fn/private (count-items T) [(xs (list/T T))] i32/T
-  (list/fold xs 0 (lambda [(n i32/T) (_ T)] i32/T (+ n 1))))
 (fn/private send-groups [(groups (list/T wasm/ImportGroup))] unit/T
   (match groups ((Empty) ())
     ((Link group rest)
       (do (match group
             ((Single entry) (do (send-name (get entry module) 0) (emit-group 0 1 -1)))
-            ((Fields module fields) (do (send-name module 0) (emit-group 127 (count-items fields) -1)))
+            ((Fields module fields) (do (send-name module 0) (emit-group 127 (list/length fields) -1)))
             ((Shared module desc names)
-              (do (send-name module 0) (emit-group 126 (count-items names) (match desc ((Function index) index) (_ -1))))))
+              (do (send-name module 0) (emit-group 126 (list/length names) (match desc ((Function index) index) (_ -1))))))
           (send-groups rest)))))
 (fn scanGroups [(input byte-array/T)] bool/T
   (match (wasm/import-groups input) ((Ok groups) (do (send-groups groups) true)) ((Err _) false)))`
@@ -2843,8 +2841,8 @@ export function checkTypeSection(compile) {
     ((Ok s) (match (wasm/function-type-at s i)
       ((Err (UnknownTypeIndex n)) (pair/make -1 n))
       ((Err (NotFunctionType n)) (pair/make -2 n))
-      ((Ok sig) (pair/make (list/fold (get sig parameters) 0 (lambda [n ty] (+ n 1)))
-        (list/fold (get sig results) 0 (lambda [n ty] (+ n 1)))))))))
+      ((Ok sig) (pair/make (list/length (get sig parameters))
+        (list/length (get sig results))))))))
 (export/values "lookup" lookup)`
   const groups = [], types = []
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {

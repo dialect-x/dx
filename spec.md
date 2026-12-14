@@ -531,6 +531,14 @@ Queues preserve arrival order and remain available for another traversal.
 `list/any` and `list/all` short-circuit and `list/find-index` returns the first matching position.
 `iter/find-index` consumes through the match and leaves the remaining items available.
 
+[List sizing](tests/list.test.dx) uses `list/length` for full counts and `list/compare-length` for a bounded comparison with an `i32/T` count.
+The latter returns `order/T` without requiring the elements to implement `order/Ord`.
+The compiler counts repeated callback sites and the Wasm reader checks result arity with these operations.
+
+`list/append` shares the right tail and reuses the nonempty input if either side is empty.
+`list/concat` and `list/flat-map` join groups in linear time and share the last nonempty group.
+`list/flat-map` evaluates each callback once in input order.
+
 Child traits can use inherited associated types in new method signatures.
 Two inheritance paths to the same declaration agree.
 Unrelated declarations of the same name are ambiguous when used.
@@ -1244,10 +1252,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Add `list/length` and `list/compare-length` for sizing immutable lists.
-Use bounded traversal for comparisons with a known length and cover negative values, empty lists and long inputs.
-Replace manual counts in the Wasm reader and compiler where the new operations express the same intent.
-Verify unchanged emitted bytes and recovery diagnostics.
+Add `list/for-each` and `list/try-for-each` for actions that need no accumulator.
+Replace unit-valued folds where practical in the compiler and reader.
+Check visitation order, first-error identity, bounded stack space and the emitted bytes for repeated calls.
+Keep the generic `fold/for-each` available for code that abstracts over collection types.
 
 ## Design goals
 

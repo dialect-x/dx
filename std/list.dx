@@ -30,6 +30,24 @@
 (fn (tail Item) [(items (T Item))] (T Item)
   (match items ((Empty) items) ((Link _ rest) rest)))
 
+(fn/private (count-links Item) [(items (T Item)) (count i32/T)] i32/T
+  (match items
+    ((Empty) count)
+    ((Link _ rest) (count-links rest (+ count 1)))))
+
+; Counts all items in one traversal.
+(fn (length Item) [(items (T Item))] i32/T
+  (count-links items 0))
+
+; Compares the list length with a count, stopping as soon as the order is known.
+; @returns `Greater` for every negative count, including on an empty list.
+(fn (compare-length Item) [(items (T Item)) (count i32/T)] order/T
+  (if (< count 0) (variant _ Greater)
+    (match items
+      ((Empty) (if (= count 0) (variant _ Equal) (variant _ Less)))
+      ((Link _ rest)
+        (if (= count 0) (variant _ Greater) (compare-length rest (- count 1)))))))
+
 ; Summarizes a list from the head forward.
 ; @returns the initial accumulator for an empty list.
 (fn (fold A B) [(items (T A)) (initial B) (step (-> B A B))] B
@@ -52,6 +70,31 @@
   (fold items (empty)
     (lambda [rest item]
       (prepend item rest))))
+
+; Joins two lists by sharing the right tail.
+; Returns the nonempty input unchanged when the other is empty.
+(fn (append Item) [(left (T Item)) (right (T Item))] (T Item)
+  (match left
+    ((Empty) right)
+    ((Link first rest)
+      (match right
+        ((Empty) left)
+        (_ (match rest
+          ((Empty) (prepend first right))
+          (_ (fold (reverse left) right (lambda [tail item] (prepend item tail))))))))))
+
+; Build from the right so each prefix is copied at most once into the final list.
+(fn/private (join-reversed Item) [(groups (T (T Item)))] (T Item)
+  (fold groups (empty) (lambda [tail group] (append group tail))))
+
+; Joins lists in order, sharing the last nonempty list as the result tail.
+(fn (concat Item) [(groups (T (T Item)))] (T Item)
+  (join-reversed (reverse groups)))
+
+; Expands each item once from left to right and joins the resulting lists in order.
+(fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
+  (let groups (fold items ((empty (T B))) (lambda [acc item] (prepend (transform item) acc)))
+    (join-reversed groups)))
 
 ; Skips a fixed prefix.
 ; @returns the shared remaining tail or `Empty` if the count exceeds the length.
