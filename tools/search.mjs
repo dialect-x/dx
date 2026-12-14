@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, renameSync, rmSync} from 'node:fs'
 import {join, normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {cacheDir} from './cache-dir.mjs'
 import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
 import {takeCompiler, toolModule} from './standalone.mjs'
 import {assembleWat} from './moonbit.mjs'
@@ -12,7 +13,7 @@ function matcher(binary) {
     repository: readFileSync(new URL('./repository.dx', import.meta.url), 'utf8'),
   })
   const key = createHash('sha256').update(binary).update(source).update('\0').update(dependencies).digest('hex')
-  const dir = fileURLToPath(new URL('../_build/dx-search/', import.meta.url))
+  const dir = join(cacheDir, 'dx-search')
   const target = join(dir, key + '.wasm')
   try {
     return new WebAssembly.Module(readFileSync(target))

@@ -136,6 +136,9 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
+The command and Wasm test runners assign each suite a private `DX_CACHE_DIR` under the system temporary directory.
+When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.
+Test both a cold and warm run under a `TMPDIR` containing spaces and check that the directory is empty after exit.
 
 Import `./reference.mjs` in test entry points that require MoonBit as an independent control.
 Clearing `DX_COMPILER` alone still selects a local build when a seed exists.

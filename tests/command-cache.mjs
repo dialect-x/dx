@@ -1,5 +1,6 @@
 // Exercise the launcher's content-based dependency cache through a real command build.
 import './reference.mjs'
+import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -17,8 +18,8 @@ const output = join(work, 'main.wat')
 const args = ['build', entry, '--format', 'wat', '-o', output]
 const launcher = join(root, 'dx')
 const key = createHash('sha256').update(entry).digest('hex')
-const record = join(root, '_build', 'dx-commands-v1', key + '.json')
-const buildRecord = join(root, '_build', 'dx-commands-v1', key + '.build.json')
+const record = join(cacheDir, 'dx-commands-v1', key + '.json')
+const buildRecord = join(cacheDir, 'dx-commands-v1', key + '.build.json')
 const freshArgs = ['run', 'src/cmd/dx', '--', '--command-file', entry]
 function fresh() {
   return execFileSync('moon', freshArgs, {cwd: root, encoding: 'utf8'})

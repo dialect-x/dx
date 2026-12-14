@@ -4,13 +4,13 @@ import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {cacheDir as root} from './cache-dir.mjs'
 import {compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
 import {readFile} from './check-source.mjs'
 import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
 
-const cacheDir = fileURLToPath(new URL('../_build/dx-tests-v1/', import.meta.url))
+const cacheDir = join(root, 'dx-tests-v1')
 const hash = data => createHash('sha256').update(data).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 

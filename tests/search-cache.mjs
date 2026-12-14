@@ -7,6 +7,8 @@ import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {promisify} from 'node:util'
 
+// Exercise the default cache of the disposable checkout.
+delete process.env.DX_CACHE_DIR
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx search cache '))
 const dx = join(work, 'dx')

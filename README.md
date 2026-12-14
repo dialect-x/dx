@@ -629,6 +629,8 @@ dx run examples/hello.dx "Hello from the bundle!"
 The bundle uses its own `lib/dx.wasm` even on a machine with MoonBit installed.
 It includes the standard library, source tools, parser and launcher.
 Keep the directory writable for caches and put your programs elsewhere.
+To store dX caches elsewhere, set `DX_CACHE_DIR` to an absolute directory that only you control.
+The command and Wasm test runners automatically use disposable caches under the system temporary directory.
 Bash, Node.js and Wasmtime are still required.
 Git dependencies, WAT output and native builds need their usual additional tools.
 

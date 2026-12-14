@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {cacheDir} from './cache-dir.mjs'
 import {commandBytes} from './standalone.mjs'
 
 /** Selects a bundled compiler or rebuilds the checkout from its trusted seed. */
@@ -13,7 +14,7 @@ export function localCompiler() {
   const bytes = commandBytes(seed, join(root, 'compiler/lookup.dx'))
   // Keep a session on one generation even if another command rebuilds after an edit.
   const digest = createHash('sha256').update(bytes).digest('hex')
-  const dir = join(root, '_build/dx-compiler-v1')
+  const dir = join(cacheDir, 'dx-compiler-v1')
   const path = join(dir, digest + '.wasm')
   try {
     if (readFileSync(path).equals(bytes)) return path

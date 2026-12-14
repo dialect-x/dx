@@ -2,9 +2,8 @@ import {createHash, randomUUID} from 'node:crypto'
 import {lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {cacheDir} from './cache-dir.mjs'
 
-const root = fileURLToPath(new URL('../_build/', import.meta.url))
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
 function current(inputs, entry, library, locate) {
@@ -55,8 +54,8 @@ export function cachedWasm(compiler, entry, layout, query, names, locate, build)
   const key = hash(JSON.stringify([hash(binary), layout, query, names]))
   // Several tools can request different exports from the same file.
   const path = query === 'build'
-    ? join(root, 'dx-standalone-v1', hash(entry) + '.json')
-    : join(root, 'dx-modules-v1', hash(JSON.stringify([entry, query, names])) + '.json')
+    ? join(cacheDir, 'dx-standalone-v1', hash(entry) + '.json')
+    : join(cacheDir, 'dx-modules-v1', hash(JSON.stringify([entry, query, names])) + '.json')
   const hit = load(path, key, entry, layout.library, locate)
   if (hit) return hit
 

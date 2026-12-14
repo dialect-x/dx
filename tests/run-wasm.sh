@@ -3,6 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 unset DX_COMPILER
 export DX_MOONBIT=1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DX_CACHE_DIR="$work/cache"
 modules_only=false
 compiler=
 selection=()
@@ -18,8 +21,6 @@ if [[ ${1-} == --abi ]]; then
   exit 0
 elif [[ ${1-} == --runtime ]]; then
   shift
-  work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
   node tests/runtime.mjs "$work" "$@"
   exit 0
 elif [[ ${1-} == --modules ]]; then
@@ -36,13 +37,12 @@ else
     compiler=$2
     selection=(--compiler "$compiler")
   elif (( $# )); then
-    exec node tests/focused.mjs "$@"
+    node tests/focused.mjs "$@"
+    exit 0
   fi
   node tools/indent-dx.mjs --check
   node tools/check-docs.mjs
 fi
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 # Run identical module sources and host assertions against either compiler.
 compile_fixture_module() {
   local name=$1 source=$2

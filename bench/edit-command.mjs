@@ -10,11 +10,12 @@ import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-edit-'))
+process.env.DX_CACHE_DIR = join(work, 'cache')
 const entry = join(work, 'main.dx')
 const leaf = join(work, 'step0.dx')
 const output = join(work, 'command.wat')
 const entryKey = createHash('sha256').update(entry).digest('hex')
-const record = join(root, '_build', 'dx-commands-v1', entryKey + '.json')
+const record = join(process.env.DX_CACHE_DIR, 'dx-commands-v1', entryKey + '.json')
 const rows = {fresh: [], incremental: []}
 
 function build() {
@@ -51,5 +52,4 @@ try {
   console.log(JSON.stringify(summary, null, 2))
 } finally {
   rmSync(work, {recursive: true, force: true})
-  rmSync(record, {force: true})
 }

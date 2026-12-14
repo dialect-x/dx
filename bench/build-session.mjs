@@ -15,9 +15,10 @@ assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds % 2 === 1)
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dx = join(root, 'dx')
 const work = mkdtempSync(join(tmpdir(), 'dx-build-edits-'))
+process.env.DX_CACHE_DIR = join(work, 'cache')
 const entry = join(work, 'main.dx')
 const leaf = join(work, 'leaf.dx')
-const record = join(root, '_build', 'dx-commands-v1', createHash('sha256').update(entry).digest('hex') + '.build.json')
+const record = join(process.env.DX_CACHE_DIR, 'dx-commands-v1', createHash('sha256').update(entry).digest('hex') + '.build.json')
 const session = join(work, 'session.wasm')
 const single = join(work, 'single.wasm')
 const proc = spawn(dx, ['build', '--stdio', entry, '-o', session], {stdio: ['pipe', 'pipe', 'inherit']})
@@ -54,6 +55,5 @@ try {
   proc.stdin.end()
   const [status] = await closed
   rmSync(work, {recursive: true, force: true})
-  rmSync(record, {force: true})
   assert.equal(status, 0)
 }

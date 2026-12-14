@@ -17,7 +17,7 @@ const samples = Number(count)
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-warm-'))
 const standalone = values.compiler === undefined ? process.env.DX_COMPILER : resolve(values.compiler)
-const options = {cwd, encoding: 'utf8', env: {...process.env}}
+const options = {cwd, encoding: 'utf8', env: {...process.env, DX_CACHE_DIR: join(work, 'cache')}}
 if (standalone) options.env.DX_COMPILER = standalone
 else options.env.DX_MOONBIT = '1'
 const run = (cmd, ...args) => execFileSync(cmd, args, options)

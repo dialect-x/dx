@@ -1,5 +1,6 @@
 // Exercise the executable path, including fallback when optional tools fail.
 import './reference.mjs'
+import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -14,7 +15,7 @@ const work = mkdtempSync(join(tmpdir(), 'dx warm cache 🙂-'))
 const entry = join(work, 'main.dx')
 const leaf = join(work, 'leaf.dx')
 const hash = value => createHash('sha256').update(value).digest('hex')
-const record = join(root, '_build', 'dx-commands-v1', hash(entry) + '.json')
+const record = join(cacheDir, 'dx-commands-v1', hash(entry) + '.json')
 const assembly = record + '.wasm'
 const env = {...process.env, DX_RUN_SAMPLE: 'granted'}
 const literal = '--env=unchanged * 🙂'

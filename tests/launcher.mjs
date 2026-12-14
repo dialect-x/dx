@@ -70,6 +70,11 @@ exec "$REAL_ENGINE" "$@"
 `
   writeFileSync(engine, shim, {mode: 0o755, flag: 'wx'})
   const miss = (...flags) => assert.match(invoke(['build', ...flags, 'main.dx'], {status: 1}), /compiler invoked/)
+  env.DX_CACHE_DIR = 'relative'
+  assert.match(invoke(['build', 'main.dx'], {status: 2}), /DX_CACHE_DIR must be an absolute path/)
+  env.DX_CACHE_DIR = join(work, 'cold cache')
+  miss()
+  delete env.DX_CACHE_DIR
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   invoke(['build', 'main.dx', '-o', 'warm.wasm'])
   assert.deepEqual(readFileSync(join(app, 'warm.wasm')), bytes)

@@ -94,6 +94,9 @@ Keep host-level checks for CLI output, process status, foreign interfaces and in
 
 Use a unique system temporary directory for disposable logs, builds, test copies and probes.
 Respect `TMPDIR` so each job can isolate its own files.
+For ad hoc jobs with temporary inputs, set `DX_CACHE_DIR` to an absolute path inside the job’s private temporary directory.
+The command and Wasm test runners already isolate their dX caches.
+Keep disposable files out of `_build` and reserve it for reusable build products and dependency snapshots.
 When publishing an output by atomic rename, stage it beside its destination so the rename stays on one filesystem.
 Prefer automatic cleanup such as Python’s `tempfile.TemporaryDirectory` or a `finally` block around Node’s `mkdtempSync`.
 Wait for background jobs to finish before removing their inputs.

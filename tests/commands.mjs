@@ -85,7 +85,7 @@ const parallelSelfHost = names.length === 1 && names[0] === 'self-host' && jobs 
 if (parallelSelfHost) groups.get('self-host').push('--parallel')
 if (values.timings && names.includes('self-host')) groups.get('self-host').push('--timings')
 const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
-const env = {...process.env}
+const env = {...process.env, DX_CACHE_DIR: join(work, 'cache')}
 const start = performance.now()
 const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 // Start the longest native builds early.

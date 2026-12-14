@@ -27,6 +27,7 @@ const cross = groups[0] === '--cross'
 if (cross) groups.shift()
 const compilers = cross ? [[], selected] : [selected]
 const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
+process.env.DX_CACHE_DIR ||= join(cwd, '.cache')
 const entry = join(cwd, 'main.dx')
 const source = `(import helper :as h)
 (import std/pair)

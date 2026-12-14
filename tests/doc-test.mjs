@@ -1,5 +1,6 @@
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {declarations, problem} from '../tools/documentation.mjs'
+import {cacheDir} from '../tools/cache-dir.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -66,7 +67,7 @@ const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
   const key = createHash('sha256').update((standalone ? 'standalone\0' : '') + path + '\0' + index).digest('hex')
-  return join(repo, '_build', 'dx-tests-v1', key + '.json')
+  return join(cacheDir, 'dx-tests-v1', key + '.json')
 }
 function run(status, ...args) {
   const r = spawnSync(join(repo, 'dx'), ['test', ...args], {cwd, encoding: 'utf8'})

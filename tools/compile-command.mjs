@@ -5,13 +5,14 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {cacheDir} from './cache-dir.mjs'
 
 import {stripTrapMarkers} from './trap-markers.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const [entry, work, mapFlag, build, mode] = process.argv.slice(2)
 const preferBinary = !mapFlag && mode === 'wasm'
-const dir = join(root, '_build', 'dx-commands-v1')
+const dir = join(cacheDir, 'dx-commands-v1')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const cacheFile = join(dir, hash(entry) + (preferBinary ? '.build.json' : '.json'))
 const options = {cwd: root, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 256 * 1024 * 1024}

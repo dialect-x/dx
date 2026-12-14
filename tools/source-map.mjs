@@ -1,7 +1,8 @@
 import {createHash, randomUUID} from 'node:crypto'
-import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {cacheDir} from './cache-dir.mjs'
 import {toolModule} from './standalone.mjs'
 import {trapProbe} from './trap-markers.mjs'
 import {assembleWat, compileMoonBit} from './moonbit.mjs'
@@ -17,7 +18,7 @@ function loadReader() {
     return toolModule(compiler, path)
   }
   const client = readFileSync(new URL('./source-map.dx', import.meta.url), 'utf8')
-  const cache = fileURLToPath(new URL('../_build/dx-map-reader.wasm', import.meta.url))
+  const cache = join(cacheDir, 'dx-map-reader.wasm')
   const key = createHash('sha256').update(compiler).update(client).digest()
   try {
     const record = readFileSync(cache)
@@ -31,6 +32,7 @@ function loadReader() {
   const module = new WebAssembly.Module(wasm)
   const temp = cache + '.' + randomUUID()
   try {
+    mkdirSync(cacheDir, {recursive: true})
     writeFileSync(temp, Buffer.concat([key, createHash('sha256').update(wasm).digest(), wasm]))
     renameSync(temp, cache)
   } catch {

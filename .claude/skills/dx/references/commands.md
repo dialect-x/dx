@@ -50,6 +50,20 @@ For local or capture pruning, pair a byte comparison with an execution test that
 Include ignored handler payloads and a side effect or trap in an unread binding.
 
 The MoonBit launcher caches compiler output in `_build/dx-commands-v1/`.
+Set `DX_CACHE_DIR` to an absolute private directory to relocate dX command, compiler, module, test and tooling caches.
+The launcher and Node workers use the same directory across working directories.
+Project dependency snapshots stay in `_build/dx-deps` and Moon manages its own build tree.
+For disposable jobs, keep the cache inside a unique temporary directory and remove it when the last child exits.
+
+```sh
+(
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/cache"
+  ./dx test tests/vector.test.dx
+)
+```
+
 Ordinary Wasm builds use `.build.json` with either direct base64 Wasm or fallback WAT.
 Runs, native packages, source maps and WAT builds share a separate `.json` record with WAT and mapping data.
 Both readers validate the requested output kind and hash the stored payload before use.
