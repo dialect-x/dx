@@ -78,19 +78,33 @@
     (pattern (try/result (check local type form nested)))]
     (match (get pattern op)
       ((Wildcard) :when (! nested) (raise (error scope form "unsupported match pattern")))
-      ((Or _) (raise (error scope form "unsupported match pattern")))
       (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
+
+; Flatten only adjacent groups so each payload still selects its own bindings.
+(fn/private collect-choices [(scope Scope) (type signature/Type) (form reader/Form)
+  (parts (array/T reader/Form)) (nested bool/T) (out (vector/T Alternative)) (i i32/T)]
+  (result/T unit/T signature/Error)
+  (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
+    (if (= i (array/length parts)) (variant _ Ok ())
+      (let child (array/get parts i)
+        (do
+          (match (get child value)
+            ((Group 40 (:as (:array {value (Keyword "or")} :rest) inner))
+              (try/result (collect-choices scope type child inner nested out 1)))
+            (_ (vector/push out (try/result (choice scope type child nested)))))
+          (collect-choices scope type form parts nested out (+ i 1)))))))
 
 ; Keep each occurrence for lowering.
 ; The guard and body use the first alternative's tokens, even when later cases bind in a different order.
 (fn/private alternatives [(scope Scope) (type signature/Type) (form reader/Form)
   (parts (array/T reader/Form)) (nested bool/T)] (result/T T signature/Error)
-  (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
-    (let choices (try/result (array/try-init (- (array/length parts) 1)
-      (lambda [i] (choice scope type (array/get parts (+ i 1)) nested))))
-      (do (try/result (array/try-for-each (get (array/get choices 0) parameters)
-        (lambda [param] (bind scope (get param token) (binding-name param) (get param type)))))
-        (variant _ Ok (new T form type (variant Op Or choices)))))))
+  (let/* [
+    (out ((vector/create Alternative)))
+    (_ (try/result (collect-choices scope type form parts nested out 1)))
+    (choices (array/of-vector out))
+    (_ (try/result (array/try-for-each (get (array/get choices 0) parameters)
+      (lambda [param] (bind scope (get param token) (binding-name param) (get param type))))))]
+    (variant _ Ok (new T form type (variant Op Or choices)))))
 
 (fn/private bound [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)

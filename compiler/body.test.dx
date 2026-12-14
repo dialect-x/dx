@@ -345,6 +345,26 @@
           (! (ref/same n b-n)) (! (ref/same ok b-ok))))
       (_ false))))
 
+(test "adjacent alternative groups share one ordered set of binder tokens"
+  (let index (index-of "(enum E (A i32/T) (B i32/T) (C i32/T)) (fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x)) (C x)) x)))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Match _ (:array
+        {pattern {op (Or (:array {parameters (:array {token first})} _ _))}
+          body {op (Local use)}}))})
+        (ref/same first use))
+      (_ false))))
+
+(test "alternative diagnostics identify the inner group or offending leaf"
+  (and
+    (reports "(fn f [(n i32/T)] bool/T (match n ((:or 0\n  (:or 1)) true) (_ false)))"
+      "input.dx:2:3: expected at least two alternatives" true)
+    (reports "(fn f [(n i32/T)] bool/T (match n ((:or 0 (:or 1\n  0)) true) (_ false)))"
+      "input.dx:2:3: unreachable match pattern" true)
+    (reports "(enum E (A i32/T) (B i32/T) (C bool/T)) (fn f [(v E)] i32/T (match v ((:or (A x) (:or (B x)\n  (C x))) x)))"
+      "input.dx:2:6: pattern binding 'x' has type bool/T, expected i32/T from the first alternative" true)
+    (reports "(enum E (A i32/T) (B i32/T) (C i32/T)) (fn f [(v E)] i32/T (match v ((:or (:or (A x) (B x))\n  (C _)) x)))"
+      "input.dx:2:3: alternative does not bind 'x'" true)))
+
 (test "alternatives require at least two concrete choices"
   (let rejects (lambda [(input text/T)] bool/T
     (let index (index-of (text/format "(fn f [(b bool/T)] i32/T (match b (" input " 1)))"))

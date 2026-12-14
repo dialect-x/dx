@@ -2250,6 +2250,31 @@ assert.equal(rows.choose(false, 7, true, 9), 9)
 assert.equal(rows.choose(false, 7, false, 9), -1)
 assert.equal(rows.count(), 3)
 
+if (selected) {
+  const grouped = compile(`
+(import/fn visit "host" "visit" [i32/T] i32/T)
+(enum Row (Entry bool/T i32/T bool/T i32/T) (Other i32/T) (Last i32/T))
+(fn choose [(left bool/T) (a i32/T) (right bool/T) (b i32/T)] i32/T
+  (match (variant Row Entry left (visit a) right b)
+    ((:or (:or (Other x) (Entry true x _ _)) (:or (Entry _ _ true x) (Last x)))
+      :when (> (visit x) 0) x)
+    (_ -1)))
+(fn inside [(n i32/T)] bool/T
+  (match (variant Row Other n)
+    ((Other (:or 1 (:or 2 (:or 3 4)))) true)
+    (_ false)))`)
+  const calls = []
+  const api = new WebAssembly.Instance(new WebAssembly.Module(grouped), {
+    host: {visit(n) { calls.push(n); return n }},
+  }).exports
+  assert.equal(api.choose(true, 7, true, 9), 7)
+  assert.equal(api.choose(true, 0, true, 9), -1)
+  assert.equal(api.choose(false, 2, true, 9), 9)
+  assert.equal(api.choose(false, 3, false, 9), -1)
+  assert.deepEqual(calls, [7, 7, 0, 0, 2, 9, 3])
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(api.inside), [0, 1, 1, 1, 1, 0])
+}
+
 const scalarAliases = compile(`
 (import/fn mark "host" "mark" [i32/T] i32/T)
 (fn range [(n i32/T) (allow bool/T)] i32/T

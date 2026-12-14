@@ -1161,10 +1161,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Allow direct grouping of match alternatives such as `(:or (:or 1 2) 3)` in the self-hosted compiler.
-Flatten adjacent groups in source order while retaining the location of each choice.
-Check name and type agreement across the whole group and report redundant choices at the offending pattern.
-Exercise first-match bindings, a false guard and a scrutinee with a visible effect.
+Allow an array pattern such as `(:array first :rest tail)` to bind the remaining elements.
+Give `tail` the subject's array type and copy the suffix so mutations cannot change the original array.
+Keep a bare trailing `:rest` allocation-free.
+Check empty suffixes, generic elements, guard behavior, duplicate bindings and editor queries on the new binder.
 
 ## Design goals
 
@@ -1657,6 +1657,10 @@ Generic record and enum constructors can infer omitted arguments from context an
 The checker handles the recursive `list/prepend` constructor and `list/empty`.
 
 The [pattern checker](compiler/pattern.dx) handles enum, boolean, i32 and text patterns, including aliases, wildcards, guards and `:or` alternatives.
+Directly nested groups such as `(:or (:or 1 2) 3)` form one ordered sequence of choices in the self-hosted compiler.
+Every group requires at least two choices.
+The checker reports a redundant choice at the original leaf and keeps alternatives in separate payloads independent.
+Only the first matching choice supplies bindings and a false guard advances to the next arm.
 Each alternative keeps its own binding tokens.
 The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types.
 The checker resolves `text/Display` for formatted values, including receivers with a generic bound.

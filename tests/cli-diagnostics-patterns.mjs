@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {file, run, rejected} from './cli-fixture.mjs'
+import {file, run, rejected, selected} from './cli-fixture.mjs'
 
 const patternEntry = file('patterns.dx', '(import patterns/model)')
 const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
@@ -10,6 +10,15 @@ const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
     ({kind (:or (B)
       (A))} 1)))`)
 rejected(['--check-file', patternEntry], patternModel + ':7:7: unreachable match pattern')
+
+if (selected) {
+  file('patterns/model.dx', `(fn f [(n i32/T)] bool/T
+  (match n
+    ((:or (:or 1 2) (:or 3
+      2)) :when false true)
+    (_ false)))`)
+  rejected(['--check-file', patternEntry], patternModel + ':4:7: unreachable match pattern')
+}
 
 for (const [arms, reason] of [
   ['((:or (A n)\n      (B _)) 1)', "alternative does not bind 'n'"],

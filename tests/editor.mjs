@@ -83,6 +83,14 @@ try {
     assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'i32/T'})
   }
   assert.deepEqual(await request('definition 3 19'), {ok: true, definition: 'app.dx:2:13'})
+  writeFileSync(file, `(enum E (A i32/T) (B i32/T) (C i32/T))
+(fn run [(v E)] i32/T
+  (match v
+    ((:or (:or (A x) (B x)) (C x))
+      x)))`)
+  await compare(true)
+  assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
+  assert.deepEqual(await request('definition 5 7'), {ok: true, definition: 'app.dx:4:19'})
   writeFileSync(file, '(fn answer [] i32/T 42) (export "answer" answer)')
   await compare(false)
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})

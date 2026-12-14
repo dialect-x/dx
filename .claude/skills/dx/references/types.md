@@ -481,6 +481,10 @@ A failed guard may change mutable fields reachable through the matched record.
 When checking subsequent arms the compiler allows for those changes, even if the guard happened to leave the field alone.
 
 Use `(:or (North) (South))` to share an enum match arm.
+The self-hosted compiler accepts adjacent groups such as `(:or (:or 1 2) (:or 3 4))`.
+This matches the same values in the same order as `(:or 1 2 3 4)`.
+Each group needs at least two choices and all choices share the arm's bindings and guard.
+Use the flat spelling in sources that must build with the MoonBit bootstrap.
 An enum payload can also contain its own alternatives.
 For example, `((Numeric (:or (I32) (I64))) true)` recognizes two numeric kinds.
 In `(Pair (:or (Left x) (Right x)) (:or (Left y) (Right y)))`, each field selects its binding independently.

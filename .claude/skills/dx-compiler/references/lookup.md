@@ -808,6 +808,10 @@ Its declaring namespace determines which cases are accessible.
 Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
 
 For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards.
+In `pattern/collect-choices`, flatten adjacent `:or` groups before choosing the canonical binding tokens.
+Keep unions inside constructors, aliases and fields local to the child pattern.
+Run `./dx test --filter alternative compiler/body.test.dx` for binding identities and locations.
+Use the `cli-diagnostics` group for imported pattern errors and `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` for guard order and side effects.
 Each guard and body can use the bindings of its own pattern.
 A guarded arm contributes no coverage because the guard may fail.
 
