@@ -1815,6 +1815,85 @@ Revisit priorities when a real workload changes the tradeoffs.
 | Formatter and language server | Format real projects idempotently, resolve symbols across modules and refresh diagnostics after edits. |
 | Compiler | Evaluate a bootstrap using the same conformance suite and representative compile-time and binary-size measurements. |
 
+### Applications, interfaces and runtime selection
+
+This roadmap follows the [next small milestone](#next-small-milestone).
+The syntax below is a proposal.
+Keep the compiler focused on WasmGC and share artifacts across compatible hosts.
+An application should describe what it needs without naming a particular execution engine.
+
+#### 1. Named targets and typed data
+
+Extend the existing [manifest](compiler/manifest.dx) and [lockfile](compiler/lock.dx) in small steps.
+Start with local command and module targets in `dx.lib`.
+Keep direct file invocation for scripts.
+Move runnable examples to `app/` when introducing the first application manifest and migrate tests, bootstrap inventories and guides together.
+Keep reusable domain libraries in `pkg/` and generic data support in `std/`.
+
+```lisp
+(library "demo"
+  (target greet (command "hello.dx"))
+  (target motion (component "motion.dx")
+    (world "dx:motion/simulation@0.1.0" (path "../wit/motion/0.1.0"))))
+```
+
+Build typed decoding and canonical writing on [std/sexp](std/sexp.dx).
+Preserve source locations for diagnostics and reject duplicate fields, unknown targets and paths outside the granted workspace.
+Keep target semantics in the compiler.
+Share a single resolved plan across `check`, `build`, `run` and dependency inspection.
+Prove a named command produces the same bytes as its file invocation before adding component targets.
+
+#### 2. Versioned interfaces and components
+
+Store local WIT packages under `wit/<name>/<version>/` in standard WIT syntax.
+Keep target choices and dependency metadata in S-expressions.
+Check the package identity, exact version and selected world against the files.
+Resolve local dependencies first and reject conflicts before compilation.
+Include the complete interface graph and adapter versions in build cache keys and session invalidation.
+
+Start with a scalar export from a dX module.
+Embed the world, construct and validate the component and invoke the export through a component host.
+Compare the answer with the core module and reject a mismatched signature.
+Then exercise an imported host function with an explicit grant.
+Keep GC objects internal and implement canonical ABI handling for strings, lists, results and resource lifetimes incrementally.
+Leave ordinary core modules and command builds independent of component tooling.
+
+Extend the existing pinned Git graph only after local builds work.
+Move the current JSON lock to a deterministic versioned S-expression when extending its schema.
+Include transitive WIT inputs and content digests, verify offline and reject altered or missing files under `fetch --locked`.
+Keep network access confined to explicit fetching.
+
+#### 3. Multiple runtimes and host implementations
+
+Keep Wasmtime as the default and make runtime selection a launch option.
+Record the requirements of the final artifact after tree shaking.
+Distinguish core modules, commands and components, required Wasm features, imported interfaces and host grants.
+A world declares requirements and never grants authority.
+For prebuilt artifacts verify actual imports against policy before instantiation.
+Reject unsupported features, missing providers and denied grants with a precise diagnostic.
+Never silently switch runtimes or broaden permissions.
+
+Qualify each engine version and execution mode separately.
+Start with pure modules and compare checksums, traps, GC allocation, tail calls and nested collections against independent expectations.
+Require denial tests before enabling I/O.
+Measure startup, warmed throughput, memory and distribution size separately.
+Keep engine-specific compiled caches private to a compatible engine, configuration and architecture.
+
+Use `host/` for native providers and runtime adapters once a custom interface needs one.
+Try a Rust component host first and evaluate Zig for a small C ABI adapter if it reduces deployment cost.
+Share contract tests across providers and keep existing command hosts working during evaluation.
+Prefer standard WASI interfaces where available.
+Keep custom interfaces narrow and explicitly versioned.
+
+#### 4. Interactive applications
+
+Start with a deterministic fixed-step 2D simulation in a package and test it headlessly.
+Build a small application that replays the same input with identical state checksums.
+Add a thin window and input provider before GPU rendering.
+Evaluate GTK bindings in `pkg/gtk` separately from a graphics package.
+Keep handles scoped to their host and test cleanup, denied access and frame timing.
+Use the first playable example to decide how much collision detection and rigid-body physics belongs in a reusable package.
+
 ## Milestones
 
 Development velocity is a project-wide goal alongside WebAssembly coverage, type soundness and WasmGC runtime quality.
