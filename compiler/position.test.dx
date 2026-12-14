@@ -20,6 +20,31 @@
     (and (at code 1 14 "sample.dx:1:6")
       (at code 1 14 "i32/T" false))))
 
+(test "memory and data operands with the same name stay distinct"
+  (let code "(memory heap 1)\n(passive-data heap [42])\n(data heap 0 [7])\n(fn init [] unit/T\n  (memory/init heap heap 0 0 1))\n(export \"bytes\" (memory heap))"
+    (and (at code 1 9 "(memory i32/T 1)" false)
+      (at code 1 9 "sample.dx:1:9")
+      (at code 3 7 "(memory i32/T 1)" false)
+      (at code 3 7 "sample.dx:1:9")
+      (at code 5 16 "(memory i32/T 1)" false)
+      (at code 5 16 "sample.dx:1:9")
+      (at code 5 21 "sample.dx:2:15")
+      (at code 5 21 "" false)
+      (at code 6 25 "sample.dx:1:9"))))
+
+(test "memory64 limits preserve all bits and explicit page sizes"
+  (let code "(memory wide i64/T (i64/literal \"9007199254740993\") (i64/literal \"-1\") :shared :page-size 1)\n(memory small 1 2 :page-size 65536)\n(fn size [] i64/T (memory/size wide))"
+    (let expected "(memory i64/T (i64/literal \"9007199254740993\") (i64/literal \"-1\") :page-size 1 :shared)"
+      (and (at code 1 9 expected false)
+        (at code 3 32 expected false)
+        (at code 2 9 "(memory i32/T 1 2 :page-size 65536)" false)))))
+
+(test "memory copy reports both operands with their own limits"
+  (let code "(memory dst 1 2)\n(memory src 3)\n(fn copy [] unit/T\n  (memory/copy dst src 0 0 0))"
+    (and (at code 4 16 "(memory i32/T 1 2)" false)
+      (at code 4 20 "(memory i32/T 3)" false)
+      (at code 4 20 "sample.dx:2:9"))))
+
 (test "table and segment operands navigate to distinct declarations with the same name"
   (let code "(table cells funcref 1)\n(passive-elements cells [])\n(fn init [(n i32/T)] unit/T\n  (table/init cells cells n 0 0))\n(fn discard [] unit/T (elements/drop cells))"
     (and (at code 1 8 "(table funcref 1)" false)

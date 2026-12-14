@@ -117,6 +117,25 @@
         (variant _ Ok (option/value-or (try/result (explicit-type symbols item items at)) "i32/T"))))
     (_ (raise (signature/problem (get item source) (get item form) "invalid memory declaration")))))
 
+; Preserve the exact page count with the same literal convention as Wasm recovery.
+(fn/private page-count [(count i64/T)] text/T
+  (if (i64/greater-unsigned count (i64/literal "9007199254740991"))
+    (text/format "(i64/literal \"" count "\")")
+    (text/of-i64 count)))
+
+(fn/private describe [(memory binary/Memory)] text/T
+  (let/* [
+    (width (if (get memory wide) "i64/T" "i32/T"))
+    (upper (match (get memory maximum)
+      ((Some n) (text/format " " (page-count n)))
+      ((None) "")))
+    (page (match (get memory page-exponent)
+      (0 " :page-size 1")
+      (16 " :page-size 65536")
+      (_ "")))]
+    (text/format "(memory " width " " (page-count (get memory minimum)) upper page
+      (if (get memory shared) " :shared)" ")"))))
+
 ; Validates a memory declaration before assigning its index.
 (fn declaration [(symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
   (let/* [
@@ -131,8 +150,31 @@
     (at (match origin ((Local) 2) (_ 4)))
     (type (try/result (explicit-type symbols item items at)))
     (context (new Address symbols (get item owner) file (match type ((Some "i64/T") true) (_ false))))
-    (start (match type ((Some _) (+ at 1)) (_ at)))]
-    (limits context items start (array/length items) origin false -1)))
+    (start (match type ((Some _) (+ at 1)) (_ at)))
+    (memory (try/result (limits context items start (array/length items) origin false -1)))
+    (token (get item token))]
+    (do
+      (symbol/refer symbols file token file token)
+      (match (symbol/cursor-at symbols file token false)
+        ((Some cursor) (set cursor answer (describe memory)))
+        (_ ()))
+      (variant _ Ok memory))))
+
+; Resolves a memory operand and reports its limits only for a query on that occurrence.
+(fn lookup [(symbols symbol/T) (owner text/T) (file source/Source) (token reader/Form)]
+  (result/T symbol/Definition signature/Error)
+  (let/* [
+    (name (match (get token value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem file token "expected a memory name")))))
+    (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
+      :map-error (lambda [_] (signature/problem file token (text/format "unknown memory " name)))))]
+    (do
+      (symbol/refer symbols file token (get item source) (get item token))
+      (match (symbol/cursor-at symbols file token false)
+        ((Some cursor) (set cursor answer (describe (try/result (declaration symbols item)))))
+        (_ ()))
+      (variant _ Ok item))))
 
 (fn/private layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
   (let/* [
@@ -329,15 +371,10 @@
 (fn/private active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))
   (target reader/Form) (address reader/Form) (items (array/T reader/Form))] (result/T Segment signature/Error)
   (let/* [
-    (name (match (get target value)
-      ((Symbol name) name)
-      (_ (raise (signature/problem file target "expected a memory name")))))
-    (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
-      :map-error (lambda [_] (signature/problem file target (text/format "unknown memory " name)))))
+    (item (try/result (lookup symbols owner file target)))
     (width (try/result (address-type symbols item)))
     (base (try/result (offset symbols owner file address (text/= width "i64/T"))))]
-    (do (symbol/refer symbols file target (get item source) (get item token))
-      (variant _ Ok (variant _ Active token item base (try/result (contents file items)))))))
+    (variant _ Ok (variant _ Active token item base (try/result (contents file items))))))
 
 ; Checks the bytes of every segment and the target and offset of active segments.
 (fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)

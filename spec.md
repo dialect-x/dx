@@ -337,8 +337,10 @@ The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit match
 The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language.md#pattern-loops) to a loop with a match and an implicit break.
 The [loop tests](tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
 
-The self-hosted [type and definition queries](.claude/skills/dx/references/commands.md#querying-types) cover native tags, tables and globals at declarations, uses and export targets.
+The self-hosted [type and definition queries](.claude/skills/dx/references/commands.md#querying-types) cover native tags, tables, globals and linear memories at declarations, uses and export targets.
 Signatures preserve payload and reply order, unsigned table limits and global mutability.
+Memory signatures show the address width, exact page limits, explicit page size and sharing.
+The [position tests](compiler/position.test.dx) distinguish both operands of a memory copy and separate memory names from data segment names.
 The [editor tests](tests/editor.mjs) change imported signatures without changing the client and compare fresh and resident replies.
 
 An [irrefutable alias](.claude/skills/dx/references/language.md#bindings-and-conditionals) binds a whole value alongside the parts selected by its pattern.
@@ -1195,10 +1197,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend native type and definition queries to linear memories at declarations, memory instructions, active data segments and exports.
-Show address width, page limits, sharing and custom page size.
-Keep large memory64 limits exact and preserve the distinction between a memory and a data segment with the same spelling.
-Check fresh and resident queries after changing an imported memory.
+Add a standard `default/Default` trait with a static method and a generic `default/value` helper.
+Start with numeric zero, false, empty text, absent options and fresh empty arrays.
+Use the existing trait machinery to infer the receiver from the expected type and allow explicit specialization.
+Test user-defined implementations, generic bounds, independent mutable defaults and diagnostics for unsupported types.
+Keep automatic derivation separate until the basic interface has working clients.
 
 ## Design goals
 
@@ -1789,7 +1792,6 @@ The [method generator](compiler/derive-form.dx) encodes records in field order a
 Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
-Other derivations still require the bootstrap.
 
 [Trait views](compiler/view.dx) lower to records of closures before ordinary type checking.
 The pack function binds the receiver once and all its methods capture that same value.

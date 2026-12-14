@@ -50,7 +50,8 @@ async function request(line = 'check') {
 }
 
 async function compare(ok) {
-  assert.equal((await request()).ok, ok)
+  const reply = await request()
+  assert.equal(reply.ok, ok, reply.diagnostic)
 }
 
 try {
@@ -107,6 +108,22 @@ try {
     for (const site of ['2 54', '4 24']) {
       assert.deepEqual(await request('type ' + site), {ok: true, type: `(table funcref 2${max})`})
       assert.deepEqual(await request('definition ' + site), {ok: true, definition: 'dep.dx:2:8'})
+    }
+  }
+  writeFileSync(file, `(import dep :as d)
+(data d/heap (global/get d/base) [42])
+(fn run [] unit/T (do (memory/size d/heap) ()))
+(export "heap" (memory d/heap))`)
+  for (const [prefix, width, limits, type, definition] of [
+    ['', 'i32/T', '1', '(memory i32/T 1)', 'dep.dx:1:16'],
+    ['\n', 'i64/T', 'i64/T 2 8 :shared :page-size 1', '(memory i64/T 2 8 :page-size 1 :shared)', 'dep.dx:2:16'],
+  ]) {
+    writeFileSync(dep, `${prefix}(import/memory heap "host" "bytes" ${limits})
+(import/global base "host" "base" ${width})`)
+    await compare(true)
+    for (const site of ['2 7', '3 36', '4 24']) {
+      assert.deepEqual(await request('type ' + site), {ok: true, type})
+      assert.deepEqual(await request('definition ' + site), {ok: true, definition})
     }
   }
   writeFileSync(file, '(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn run [] i32/T (value))')

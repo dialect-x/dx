@@ -516,6 +516,8 @@ Keep the opcode space, value type, natural alignment exponent and operand count 
 Atomic opcodes overlap scalar memory opcodes, so use the instruction kind when checking options and results.
 Run `node tests/command-exports.mjs --compiler FILE.wasm atomic-memory` for worker waits, packed updates and host comparisons at both address widths.
 Use `memory/address-type` to resolve address aliases in the declaring namespace.
+Route memory operands through `memory/lookup` so type queries render full limits only at the selected use.
+Exercise a width change in `tests/editor.mjs` with a matching immutable offset global so the client remains unchanged.
 Keep full unsigned page limits and offsets as i64 words until `binary/unsigned64` encodes them.
 The standalone emitter assigns local memory indices by first use.
 When comparing raw memory sections, arrange first use in declaration order or compare by exported identity.

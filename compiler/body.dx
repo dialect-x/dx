@@ -2355,15 +2355,15 @@
 
 (fn/private memory-name [(scope Scope) (token reader/Form) (data bool/T :default false)]
   (result/T symbol/Definition signature/Error)
-  (let kind (if data "data segment" "memory")
+  (if data
     (match (get token value)
       ((Symbol name)
-        (let item (try/result (symbol/lookup (get scope index) (get scope owner)
-          (if data (variant _ Data) (variant _ Memory)) name)
-          :map-error (lambda [_] (error scope token (text/format "unknown " kind " " name))))
+        (let item (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Data) name)
+          :map-error (lambda [_] (error scope token (text/format "unknown data segment " name))))
           (do (symbol/refer (get scope index) (get scope source) token (get item source) (get item token))
             (variant _ Ok item))))
-      (_ (raise (error scope token (text/format "expected a " kind " name")))))))
+      (_ (raise (error scope token "expected a data segment name"))))
+    (memory/lookup (get scope index) (get scope owner) (get scope source) token)))
 
 (fn/private bulk-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)

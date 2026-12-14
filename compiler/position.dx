@@ -2,6 +2,7 @@
 (import function)
 (import global :as cell)
 (import default)
+(import memory)
 (import pattern)
 (import program)
 (import reader)
@@ -262,6 +263,7 @@
         (file (get q source))]
         (do
           (match kind
+            ("memory" (do (try/result (memory/lookup index owner file token)) ()))
             ("tag" (do (try/result (body/resolve-tag index owner file token)) ()))
             ("table" (do (try/result (body/resolve-table index owner file token)) ()))
             ("global" (do (try/result (cell/lookup index owner file token)) ()))
