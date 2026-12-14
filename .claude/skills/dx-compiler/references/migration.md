@@ -95,10 +95,10 @@ Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continu
 Execute the original binary and the rebuilt bytes directly.
 Use disassembly for structural checks and allow numeric indices where debug names are optional.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
-Use `gc-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
+Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
 When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
 Tree shaking can remove earlier entries without changing the result.
-Run `wasm-interface` for all three recovery groups plus deep tail calls across modules.
+Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
 The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
 Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.

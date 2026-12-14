@@ -292,7 +292,9 @@ A matching `ref/values` entry returns both fields of a pair on the Wasm stack.
 Applying it or resuming its continuation produces a right-nested pair in dX.
 Typed locals, block results, typed selections and direct function calls preserve continuation identity.
 Wasm imports and exports can exchange nullable and non-null continuations through functions and globals.
-Callbacks can accept and return continuations whose own signatures contain no indexed references.
+[Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to three function signatures along a chain of typed callbacks and continuations.
+Each nested reference must point to an earlier type.
+The [execution tests](tests/callback-recovery.mjs) check function identity, null traps and type mismatches at the deepest level.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
 [Reference global exports](tests/gc-recovery.mjs) preserve the declared heap type, nullability and mutability across module boundaries, including when re-exporting an imported cell.
 When handlers exit, resume directly or construct fresh pairs, the compiler keeps multiple results on the stack through the handler boundary.
@@ -1239,9 +1241,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Extend binary recovery for nested typed function references by one more acyclic level.
-Cover a callback that accepts another callback whose own signature takes a typed function reference.
-Check the recovered source, reassemble and execute it and retain explicit diagnostics for cycles and unsupported reference types.
+Bound the total work of expanding shared callback signatures during binary recovery.
+Use the expanded signature size alongside depth so that narrow acyclic chains can go deeper while repeated wide signatures fail predictably.
+Exercise equivalent types at distinct indices, branching signatures and mixed continuations.
+Keep ordinary handwritten dX types independent of recovery limits.
 
 ## Design goals
 

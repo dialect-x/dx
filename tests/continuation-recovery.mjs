@@ -566,12 +566,28 @@ export function checkContinuations(path, reverse, compile, standalone) {
     assert.deepEqual(reverse(), {status: 1, stdout: '', stderr: 'unsupported operand type at instruction 2\n'}, shape)
   }
 
-  // A callback containing a continuation of another indexed signature goes beyond the reader's expansion limit.
-  // The module itself is valid.
-  assemble(`(module ${callbackTypes}
+  // The nested callback resumes a continuation that passes through a second continuation.
+  const deepTypes = `${callbackTypes}
     (type $deep (cont $cb))
-    (type $nested (func (param (ref $deep))))
-    (func (export "tooDeep") (param (ref $nested))))`)
+    (type $nested (func (param (ref $deep)) (result i32)))`
+  const deepArgs = '(param (ref $nested) (ref $deep)) (result i32)'
+  crossLink(`(module ${deepTypes}
+    (func (export "apply") ${deepArgs}
+      local.get 1 local.get 0 call_ref $nested))`, 'apply',
+    `(module ${deepTypes}
+    (import "host" "apply" (func $apply ${deepArgs}))
+    (func $id (type $fn) local.get 0)
+    (func $keep (type $cb) local.get 0)
+    (func $both (type $nested)
+      i32.const 42 ref.func $id cont.new $k local.get 0 resume $deep resume $k)
+    (elem declare func $id $keep $both)
+    (func (export "run") (result i32)
+      ref.func $both ref.func $keep cont.new $deep call $apply))`)
+
+  // Alternating callbacks and continuations must not reset the expansion limit.
+  assemble(`(module ${deepTypes}
+    (type $outer (func (param (ref $nested))))
+    (func (export "tooDeep") (param (ref $outer))))`)
   validate()
   assert.deepEqual(reverse(), {status: 1, stdout: '',
     stderr: 'unsupported function signature or mismatched tail call results\n'})

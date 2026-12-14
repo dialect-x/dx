@@ -3231,12 +3231,16 @@
     (variant result/T Err failure)))
 
 ; A callback can refer to an earlier singleton function or continuation type.
-; At the inner signature, stop resolving indexed types.
-; This bounds expansion and rejects recursive references before following them.
-(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
+; Inside tracks the enclosing function index and the remaining indexed levels.
+; Continuations share this limit so switching reference kinds cannot restart expansion.
+(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T)
+  (Leaves) (Module TypeSection) (Inside TypeSection i32/T i32/T))
+
+(fn/private callback-scope [(types TypeSection) (index i32/T)] SignatureScope
+  (variant SignatureScope Inside types index 2))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
-  (signature-layout sig (variant SignatureScope Inside types index)))
+  (signature-layout sig (callback-scope types index)))
 
 (fn/private callback-signature [(types TypeSection) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
   (resolve-signature (variant SignatureScope Module types) ref failure))
@@ -3246,11 +3250,12 @@
     (i (match (get ref heap) ((TypeIndex i) i) (_ (return (variant result/T Err failure)))))
     (types (match scope
       ((Module types) types)
-      ((Inside types parent) :when (i32/less-unsigned i parent) types)
+      ((Inside types parent _) :when (i32/less-unsigned i parent) types)
       (_ (return (variant result/T Err failure)))))
     (sig (try/result (plain-function-type types i failure)))
     (inner (match scope
-      ((Module _) (variant SignatureScope Inside types i))
+      ((Module _) (callback-scope types i))
+      ((Inside _ _ remaining) :when (> remaining 1) (variant SignatureScope Inside types i (- remaining 1)))
       (_ (variant SignatureScope Leaves))))
     (shape (try/result (signature-layout sig inner) :map-error (lambda [_] failure)))]
     (variant result/T Ok shape)))
@@ -3946,10 +3951,9 @@
                       (set (get layout visibility) exposed true)
                       (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))))
                 (_ (variant SignatureScope Module types)))))
-          ((Inside types parent)
+          ((Inside types parent _)
             (match (get ref heap)
               ((TypeIndex i) :when (and (i32/less-unsigned i parent) (continuation-ref types ref))
-                ; Resolve the outgoing continuation at leaf depth, without restarting expansion.
                 (let cb (try/result (resolve-continuation scope types i fail))
                   (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
               (_ scope)))

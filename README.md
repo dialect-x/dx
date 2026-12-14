@@ -661,7 +661,7 @@ For example, `(import std/list) (import std/option) (option/value-or (list/head 
 
 For a short feedback loop, run `moon test --filter 'test name'` and a focused WasmGC group.
 For example, `tests/run-wasm.sh iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite.
-Use `gc-recovery` for GC references, records, arrays and function tables, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
+Use `gc-recovery` for GC references, records, arrays and function tables, `callback-recovery` for nested typed function references, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
 
 Run `tests/commands.sh --list` to find command checks.
 Pass one or more groups to focus on a change, for example `tests/commands.sh check-session command-cache`.

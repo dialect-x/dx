@@ -1,3 +1,4 @@
+import {checkCallbackRecovery} from './callback-recovery.mjs'
 import {foreignText} from './utf8.mjs'
 import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
@@ -3019,6 +3020,7 @@ function checkGc(compile, fixture) {
 // Focused runs and the complete interface suite share the same checks.
 export const interfaceChecks = {
   'gc-recovery': checkGc,
+  'callback-recovery': checkCallbackRecovery,
   'atomic-recovery': checkAtomicRecovery,
   'simd-recovery': checkSimdRecovery,
 }
@@ -3944,83 +3946,6 @@ export function checkFunctionInterface(compile, work) {
           ${operand} local.get 0 call_ref $f))`)
       assert.equal(WebAssembly.validate(bad), false)
       assert.equal(recover(bad, 'run'), 'invalid')
-    }
-  }
-
-  {
-    const types = `
-      (type $step (func (param i64 i32) (result i64)))
-      (type $relay (func (param (ref null $step) i32) (result (ref null $step))))
-      (type $invoke (func (param (ref $step) i64) (result i64)))
-      (type $factory (func (result (ref $step))))`
-    const provider = assemble(`(module ${types}
-      (func $step (export "step") (type $step)
-        local.get 0 local.get 1 i64.extend_i32_s i64.add)
-      (func (export "relay") (type $relay)
-        local.get 0 ref.null $step local.get 1 select (result (ref null $step)))
-      (func (export "invoke") (type $invoke)
-        local.get 1 i32.const 3 local.get 0 return_call_ref $step)
-      (func (export "factory") (type $factory) ref.func $step))`)
-    const {step, relay, invoke, factory} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
-    const original = assemble(`(module ${types}
-      (type $same (func (param i64 i32) (result i64)))
-      (type $copy (func (param (ref null $same) i32) (result (ref null $same))))
-      (func (export "forward") (param (ref null $relay) (ref null $step) i32) (result (ref null $step))
-        local.get 1 local.get 2 local.get 0 return_call_ref $copy)
-      (func (export "chain") (param (ref $factory) i64) (result i64)
-        local.get 1 i32.const 4 local.get 0 call_ref $factory call_ref $step)
-      (func (export "invoke") (param (ref $invoke) (ref $step) i64) (result i64)
-        local.get 1 local.get 2 local.get 0 call_ref $invoke)
-      (func (export "saved") (param (ref $factory)) (result (ref $factory)) (local (ref $factory))
-        local.get 0 local.set 1 local.get 1)
-      (func (export "empty") (result (ref null $relay)) ref.null $relay))`)
-    const n = 9007199254740993n
-    for (const [name, args, expected] of [
-      ['forward', [relay, step, 1], step],
-      ['chain', [factory, n], n + 4n],
-      ['invoke', [invoke, step, n], n + 3n],
-      ['saved', [factory], factory],
-      ['empty', [], null],
-    ]) {
-      const source = recover(original, name)
-      assert.match(source, /FnRef .*FnRef/)
-      const rebuilt = compile(source)
-      if (name === 'forward') {
-        assert.match(execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'}), /return_call_ref/)
-      }
-      for (const binary of [original, rebuilt]) {
-        const run = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports[name]
-        assert.equal(run(...args), expected, name)
-        if (name === 'forward') {
-          assert.equal(run(relay, null, 1), null)
-          assert.equal(run(relay, step, 0), null)
-          assert.throws(() => run(null, step, 1), WebAssembly.RuntimeError)
-        }
-      }
-    }
-    for (const [arg, result] of [
-      ['(ref $step)', '(ref null $step)'],
-      ['(ref null $step)', '(ref $step)'],
-      ['(ref null $bad)', '(ref null $step)'],
-      ['(ref null $step)', '(ref null $bad)'],
-    ]) {
-      const raw = assemble(`(module ${types}
-        (type $bad (func (param i64 i64) (result i64)))
-        (type $wrong (func (param ${arg} i32) (result ${result})))
-        (func (export "run") (param (ref $wrong) (ref null $step)) (result (ref null $step))
-          local.get 1 i32.const 1 local.get 0 call_ref $relay))`)
-      assert.equal(WebAssembly.validate(raw), false)
-      assert.equal(recover(raw, 'run'), 'invalid')
-    }
-    for (const extra of [
-      '(type $outer (func (param (ref $relay)) (result i32)))',
-      '(type $outer (func (result (ref $outer))))',
-      '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
-    ]) {
-      const raw = assemble(`(module ${types} ${extra}
-        (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
-      assert.equal(WebAssembly.validate(raw), true)
-      assert.equal(recover(raw, 'run'), 'signature')
     }
   }
 

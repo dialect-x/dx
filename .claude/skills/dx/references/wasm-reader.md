@@ -1361,19 +1361,29 @@ A function returning only an i64 with no parameters has type `(FnRef i64/T)`.
 A parameter or the result can also be a typed callback with zero or one result.
 Concrete struct and array types remain unsupported inside callbacks.
 
-The reader follows one inner callback level.
+The reader follows two inner levels, counting callbacks and continuations together.
 For example, a function taking a nullable step and returning the same nullable step has this type.
 
 ```dx
 (FnRef (Nullable (FnRef i64/T i32/T i64/T)) (Nullable (FnRef i64/T i32/T i64/T)))
 ```
 
+An outer callback can take a relay that accepts and returns a nullable step.
+The relay and step use the two inner levels.
+
+```dx
+(FnRef (FnRef (Nullable (FnRef i64/T i32/T i64/T)) i32/T (Nullable (FnRef i64/T i32/T i64/T))) i32/T)
+```
+
+Run `tests/run-wasm.sh callback-recovery` for [nested parameters, results and null traps](../../../../tests/callback-recovery.mjs).
+Add `continuation-recovery` for [mixed signatures across modules](../../../../tests/continuation-recovery.mjs).
+
 `SignatureScope` controls type lookup.
 Direct declarations can introduce records and array aliases in the enclosing module.
 Nested callback signatures retain their own depth limits.
 Except for [callbacks in recursive records](#records-with-recursive-callbacks), a callback at module scope must be a final, parentless singleton.
 Inside it, an indexed reference must name an earlier final, parentless singleton function or continuation.
-The function underlying that continuation must also precede the outer callback.
+The function underlying a continuation must precede the continuation itself.
 The innermost signature accepts scalar and supported abstract reference types only.
 These checks reject cycles through nested function signatures and deeper nesting.
 This limit applies to binary recovery.
