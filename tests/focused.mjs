@@ -46,13 +46,16 @@ if (names.length === 1 && names[0] === '--list') {
 } else {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
-    const compile = moduleCompiler(work, selected)
-    const included = names.includes('wasm-interface')
+    let compile
+    // The full interface group spreads precompilation over hundreds of modules.
+    const fullInterface = names.includes('wasm-interface')
+    const included = fullInterface
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []
     for (const name of names) {
       if (included.includes(name) || cliGroups.includes(name)) continue
       const start = performance.now()
+      compile ??= moduleCompiler(work, selected, {precompile: fullInterface})
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }
