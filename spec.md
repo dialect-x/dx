@@ -1035,6 +1035,12 @@ A contradictory lambda annotation reports the later type even if both results ar
 It follows the final expression of nested `let`, `let/*` and `do` forms to locate that annotation.
 An inferred array copy points at the element that conflicts with the first array.
 
+When two callbacks construct `Ok`, the standalone checker uses their shared input type before reporting a missing error type at the first unresolved constructor.
+An [explicit return](tests/callback_results.test.dx) can supply the enum name and success type while the other callback supplies the error type.
+The inferred signature survives a local alias and a call through a generic function.
+The standalone compiler also accepts a callback whose only action is `trap` when the other callback can infer a result after learning its input.
+The bootstrap checker can require an explicit result annotation in this last case.
+
 The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
 Each operand is checked even when short-circuit evaluation skips it.
 
@@ -1082,9 +1088,9 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Refresh deferred callback diagnostics after a sibling supplies only part of a signature.
-When two callbacks return `Ok` and neither determines the error type, report the missing result argument at the constructor.
-Check both arm orders, repairs with `Err` and the inferred types after each edit.
+Check known callback payload types before diagnosing an unrelated missing type argument.
+For example, when `result/and-then` already fixes the error type to `text/T`, point at the boolean in `(variant result/T Err false)` even if the success type remains open.
+Test both argument orders in a generic helper, repair the payload and verify the inferred type after an edit supplies the success type.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

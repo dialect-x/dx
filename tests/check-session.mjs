@@ -2,7 +2,7 @@ import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -158,6 +158,7 @@ async function checkBranchPairs() {
   const callbacks = [...bodies.map(body => `(lambda [x] ${body})`),
     '(lambda [x] bool/T false)', '(lambda [x] _ false)', '(lambda [(x _)] false)',
     '(lambda [(x i32/T)] false)', '(lambda [(x bool/T)] x)']
+  const accepted = new Set()
   let checks = 0
   for (const body of ['n', 'true', '(array/literal _ n)', '(lambda [] n)']) {
     const known = `(lambda [(n i32/T)] ${body})`
@@ -167,11 +168,69 @@ async function checkBranchPairs() {
           writeFileSync(file, `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`)
           const expected = await request()
           assert.deepEqual(await secondary.request(), expected, choice)
+          if (expected.ok) accepted.add(choice)
           checks++
         }
       }
     }
   }
+  // Learn x from the annotated sibling before reporting the missing error type.
+  // Repair and undo in the same session to catch stale result or parameter evidence.
+  for (const reverse of [false, true]) {
+    for (const choose of [
+      (a, b) => `(if flag ${a} ${b})`,
+      (a, b) => `(match flag (true ${a}) (_ ${b}))`,
+      (a, b) => `(select ${a} ${b} flag)`,
+    ]) {
+      // Either callback may own the explicit return and the written enum name.
+      for (const typed of [false, true]) {
+        const arms = typed
+          ? ['(lambda [x] (variant _ Err false))', '(lambda [(n i32/T)] (return (variant result/T Ok n)))']
+          : ['(lambda [x] (return (variant result/T Ok x)))', '(lambda [(n i32/T)] (variant _ Err false))']
+        const choice = reverse ? choose(arms[1], arms[0]) : choose(...arms)
+        const line = `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`
+        writeFileSync(file, '(import std/result)\n' + line)
+        assert.deepEqual(await request(), {ok: true}, line)
+        assert.deepEqual(await secondary.request(), {ok: true}, line)
+        accepted.add(choice)
+        assert.deepEqual(await request('type 2 ' + (line.indexOf('f (') + 1)),
+          {ok: true, type: '(-> i32/T (result/T i32/T bool/T))'})
+        checks++
+      }
+      for (const payload of ['Ok n', 'Err false', 'Ok n', 'Err n']) {
+        const arms = ['(lambda [x] (variant result/T Ok x))', `(lambda [(n i32/T)] (variant result/T ${payload}))`]
+        const choice = reverse ? choose(arms[1], arms[0]) : choose(...arms)
+        const line = `(fn test [(flag bool/T)] unit/T (let f ${choice} ()))`
+        writeFileSync(file, '(import std/result)\n' + line)
+        const expected = payload === 'Ok n'
+          ? {ok: false, diagnostic: `${file}:2:${line.indexOf('result/T') + 1}: cannot infer type argument 'E' for 'result/T'`}
+          : {ok: true}
+        assert.deepEqual(await request(), expected, line)
+        assert.deepEqual(await secondary.request(), expected, line)
+        if (expected.ok) {
+          accepted.add(choice)
+          const error = payload === 'Err false' ? 'bool/T' : 'i32/T'
+          assert.deepEqual(await request('type 2 ' + (line.indexOf('f (') + 1)),
+            {ok: true, type: `(-> i32/T (result/T i32/T ${error}))`})
+          assert.deepEqual(await request('type 2 ' + (line.indexOf('x]') + 1)), {ok: true, type: 'i32/T'})
+        }
+        checks++
+      }
+    }
+  }
+  // Keep both arms reachable and validate their emitted Wasm together in one build.
+  // A successful check alone cannot detect a missing unreachable instruction.
+  const functions = Array.from(accepted, (choice, i) =>
+    `(fn case${i} [(flag bool/T)] unit/T (let f ${choice} (do (f 42) ())))\n(export "case${i}" case${i})`)
+  writeFileSync(file, ['(import std/result)', ...functions, '(fn main [] unit/T ())'].join('\n'))
+  const output = join(dir, 'callbacks.wasm')
+  const built = spawnSync(dx, ['build', '--compiler', peer, file, '-o', output])
+  if (built.error) throw built.error
+  assert.equal(built.status, 0, built.stderr.toString())
+  const module = new WebAssembly.Module(readFileSync(output))
+  const names = new Set(WebAssembly.Module.exports(module).filter(item => item.kind === 'function').map(item => item.name))
+  for (let i = 0; i < accepted.size; i++) assert.ok(names.has(`case${i}`))
+  console.log(`Validated ${accepted.size} callback choices in one Wasm module`)
   console.log(`Matched ${checks} callback branch checks including exact diagnostics`)
 }
 

@@ -124,6 +124,12 @@ Include a reordered alias and an unused alias parameter so expansion cannot sile
 
 ## Callback inference
 
+When a sibling supplies a missing input, use the retried branch for any remaining diagnostic.
+Keep an exiting body's control flow separate from the inferred result in its callback signature.
+Run `node tests/check-session.mjs --compare-acceptance FILE.wasm --exits` to compare edits and validate accepted callback choices together in one module.
+Keep both arms reachable through an exported function parameter.
+Exercise the normal path and the mapped trap in `tests/self-host.mjs` when changing exit handling.
+
 The MoonBit checker uses an explicit work stack for nested named function calls and type ascriptions.
 Each call checks operands in source order and uses evidence from earlier operands to infer later ones.
 Regression tests execute 100 nested type-ascribed `pair/make` calls and exercise 4,000 nested generic calls, including early return and a diagnostic for an invalid innermost operand.

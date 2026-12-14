@@ -65,6 +65,20 @@ function checkScripts(command, cwd) {
     assert.equal(result.status, expected, result.stderr)
     return result
   }
+  // The callback signature needs a result type while its body must still emit unreachable.
+  write('choose.dx', `(import std/cli)
+(fn (invoke A) [(step (-> A A)) (x A)] A
+  (step x))
+(fn main [] unit/T
+  (let/* [
+    (ok (match (cli/args) ((:array) true) (_ false)))
+    (step (if ok (lambda [x] (+ x 1)) (lambda [(n i32/T)] (trap))))
+    (alias step)]
+    (cli/println (if (= (invoke alias 41) 42) "ok" "wrong"))))`)
+  assert.equal(invoke('run', ['choose.dx'], 0).stdout, 'ok\n')
+  const trap = invoke('run', ['--source-map', 'choose.dx', 'fail'], 134)
+  assert.match(trap.stderr, /unreachable/)
+  assert.match(trap.stderr, /choose\.dx:7:59\b/)
   const call = '(fn use [] i32/T (let _ "🙂" (m/code)))'
   const shadow = '(fn shadow [(use (-> i32/T))] i32/T (use))'
   const pair = '(fn pair [] (p/T i32/T bool/T) (p/make 1 true))'

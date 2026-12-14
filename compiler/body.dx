@@ -222,7 +222,7 @@
 
 ; A sibling can supply the enum owner of a variant or the input of a lambda.
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
-  (result/T unit/T signature/Error)
+  (result/T Branch signature/Error)
   (match part
     ((Pending scope (:as {value (Group 40 (:or
       (:array {value (Symbol (:or "lambda" "if" "if/likely" "if/unlikely" "select" "match" "let" "let/*" "do"))} :rest)
@@ -232,9 +232,9 @@
         ((Some guide) :when (gains-evidence part guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
             (do (inference/collect-result state pattern (evidence retry) (partial-result retry))
-              (variant _ Ok ()))))
-        (_ (variant _ Ok ()))))
-    (_ (variant _ Ok ()))))
+              (variant _ Ok retry))))
+        (_ (variant _ Ok part))))
+    (_ (variant _ Ok part))))
 
 (struct/private Inputs [(scope Scope) (slots (array/T (option/T signature/Type)))])
 
@@ -304,19 +304,22 @@
             (do (array/for-each parts (lambda [part]
               (inference/collect-result state pattern (variant _ None) (partial-result part))))
               ; A callback can learn its input and then reveal the owner of another callback's result.
-              (let before (inference/guide-count state)
-                (do (try/result (array/try-for-each parts (lambda [part] (learn-payload state pattern part))))
-                  (if (> (inference/guide-count state) before)
-                    (try/result (array/try-for-each parts (lambda [part] (learn-payload state pattern part)))) ())))
-              (match site
-                ((Some form)
-                  (match (inference/partial state pattern)
-                    ((Some partial)
-                      (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
-                        ((Some (Pending _ _ problem)) (raise (with problem {demand (variant _ Partial form partial)})))
-                        (_ (variant _ Ok (variant _ None)))))
-                    (_ (variant _ Ok (inference/hint state pattern)))))
-                (_ (variant _ Ok (inference/hint state pattern)))))))))))
+              (let/* [
+                (before (inference/guide-count state))
+                (retry (lambda [(part Branch)] (learn-payload state pattern part)))
+                (updated (try/result (array/try-map parts retry)))
+                (latest (if (> (inference/guide-count state) before)
+                  (try/result (array/try-map updated retry)) updated))]
+                ; Report the first remaining hole after learning from siblings.
+                (match site
+                  ((Some form)
+                    (match (inference/partial state pattern)
+                      ((Some partial)
+                        (match (array/find latest (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
+                          ((Some (Pending _ _ problem)) (raise (with problem {demand (variant _ Partial form partial)})))
+                          (_ (variant _ Ok (variant _ None)))))
+                      (_ (variant _ Ok (inference/hint state pattern)))))
+                  (_ (variant _ Ok (inference/hint state pattern))))))))))))
 
 ; A sibling can supply missing parameters without declaring the lambda’s result.
 ; Leave the final comparison to the enclosing choice in written order.
@@ -1145,13 +1148,13 @@
           (_ (try/result (inferred-lambda local params body guide hint)))))
         (_ (match (get input result)
           ((Some (:as {value (Symbol "_")} hole)) :when sibling
-            (signature/report (get scope context) hole (get value type)))
+            (signature/report (get scope context) hole (declared-type value)))
           (_ ())))
         (_ (match output
           ((Some type) (try/result (require-type scope type value "lambda result")))
           ((None) ())))
         (types (array/init (+ count 1) (lambda [i]
-          (if (= i count) (option/value-or output (get value type)) (get (array/get params i) type)))))
+          (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
         (type (new signature/Type (get scope source) form "->" (variant _ Builtin) types))]
         (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
 
@@ -4086,11 +4089,12 @@
     (tail (parameter-body local params 0 body hint guide))]
     (if (and (= (vector/length (get probe returns)) 0) (= (vector/length (get probe errors)) 0)
       (! (get probe option)) (match (get probe failure) ((None) true) (_ false)))
-      ; An unconditional exit supplies no result type, but a sibling may still provide one.
+      ; The callback can borrow a result type while the body keeps its exit marker.
+      ; Replacing the marker would drop the unreachable instruction for a bare trap.
       (match tail
         ((Ok value) :when (signature/exits (get value type))
           (match hint
-            ((Some type) (variant _ Ok (with value {:type})))
+            ((Some type) (variant _ Ok (ascribed value type)))
             (_ (raise (missing-output scope body (variant _ Sibling))))))
         (_ tail))
       (let/* [
@@ -4101,7 +4105,7 @@
         (output (variant option/T Some type))
         (value (try/result (parameter-body (with scope {:output}) params 0 body output guide)))]
         (do (try/result (require-type scope type value "lambda result"))
-          (variant _ Ok (with value {:type})))))))
+          (variant _ Ok (if (signature/exits (get value type)) (ascribed value type) (with value {:type}))))))))
 
 (fn/private finish-probe [(scope Scope) (probe Probe) (body reader/Form) (result (result/T Expr signature/Error))]
   (result/T signature/Type signature/Error)
@@ -4116,7 +4120,9 @@
     (_ (match (try/result (sibling-hint (array/of-vector (get probe errors))))
       ((Some failure) (try/result (record-failure scope probe body failure)))
       (_ ())))
-    (hint (try/result (sibling-hint parts (get probe failure))))]
+    ; A return operand contributes to the lambda result even when its body exits.
+    (site (match (get probe output) ((None) (variant (option/T reader/Form) Some body)) (_ (variant _ None))))
+    (hint (try/result (sibling-hint parts (get probe failure) :site site)))]
     (match hint
       ((Some type) (variant _ Ok type))
       (_ (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))

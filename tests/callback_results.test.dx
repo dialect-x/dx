@@ -953,3 +953,16 @@
     (a (build 42 positive))
     (b (build :step positive :tag 0))]
     (and (get a value) (! (get b value)))))
+
+(fn/private returned-choice [(ok bool/T)] (r/T i32/T bool/T)
+  (let/* [
+    (step (if ok
+      (lambda [x] (return (variant r/T Ok x)))
+      (lambda [(n i32/T)] (variant _ Err false))))
+    (alias step)]
+    (invoke alias 42)))
+
+(test "an explicit return supplies the result owner while the other callback supplies the input and error"
+  (and
+    (match (returned-choice true) ((Ok 42) true) (_ false))
+    (match (returned-choice false) ((Err false) true) (_ false))))
