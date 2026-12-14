@@ -111,8 +111,10 @@
   (errors (vector/T Branch)) (mut option bool/T) (mut failure (option/T signature/Constructor))])
 (struct/private Label [(name text/T) (token reader/Form) (mut result (option/T signature/Type)) (mut used bool/T)])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
+(struct/private Helper [(sig function/T) (plan signature/Constructor)])
+(struct/private Request [(mut next (option/T Helper))])
 (struct/private Scope [(caller function/T) (index symbol/T) (owner text/T) (source source/Source) (context signature/Context) (locals (list/T Local))
-  (output (option/T signature/Type)) (in-lambda bool/T) (path (list/T symbol/Definition)) (probe (option/T Probe)) (labels (list/T Control))])
+  (output (option/T signature/Type)) (in-lambda bool/T) (request (option/T Request)) (probe (option/T Probe)) (labels (list/T Control))])
 
 (fn/private error [(scope Scope) (token reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) token message))
@@ -918,7 +920,7 @@
       (match (symbol/lookup (get scope index) (get scope owner) (variant _ Function) name)
         ((Ok item)
           (do (symbol/refer (get scope index) (get scope source) token (get item source) (get item token))
-            (variant _ Ok (variant _ Declared (try/result (resolve-in (get scope index) item (get scope owner) (get scope path)))))))
+            (variant _ Ok (variant _ Declared (try/result (resolve-in (get scope index) item (get scope owner) (get scope request)))))))
         ((Err (Unknown _)) (variant _ Ok (variant _ Missing)))
         ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
         (_ (raise (unbound scope token name)))))))
@@ -1908,7 +1910,7 @@
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
   (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx)
-    (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (list/empty) (variant _ None) (list/empty))))
+    (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty))))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx annotation))
@@ -2152,7 +2154,7 @@
     (ctx (signature/context index item owner))
     (type (get target type))
     (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx))
-    (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (list/empty) (variant _ None) (list/empty)))
+    (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty)))
     (form (match (get target origin)
       ((Local init) init)
       ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
@@ -2453,8 +2455,8 @@
       ((None)
         (let/* [
           ; Keep an empty literal’s shape until private result inference can locate the missing element.
-          (_ (match (get scope path)
-            ((Link _ _) :when (= (array/length items) 2)
+          (_ (match (get scope request)
+            ((Some _) :when (= (array/length items) 2)
               (let ctor (with plan {type (array-type/of-element (get scope source) form pattern)})
                 (raise (unresolved scope (variant _ Partial form ctor) annotation
                   "cannot infer array element type, replace '_' with an element type"))))
@@ -2653,7 +2655,7 @@
 (fn/private payload-conflict [(scope Scope) (state inference/T) (types (array/T signature/Type)) (args (array/T Expr))]
   (option/T signature/Error)
   (let/* [
-    (_ (match (get scope path) ((Empty) (return (variant _ None))) (_ ())))
+    (_ (match (get scope request) ((None) (return (variant _ None))) (_ ())))
     (written (match (get (get (get (get scope caller) definition) form) value)
       ((Group 40 (:array _ _ _ result _)) result)
       (_ (return (variant _ None)))))]
@@ -3887,7 +3889,7 @@
     (sig (try/result (function/check index definition)))
     (ctx (get sig body-context))
     (scope (new Scope sig index "std/json" source ctx
-      (list/prepend (new Local "value" site (variant _ Known input)) (list/empty)) (variant _ Some output) false (list/empty) (variant _ None) (list/empty)))
+      (list/prepend (new Local "value" site (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty)))
     (arg (with site {value (variant _ Symbol "value")}))
     (inputs (try/result (array/try-map fields (lambda [(field record/Field)] (result/T Initializer signature/Error)
       (let value (try/result (decode-member scope arg (variant _ Some field)))
@@ -3918,7 +3920,7 @@
       (sig (try/result (function/check index definition)))
       (ctx (signature/for-body (signature/context index item owner)))
       (scope (new Scope sig index owner source ctx
-        (list/prepend (new Local "value" (get receiver token) (variant _ Known input)) (list/empty)) (variant _ Some output) false (list/empty) (variant _ None) (list/empty)))
+        (list/prepend (new Local "value" (get receiver token) (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty)))
       (prefix (if (text/= owner namespace) "" (text/format (symbol/prefix index owner namespace) "/")))
       (form (match kind
         ((Display) (if (variant/is-enum receiver) (derive-form/display-enum site prefix cases)
@@ -3963,18 +3965,15 @@
 
 ; Probe only open signatures and discard the provisional expressions.
 ; The ordinary body check validates every return against the completed result.
-(fn/private infer-result [(index symbol/T) (path (list/T symbol/Definition)) (sig function/T)
+(fn/private infer-result [(index symbol/T) (request Request) (sig function/T)
   (plan signature/Constructor)] (result/T signature/Type signature/Error)
   (let/* [
     (item (get sig definition))
     (ctx (get sig body-context))
-    (_ (match (list/find path (lambda [prior] (ref/same (get prior form) (get item form))))
-      ((Some _) (raise (missing-result sig (array/get (get plan variables) 0))))
-      (_ ())))
     (state (inference/of-binders (get plan variables)))
     (guide (inference/partial state (get plan type)))
     (scope (new Scope sig index (get item owner) (get item source) ctx (list/empty)
-      (variant _ None) false (list/prepend item path) (variant _ None) (list/empty)))
+      (variant _ None) false (variant _ Some request) (variant _ None) (list/empty)))
     (body (match (get sig body) ((Some form) form) (_ (trap))))
     (type (try/result (probe-result scope (get sig parameters) body guide (variant _ Some plan))))]
     (lambda-type/resolve ctx plan type "private result")))
@@ -4044,16 +4043,51 @@
             (_ (variant _ Sibling)))
             (raise (unresolved scope demand body "cannot infer result from an unconditional exit")))))))))))
 
-(fn/private resolve-in [(index symbol/T) (item symbol/Definition) (owner text/T) (path (list/T symbol/Definition))]
+; Suspend the current probe when lexical lookup encounters another open signature.
+; Retry only after its dependency has a complete result and keep the Wasm call stack bounded.
+(fn/private complete-results [(index symbol/T) (current Helper) (rest (list/T Helper))
+  (active (set/T (pair/T text/T text/T)))] (result/T signature/Type signature/Error)
+  (let/* [
+    (sig (get current sig))
+    (item (get sig definition))
+    (request (new Request (variant _ None)))
+    (attempt (infer-result index request sig (get current plan)))]
+    (match (get request next)
+      ((Some next)
+        (let key (symbol/result-key (get (get next sig) definition))
+          (if (set/insert active key)
+            (complete-results index next (list/prepend current rest) active)
+            (raise (missing-result (get next sig) (array/get (get (get next plan) variables) 0))))))
+      ((None)
+        (let type (try/result attempt)
+          (do (symbol/remember-result index item type)
+            (match rest
+              ((Empty) (variant _ Ok type))
+              ((Link parent tail)
+                (do (set/remove active (symbol/result-key item))
+                  (complete-results index parent tail active))))))))))
+
+(fn/private resolve-in [(index symbol/T) (item symbol/Definition) (owner text/T) (request (option/T Request))]
   (result/T function/T signature/Error)
   (function/check-in index item owner (variant _ Some
-    (lambda [sig plan] (infer-result index path sig plan)))))
+    (lambda [sig plan]
+      (match (symbol/inferred-result index item)
+        ((Some type) (variant _ Ok type))
+        (_ (let helper (new Helper sig plan)
+          (match request
+            ((Some pending)
+              (do (set pending next (variant _ Some helper))
+                (raise (missing-result sig (array/get (get plan variables) 0)))))
+            ((None)
+              (let active ((set/create (pair/T text/T text/T)))
+                (do (set/insert active (symbol/result-key item))
+                  (complete-results index helper (list/empty) active))))))))))))
 
 ; Resolves a function before checking its callers.
 ; Infers private result holes in the defining scope and stops at complete signatures.
 (fn resolve [(index symbol/T) (item symbol/Definition)]
   (result/T function/T signature/Error)
-  (resolve-in index item (get item owner) (list/empty)))
+  (resolve-in index item (get item owner) (variant _ None)))
 
 ; Validates a function against its signature.
 ; Resolves the body in its declaration scope and returns a typed tree or a located error.
@@ -4061,7 +4095,7 @@
   (let/* [
     (item (get signature definition))
     (scope (new Scope signature index (get item owner) (get item source) (get signature body-context) (list/empty)
-      (variant _ Some (get signature result)) false (list/empty) (variant _ None) (list/empty)))
+      (variant _ Some (get signature result)) false (variant _ None) (variant _ None) (list/empty)))
     (body (match (get signature body)
       ((Some form) form)
       ((None) (raise (error scope (get item token) "imported function has no body")))))

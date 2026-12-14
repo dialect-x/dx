@@ -367,6 +367,9 @@ The checker retains lexical scope and excludes values after unconditional exits.
 When no exit determines an element type, the standalone checker points to the unresolved result hole.
 For a partial enum result it follows the written order of the holes through aliases and reports a conflicting fixed payload type before a missing type.
 
+The standalone checker reuses completed private results by defining namespace and name within one checking pass.
+It follows dependencies on an explicit worklist so long chains of inferred results do not exhaust the Wasm call stack.
+
 A later argument can also type both empty operands of `select`.
 Its operands and condition still run in source order.
 
@@ -1066,8 +1069,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Avoid rechecking shared private result dependencies and bound stack use on long chains.
-Verify repeated dependencies, cycles, same-named helpers in different namespaces and edits that repair invalid results.
+Improve standalone diagnostics for lambda annotations and unresolved callback arguments.
+Distinguish missing parameter types from missing result evidence after edits to nested callbacks.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

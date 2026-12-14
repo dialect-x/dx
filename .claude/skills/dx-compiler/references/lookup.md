@@ -642,8 +642,11 @@ When testing indirect calls, mutate the table while evaluating the arguments to 
 Run `./dx test --compiler FILE.wasm tests/native_impl.test.dx tests/native_results.test.dx` and `node tests/signatures.mjs --items`.
 
 Follow `body/resolve` for private signature inference and `body/check` for the final typed body.
-Track recursion only across open results and stop at a complete declaration.
-Keep the active definition path when entering a lambda but give the lambda its own return evidence.
+When a probe needs an unresolved helper, let `complete-results` queue that helper and retry the caller once its dependency is complete.
+Keep the pending request when entering a lambda but give the lambda its own return evidence.
+Cache only completed generic results by defining namespace and name in the index from `symbol/collect`.
+Keep the fresh result table in `symbol/watch` so a previous check cannot skip the probe that answers a query at `_`.
+The `--results --cross` checks below exercise shared dependencies, a cycle and its repair and same-named helpers in different namespaces.
 Discard provisional exits before emission and validate the completed result against every return and fallthrough.
 For unresolved annotations, match the pending expression to the result site before attributing evidence to a hole.
 Use `result-problem` to follow the remaining slots through reordered aliases.

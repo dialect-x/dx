@@ -2649,7 +2649,7 @@ function checkSiblingInference() {
     ['(fn f [] i32/T (let op (if true (lambda [n] (array/literal _)) (lambda [n] (array/literal _))) 1))',
       /cannot infer the type of lambda parameter/],
     ['(fn/private a [] _ (b)) (fn/private b [] _ (a)) (fn f [] i32/T (a))',
-      /1:13: recursive private function needs a written result type/],
+      /1:18: cannot infer the result type of 'a'\. Replace '_' with an explicit result type/],
     ['(fn/private a [(b bool/T)] _ (if b (return 1) true)) (fn f [] i32/T (a true))',
       /function result expects i32/],
   ]) {
@@ -2712,7 +2712,7 @@ function checkSiblingInference() {
     ['(fn f [] i32/T (let (xs (array/T _)) (array/literal _) 0))', /cannot infer/],
     ['(fn f [] i32/T (let (xs (array/T _)) 42 0))', /cannot infer|expected/],
     ['(type/alias (Lost A B) (array/T A)) (fn f [] i32/T ' +
-      '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /cannot infer binding annotation/],
+      '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /1:69: cannot infer initializer for 'xs' annotation/],
   ]) {
     assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)

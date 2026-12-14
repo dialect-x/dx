@@ -1,6 +1,7 @@
 (import name)
 (import source)
 (import reader)
+(import signature)
 (import std/array)
 (import std/equal)
 (import std/hash)
@@ -32,11 +33,25 @@
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (cursor (option/T Cursor))])
+  (projections (array/T reader/Form)) (cursor (option/T Cursor))
+  (results (map/T (pair/T text/T text/T) signature/Type))])
 
 ; Attaches a query to a copy of the index for one checking pass.
 (fn watch [(index T) (cursor Cursor)] T
-  (with index {cursor (variant _ Some cursor)}))
+  (with index {cursor (variant _ Some cursor) results (map/create)}))
+
+; Identifies a private helper independently of import aliases and call sites.
+(fn result-key [(item Definition)] (pair/T text/T text/T)
+  (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
+    (pair/make (get item owner) name)))
+
+; Retrieves a completed result from the current checking pass.
+(fn inferred-result [(index T) (item Definition)] (option/T signature/Type)
+  (map/get (get index results) (result-key item)))
+
+; Records the generic result after all written holes have been solved.
+(fn remember-result [(index T) (item Definition) (type signature/Type)] unit/T
+  (map/put (get index results) (result-key item) type))
 
 ; Checks whether the current pass needs inferred types for a cursor.
 (fn wants-type [(index T)] bool/T
@@ -143,7 +158,7 @@
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.

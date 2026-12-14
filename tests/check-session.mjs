@@ -744,6 +744,34 @@ async function checkNestedCallbacks() {
 }
 
 async function checkPrivateResults() {
+  // Two references to the next helper must share its inferred signature.
+  // A back edge reports the first hole in the cycle and a later repair must forget it.
+  {
+    const depth = 1200
+    const chain = Array.from({length: depth}, (_, i) =>
+      `(fn/private f${i} [] _ (+ (f${i + 1}) (f${i + 1})))`).join('\n')
+    const column = chain.indexOf('_') + 1
+    for (const last of ['0', '(f0)', '1']) {
+      writeFileSync(file, chain + `\n(fn/private f${depth} [] _ ${last})`)
+      await compare(last !== '(f0)')
+      if (last === '(f0)') {
+        assert.equal((await request()).diagnostic,
+          `${file}:1:${column}: cannot infer the result type of 'f0'. Replace '_' with an explicit result type`)
+      } else {
+        assert.deepEqual(await request('type 1 ' + column), {ok: true, type: 'i32/T'})
+      }
+    }
+  }
+  // Same-named helpers in different namespaces must never share a result.
+  for (const [body, type] of [['true', 'bool/T'], ['"dx"', 'text/T'], ['false', 'bool/T']]) {
+    writeFileSync(file, [
+      '(namespace left (fn/private get-value [] _ 42) (fn read [] i32/T (get-value)))',
+      `(namespace right (fn/private get-value [] _ ${body}) (fn read [] ${type} (get-value)))`,
+      '(fn run [] i32/T (do (right/read) (left/read)))',
+    ].join('\n'))
+    await compare(true)
+    assert.deepEqual(await request('type 2 43'), {ok: true, type})
+  }
   // The missing parameter can move without changing the body or the declaration name.
   const prefix = '(import std/result) (type/alias (Flip E A) (result/T A E))\n'
   for (const [annotation, body, missing] of [
