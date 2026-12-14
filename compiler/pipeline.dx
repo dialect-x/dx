@@ -2,11 +2,13 @@
 (import emit)
 (import global :as cell)
 (import line-map)
+(import position)
 (import reader)
 (import program :as graph)
 (import signature)
 (import source)
 (import symbol)
+(import test-case)
 (import view)
 (import std/array)
 (import std/option)
@@ -169,6 +171,19 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-; Checks the host interface of a plain module without emitting bytes.
-(fn check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
-  (result/map (explicit-exports input index false) (lambda [_] ())))
+; Checks declarations, exports and test bodies without emitting code.
+; @returns The checked functions for the CLI signature listing.
+(fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
+  (let/* [
+    (input (get prepared graph))
+    (index (get prepared index))
+    (checked (try/result (graph/check input index) :map-error signature/format-error))
+    (_ (try/result (explicit-exports input index false)))
+    (_ (try/result (test-case/check input index) :map-error signature/format-error))]
+    (variant _ Ok (get checked functions))))
+
+; Looks up a type or definition using one-based Unicode scalar coordinates.
+(fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
+  (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
+    (result/map-error (position/query (get prepared graph) (get prepared index) line column definition)
+      signature/format-error)))

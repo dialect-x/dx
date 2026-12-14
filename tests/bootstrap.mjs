@@ -20,6 +20,7 @@ try {
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
+  const hostChecks = new Set(['editor', 'in-memory', 'session-edits'].map(name => join(repo, 'tests', name + '.mjs')))
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
@@ -27,7 +28,7 @@ try {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
-        file.endsWith('.md') || file === join(repo, 'tests/in-memory.mjs') || (path === 'tools' && file.endsWith('.mjs')) ||
+        file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
         (native && path === 'tests' && file.endsWith('.wast')) ||
         (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
@@ -95,6 +96,7 @@ try {
   assert.ok(readFileSync(fromMemory).equals(readFileSync(compiler)), 'In-memory seed changed the compiler command')
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
+  run('node', 'tests/editor.mjs', adapter, compiler)
   const reference = join(work, 'hello.wasm')
   run('./dx', 'build', 'examples/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')

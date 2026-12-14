@@ -1159,11 +1159,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Expose source checking without code generation through the in-memory compiler.
-Share declaration, export and test validation with `./dx check`.
-Compare diagnostics on unused functions, invalid exports, test bodies and deleted imports.
-Keep a fixed snapshot usable after an independent check fails.
-Follow with type and definition queries for editor hosts.
+Measure the cost of compiling independent runtime fixtures through a shared in-memory compiler.
+Give each fixture a fresh source snapshot and test that a dependency cannot leak into a later case.
+Compare binaries and diagnostics against the standalone command before adopting the faster path.
+Keep command integration tests for host permissions and file loading.
 
 ## Design goals
 
@@ -1415,6 +1414,12 @@ Omitting the names uses the same module exports as `./dx build --module`.
 Passing a nonempty list selects those functions in order and retains their dependencies.
 The compiler and each fixed snapshot expose `compile` for modules and `buildCommand` for WASI commands.
 The latter uses the same entry validation, reachable functions and `_start` wrapper as a file build.
+The same interfaces expose `check`, `typeAt` and `definitionAt` without emitting code.
+Checks validate all declarations, explicit exports and test bodies through the same pipeline as the standalone checker.
+Position queries use one-based Unicode scalar coordinates and report definitions relative to the source workspace.
+The [editor comparisons](tests/editor.mjs) replay edits against the resident checker and independent in-memory snapshots.
+Each snapshot caches up to 64 immutable replies by operation, entry, standard library setting and position.
+An edit requires a fresh snapshot.
 The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
 The clean bootstrap compares command bytes and executes the result with an argument supplied by the runtime.
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.

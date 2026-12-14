@@ -491,6 +491,22 @@ Source errors return a diagnostic in `error`.
 A successful call returns the Wasm binary in `bytes` as a `Uint8Array`.
 The compiled program can have its own host imports.
 
+Use the same snapshot to check a program or look up a symbol without generating Wasm.
+For the source above, column 5 is the start of `double`.
+
+| Call | Reply |
+| --- | --- |
+| `project.check('math.dx')` | `{ok: true}` |
+| `project.typeAt('math.dx', 1, 5)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
+| `project.definitionAt('math.dx', 1, 5)` | `{ok: true, definition: 'math.dx:1:5'}` |
+
+Lines and columns start at one and columns count Unicode scalar values.
+A position with no answer returns `null` in the requested field.
+Failures return `{ok: false, diagnostic}`.
+Use `check` to validate the whole program since a symbol can resolve even with an invalid export.
+Each snapshot keeps its 64 most recently used replies, including diagnostics.
+For a single request, pass the sources first as in `compiler.check(files, 'math.dx')`.
+
 ### Bootstrap the standalone compiler
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.

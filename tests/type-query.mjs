@@ -475,7 +475,7 @@ try {
   writeFileSync(branch, '(import leaf)\n(import absent)')
   if (compiler) assert.throws(() => compiler.definition_at(app, 2, 20), /absent.dx/)
   if (standalone) assert.match(run(1, 'definition', '--compiler', standalone, app, '2', '20').stderr, /absent\.dx/)
-  assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: src\/absent.dx: cannot read file/)
+  assert.equal(projectLookup(1, 'fn', 'x/id'), 'src/pkg/branch.dx:2:1: src/absent.dx: not found')
   writeFileSync(branch, '(import leaf)\n(')
   assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: unclosed delimiter/)
   writeFileSync(branch, Buffer.from([255]))

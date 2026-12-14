@@ -45,8 +45,8 @@ for (const [source, expected] of [
 }
 
 file('one/math.dx', '(import absent/target) (fn n [] i32/T 0)')
-rejected(['--file', entry, '--root', root], selected ? 'one/math.dx:1:1: absent/target.dx: cannot read file (WASI errno 44)' : join(root, 'absent/target.dx'))
-rejected(['--file', join(root, 'missing.dx')], selected ? 'missing.dx: cannot read file (WASI errno 44)' : 'missing.dx')
+rejected(['--file', entry, '--root', root], selected ? 'one/math.dx:1:1: absent/target.dx: not found' : join(root, 'absent/target.dx'))
+rejected(['--file', join(root, 'missing.dx')], selected ? 'missing.dx: not found' : 'missing.dx')
 file('one/math.dx', Buffer.from([0xff]))
 rejected(['--file', entry, '--root', root], selected ? 'main.dx:1:1: one/math.dx: invalid UTF-8 at byte 0' : 'invalid UTF-8')
 const broken = file('one/math.dx', '; heading\r\n"🙂" )')

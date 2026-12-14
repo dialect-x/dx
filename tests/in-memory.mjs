@@ -12,6 +12,39 @@ const files = {
   'helper.dx': '(fn value [] i32/T 21)',
 }
 const original = compiler.snapshot(files)
+const checked = original.check(entry)
+assert.deepEqual(checked, {ok: true})
+assert.ok(Object.isFrozen(checked))
+assert.equal(original.check(entry), checked)
+const firstMiss = original.typeAt(entry, 99, 1)
+assert.deepEqual(firstMiss, {ok: true, type: null})
+for (let i = 1; i <= 62; i++) original.typeAt(entry, 100 + i, 1)
+assert.equal(original.check(entry), checked)
+original.definitionAt(entry, 99, 1)
+assert.notEqual(original.typeAt(entry, 99, 1), firstMiss)
+assert.equal(original.check(entry), checked)
+const line = '(fn run [] i32/T (do "🙂" (helper/value)))'
+const column = [...line.slice(0, line.indexOf('helper/value'))].length + 1
+const edited = {...files, [entry]: '(import helper)\r\n' + line}
+assert.deepEqual(compiler.typeAt(edited, entry, 2, column), {ok: true, type: '(-> i32/T)'})
+assert.deepEqual(compiler.definitionAt(edited, entry, 2, column), {ok: true, definition: 'helper.dx:1:5'})
+assert.deepEqual(original.typeAt(entry, 99, 1), {ok: true, type: null})
+assert.deepEqual(original.definitionAt(entry, 1, 1), {ok: true, definition: null})
+for (const invalid of [-1, 0, 1.5, 2 ** 32 + 1, NaN, '1']) {
+  const expected = {ok: false, diagnostic: 'expected a positive line and column'}
+  assert.deepEqual(original.typeAt(entry, invalid, 1), expected)
+  assert.deepEqual(original.definitionAt(entry, 1, invalid), expected)
+}
+for (const [source, diagnostic] of [
+  ['(fn/private unused [] i32/T false)', 'app.dx:1:29: function result expects i32/T, got bool/T'],
+  ['(export "ghost" missing)', 'unknown function missing'],
+  ['(test "bad" 42)', 'app.dx:1:13: test expects bool/T, got i32/T'],
+  ['(import helper)', 'app.dx:1:1: helper.dx: not found'],
+]) {
+  assert.deepEqual(compiler.check({[entry]: source}, entry), {ok: false, diagnostic})
+  assert.deepEqual(original.check(entry), {ok: true})
+}
+
 function instantiate(result) {
   assert.ifError(result.error)
   assert.ok(result.bytes instanceof Uint8Array)
@@ -58,6 +91,18 @@ assert.equal(instantiate(compiler.compile(files, entry)).twice(), 86)
 
 const withLibrary = createCompiler(module, {'std/sample.dx': '(fn value [] i32/T 7)'})
 const caller = {[entry]: '(import std/sample) (fn run [] i32/T (sample/value))'}
+const call = caller[entry].indexOf('sample/value') + 1
+assert.deepEqual(withLibrary.definitionAt(caller, entry, 1, call), {ok: true, definition: 'std/sample.dx:1:5'})
+const project = withLibrary.snapshot(caller)
+const unavailable = project.check(entry, false)
+assert.equal(unavailable.ok, false)
+assert.deepEqual(project.check(entry), {ok: true})
+assert.equal(project.check(entry, false), unavailable)
+assert.notEqual(project.check('missing.dx', false), unavailable)
+const badExport = compiler.snapshot({[entry]: '(fn answer [] i32/T 42) (export "answer" answer)'})
+assert.deepEqual(badExport.typeAt(entry, 1, 5), {ok: true, type: '(-> i32/T)'})
+assert.deepEqual(badExport.definitionAt(entry, 1, 5), {ok: true, definition: 'app.dx:1:5'})
+assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'duplicate export answer'})
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)
 assert.match(compiler.compile(caller, entry, 'run').error, /std\/sample/)
 assert.equal(compiler.unpack(compiler.pack('a🙂λ')), 'a🙂λ')

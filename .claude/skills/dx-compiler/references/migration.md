@@ -293,6 +293,7 @@ Its public functions define the Wasm interface used by [the JavaScript binding](
 Run `node tests/in-memory.mjs FILE.wasm` to verify the module without bootstrapping another generation.
 Use `compiler.snapshot(files)` for repeated builds from fixed sources.
 The snapshot exposes `compile(entry, names)` for selected exports, `compile(entry)` for plain modules and `buildCommand(entry)` for WASI commands.
+Use [check and position queries](lookup.md#checking-position-queries) for editor requests against the same sources.
 Use `node tools/bootstrap.mjs --module NEXT.wasm FILE.wasm` to rebuild the adapter or omit `--module` for the command.
 With an in-memory seed, run Node by absolute path with an empty `PATH` to verify neither build invokes external tools.
 Compare bytes with an independent build and execute the command with real arguments.

@@ -525,12 +525,12 @@ function checkGeneratedChecker(pack, read, host, sources) {
   (match (source/load path read-file true)
     ((Err e) (source/format-error e))
     ((Ok input)
-      (match (symbol/collect input)
-        ((Err e) (pipeline/explain "function" "" e))
-        ((Ok index)
-          (match (graph/check input index)
-            ((Err e) (signature/format-error e))
-            ((Ok {functions functions}) (text/join (array/map functions describe) "\n"))))))))
+      (match (pipeline/prepare input "function" "")
+        ((Err e) e)
+        ((Ok prepared)
+          (match (pipeline/check prepared)
+            ((Err e) e)
+            ((Ok functions) (text/join (array/map functions describe) "\n"))))))))
 `
   const table = host.files()
   for (const [path, source] of Object.entries(sources)) {
@@ -630,7 +630,7 @@ function checkSymbolIndex(pack, read, files, sources) {
     }
   }
   compare('compiler/lookup.dx', sources, [
-    ['lookup', 0, 'graph/check', /^compiler\/program\.dx:/],
+    ['lookup', 0, 'pipeline/check', /^compiler\/pipeline\.dx:/],
     ['symbol', 1, 'Kind', /^compiler\/symbol\.dx:/],
     ['lookup', 1, 'symbol/Key', /^private /],
     ['lookup', 0, 'no-such-function', /^unknown /],

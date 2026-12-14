@@ -9,6 +9,25 @@
   (let input (try/result (source/load entry loader standard) :map-error source/format-error)
     (pipeline/prepare input "function" name)))
 
+; Checks the entry and its dependencies without generating Wasm.
+(fn check [(entry text/T) (loader source/Loader) (standard bool/T)] (result/T text/T text/T)
+  (let prepared (try/result (prepare entry loader standard ""))
+    (result/map (pipeline/check prepared) (lambda [_] ""))))
+
+; Queries an entry token and returns empty text when there is no answer.
+(fn query [(entry text/T) (loader source/Loader) (standard bool/T)
+  (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
+  (let prepared (try/result (prepare entry loader standard ""))
+    (pipeline/query prepared line column definition)))
+
+; Reads the diagnostic from a failed check or position query.
+(fn diagnostic [(reply (result/T text/T text/T))] text/T
+  (match reply ((Err message) message) (_ "")))
+
+; Reads the answer from a successful position query.
+(fn answer [(reply (result/T text/T text/T))] text/T
+  (match reply ((Ok value) value) (_ (trap))))
+
 ; Compiles public functions from an in-memory source graph.
 ; @returns WasmGC bytes or a diagnostic for the requested functions.
 (fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]

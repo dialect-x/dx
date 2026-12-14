@@ -2,6 +2,7 @@
  * Instantiates the dX compiler with source files supplied by its host.
  * Omit the export names when compiling to use the source module’s own exports.
  * Call buildCommand to emit a WASI command without instantiating the program.
+ * Checks and position queries return the same replies as a resident checker with workspace-relative paths.
  * A snapshot keeps the same operations with its source files fixed at creation.
  * @param {WebAssembly.Module} module Built from compiler/adapter.dx.
  * @param {Record<string, string>} [standardLibrary] Library sources keyed by std/...dx paths.
@@ -45,11 +46,51 @@ export function createCompiler(module, standardLibrary) {
     return {bytes}
   }
 
+  function reply(result, field) {
+    const diagnostic = unpack(host.diagnostic(result))
+    if (diagnostic) return {ok: false, diagnostic}
+    return field === 'check' ? {ok: true} : {ok: true, [field]: unpack(host.answer(result)) || null}
+  }
+
+  // Reject fractional and overflowing coordinates before Wasm can coerce them to valid positions.
+  function coordinate(value) {
+    return Number.isInteger(value) && value > 0 && value <= 0x7fffffff ? value : 0
+  }
+
   // Retain a single copy of the source text for repeated requests against a fixed graph.
   function snapshot(sources) {
     const files = table(sources)
     const loader = standard => host.loader(files, standard ? library : empty)
+    // The tables never change within this snapshot, but cursor positions are unbounded.
+    let answers
+    function query(field, path, standard, line, column) {
+      if (typeof path !== 'string') throw new TypeError('Expected a string')
+      const key = JSON.stringify([field, path, Boolean(standard), line, column])
+      let answer = answers?.get(key)
+      if (answer) {
+        answers.delete(key)
+      } else {
+        const enabled = standard ? 1 : 0
+        const result = field === 'check'
+          ? host.check(pack(path), loader(standard), enabled)
+          : host.query(pack(path), loader(standard), enabled, line, column, Number(field === 'definition'))
+        answer = Object.freeze(reply(result, field))
+        answers ??= new Map()
+        if (answers.size === 64) answers.delete(answers.keys().next().value)
+      }
+      answers.set(key, answer)
+      return answer
+    }
     return {
+      check(path, standard = standardLibrary !== undefined) {
+        return query('check', path, standard)
+      },
+      typeAt(path, line, column, standard = standardLibrary !== undefined) {
+        return query('type', path, standard, coordinate(line), coordinate(column))
+      },
+      definitionAt(path, line, column, standard = standardLibrary !== undefined) {
+        return query('definition', path, standard, coordinate(line), coordinate(column))
+      },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
           ? host['compile-module'](pack(path), loader(standard), Number(standard))
@@ -65,6 +106,15 @@ export function createCompiler(module, standardLibrary) {
     pack,
     unpack,
     snapshot,
+    check(sources, path, standard) {
+      return snapshot(sources).check(path, standard)
+    },
+    typeAt(sources, path, line, column, standard) {
+      return snapshot(sources).typeAt(path, line, column, standard)
+    },
+    definitionAt(sources, path, line, column, standard) {
+      return snapshot(sources).definitionAt(path, line, column, standard)
+    },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)
     },

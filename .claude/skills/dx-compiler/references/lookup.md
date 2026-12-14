@@ -109,6 +109,12 @@ Test with a loader that counts reads and refuses access to files outside the inv
 
 ## Checking position queries
 
+Build the adapter with `./dx build --module compiler/adapter.dx -o ADAPTER.wasm` and run `node tests/editor.mjs ADAPTER.wasm "$(node tools/local-compiler.mjs)"` to compare replies with the current command.
+Use `project.check(entry)` for whole-program validation even when `project.typeAt(entry, line, column)` or `project.definitionAt(entry, line, column)` succeeds.
+An invalid export can leave the requested symbol resolvable.
+Keep those operations separate in the snapshot cache and replay edits with a fresh snapshot.
+Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
+
 Use `./dx test compiler/position.test.dx` for the focused checks.
 Run `tests/commands.sh --compiler dx.wasm type-query` to check types, source locations and missing answers without MoonBit.
 Run `node tests/type-query.mjs --compiler dx.wasm --cross` to compare those answers with the bootstrap compiler.

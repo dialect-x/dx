@@ -3,14 +3,11 @@
 (import function)
 (import library)
 (import manifest)
-(import position)
-(import program :as graph)
 (import signature)
 (import source)
 (import std/option)
 (import std/path)
 (import suite)
-(import test-case)
 (import symbol)
 (import pipeline)
 (import line-map)
@@ -65,6 +62,7 @@
     (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
     (cli/read-file-text path))
     ((Ok source) (variant _ Ok source))
+    ((Err (Io 44)) (raise "not found"))
     ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
 
@@ -214,17 +212,12 @@
             (let/* [
               (line (option/value-or (text/parse-i32 row) 0))
               (column (option/value-or (text/parse-i32 col) 0))
-              (_ (if (or (< line 1) (< column 1)) (raise "expected a positive line and column") ()))
-              (answer (try/result (position/query input index line column (match query ((DefinitionAt) true) (_ false)))
-                :map-error signature/format-error))]
+              (answer (try/result (pipeline/query prepared line column (match query ((DefinitionAt) true) (_ false)))))]
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
           (_ (raise "position queries take a line and column without --from"))))
       ((Check)
-        (let/* [
-          (checked (try/result (graph/check input index) :map-error signature/format-error))
-          (_ (try/result (pipeline/check-exports input index)))
-          (_ (try/result (test-case/check input index) :map-error signature/format-error))]
-          (variant _ Ok (variant _ Lines (array/map (get checked functions) describe)))))
+        (let functions (try/result (pipeline/check prepared))
+          (variant _ Ok (variant _ Lines (array/map functions describe)))))
       ((TestList)
         (let/* [
           (tests (try/result (suite/list input index) :map-error signature/format-error))
