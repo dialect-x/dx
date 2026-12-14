@@ -1,5 +1,7 @@
 # dX
 
+[Public domain · CC0 1.0](#license)
+
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
 
@@ -775,3 +777,12 @@ moon run src/cmd/dx -- --module-source app/math '(fn twice [(x i32/T)] i32/T (+ 
 
 The [live spec](spec.md) tracks implemented behavior, [design goals](spec.md#design-goals) and the next milestone.
 The [benchmark guide](bench/README.md) describes the MoonBit CLI workloads.
+
+## License
+
+The [authors](AUTHORS.md) dedicate dX and its documentation to the public domain under [CC0 1.0 Universal](LICENSE).
+We accept contributions under the same dedication.
+Please add your name or GitHub handle to [AUTHORS.md](AUTHORS.md) with your first contribution.
+
+Third-party material keeps its own license.
+The [WebAssembly specification test fixtures](tests/fixtures/wasm-spec) are distributed under [Apache 2.0](tests/fixtures/wasm-spec/LICENSE).

@@ -199,6 +199,9 @@ try {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['reader.dx', 'span.dx'])
   assert.deepEqual(readdirSync(join(checkout, 'lib')), ['dx.wasm'])
+  for (const file of ['LICENSE', 'AUTHORS.md']) {
+    assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))
+  }
   const duplicate = spawnSync(process.execPath, [distribute, resolve(seed), checkout], {encoding: 'utf8'})
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /EEXIST/)
