@@ -1,3 +1,5 @@
+(import std/array)
+(import std/map)
 (import std/option)
 (import std/pair)
 
@@ -57,3 +59,73 @@
 (fn below [(source T) (bound i32/T)] (option/T (pair/T i32/T T))
   (if (<= bound 0) (variant option/T None)
     (integer source 0 (- bound 1))))
+
+; A forced choice consumes no words, including the last step of a full shuffle.
+(fn/private pick [(source T) (at i32/T) (length i32/T)] (pair/T i32/T T)
+  (if (= at (- length 1)) (pair/make at source)
+    (match (integer source at (- length 1))
+      ((Some choice) choice)
+      (_ (trap)))))
+
+; Selects one array position uniformly and returns its value and the next state.
+; Returns None for empty input and preserves the state for a singleton.
+(fn (maybe-choose A) [(source T) (items (array/T A))] (option/T (pair/T A T))
+  (if (= (array/length items) 0) (variant _ None)
+    (let [at rest] (pick source 0 (array/length items))
+      (variant _ Some (pair/make (array/get items at) rest)))))
+
+(fn/private (permute A) [(source T) (items (array/T A)) (at i32/T) (count i32/T)] T
+  (if (or (= at count) (>= (+ at 1) (array/length items))) source
+    (let/* [
+      ([other rest] (pick source at (array/length items)))
+      (value (array/get items at))]
+      (do
+        (array/set items at (array/get items other))
+        (array/set items other value)
+        (permute rest items (+ at 1) count)))))
+
+; Shuffles an array in place from left to right and returns the next state.
+; Empty and singleton arrays consume no words.
+(fn (shuffle A) [(source T) (items (array/T A))] T
+  (permute source items 0 (array/length items)))
+
+; Returns a shuffled shallow copy paired with the next state.
+(fn (shuffled A) [(source T) (items (array/T A))] (pair/T (array/T A) T)
+  (let copy (array/clone items)
+    (let rest (shuffle source copy)
+      (pair/make copy rest))))
+
+; Each untouched position still refers to the element at its original index.
+(fn/private position [(moved (map/T i32/T i32/T)) (index i32/T)] i32/T
+  (option/value-or (map/get moved index) index))
+
+(fn/private (sparse A) [(source T) (items (array/T A)) (out (array/T A))
+  (moved (map/T i32/T i32/T)) (at i32/T)] T
+  (if (= at (array/length out)) source
+    (let/* [
+      ([other rest] (pick source at (array/length items)))
+      (chosen (position moved other))]
+      (do
+        (array/set out at (array/get items chosen))
+        (if (!= at other) (map/put moved other (position moved at)) ())
+        (sparse rest items out moved (+ at 1))))))
+
+; Samples positions without replacement and leaves the input unchanged.
+; Returns the corresponding shuffle prefix and the state after selecting only that prefix.
+; Returns None when count is negative or exceeds the array length.
+(fn (maybe-sample A) [(source T) (items (array/T A)) (count i32/T)] (option/T (pair/T (array/T A) T))
+  (let n (array/length items)
+    (if (or (< count 0) (> count n)) (variant _ None)
+      (if (= count 0) (variant _ Some (pair/make (array/literal A) source))
+        (if (<= count (i32/>>> n 3))
+          (let/* [
+            (out (array/repeat (array/get items 0) count))
+            (rest (sparse source items out (map/create) 0))]
+            (variant _ Some (pair/make out rest)))
+          (let/* [
+            (copy (array/clone items))
+            (rest (permute source copy 0 count))]
+            (if (= count n) (variant _ Some (pair/make copy rest))
+              (match (array/slice copy 0 count)
+                ((Some prefix) (variant _ Some (pair/make prefix rest)))
+                (_ (trap))))))))))

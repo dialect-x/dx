@@ -1,11 +1,16 @@
+(import std/array)
 (import std/option)
 (import std/pair)
 (import std/random)
 (import std/result)
 
 ; Explains why a generator cannot draw values.
-; Distinguishes invalid bounds and ranges from negative lengths.
-(enum Error (InvalidBound i32/T) (InvalidRange i32/T i32/T) (NegativeLength i32/T))
+(enum Error
+  (InvalidBound i32/T)
+  (InvalidRange i32/T i32/T)
+  (NegativeLength i32/T)
+  (EmptyChoice)
+  (InsufficientItems i32/T i32/T))
 
 ; Validate once, before running any draws or user callbacks.
 (type/alias/private (Draw A) (-> random/T (pair/T A random/T)))
@@ -45,6 +50,27 @@
   (if (<= bound 0)
     (new T (variant result/T Err (variant Error InvalidBound bound)))
     (integer 0 (- bound 1))))
+
+; Chooses one position uniformly from a shallow snapshot of a nonempty array.
+(fn (choose A) [(items (array/T A))] (T A)
+  (if (= (array/length items) 0) (new T (variant _ Err (variant Error EmptyChoice)))
+    (let choices (array/clone items)
+      (new T (variant result/T Ok (lambda [source]
+        (match (random/maybe-choose source choices)
+          ((Some pair) pair)
+          ((None) (trap)))))))))
+
+; Draws a fresh array of count positions without replacement from a shallow snapshot.
+; Reports InsufficientItems with the requested count and available length.
+(fn (without-replacement A) [(items (array/T A)) (count i32/T)] (T (array/T A))
+  (if (< count 0) (new T (variant _ Err (variant Error NegativeLength count)))
+    (if (> count (array/length items))
+      (new T (variant _ Err (variant Error InsufficientItems count (array/length items))))
+      (let choices (array/clone items)
+        (new T (variant result/T Ok (lambda [source]
+          (match (random/maybe-sample source choices count)
+            ((Some pair) pair)
+            ((None) (trap))))))))))
 
 ; Derives test values from another generator.
 ; Transforms each draw while preserving its next random state.

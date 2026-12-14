@@ -245,7 +245,7 @@
 (test "generated scalar frames replay delimiters and supplementary characters" [seed]
   (let/* [
     (alphabet (array/literal _ "a" "🍋" ":" "9" " " "中" "𝄞"))
-    (chars (gen/map (gen/below (array/length alphabet)) (lambda [i] (array/get alphabet i))))
+    (chars (gen/choose alphabet))
     (payload (gen/sample (gen/array chars 65) seed))
     (value (text/join payload ""))
     (encoded (text/format (array/length payload) ":" value))]

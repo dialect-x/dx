@@ -86,3 +86,40 @@
     (and (= all (+ -2147483648 (i64/low-bits word)))
       (= (gen/sample (gen/integer :max -2147483648) seed) -2147483648)
       (= (gen/sample (gen/integer :min 2147483647) seed) 2147483647))))
+
+(test "choice generators snapshot input slots and reject impossible draws"
+  (let/* [
+    (source (random/seed 0))
+    (empty (array/literal i32/T))
+    (items (array/literal _ 42))
+    (single (gen/choose items))
+    (group (gen/without-replacement items 1))]
+    (do
+      (array/set items 0 0)
+      (and
+        (match (gen/try-draw single source) ((Ok [42 rest]) (ref/same rest source)) (_ false))
+        (match (gen/try-draw group source) ((Ok [(:array 42) rest]) (ref/same rest source)) (_ false))
+        (match (gen/try-draw (gen/choose empty) source) ((Err (EmptyChoice)) true) (_ false))
+        (match (gen/try-draw (gen/without-replacement empty 0) source)
+          ((Ok [(:array) rest]) (ref/same rest source)) (_ false))
+        (match (gen/try-draw (gen/without-replacement items -1) source)
+          ((Err (NegativeLength -1)) true) (_ false))
+        (match (gen/try-draw (gen/without-replacement items 2) source)
+          ((Err (InsufficientItems 2 1)) true) (_ false))))))
+
+(test "composed choices thread the stream and return fresh sample arrays" [seed]
+  (let/* [
+    (items (array/literal _ "red" "green" "blue" "orange"))
+    (plan (gen/both (gen/choose items) (gen/without-replacement items 3)))
+    (source (random/seed seed))]
+    (match (gen/try-draw plan source)
+      ((Ok [[first sample] rest])
+        (match (random/maybe-choose source items)
+          ((Some [expected after])
+            (match (random/maybe-sample after items 3)
+              ((Some [values end])
+                (and (text/= first expected) (equal/same sample values)
+                  (same-state rest end) (! (ref/same sample (get (gen/sample plan seed) second)))))
+              (_ false)))
+          (_ false)))
+      (_ false))))

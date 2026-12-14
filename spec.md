@@ -1508,11 +1508,17 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 Failed alternatives share a limit on retained issues while a later alternative can still succeed.
 Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](examples/check-config.dx).
 
+### Reproducible array sampling
+
+[Array sampling](.claude/skills/dx/references/standard-library.md#sampling-and-shuffling) and shuffling share a deterministic stream and return the state after the last required draw.
+Run `tests/run-wasm.sh random` to compare sample prefixes and subsequent words against an independent model.
+Run `./dx test tests/random.test.dx tests/gen.test.dx` for input preservation, replay and generator composition.
+
 ## Next small milestone
 
-Add deterministic array shuffling and sampling using the existing random stream.
-Check input preservation, repeated values, empty inputs and the exact state returned for the next draw.
-Compare small permutations against an independent model.
+Enumerate combinations and permutations lazily over a snapshot of a finite array.
+Yield independent arrays in predictable position order and cover repeated values, zero-length choices and invalid lengths.
+Check small domains exhaustively and stop after a short prefix on a large domain without computing its factorial.
 
 ## Design goals
 
@@ -1585,7 +1591,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add compressed prefix lookup, seeded sampling and shuffling, combinations, interleaving, case conversion, indentation and Unicode edit distance.
+   Add compressed prefix lookup, combinations, interleaving, case conversion, indentation and Unicode edit distance.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.

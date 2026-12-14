@@ -1,4 +1,5 @@
 (import std/array)
+(import std/equal)
 (import std/gen)
 (import std/option)
 (import std/random)
@@ -33,3 +34,61 @@
     (less (array/fold items 0 (lambda [n x] (+ n (if (< x key) 1 0)))))
     (same (array/fold items 0 (lambda [n x] (+ n (if (= x key) 1 0)))))]
     (and (= low less) (= high (+ less same)))))
+
+(test "sampling zero or one position avoids unnecessary draws"
+  (let/* [
+    (source (random/seed 0))
+    (empty (array/literal i32/T))
+    (single (array/literal _ "one"))]
+    (and
+      (match (random/maybe-choose source empty) ((None) true) (_ false))
+      (match (random/maybe-choose source single) ((Some ["one" rest]) (ref/same source rest)) (_ false))
+      (match (random/maybe-sample source empty 0)
+        ((Some [copy rest]) (and (= (array/length copy) 0) (! (ref/same copy empty)) (ref/same rest source)))
+        (_ false))
+      (match (random/maybe-sample source single -1) ((None) true) (_ false))
+      (match (random/maybe-sample source single 2) ((None) true) (_ false))
+      (ref/same (random/shuffle source single) source)
+      (ref/same (random/shuffle source empty) source))))
+
+(fn/private same-state [(left random/T) (right random/T)] bool/T
+  (i64/= (get (random/next left) first) (get (random/next right) first)))
+
+(test "shuffled copies and in-place shuffles preserve duplicates and agree on state" [seed]
+  (let/* [
+    (items (gen/sample (gen/array (gen/below 8) 128) seed))
+    (original (array/clone items))
+    (source (random/seed seed))
+    ([copy rest] (random/shuffled source items))]
+    (and
+      (! (ref/same copy items))
+      (equal/same items original)
+      (equal/same (array/sorted copy) (array/sorted original))
+      (same-state (random/shuffle source items) rest)
+      (equal/same items copy))))
+
+(test "partial samples reproduce the shuffle prefix across sparse and dense sizes" [seed]
+  (let/* [
+    (items (array/init 257 (lambda [i] i)))
+    (original (array/clone items))
+    (source (random/seed seed))
+    ([full rest] (random/shuffled source items))]
+    (and
+      (array/all (array/literal _ 0 1 2 31 32 33 128 256 257) (lambda [count]
+        (match (random/maybe-sample source items count)
+          ((Some [sample after])
+            (and
+              (! (ref/same sample items))
+              (match (array/slice full 0 count) ((Some prefix) (equal/same sample prefix)) (_ false))
+              (if (>= count 256) (same-state rest after) true)))
+          (_ false))))
+      (equal/same items original))))
+
+(test "sampling preserves element identity even for repeated references"
+  (let/* [
+    (shared (array/literal _ 42))
+    (items (array/repeat shared 10))]
+    (match (random/maybe-sample (random/seed 42) items 3)
+      ((Some [sample _])
+        (and (= (array/length sample) 3) (array/all sample (lambda [item] (ref/same item shared)))))
+      (_ false))))

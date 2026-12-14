@@ -16660,6 +16660,19 @@ test "partial array element types honor imported aliases and expected types" {
 }
 
 ///|
+test "array sampling preserves element types without importing a host" {
+  let source =
+    #|(import std/random)
+    #|(fn sample [(seed i32/T) (items (array/T text/T))] text/T
+    #|  (let [copy rest] (random/shuffled (random/seed seed) items)
+    #|    (match (random/maybe-sample rest copy 1)
+    #|      ((Some [(:array item) _]) item)
+    #|      (_ ""))))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "seeded tests accept a signed seed and compile pure random draws without host imports" {
   let source =
     #|(import std/random)

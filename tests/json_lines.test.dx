@@ -64,7 +64,7 @@
 (test "generated fields survive JSON projection and CSV quoting" [seed]
   (let/* [
     (alphabet (array/literal _ "a" "," "\"" "\r" "\n" "🙂" "λ" " "))
-    (piece (gen/map (gen/below (array/length alphabet)) (lambda [n] (array/get alphabet n))))
+    (piece (gen/choose alphabet))
     (field (gen/map (gen/array piece 24) (lambda [parts] (text/join parts ""))))
     ([a b] (gen/sample (gen/both field field) seed))
     (line (text/format "{\"a\":" (json/quote a) ",\"b\":" (json/quote b) "}"))

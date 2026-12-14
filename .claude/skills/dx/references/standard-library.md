@@ -694,6 +694,38 @@ The remaining range has exactly the same number of representatives for each resu
 A bounded draw can therefore consume several words.
 Always use the returned state.
 
+### Sampling and shuffling
+
+Use `random/maybe-choose` to select one array element or `random/maybe-sample` to draw several positions without replacement.
+Both return `Some [value rest]` on success.
+An empty input has no single choice.
+A negative count or a count above the array length yields `None`.
+A zero count always succeeds with a fresh empty array.
+Equal values in different positions remain separate choices.
+
+```dx
+(import std/array)
+(import std/equal)
+(import std/random)
+
+(test "a sample agrees with the start of a shuffle" [seed]
+  (let/* [
+    (deck (array/literal _ "A" "B" "C" "D"))
+    (source (random/seed seed))
+    ([full _] (random/shuffled source deck))]
+    (match (random/maybe-sample source deck 2)
+      ((Some [hand _])
+        (equal/same hand (array/literal _ (array/get full 0) (array/get full 1))))
+      (_ false))))
+```
+
+`random/shuffled` returns a shallow copy and the next state.
+`random/shuffle` mutates the supplied array and returns only the next state.
+The shuffle visits positions from left to right and swaps each with a uniformly chosen position in the remaining suffix.
+Sampling stops once the requested prefix is complete and leaves the input unchanged.
+Small samples track only displaced positions.
+A forced choice consumes no random words, so selecting a singleton preserves the state and sampling all but one item leaves the same state as a full shuffle.
+
 See [seeded tests](commands.md#seeded-tests) for the runner and [reference checks](../../../../tests/random.mjs) for independent word and retry comparisons.
 
 ## Typed generators
@@ -716,6 +748,8 @@ The same seed replays the sample when the callbacks are deterministic.
 | `(gen/integer)` | Any signed i32 |
 | `(gen/integer -10 10)` | An i32 between -10 and 10 inclusive. Either endpoint can be omitted with labels. |
 | `(gen/below 6)` | An i32 from 0 through 5 |
+| `(gen/choose items)` | One element from a nonempty array |
+| `(gen/without-replacement items 3)` | A fresh array of three elements drawn from distinct positions |
 | `(gen/map g f)` | Apply `f` to the value of one draw from `g` |
 | `(gen/both a b)` | A pair of draws, left first |
 | `(gen/array g 64)` | A fresh array of 0 through 63 elements. Draw the length first, then each item in order. |
@@ -725,6 +759,10 @@ With bounds supplied at runtime, use `(gen/try-draw generator source)` with a `r
 The result is `Ok [item rest]` or `Err error`.
 Pass `rest` to the next draw.
 Nonpositive exclusive bounds produce `InvalidBound`, reversed inclusive endpoints produce `InvalidRange` and negative repeat counts produce `NegativeLength`.
+Both choice generators take a shallow snapshot of the input slots at construction.
+For repeated independent draws with replacement, use `(gen/repeat (gen/choose items) 3)`.
+Choosing from an empty array yields `EmptyChoice`.
+A sample larger than the input yields `InsufficientItems requested available`.
 Composition preserves errors even inside a zero-length repeat.
 Invalid generators run no callbacks.
 `gen/sample` traps for invalid configurations, so reserve it for known valid bounds.
