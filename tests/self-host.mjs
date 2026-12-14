@@ -671,9 +671,13 @@ try {
       assert.equal(result.stderr, '2.5 ms\n' + (status ? 'time: exceeded 1 ms\n' : ''))
     }
   }
-  const extension = join(cwd, 'extension.wasm')
-  execFileSync('./dx', ['build', '--compiler', command, '--module', 'examples/extension.dx', '-o', extension])
-  const plugin = new WebAssembly.Module(readFileSync(extension))
+  function exampleModule(name) {
+    const output = join(cwd, name + '.wasm')
+    execFileSync('./dx', ['build', '--compiler', command, '--module', 'examples/' + name + '.dx', '-o', output])
+    checked.add(name)
+    return new WebAssembly.Module(readFileSync(output))
+  }
+  const plugin = exampleModule('extension')
   assert.deepEqual(WebAssembly.Module.imports(plugin), [])
   const {memory, transform} = new WebAssembly.Instance(plugin).exports
   const data = new Uint8Array(memory.buffer)
@@ -684,8 +688,8 @@ try {
   assert.equal(transform(1), -2)
   data.set(Buffer.from('a->b'))
   assert.equal(Buffer.from(data.slice(0, transform(4))).toString(), 'a→b')
-  checked.add('extension')
   if (destination) {
+    exampleModule('compression')
     for (const file of readdirSync('examples')) {
       if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
     }

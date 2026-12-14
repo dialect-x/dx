@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
@@ -28,16 +28,22 @@ function verify() {
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
   const files = ['dx', 'LICENSE', 'AUTHORS.md', 'README.md']
-  for (const path of [...files, 'tools', 'compiler', 'std', 'examples', 'tests', ...(includeNative ? ['verify', 'bench'] : []), guides]) {
+  for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'examples', 'tests', ...(includeNative ? ['verify', 'bench'] : []), guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
+        (path === 'pkg' && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && (path === 'tools' || path === 'examples') && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),
     })
+  }
+  // A missing library manifest can silently turn a package test into a loose file test.
+  const packages = readdirSync(join(repo, 'pkg'), {recursive: true})
+  for (const name of packages.filter(name => basename(name) === 'dx.lib' || name.endsWith('.test.dx'))) {
+    assert.ok(existsSync(join(cwd, 'pkg', name)), 'Missing bootstrap input pkg/' + name)
   }
   symlinkSync(process.execPath, join(bin, 'node'))
   function linkTool(tool) {
@@ -75,7 +81,7 @@ function verify() {
     .filter(name => name.endsWith('.dx')).sort()
   for (const [index, name] of examples.entries()) {
     const output = join(work, 'example-' + index + '.wasm')
-    const flags = name === 'hello.dx' ? ['--source-map'] : name === 'extension.dx' ? ['--module'] : []
+    const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx'].includes(name) ? ['--module'] : []
     run('./dx', 'build', ...flags, join('examples', name), '-o', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
@@ -116,7 +122,7 @@ function verify() {
   assert.equal(greeting, 'in memory 🙂\n')
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
-  run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
+  run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx', 'std/comment.dx')
   if (native) checkNative(compiler)
 
   function checkNative(compiler) {
