@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs'
 
 /** Exercises import changes and recovery against each compiler's one-shot checker. */
@@ -22,4 +23,63 @@ export async function checkImportEdits(file, dep, compare) {
   await compare(false)
   writeFileSync(dep, '(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
+}
+
+/** Checks local callback queries as the body and imported signatures change. */
+export async function checkCallbackEdits(file, dep, compare, request) {
+  // Changing just the body can introduce or remove independent specializations.
+  for (const [body, type] of [
+    ['(keep 42)', '(-> i32/T i32/T)'],
+    ['(if (keep true) (keep 42) 0)', '(-> T0 T0)'],
+    ['(if (keep true) (keep false) 0)', null],
+    ['(do (keep "ok") (apply keep 42))', '(-> T0 T0)'],
+    ['(do (keep 1) (keep 2) (let f (array/literal _ keep) 42))', '(-> i32/T i32/T)'],
+  ]) {
+    writeFileSync(file, `(fn answer [] i32/T
+  (let keep (lambda [x] x)
+    ${body}))`)
+    await compare(type !== null)
+    if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
+  }
+  // A position on the selected parameter shares its variable with the result.
+  writeFileSync(file, `(fn answer [] i32/T
+  (let pick (lambda [x y] y)
+    (if (pick 1 true) (pick 1 42) 0)))`)
+  await compare(true)
+  for (const [position, type] of [
+    ['2 8', '(-> T0 T1 T1)'], ['2 22', 'T0'], ['2 24', 'T1'], ['2 27', 'T1'],
+    ['3 10', '(-> i32/T bool/T bool/T)'], ['3 24', '(-> i32/T i32/T i32/T)'],
+  ]) assert.deepEqual(await request('type ' + position), {ok: true, type})
+  // Alternate a generic target with a concrete function of the same name.
+  // The wrapper source and its two calls stay unchanged.
+  writeFileSync(file, `(import dep :as d)
+(fn answer [] i32/T
+  (let keep (lambda [x] (d/id x))
+    (if (keep true) (keep 42) 0)))`)
+  for (const param of ['A', null, 'B']) {
+    writeFileSync(dep, param
+      ? `(fn (id ${param}) [(value ${param})] ${param} value)`
+      : '(fn id [(value bool/T)] bool/T value)')
+    await compare(param !== null)
+    if (param) {
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${param} ${param})`})
+      assert.deepEqual(await request('type 3 22'), {ok: true, type: param})
+      assert.deepEqual(await request('type 4 22'), {ok: true, type: '(-> i32/T i32/T)'})
+    }
+  }
+  // Changing only the forwarding order must refresh the local signature.
+  writeFileSync(dep, '(fn (pick A B) [(a A) (b B)] A a)')
+  for (const [args, type] of [
+    ['x y', '(-> A B A)'],
+    ['y x', '(-> B A A)'],
+    ['x x', null],
+    ['y x', '(-> B A A)'],
+  ]) {
+    writeFileSync(file, `(import dep :as d)
+(fn answer [] unit/T
+  (let pick (lambda [x y] (d/pick ${args}))
+    (do (pick true 42) (apply pick 42 true) ())))`)
+    await compare(type !== null)
+    if (type) assert.deepEqual(await request('type 3 8'), {ok: true, type})
+  }
 }

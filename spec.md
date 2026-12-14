@@ -774,6 +774,8 @@ An unannotated passive segment containing such a read defaults to `funcref`.
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions.
 The receiving parameter must declare a function type, possibly through a type alias.
 Plain aliases preserve the projection or receiver they name at binding time.
+For a projection used at one signature, `dx type` shows the concrete function type at its binding.
+When calls require different signatures, the binding shows a generic type such as `(-> T0 T1 T1)` and each call shows its own specialization.
 A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures.
 A lambda that escapes as a value still receives a single contextual signature.
 
@@ -1050,8 +1052,8 @@ An arm that exits contributes no value to the result.
 
 ## Next small milestone
 
-Preserve type queries on local callbacks when the checker simplifies a call to a projection.
-Check the inferred binding, lambda parameter and individual calls before and after editing the body.
+Extend shared resident checker tests to name suggestions and error propagation.
+Check each compiler against fresh checks after edits and compare source locations for independently reported errors.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

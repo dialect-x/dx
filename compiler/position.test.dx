@@ -34,6 +34,21 @@
       (at code 4 8 "sample.dx:3:6")
       (at code 5 6 "sample.dx:4:6"))))
 
+(test "a projected local reports its declaration and each specialized call"
+  (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (if (keep true) (keep 42) 0)))"
+    (and (at code 2 8 "(-> T0 T0)" false)
+      (at code 2 22 "T0" false)
+      (at code 2 25 "T0" false)
+      (at code 3 10 "(-> bool/T bool/T)" false)
+      (at code 3 22 "(-> i32/T i32/T)" false)
+      (at code 3 22 "sample.dx:2:8"))))
+
+(test "repeated projection calls with the same signature keep concrete parameter types"
+  (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (do (keep 1) (apply keep 42))))"
+    (and (at code 2 8 "(-> i32/T i32/T)" false)
+      (at code 2 22 "i32/T" false)
+      (at code 3 25 "(-> i32/T i32/T)" false))))
+
 (test "generic aliases navigate one step per reference"
   (let code "(fn (id A) [(x A)] A x)\n(fn generic [] i32/T\n  (let/* [(first id) (second first)]\n    (second (second 42))))"
     (and (at code 3 18 "sample.dx:1:6")

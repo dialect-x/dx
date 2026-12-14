@@ -102,6 +102,8 @@ The launcher resolves the returned path against the source directory or the chec
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
 Keep the cursor on a query-specific copy of the index.
 Record inferred annotations with `signature/report` at each written slot before substitution can reorder or erase holes.
+For local projections, report the specialized callee before replacing its call and report the binding after all uses have been checked.
+Run `node tests/check-session.mjs --callbacks` and `tests/commands.sh --compiler dx.wasm launcher` to exercise the same body and import edits.
 Use `trait/inspect-method` to resolve a header with the same parameter scope as a call.
 Check a chain of aliases as well as the final call because each reference should lead to its immediate binder.
 The self-hosting test compares both launchers on renamed imports, shadowing and Unicode positions in CRLF files.

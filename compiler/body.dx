@@ -579,6 +579,41 @@
         (_ (variant option/T None)))
         (variant _ Some (new Family shape plan (vector/create) false)))))))
 
+; A direct projection can disappear from the typed tree.
+; Report the written binding after all uses have contributed their signatures.
+(fn/private report-callback [(scope Scope) (token reader/Form) (input lambda-type/T) (group Family)] unit/T
+  (let/* [
+    (instances (get group instances))
+    (first (match (vector/maybe-get instances 0)
+      ((Some {binding {value value}}) (get value type))
+      (_ (return ()))))
+    (tokens (get input tokens))
+    (arity (- (array/length tokens) 1))
+    (parts (if (= (vector/length instances) 1) (get first args)
+      (match (get group shape)
+        ((Projection slot)
+          (let params (array/init arity (lambda [i]
+            (let binder (array/get tokens (+ i 1))
+              (new signature/Type (get scope source) binder (text/format "T" (text/of-i32 i))
+                (variant _ Variable binder (array/literal signature/Bound)) (array/literal signature/Type)))))
+            (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
+        ((Forward _)
+          (match (get group forward)
+            ((Some plan) (array/init (+ arity 1) (lambda [i]
+              (if (= i arity) (get plan result) (array/get (get plan params) i)))))
+            (_ (return ()))))
+        (_ (return ())))))
+    (ctx (get scope context))]
+    (do
+      (signature/report ctx token (with first {args parts}))
+      (match (get group shape)
+        ((:or (Projection _) (Forward _))
+          (let _ (array/fold parts 0 (lambda [i type]
+            (do (if (< i arity) (signature/report ctx (array/get tokens (+ i 1)) type) ())
+              (+ i 1))))
+            (signature/report ctx (get input body) (array/get parts arity))))
+        (_ ())))))
+
 (fn/private specialized-body [(form reader/Form) (body Expr) (group Family) (problem signature/Error)]
   (result/T Expr signature/Error)
   (let/* [
@@ -624,9 +659,11 @@
     (body (try/result (apply rest (with scope {locals (list/prepend entry (get scope locals))}))))]
     (match (get pending family)
       ((Some group)
-        (match alias
-          ((Some _) (variant _ Ok body))
-          (_ (specialized-body form body group problem))))
+        (do (if (symbol/wants-type (get scope index))
+          (report-callback scope token (get pending input) group) ())
+          (match alias
+            ((Some _) (variant _ Ok body))
+            (_ (specialized-body form body group problem)))))
       (_ (match (get pending value)
         ((Some value)
           (let binding (match alias
@@ -1375,6 +1412,7 @@
     (match (get pending family)
       ((Some {shape (Projection i)})
         (do (try/result (specialize-local pending token value false false))
+          (signature/report (get scope context) (array/get items (- start 1)) (get value type))
           (variant _ Ok (new Expr form (get (array/get args i) type) (variant Op Project i args)))))
       (_ (let/* [
         (slot (try/result (specialize-local pending token value true false)))

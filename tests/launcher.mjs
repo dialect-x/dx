@@ -1,4 +1,4 @@
-import {checkImportEdits} from './session-edits.mjs'
+import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
@@ -74,6 +74,7 @@ async function checkSession() {
     const imported = join(app, 'dep.dx')
     writeFileSync(imported, '', {flag: 'wx'})
     await checkImportEdits(entry, imported, compare)
+    await checkCallbackEdits(entry, imported, compare, request)
     rmSync(imported)
     writeFileSync(entry, originalEntry)
     await compare(true)
