@@ -19,7 +19,12 @@ For `./dx run` or `./dx build`, write a command with an explicit `(fn main [] un
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
-The default compiler also retains debug names for `--source-map` and uses symbolic identifiers in WAT output.
+Both compilers retain function names for `--source-map`.
+Standalone traces use local names in the entry file and the defining namespace for imported functions.
+For example, `support/capture<i32/T>/lambda@39` identifies a closure in the integer specialization of `support/capture`.
+The suffix counts UTF-16 units from the beginning of the defining file to the opening parenthesis of the lambda.
+Use the source map for the actual failing line and column.
+Generated adapters have names but no source range.
 When testing tree shaking, compare ordinary binaries and inspect imports and exports.
 Generated WAT identifiers can change when a dead declaration shifts the original indices.
 For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one.

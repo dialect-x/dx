@@ -931,11 +931,15 @@ The standalone compiler supports `dx build FILE --source-map` and `dx run --sour
 The launcher uses the selected compiler to build the [source map reader](tools/source-map.dx) without MoonBit.
 Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
 
+Mapped standalone builds add function names to the same Wasm name section as an explicit module name.
+The [source map tests](tests/source-map.mjs) follow both specializations of a capturing lambda and distinguish named adapters from source bodies.
+Ordinary builds omit generated names.
+
 ## Next small milestone
 
-Add function names to the standalone Wasm debug section for mapped builds.
-Keep explicit module names intact and ordinary builds unchanged.
-Verify names and source locations for imported user functions, specialized closures and generated adapters.
+Resolve conflicting parameter hints in partially annotated callbacks in source order.
+Check sibling lambdas with contradictory annotations and array copies with inconsistent element types.
+Report the conflicting written type or argument with a source location and keep valid inference unchanged.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

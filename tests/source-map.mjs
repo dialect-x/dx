@@ -17,13 +17,14 @@ try {
   const wasm = join(work, 'bin', 'out #.wasm')
   const map = wasm + '.map'
   const helper = join(work, 'support.dx')
-  if (!standalone) checkBootstrap(file, helper, wasm, map)
+  checkBodies(file, helper, wasm, map)
+  checkClosures(file, helper, wasm, map)
   checkTraps(file, helper, wasm, map)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
 
-function checkBootstrap(file, helper, wasm, map) {
+function checkBodies(file, helper, wasm, map) {
   const declarations = ['(fn/private message [] text/T', '  "🙂")',
     '(fn (identity A) [(x A)] A', '  x)', '(fn greeting [] text/T', '  (identity (message)))']
   writeFileSync(helper, declarations.join('\n'))
@@ -43,16 +44,19 @@ function checkBootstrap(file, helper, wasm, map) {
     assert.deepEqual([...new Uint8Array(section)], [url.length, ...Buffer.from(url)])
     const payload = JSON.parse(readFileSync(map))
     assert.equal(payload.file, 'out #.wasm')
-    assert.deepEqual(payload.sources, ['../support.dx', '../src%20%23.dx'])
+    const paths = ['../support.dx', '../src%20%23.dx']
+    assert.deepEqual(payload.sources, standalone ? paths.reverse() : paths)
+    assert.ok(!WebAssembly.Module.imports(compiled).some(item => item.module === 'unused'))
     const listing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
     const lines = listing.split('\n')
     const decoded = new SourceMap(payload)
     function exported(label) {
-      return Number(new RegExp('\\(export "' + label + '" \\(func (\\d+)\\)\\)').exec(listing)[1])
+      return new RegExp('\\(export "' + label + '" \\(func ([^ )]+)\\)\\)').exec(listing)[1]
     }
     const address = row => Number.parseInt(/\(;@([\da-f]+)/.exec(row)[1], 16)
     function verifyBody(index, path, line, column, firstColumn = column) {
-      const first = lines.findIndex(row => row.includes('(func (;' + index + ';)'))
+      const header = index.startsWith('$') ? '(func ' + index + ' (;' : '(func (;' + index + ';)'
+      const first = lines.findIndex(row => row.includes(header))
       assert.ok(first >= 0)
       const last = lines.findIndex((row, i) => i > first && /^\(;@[\da-f]+\s+;\)  \)$/.test(row))
       const instructions = lines.slice(first + 1, last).filter(row => !row.includes('(local '))
@@ -71,19 +75,23 @@ function checkBootstrap(file, helper, wasm, map) {
       return instructions
     }
     const entryPath = '../src%20%23.dx', depPath = '../support.dx'
-    verifyBody(exported('probe'), entryPath, expectedLine, expectedColumn, expectedColumn + source[4].indexOf('(u/greeting)') - 2)
+    // The standalone compiler retains the unused label call while the bootstrap eliminates it.
+    const firstCall = standalone ? '(label)' : '(u/greeting)'
+    verifyBody(exported('probe'), entryPath, expectedLine, expectedColumn, expectedColumn + source[4].indexOf(firstCall) - 2)
     verifyBody(exported('label'), entryPath, 3, line.indexOf('"🙂"'))
     const greeting = verifyBody(exported('greeting'), depPath, 5 + helperShift, 2, declarations[5].indexOf('(message)'))
-    const called = greeting.map(row => /\b(?:return_)?call (\d+)$/.exec(row)).filter(Boolean)
+    const called = greeting.map(row => /\b(?:return_)?call (\S+)$/.exec(row)).filter(Boolean)
     assert.equal(called.length, 2)
-    verifyBody(Number(called[0][1]), depPath, 1 + helperShift, 2)
-    verifyBody(Number(called[1][1]), depPath, 3 + helperShift, 2)
+    verifyBody(called[0][1], depPath, 1 + helperShift, 2)
+    verifyBody(called[1][1], depPath, 3 + helperShift, 2)
     const segments = payload.mappings.split(',')
-    assert.equal(segments.length, 12)
+    const fields = standalone
+      ? [4,4,4,4,4,1,4,1,4,4,4,1,4,1,4,1]
+      : [4,1,4,4,1,4,1,4,4,1,4,1]
     // Every unmapped marker encodes just the generated delta (one VLQ field).
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     assert.deepEqual(segments.map(segment =>
-      [...segment].filter(c => alphabet.indexOf(c) < 32).length), [4,1,4,4,1,4,1,4,4,1,4,1])
+      [...segment].filter(c => alphabet.indexOf(c) < 32).length), fields)
     assert.equal(execFileSync('wasmtime', ['run', wasm], {encoding: 'utf8'}), '🙂\n')
     return bytes
   }
@@ -113,8 +121,13 @@ function checkBootstrap(file, helper, wasm, map) {
   assert.deepEqual([readFileSync(wasm), readFileSync(map)], before)
   writeFileSync(file, source.join('\n'))
   execFileSync(dx, ['build', file, '-o', wasm])
-  assert.equal(WebAssembly.Module.customSections(new WebAssembly.Module(readFileSync(wasm)), 'sourceMappingURL').length, 0)
+  const plain = new WebAssembly.Module(readFileSync(wasm))
+  for (const section of ['sourceMappingURL', 'name']) {
+    assert.equal(WebAssembly.Module.customSections(plain, section).length, 0)
+  }
+}
 
+function checkClosures(file, helper, wasm, map) {
   // Follow each factory’s ref.func to the real binary body, including both specializations of the same capturing lambda and a named-function adapter.
   const captureSource = ['(fn (capture A) [(value A)] (-> A A)', '  (lambda [unused]', '    value))',
     '(fn plus [(x i32/T)] i32/T (+ x 1))', '(fn adapter [] (-> i32/T i32/T) plus)']
@@ -134,12 +147,22 @@ function checkBootstrap(file, helper, wasm, map) {
   const wat = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
   const definitions = [...wat.matchAll(/^\(;@[\da-f]+\s+;\)  \(func (?:([$][^ ]+) )?\(;(\d+);\)[^\n]*\n([\s\S]*?)^\(;@([\da-f]+)\s+;\)  \)$/gm)]
   const firstInstruction = body => Number.parseInt(/^\(;@([\da-f]+)\s+;\)    (?!\(local )/m.exec(body)[1], 16)
-  // The generated boolean adapter precedes the actual zero-result body.
-  // Both consume an ordinal before the lambda definitions.
-  const adapter = definitions.find(def => /^\$hostValues\d+$/.test(def[1]))
+  // The values adapter and its target have distinct roles in the two calling conventions.
+  if (standalone) {
+    const names = definitions.map(def => def[1])
+    for (const name of ['$main', '$support/plus', '$support/plus/adapter', '$initialize', '$_start']) {
+      assert.ok(names.includes(name), name)
+    }
+    for (const type of ['i32/T', 'text/T']) {
+      const factory = '$support/capture<' + type + '>'
+      assert.ok(names.includes(factory), factory)
+      assert.ok(names.includes(factory + '/lambda@' + captureSource.join('\n').indexOf('(lambda')), factory)
+    }
+  }
+  const adapter = definitions.find(def => standalone ? def[1] === '$check/values' : /^\$hostValues\d+$/.test(def[1]))
   const adapterStart = firstInstruction(adapter[3])
   assert.notEqual(decoded.findEntry(0, adapterStart).generatedColumn, adapterStart)
-  const callback = definitions.find(def => def[1] === adapter[1].replace('hostValues', 'values'))
+  const callback = definitions.find(def => def[1] === (standalone ? '$check' : adapter[1].replace('hostValues', 'values')))
   const callbackStart = firstInstruction(callback[3])
   const checked = decoded.findEntry(0, callbackStart)
   assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
@@ -148,12 +171,12 @@ function checkBootstrap(file, helper, wasm, map) {
   for (const [, , index, body] of definitions) {
     const pos = decoded.findEntry(0, firstInstruction(body))
     if (pos.generatedColumn !== firstInstruction(body)) continue
-    const target = /ref\.func (\$lambda\d+)/.exec(body)
+    const target = /ref\.func (\$(?:lambda\d+|[^\s]+\/lambda@\d+|support\/plus\/adapter))$/m.exec(body)
     if (!target) continue
     const [, , , code, last] = definitions.find(def => def[1] === target[1])
     const start = firstInstruction(code)
     const loc = decoded.findEntry(0, start)
-    if (wat.includes('(export "adapter" (func ' + index + '))')) {
+    if (standalone ? target[1] === '$support/plus/adapter' : wat.includes('(export "adapter" (func ' + index + '))')) {
       assert.notEqual(loc.generatedColumn, start)
       closures.push('adapter')
     } else {

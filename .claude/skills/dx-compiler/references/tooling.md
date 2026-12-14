@@ -64,6 +64,9 @@ Check every encoded byte and the next instruction with `dx locate`.
 Run `tests/commands.sh --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.
 When changing function order, check a module containing a zero-result or multi-result export, an argument adapter and a lambda.
 Count each emitted body once, leave generated adapters unmapped and verify the lambda still resolves to its own source.
+The Wasm name section uses absolute function indices including imports, while source maps use defined body ordinals.
+When names are present, `wasm-tools print` can use symbolic call targets and export references.
+Follow the printed reference to its definition before comparing instruction offsets.
 
 For [segment encoding and lookup](../../dx/references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source_map.test.dx` and compare a two-file sidecar before and after the edit at the same output path.
 Verify the final unmapped segment directly as one field.

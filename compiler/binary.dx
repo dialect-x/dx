@@ -694,12 +694,48 @@
         (memory-type payload (array/get items i))))
       (section out 5 payload))))
 
+; The function name map uses absolute indices in the same order as imports and code.
+(fn/private debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
+  (functions (option/T (array/T text/T))) (heap Heap) (bodies i32/T) (initialize bool/T) (command bool/T)] unit/T
+  (let custom ((vector/create i32/T))
+    (do (label custom "name")
+      (match module-name
+        ((None) ())
+        ((Some name)
+          (let payload ((vector/create i32/T))
+            (do (label payload name) (section custom 0 payload)))))
+      (match functions
+        ((None) ())
+        ((Some names)
+          (let/* [
+            (_ (if (= bodies (array/length names)) () (trap)))
+            (payload ((vector/create i32/T)))
+            (imports (get heap imports))
+            (base (vector/length imports))
+            (readers (get heap snapshots))
+            (first (+ base bodies))
+            (init (+ first (vector/length readers)))
+            (wrapper (+ init (if initialize 1 0)))
+            (add (lambda [(index i32/T) (name text/T)] (do (unsigned payload index) (label payload name))))]
+            (do
+              (unsigned payload (+ wrapper (if command 1 0)))
+              (vector/fold imports 0 (lambda [i item]
+                (do (apply add i (text/format (get item owner) "/" (get item name))) (+ i 1))))
+              (iter/for-each (iter/range 0 bodies) (lambda [i] (apply add (+ base i) (array/get names i))))
+              (vector/fold readers first (lambda [i item]
+                (do (apply add i (text/format "snapshot/" (get item name))) (+ i 1))))
+              (if initialize (apply add init "initialize") ())
+              (if command (apply add wrapper "_start") ())
+              (section custom 1 payload)))))
+      (section out 0 custom))))
+
 ; Defined functions follow imports in the Wasm function index space.
 ; Multiple export names may refer to the same function slot.
 ; Calls, references, exports and the initializer all use the same base.
 
 ; Builds a standalone Wasm module.
 ; A command wraps the final selected function in a nullary WASI entry.
+; @param function-names Debug labels for defined bodies in emission order.
 ; @param indices-by-name Local function slots in export order, defaulting to consecutive slots.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
@@ -709,7 +745,8 @@
   (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
   (active (array/T Elements) :default (array/literal _))
   (module-name (option/T text/T) :default (variant _ None))
-  (mapping (option/T line-map/T) :default (variant _ None))] byte-array/T
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (function-names (option/T (array/T text/T)) :default (variant _ None))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -844,14 +881,6 @@
       (section out 10 code)
       (if (> data-count 0) (data-section out data-count data literals) ())
       (match module-name
-        ((None) ())
-        ((Some name)
-          (let/* [
-            (custom ((vector/create i32/T)))
-            (payload ((vector/create i32/T)))]
-            (do
-              (label custom "name")
-              (label payload name)
-              (section custom 0 payload)
-              (section out 0 custom)))))
+        ((None) :when (match function-names ((None) true) (_ false)) ())
+        (_ (debug-section out module-name function-names heap first-reader initialize command)))
       (bytes out))))

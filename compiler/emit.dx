@@ -35,7 +35,7 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 (struct/private Plan [(mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function)) (outgoing (vector/T signature/Type))
@@ -244,7 +244,7 @@
       (match right ((Values _ known _) (signature/same type known)) (_ false)))
     ((Generate _ type _ _ kind)
       (match right ((Generate _ known _ _ mode) (and (equal/same kind mode) (signature/same type known))) (_ false)))
-    ((Callback _) false)
+    ((Callback _ _) false)
     ((Validate) (match right ((Validate) true) (_ false)))
     ((DecimalLength wide) (match right ((DecimalLength other) (bool/= wide other)) (_ false)))
     ((WriteDecimal wide) (match right ((WriteDecimal other) (bool/= wide other)) (_ false)))
@@ -1002,7 +1002,15 @@
           (+ i 1))))
       (vector/fold (get inner out) () (lambda [_ b] (vector/push code b)))
       (vector/push (get plan queue) (variant _ Callback
-        (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))))
+        (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))
+        (match (get plan mapping)
+          ((None) "")
+          ((Some _)
+            (match (get expr op)
+              ((Function target types)
+                (text/format (instance-name (symbol/entry (get plan symbols)) target
+                  (array/map types (lambda [type] (concrete state type)))) "/adapter"))
+              (_ (text/format (debug-instance (symbol/entry (get plan symbols)) (get state origin)) "/lambda@" (get (get expr form) start))))))))
       (binary/declare-function heap index (- base 1))
       (vector/push out 210) (binary/function-index out index)
       (array/for-each captures (lambda [item]
@@ -1955,6 +1963,35 @@
     (expr (try/result (body/derive-method (get plan symbols) input receiver output fields cases kind)))]
     (lower-generated plan origin receiver (variant _ Some input) expr)))
 
+; Use the defining namespace even when different callers choose different aliases.
+(fn/private instance-name [(entry text/T) (target symbol/Definition) (types (array/T signature/Type))] text/T
+  (let/* [
+    (owner (get target owner))
+    (name (match (get (get target token) value) ((Symbol name) name) (_ "anonymous")))
+    (qualified (if (text/= owner entry) name (text/format owner "/" name)))]
+    (if (= (array/length types) 0) qualified
+      (text/format qualified "<" (text/join (array/map types signature/render-type) ",") ">"))))
+
+(fn/private debug-instance [(entry text/T) (item Instance)] text/T
+  (instance-name entry (get item target) (get item types)))
+
+(fn/private debug-name [(entry text/T) (work Work)] text/T
+  (match work
+    ((:or (User item) (Entry item)) (debug-instance entry item))
+    ((Unpack item _) (text/format (debug-instance entry item) "/values"))
+    ((Callback _ name) name)
+    ((Derived item) (text/format (signature/render-type (get item receiver)) "/"
+      (match (get item operation) ((Hash) "hash") ((Equality) "same") ((Ordering _) "compare"))))
+    ((Values _ receiver _) (text/format (signature/render-type receiver) "/values"))
+    ((Generate _ receiver _ _ kind) (text/format (signature/render-type receiver) "/"
+      (match kind ((Display) "display") ((Encode) "encode") ((Decode) "decode"))))
+    ((Equal) "text/equal")
+    ((Validate) "text/validate")
+    ((FromUnits) "text/from-code-units")
+    ((Slice) "text/slice")
+    ((DecimalLength wide) (if wide "i64/decimal-length" "i32/decimal-length"))
+    ((WriteDecimal wide) (if wide "i64/write-decimal" "i32/write-decimal"))))
+
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
@@ -1964,7 +2001,7 @@
         ((Derived item) (try/result (derived-function plan item)))
         ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
         ((Generate origin receiver input output kind) (try/result (derive-method plan origin receiver input output kind)))
-        ((Callback code) code)
+        ((Callback code _) code)
         ((Unpack target result) (try/result (lower plan target true (variant _ Some result))))
         ((Entry target) (try/result (lower plan target true)))
         ((User target) (try/result (lower plan target false)))
@@ -2130,4 +2167,7 @@
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices startup slots data
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
-      (get (get (get checked-graph entry) body) name) mapping))))
+      (get (get (get checked-graph entry) body) name) mapping
+      (match mapping
+        ((None) (variant _ None))
+        ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))))))
