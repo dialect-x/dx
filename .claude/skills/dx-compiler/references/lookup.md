@@ -14,7 +14,10 @@ The launcher uses `tools/standalone.mjs` to supply the entry directory or explic
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
-Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise `DX_COMPILER` in a fresh checkout with a restricted tool path.
+Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
+When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
+Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
+Check selection with MoonBit present and absent, including a caller with its own `lib/dx.wasm`.
 The command and self-hosting suites clear the inherited selection to keep the reference compiler independent.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.

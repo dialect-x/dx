@@ -9,11 +9,19 @@ The standard library is written in dX and embedded at build time.
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
+Without an explicit selection the launcher uses MoonBit if the checkout contains `moon.mod` and `moon` is on the search path.
+Otherwise it checks for `lib/dx.wasm` relative to the launcher.
+The [distribution tool](tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
+The resulting directory can move independently of the source checkout.
+The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
 Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm builds.
 Each request reloads the graph and checks the current sources.
+Field, argument and function result mismatches show both types using the caller’s import aliases.
+For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
+It keeps `std/option/T` when another namespace owns `option`.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
 Both compilers support [scalar operators](.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
@@ -1143,11 +1151,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Show type names that the caller can use in standalone field and named argument diagnostics.
-Start with optional values in imported records and functions.
-Cover default imports, explicit aliases and shadowing before shortening a fully qualified name.
-Compare fresh and resident checks with `node tests/check-session.mjs --compare-acceptance FILE.wasm --diagnostic-diff`.
-Keep the production CLI on MoonBit while extending conformance coverage.
+Exercise the packaged toolchain in the milestone workflow before publishing a release.
+Create an archive with a checksum, unpack it into a fresh directory and run a separate project through the launcher on PATH.
+Verify that a cache reset preserves the compiler and that a native build still works with the documented host tools.
+Keep the compiler seed separately downloadable for rebuilding from source.
+Keep the production CLI on MoonBit when available in source checkouts during conformance work.
 
 ## Design goals
 

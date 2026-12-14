@@ -449,7 +449,18 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 ### Bootstrap the standalone compiler
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.
-Run these commands from the repository root with Node.js and Wasmtime available.
+Run these commands from the repository root with Bash, Node.js and Wasmtime available.
+When `moon` is absent from the search path, the launcher automatically uses a trusted compiler built at `lib/dx.wasm` in its own checkout.
+
+```sh
+mkdir -p lib
+node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
+./dx run examples/hello.dx "Hello from dX!"
+```
+
+The bootstrap command creates a new file and refuses to overwrite an existing compiler.
+You can clear `_build` without losing `lib/dx.wasm`.
+If MoonBit is installed or you prefer to keep the compiler elsewhere, select a standalone compiler for the current shell.
 
 ```sh
 work=$(mktemp -d)
@@ -501,7 +512,26 @@ Subsequent builds verify the cached sources offline.
 Use the production compiler for full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
-The default command interface still uses MoonBit.
+In a source checkout with `moon` available, the launcher still defaults to MoonBit.
+
+### Use dX outside the checkout
+
+Build a portable tool directory from a trusted standalone compiler that matches these sources.
+The destination must be new.
+You can move the whole directory and add it to your shell’s search path.
+
+```sh
+node tools/distribute.mjs lib/dx.wasm "$HOME/dx-tools"
+export PATH="$HOME/dx-tools:$PATH"
+unset DX_COMPILER
+dx run examples/hello.dx "Hello from the bundle!"
+```
+
+The bundle uses its own `lib/dx.wasm` even on a machine with MoonBit installed.
+It includes the standard library, source tools, parser and launcher.
+Keep the directory writable for caches and put your programs elsewhere.
+Bash, Node.js and Wasmtime are still required.
+Git dependencies, WAT output and native builds need their usual additional tools.
 
 Keep `dx.wasm` as the seed for the next build.
 The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.

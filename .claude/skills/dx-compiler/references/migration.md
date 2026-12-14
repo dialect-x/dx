@@ -128,6 +128,9 @@ For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx tes
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
+For a type mismatch, use `signature/render-in` with the caller’s namespace on both sides.
+Render the resolved definition through `symbol/display-name` so a local alias named `std` survives and a shadowed standard prefix stays qualified.
+Run `node tests/check-session.mjs --compiler FILE.wasm --cross --names` to check fresh and resident answers after changing only imports.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
 For focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables` or `--implementations`.

@@ -134,10 +134,12 @@
 (fn/private literal [(scope Scope) (form reader/Form) (name text/T) (op Op)] Expr
   (new Expr form (builtin scope form name) op))
 
+(fn/private mismatch [(scope Scope) (expected signature/Type) (actual signature/Type)] text/T
+  (text/format " expects " (signature/render-in (get scope index) (get scope owner) expected)
+    ", got " (signature/render-in (get scope index) (get scope owner) actual)))
+
 (fn/private type-error [(scope Scope) (expected signature/Type) (actual Expr) (label text/T)] signature/Error
-  (error scope (get actual form)
-    (text/format label " expects " (signature/render-type expected) ", got "
-      (signature/render-type (get actual type)))))
+  (error scope (get actual form) (text/format label (mismatch scope expected (get actual type)))))
 
 (fn/private require-type [(scope Scope) (expected signature/Type) (actual Expr) (label text/T)]
   (result/T unit/T signature/Error)
@@ -2674,7 +2676,7 @@
           (try/result (inference/check-shape state type (get value type) true (variant _ Some pattern))))
         (_ ()))
         (raise (error scope site (text/format "field '" (get field name) "' of record '" label
-          "' expects " (signature/render-type type) ", got " (signature/render-type (get value type)))))))))
+          "'" (mismatch scope type (get value type)))))))))
 
 (fn/private default-value [(type signature/Type) (mode default/Presence)] Expr
   (match mode

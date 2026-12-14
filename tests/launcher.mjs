@@ -178,11 +178,14 @@ async function checkSession() {
 }
 
 try {
-  for (const dir of [checkout, app, provider, bin]) mkdirSync(dir)
-  // Exercise the public launcher without MoonBit sources, installed packages or a warm build.
-  for (const file of ['dx', 'compiler', 'std', 'tools']) {
-    cpSync(join(repo, file), join(checkout, file), {recursive: true, errorOnExist: true, force: false})
-  }
+  for (const dir of [app, provider, bin]) mkdirSync(dir)
+  const distribute = join(repo, 'tools/distribute.mjs')
+  execFileSync(process.execPath, [distribute, resolve(seed), checkout])
+  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['reader.dx', 'span.dx'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')), ['dx.wasm'])
+  const duplicate = spawnSync(process.execPath, [distribute, resolve(seed), checkout], {encoding: 'utf8'})
+  assert.notEqual(duplicate.status, 0)
+  assert.match(duplicate.stderr, /EEXIST/)
   cpSync(resolve(seed), compiler, {errorOnExist: true, force: false})
   for (const tool of ['bash', 'cp', 'git', 'mktemp', 'rm', 'wasmtime']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
@@ -302,11 +305,37 @@ try {
   assert.equal(invoke(['fix', 'broken.dx']), '(fn value [] i32/T 1)\n')
   assert.equal(invoke(['locate', '0'], {input: '{"version":3,"sources":["answer.dx"],"mappings":"AAAA"}'}), 'answer.dx:1:1\n')
 
+  // A source project cannot choose the compiler used by a separate launcher.
+  mkdirSync(join(app, 'lib'))
+  write('lib/dx.wasm', 'untrusted project file')
+  const local = join(checkout, 'lib/dx.wasm')
+  assert.deepEqual(readFileSync(local), readFileSync(compiler))
+  const auto = {selected: ''}
+  invoke(['check', 'main.dx'], auto)
+  assert.equal(invoke(['run', 'main.dx'], auto), '42\n')
+  assert.equal(invoke(['type', 'main.dx', '3', '34'], auto), '(-> i32/T)\n')
+  assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
+  assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
+  assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
   const missing = join(work, 'missing.wasm')
   invoke(['check', '--compiler', compiler, 'main.dx'], {selected: missing})
   assert.match(invoke(['check', 'main.dx'], {selected: missing, status: 2}), /DX_COMPILER/)
   assert.match(invoke(['check', 'main.dx'], {selected: 'dx.wasm', status: 2}), /absolute path/)
   assert.match(invoke(['check', '--compiler', missing, 'main.dx'], {status: 2}), /--compiler/)
+  writeFileSync(local, 'broken local compiler')
+  invoke(['check', 'main.dx'])
+  invoke(['check', '--compiler', compiler, 'main.dx'], auto)
+  assert.match(invoke(['check', 'main.dx'], {...auto, status: 1}), /wasmtime|wasm|module/i)
+  cpSync(compiler, local)
+  const moon = join(bin, 'moon')
+  writeFileSync(moon, '#!/bin/sh\necho "selected moon" >&2\nexit 42\n', {flag: 'wx', mode: 0o755})
+  invoke(['check', 'main.dx'], auto)
+  const manifest = join(checkout, 'moon.mod')
+  writeFileSync(manifest, '', {flag: 'wx'})
+  assert.equal(invoke(['check', 'main.dx'], {...auto, status: 42}), 'selected moon\n')
+  rmSync(moon)
+  invoke(['check', 'main.dx'], auto)
+  rmSync(manifest)
   await checkSession()
   const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
   assert.deepEqual(JSON.parse(built), {ok: true})
@@ -344,14 +373,16 @@ try {
   git('add', '.')
   git('commit', '-qm', 'Library')
   const commit = git('rev-parse', 'HEAD')
-  write('dx.lib', '(library "app" (depend n (git "../provider" "' + commit + '")))')
   write('client.dx', '(import std/cli) (import n/math) (fn main [] unit/T (cli/println (math/get)))')
+  write('dx.lib', '(library "app" (depend n (path "../provider")))')
+  assert.equal(invoke(['run', '--workspace', '..', 'client.dx'], auto), '7\n')
+  writeFileSync(join(app, 'dx.lib'), '(library "app" (depend n (git "../provider" "' + commit + '")))')
   assert.match(invoke(['fetch']), new RegExp(commit))
   rmSync(provider, {recursive: true})
   assert.equal(JSON.parse(invoke(['deps', '--json'])).libraries[1].git.commit, commit)
   assert.equal(invoke(['run', 'client.dx']), '7\n')
   assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v1', 'dx-standalone-v1', 'dx-tests-v1'])
-  console.log('Ordinary dX commands passed with DX_COMPILER and no MoonBit toolchain')
+  console.log('Standalone distribution passed with automatic and explicit compiler selection')
 } finally {
   rmSync(work, {force: true, recursive: true})
 }

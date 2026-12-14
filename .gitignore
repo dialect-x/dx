@@ -1,4 +1,5 @@
 /_build/
+/lib/dx.wasm
 /.mooncakes/
 /.local/
 __pycache__/

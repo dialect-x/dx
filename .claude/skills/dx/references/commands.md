@@ -5,6 +5,9 @@ For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check examples/hello.dx`.
 The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
+The [standalone distribution](../../../../README.md#use-dx-outside-the-checkout) defaults to its bundled compiler.
+In a source checkout the launcher uses MoonBit when `moon` is on the search path.
+Otherwise it checks for `lib/dx.wasm` relative to the launcher, independently of your working directory.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.

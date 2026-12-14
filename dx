@@ -42,6 +42,10 @@ case $mode in
         exit 2
       fi
       set -- --compiler "$DX_COMPILER" "$@"
+    elif [[ $prebuilt == 0 && ${1-} != --compiler && -f $repo/lib/dx.wasm ]] &&
+         { [[ ! -f $repo/moon.mod ]] || ! command -v moon >/dev/null; }; then
+      # Only trust a compiler built beside this launcher, never one in the caller's project.
+      set -- --compiler "$repo/lib/dx.wasm" "$@"
     fi ;;
 esac
 if [[ $mode == locate ]]; then

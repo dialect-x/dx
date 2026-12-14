@@ -54,7 +54,8 @@ try {
   const compiler = candidate ? first : rebuild(previous, 'third')
   assert.ok(readFileSync(previous).equals(readFileSync(compiler)), 'Compiler rebuild changed the Wasm bytes')
   console.log('Compiler reproduced byte for byte without MoonBit')
-  env.DX_COMPILER = compiler
+  mkdirSync(join(cwd, 'lib'))
+  cpSync(compiler, join(cwd, 'lib/dx.wasm'), {errorOnExist: true, force: false})
   // Build from the clean tree before the test runner can populate any caches.
   const examples = readdirSync(join(cwd, 'examples'), {recursive: true})
     .filter(name => name.endsWith('.dx')).sort()

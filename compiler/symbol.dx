@@ -267,8 +267,6 @@
                 ((None) (raise (variant Error MissingScope target)))
                 ((Some imported) (find imported kind (get parts second) true))))))))))
 
-; Prefer the ordinary import label, then the first alias in lexical order.
-
 ; Qualifies generated names in the declaring namespace.
 ; Chooses a visible alias for the target namespace when available.
 (fn prefix [(index T) (owner text/T) (target text/T)] text/T
@@ -296,8 +294,15 @@
 
 ; Renders a diagnostic name using the visible alias or the conventional standard namespace.
 (fn display-name [(index T) (owner text/T) (item Definition)] text/T
-  (let name (spelling index owner item)
-    (if (text/starts-with name "std/") (text/slice name 4 (text/code-unit-length name)) name)))
+  (let/* [
+    (name (spelling index owner item))
+    (target (get item owner))]
+    ; Only shorten a full standard path, since even std can be an explicit alias.
+    (if (and (text/starts-with target "std/") (text/starts-with name (text/format target "/")))
+      (match (map/get (get index scopes) owner)
+        ((Some scope) :when (map/contains (get scope aliases) (text/slice target 4 (text/code-unit-length target))) name)
+        (_ (text/slice name 4 (text/code-unit-length name))))
+      name)))
 
 ; Inspects declarations associated with a resolved definition.
 ; @returns all forms in the declaring namespace in source order.

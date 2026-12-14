@@ -15,7 +15,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
+  ...Object.fromEntries(['names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -2417,6 +2417,43 @@ async function checkAnnotations() {
   assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in type ascription`)
 }
 
+async function checkDiagnosticNames() {
+  writeFileSync(dep, [
+    '(import std/option :as inner)',
+    '(struct (Entry A) [(value (inner/T A))])',
+    '(fn value [(n (inner/T i32/T))] i32/T 0)',
+    '(fn read [] (inner/T i32/T) (variant inner/T None))',
+  ].join('\n'))
+  const local = join(dir, 'other-option.dx')
+  writeFileSync(local, '(struct T [])', {flag: 'wx'})
+  try {
+    for (const [imports, label] of [
+      ['', 'option/T'],
+      ['(import std/option)', 'option/T'],
+      ['(import std/option :as maybe)', 'maybe/T'],
+      ['(import std/option :as std)', 'std/T'],
+      ['(import other-option :as option)', 'std/option/T'],
+      ['(import other-option :as option) (import std/option :as maybe)', 'maybe/T'],
+    ]) {
+      for (const [line, anchor, message] of [
+        ['(fn (wrap A) [(value A)] (d/Entry A) (new {:value}))', ':value',
+          `field 'value' of record '(d/Entry A)' expects (${label} A), got A`],
+        ['(fn run [] i32/T (d/value :n 7))', '7',
+          `argument :n of 'd/value' expects (${label} i32/T), got i32/T`],
+        ['(fn run [] i32/T (d/read))', '(d/read)',
+          `function result expects i32/T, got (${label} i32/T)`],
+      ]) {
+        writeFileSync(file, `(import dep :as d)\n${imports}\n${line}`)
+        const diagnostic = `${file}:3:${line.indexOf(anchor) + 1}: ${message}`
+        // The bootstrap shortens even when a different import owns the short name.
+        await compare(false, true, {bootstrap: diagnostic.replace('std/option/T', 'option/T'), standalone: diagnostic})
+      }
+    }
+  } finally {
+    rmSync(local)
+  }
+}
+
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -2938,6 +2975,7 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /main.dx:4:7: cannot infer type argument 'B'/)
   writeFileSync(dep, generic)
   await compare(true)
+  await checkDiagnosticNames()
   await checkAnnotations()
   const rows = '(enum (Reply A E) (Ok A) (Err E))\n(type/alias (Rows A) (array/T (Reply A bool/T)))'
   const items = '(import dep :as d)\n(fn run [] i32/T (array/length (as (d/Rows _) (array/literal _ (variant d/Reply Ok 1)\n    (variant d/Reply Err true)))))'
@@ -3100,12 +3138,12 @@ async function checkAll() {
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 try {
-  const groups = {suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
+  const groups = {names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
+  if (standalone && !names.length) names.push('names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()
