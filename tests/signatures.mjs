@@ -317,6 +317,17 @@ function checkFormatting(min, max, pack, read) {
   const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
   compare('(fn f [] text/T (text/format))', [[]])
+  compareEmission(`(import std/text)
+(global (mut visits) i32/T 0)
+(struct Count [])
+(fn show [(c Count)] text/T
+  (do (global/set visits (+ 1 (global/get visits))) "one"))
+(impl text/Display Count (display show))
+(fn f [] i32/T
+  (text/format (new Count) (return (global/get visits)) (trap)))`, [[], []], {standard: true})
+  compare(`(global message text/T "hé🙂")
+(global erased (Nullable eq/T) (eq/of-ref (ref/nullable (global/get message))))
+(fn f [] text/T (ref/cast text/T (global/get erased)))`, [[]])
   compare('(fn f [(s text/T)] text/T (text/format s))', [[pack('abc')], [pack('\ud800')]], {read: x => x})
   compare('(fn f [(n i32/T) (b bool/T)] text/T (text/format n ":" b () n))', [[min, 0], [max, -1], [0, 2]])
   const joined = compare('(fn f [(s text/T) (t text/T)] text/T (text/format s t))',

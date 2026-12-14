@@ -5,9 +5,10 @@ import {checkExternReferences} from './extern-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
 import {checkReferenceArrays} from './reference-arrays.mjs'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
+import {compileStandalone, takeCompiler} from '../tools/standalone.mjs'
 import {fixtureCompiler} from '../tools/moonbit.mjs'
 import {checkStreamingUtf8} from './utf8.mjs'
 import {checkDirectory} from './directory.mjs'
@@ -30,7 +31,7 @@ let sourceRecovery
 let recoveryFixture
 // Keep tools/test-group.dx in sync.
 // Check with tests/commands.sh test-report.
-const groups = {
+const moduleGroups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   bytes: (work, compile) => checkByteFields(compile),
@@ -52,6 +53,9 @@ const groups = {
   process: (work, compile) => checkProcess(compile, work),
   args: (work, compile) => checkArgs(compile, work),
   random: (work, compile) => checkRandom(compile),
+}
+const groups = {
+  ...moduleGroups,
   'continuation-recovery': work => (sourceRecovery ??= recoveryFixtures(work)).checkContinuations(),
   'values-recovery': work => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work)).recoveredModules),
   'float-recovery': work => {
@@ -68,8 +72,28 @@ const groups = {
     checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
   },
 }
-const available = [...Object.keys(groups), ...cliGroups]
+
+// Isolate every import graph so a previous fixture cannot satisfy a missing dependency.
+function standaloneFixtures(work, compiler) {
+  return (source, modules = new Map(), assembler) => {
+    if (assembler) throw new Error('An assembler comparison requires the bootstrap compiler')
+    const dir = mkdtempSync(join(work, 'module-'))
+    const entry = join(dir, 'entry.dx')
+    writeFileSync(entry, source, {flag: 'wx'})
+    for (const [name, body] of modules) {
+      if (name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Invalid fixture path ' + name)
+      const file = join(dir, name + '.dx')
+      mkdirSync(dirname(file), {recursive: true})
+      writeFileSync(file, body, {flag: 'wx'})
+    }
+    return compileStandalone(compiler, entry, 'module')
+  }
+}
+
 const names = process.argv.slice(2)
+const selected = takeCompiler(names)
+const available = selected ? Object.keys(moduleGroups) : [...Object.keys(groups), ...cliGroups]
+if (selected && !names.length) names.push(...available)
 if (names.length === 1 && names[0] === '--list') {
   console.log(available.join('\n'))
 } else if (!names.length || names.some(name => !available.includes(name))) {
@@ -78,7 +102,7 @@ if (names.length === 1 && names[0] === '--list') {
 } else {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
   try {
-    const compile = fixtureCompiler(work)
+    const compile = selected ? standaloneFixtures(work, selected) : fixtureCompiler(work)
     const included = names.includes('wasm-interface')
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []

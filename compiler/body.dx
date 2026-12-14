@@ -1762,11 +1762,11 @@
       (variant _ Ok (new Expr form type (variant _ GlobalGet target))))))
 
 ; Global initializers have no parameters or effects and may read immutable imports or earlier immutable locals.
-(fn/private constant [(scope Scope) (before i32/T) (expr Expr) (text-global bool/T :default false)] (result/T unit/T signature/Error)
+(fn/private constant [(scope Scope) (before i32/T) (expr Expr)] (result/T unit/T signature/Error)
   (match (get expr op)
     ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _)) (variant _ Ok ()))
-    ((Text _) :when text-global (variant _ Ok ()))
-    ((GlobalGet target) :when (or text-global (! (text/= (get (signature/underlying (get target type)) name) "text/T")))
+    ((Text _) (variant _ Ok ()))
+    ((GlobalGet target)
       (let item (get target item)
         (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
           (if (or (match (get target origin) ((Host _ _) true) (_ false))
@@ -1810,7 +1810,7 @@
           (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
       (_ (try/result (infer scope form (variant _ Some type))))))]
     (do (try/result (require-type scope type expr "global initializer"))
-      (try/result (constant scope (get (get item token) start) expr (text/= (get (signature/underlying type) name) "text/T")))
+      (try/result (constant scope (get (get item token) start) expr))
       (variant _ Ok expr))))
 
 (fn/private memory-name [(scope Scope) (token reader/Form) (data bool/T :default false)]
@@ -2013,10 +2013,10 @@
     (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let arg (try/result (infer scope (array/get items (+ i 1))))
         (match (signature/underlying (get arg type))
-          ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i32/T" "i64/T")}
+          ((:or {head (Exit _)} {head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i32/T" "i64/T")})
             (variant _ Ok arg))
           (_ (display scope arg)))))))
-    (variant _ Ok (literal scope form "text/T" (variant Op Primitive "text/format" args)))))
+    (variant _ Ok (strict form (builtin scope form "text/T") "text/format" args))))
 
 ; Reads and repeated values need the operand's declared type even when it exits.
 ; Keep the exit in the operation so evaluation still stops at the same point.

@@ -618,3 +618,10 @@
       "(tag done [] i32/T) (tag wrong [] i64/T) (tag payload [i32/T] i32/T) "
       "(fn f [(k (cont/T i32/T)) (peer (cont/T (cont/T i32/T) i32/T)) "
       "(bad (cont/T (cont/T i64/T) i32/T))] unit/T (do " body " ()))") ""))))))
+
+(test "text globals can widen literal references without admitting mutable reads"
+  (and
+    (result/is-ok (check "(global label (Nullable text/T) (ref/nullable \"hello\"))" ""))
+    (result/is-ok (check "(global label eq/T (eq/of-ref \"hello\"))" ""))
+    (! (result/is-ok (check (text/format "(global (mut first) text/T \"hello\") "
+      "(global later (Nullable text/T) (ref/nullable (global/get first)))") "")))))

@@ -895,9 +895,14 @@ The standalone compiler's `module` query emits a plain Wasm module with public f
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
 
+The rebuilt compiler also runs the same 18 focused module groups as the bootstrap.
+Text literals and earlier immutable text globals can initialize wider reference types.
+An early exit during `text/format` preserves preceding display effects and skips later arguments.
+
 ## Next small milestone
 
-Run the focused Wasm execution groups with the rebuilt compiler and compare their behavior with the bootstrap.
+Preserve the entry file's `module/name` in the standalone compiler's Wasm name section.
+Share the Unicode name check in `tests/run-moonbit.mjs` between both compilers and verify that an imported name never labels an anonymous entry.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

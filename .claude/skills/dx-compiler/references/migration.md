@@ -53,6 +53,21 @@ When an implementation constrains a container element, check that bound in the c
 Starting a fresh solver loses the enclosing record and can exhaust the stack for a record containing an array of itself.
 Exercise both a leaf and a nested value in `checkStaticMethods` in the comparison suite.
 
+## Replaying Wasm tests
+
+Run the same host assertions with each compiler before writing a new comparison.
+
+```sh
+tests/run-wasm.sh packed-refs text
+tests/run-wasm.sh --compiler dx.wasm packed-refs text
+```
+
+Use `--compiler dx.wasm --list` to see which groups accept plain Wasm modules.
+Omit the group names to run them all with that compiler.
+The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
+Groups that require bootstrap recovery, assembler comparisons or the production CLI stay separate.
+Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
+
 ## Reading forms
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.

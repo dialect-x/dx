@@ -69,6 +69,10 @@ For standalone array operations, use `node tests/signatures.mjs --arrays --quick
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
 Run `tests/commands.sh signatures` at integration to include the self-built compiler comparison.
 
+For standalone module changes, reuse the bootstrap host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
+List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
+Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
+
 When adding a focused Wasm group, register it in both `tests/focused.mjs` and `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
