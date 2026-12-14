@@ -135,7 +135,7 @@ function checkScripts(command, cwd) {
     assert.match(result.stderr, /bad\.dx:1:.*missing/)
   }
   for (const output of ['main.dx', command, '.']) invoke('build', ['main.dx', '-o', output], 2)
-  invoke('build', ['main.dx', '--format', 'wat'], 2)
+  invoke('build', ['main.dx', '--format', 'wat'], 0)
   invoke('run', ['--source-map', 'main.dx'], 2)
   write('timer.dx', '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
   assert.match(invoke('run', ['timer.dx'], 1).stderr, /requires --allow-clock/)

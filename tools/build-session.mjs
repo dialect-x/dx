@@ -6,7 +6,7 @@ import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
-import {validateWithWasmtime} from './standalone.mjs'
+import {printWat, validateWithWasmtime} from './standalone.mjs'
 
 const [entry, output, format, standalone, workspace] = process.argv.slice(2)
 const session = standalone
@@ -40,8 +40,10 @@ async function build() {
     const path = join(work, 'command.' + format)
     if (result.startsWith('wasm:')) {
       const bytes = Buffer.from(result.slice(5), 'base64')
-      writeFileSync(path, bytes, {flag: 'wx'})
-      if (reply && !WebAssembly.validate(bytes)) validateWithWasmtime(path, bytes)
+      const binary = join(work, 'command.wasm')
+      writeFileSync(binary, bytes, {flag: 'wx'})
+      if (reply && !WebAssembly.validate(bytes)) validateWithWasmtime(binary, bytes)
+      if (format === 'wat') printWat(binary, path)
     } else {
       writeFileSync(join(work, 'command.wat'), result + '\n', {flag: 'wx'})
       if (format === 'wasm') execFileSync('bash', ['-eu', assembler, work, ''], {stdio: 'pipe'})

@@ -923,10 +923,14 @@ Both compilers check nested binding syntax before resolving a let initializer.
 A duplicate binding points to the repeated name even when the initializer also contains an error.
 An alias cycle reports the chain from the first repeated declaration back to itself.
 
+Standalone builds support `--format wat` in both single builds and persistent sessions.
+The launcher prints validated Wasm with `wasm-tools print` and keeps the previous output if conversion fails.
+
 ## Next small milestone
 
-Support `dx build --format wat` with the standalone compiler in both single builds and persistent sessions.
-Use `wasm-tools print` on the validated binary and test that the resulting text assembles and runs.
+Track the source position of a trapping instruction through standalone binary emission.
+Start with one explicit trap in a command and check its Wasm byte offset against the original dX file, line and column.
+Keep ordinary builds byte-identical when mapping is disabled.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

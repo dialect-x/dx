@@ -160,7 +160,7 @@ try {
   const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
   assert.deepEqual(JSON.parse(built), {ok: true})
   assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
-  assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 2}), /standalone compiler/)
+  assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 1}), /requires wasm-tools/)
   assert.match(invoke(['run', '--source-map', 'main.dx'], {status: 2}), /without source maps/)
   invoke(['fmt', '--check', 'main.dx'], {selected: missing})
 

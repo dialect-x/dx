@@ -462,7 +462,9 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.d
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid selection fails without falling back to MoonBit.
-Run `unset DX_COMPILER` to restore the default compiler for source maps or WAT output.
+To inspect the generated module as text, run `./dx build examples/hello.dx --format wat`.
+Standalone WAT output requires `wasm-tools` on your path.
+Run `unset DX_COMPILER` to restore the default compiler for source maps.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 
@@ -484,7 +486,7 @@ For [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-libr
 Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.
 For pinned Git libraries, run `./dx fetch --compiler "$work/dx.wasm" --locked calculator` to install an existing lockfile.
 Subsequent builds verify the cached sources offline.
-Use the production compiler for source maps, WAT output and full diagnostics.
+Use the production compiler for full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 The default command interface still uses MoonBit.

@@ -7,8 +7,10 @@ The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
-This path skips the cache and supports Wasm and native builds.
-Use the default compiler for source maps and WAT output.
+This path skips the cache and supports Wasm, WAT and native builds.
+For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
+Text layout and generated names may differ from the default compiler’s WAT.
+Use the default compiler for source maps.
 
 For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
 The expression must produce `i32/T`.
@@ -224,7 +226,7 @@ A failure returns `{"ok":false,"diagnostic":"..."}` and leaves the previous outp
 Close stdin to end the session.
 Use ordinary builds for native packaging and source maps.
 
-For Wasm output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT]` or select the compiler with `DX_COMPILER`.
+For Wasm or WAT output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]` or select the compiler with `DX_COMPILER`.
 The standalone session keeps Wasmtime running between requests and reads the current source graph for each build.
 It validates the module before publication and rejects symbolic links and outputs that alias the compiler or a loaded dX source.
 Restart the session to use a different compiler binary.

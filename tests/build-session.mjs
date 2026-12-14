@@ -100,14 +100,19 @@ try {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
   }
+  writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
+  const wat = join(cwd, 'main.wat')
+  const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
+  assert.deepEqual(JSON.parse(reply), {ok: true})
+  assert.deepEqual(readFileSync(wat), fresh('wat'))
   if (standalone) {
-    for (const args of [['--format', 'wat'], ['-o', standalone]]) {
-      assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
-    }
-  } else {
-    const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
-    assert.deepEqual(JSON.parse(reply), {ok: true})
-    assert.deepEqual(readFileSync(join(cwd, 'main.wat')), fresh('wat'))
+    assert.equal(spawnSync(dx, ['build', '--stdio', entry, '-o', standalone], {cwd}).status, 2)
+    execFileSync('wasm-tools', ['parse', wat, '-o', output])
+    const printed = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', output])
+    assert.equal(printed.toString(), 'hello\n')
+    const failed = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, env, input: 'build\n'})
+    assert.equal(JSON.parse(failed).ok, false)
+    assert.deepEqual(readFileSync(wat), fresh('wat'))
   }
   for (const args of [['--format', 'native'], ['--source-map'], ['-o', entry]]) {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)

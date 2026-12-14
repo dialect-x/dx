@@ -126,13 +126,24 @@ function commandImports(bytes, path) {
   }
 }
 
+/** Prints a validated binary to a private build directory. */
+export function printWat(binary, output) {
+  try {
+    execFileSync('wasm-tools', ['print', binary, '-o', output], {stdio: 'pipe'})
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Standalone --format wat requires wasm-tools on PATH.')
+    throw error
+  }
+}
+
 if (import.meta.main) {
-  const [, , compiler, workspace, entry, output] = process.argv
+  const [, , compiler, workspace, entry, output, format] = process.argv
   try {
     const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check', {layout: sourceLayout(entry, workspace)})
     if (output) {
       writeFileSync(output, bytes, {flag: 'wx'})
       const imports = commandImports(bytes, output)
+      if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
       const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
       console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'))
     }

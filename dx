@@ -250,8 +250,8 @@ esac
 # Start Moon after argument validation, in parallel with temporary directory setup and cache validation.
 # Source maps need the compiler's mapping record.
 if [[ -n $standalone ]]; then
-  if [[ $format == wat || ${#map_flags[@]} != 0 || $entry != *.dx ]]; then
-    echo 'The standalone compiler requires a .dx script and supports Wasm or native output without source maps.' >&2
+  if [[ ${#map_flags[@]} != 0 || $entry != *.dx ]]; then
+    echo 'The standalone compiler requires a .dx script without source maps.' >&2
     exit 2
   fi
 fi
@@ -373,7 +373,7 @@ assemble_command() {
 assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
-  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module")
+  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module" "$format")
   read -r clock process <<< "$imports"
   set_host_flags "$clock" "$process"
 elif (( ${#map_flags[@]} == 0 )); then
