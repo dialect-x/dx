@@ -451,6 +451,39 @@ It runs the JSON command in Wasmtime with WASI input and output and compares bot
 The rebuilt compiler also builds [find-files](tools/find-files.dx), [test-report](tools/test-report.dx) and [locate](tools/locate.dx).
 These commands exercise directory traversal, argument parsing and typed JSON decoding.
 
+### Compile dX in memory
+
+Build [the compiler module](compiler/adapter.dx) once from a source checkout.
+The resulting WasmGC module has no host imports.
+A JavaScript host can supply source text and request functions by name without starting a process for each compilation.
+
+```sh
+./dx build --module compiler/adapter.dx -o compiler.wasm
+```
+
+Run this example as an ES module from the checkout root.
+It prints `42`.
+
+```js
+import {readFileSync} from 'node:fs'
+import {createCompiler} from './tools/in-memory.mjs'
+
+const compiler = createCompiler(new WebAssembly.Module(readFileSync('compiler.wasm')))
+const files = {'math.dx': '(fn double [(x i32/T)] i32/T (+ x x))'}
+const {bytes, error} = compiler.compile(files, 'math.dx', 'double')
+if (error) throw new Error(error)
+const {instance} = await WebAssembly.instantiate(bytes)
+console.log(instance.exports.double(21))
+```
+
+The [JavaScript adapter](tools/in-memory.mjs) accepts a single name or an ordered array of names.
+Pass a second argument to `createCompiler` to supply the standard library as a source object keyed by paths such as `std/array.dx`.
+Use `compiler.snapshot(files)` to keep a fixed copy and call the returned function with an entry path and export names.
+Call `compiler.compile` again with updated files to see edits.
+Source errors return a diagnostic in `error`.
+A successful call returns the Wasm binary in `bytes` as a `Uint8Array`.
+The compiled program can have its own host imports.
+
 ### Bootstrap the standalone compiler
 
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.

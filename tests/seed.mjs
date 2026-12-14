@@ -1,4 +1,6 @@
-import {readdirSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {readdirSync, readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
 
 function snapshot(dir) {
@@ -10,10 +12,8 @@ function snapshot(dir) {
 /**
  * Captures a compiler seed and its library sources for tests without build tools.
  */
-export function prepare(emit) {
-  const seed = emit('compiler/adapter.dx', [
-    'lookup/compile', 'files', 'put', 'loader', 'names', 'name', 'message', 'bytes',
-    'units', 'write', 'pack', 'length', 'read', 'size', 'byte',
-  ])
-  return {seed, sources: snapshot('compiler'), standardLibrary: snapshot('std')}
+export function prepare(compiler, work) {
+  const output = join(work, 'seed.wasm')
+  execFileSync('./dx', ['build', '--compiler', compiler, '--module', 'compiler/adapter.dx', '-o', output])
+  return {seed: readFileSync(output), sources: snapshot('compiler'), standardLibrary: snapshot('std')}
 }

@@ -1,0 +1,55 @@
+(import emit)
+(import program :as graph)
+(import signature)
+(import source)
+(import symbol)
+(import view)
+(import std/array)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Formats a symbol error using the requested declaration kind.
+(fn explain [(label text/T) (name text/T) (error symbol/Error)] text/T
+  (match error
+    ((InvalidName source at name) (text/format (source/location source at) ": invalid declaration name '" name "'"))
+    ((Duplicate source at name) (text/format (source/location source at) ": duplicate name " name))
+    ((MissingScope path) (text/format "namespace unavailable in input: " path))
+    ((Unknown _) (text/format "unknown " label " " name))
+    ((Private _) (text/format "private " label " " name))))
+
+; Pairs an expanded source graph with its resolved symbols.
+(struct Prepared [(graph source/Program) (index symbol/T)])
+
+; Collects headers and rebuilds the index when trait views expand the graph.
+(fn prepare [(input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
+  (let/* [
+    (report (lambda [(error symbol/Error)] text/T (explain label name error)))
+    (index (try/result (symbol/collect (view/headers input)) :map-error report))
+    (expanded (try/result (view/expand index input) :map-error signature/format-error))
+    (resolved (if (ref/same expanded input) index
+      (try/result (symbol/collect expanded) :map-error report)))]
+    (variant _ Ok (new Prepared expanded resolved))))
+
+; Resolves a public function that a host can request by name.
+(fn export-target [(index symbol/T) (start text/T) (name text/T)]
+  (result/T symbol/Definition text/T)
+  (let/* [
+    (target (try/result (symbol/lookup index start (variant _ Function) name)
+      :map-error (lambda [error] (explain "function" name error))))]
+    (if (get target private) (raise (text/format "private function " name)) (variant _ Ok target))))
+
+; Emits only the requested functions and their dependencies in a host module.
+(fn emit-entry [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (items (try/result (graph/check input index) :map-error signature/format-error))
+    (exports (try/result (array/try-map names (lambda [(name text/T)] (result/T emit/Export text/T)
+      (if (set/insert seen name)
+        (let target (match (get items expression)
+          ((Some item) :when (and (text/= name "main") (text/= start (get input entry))) item)
+          (_ (try/result (export-target index start name))))
+          (variant _ Ok (new emit/Export name target false)))
+        (raise (text/format "duplicate export " name)))))))]
+    (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))

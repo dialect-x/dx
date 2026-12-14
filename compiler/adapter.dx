@@ -1,6 +1,20 @@
-(import lookup)
+(import pipeline)
+(import source)
+(import std/array)
 (import std/map)
 (import std/result)
+
+; Compiles public functions from an in-memory source graph.
+; Loads the entry and its imports through the supplied reader and returns WasmGC bytes or a diagnostic.
+(fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
+    (input (try/result (source/load entry loader standard) :map-error source/format-error))
+    (prepared (try/result (pipeline/prepare input "function" (array/get names 0))))
+    (input (get prepared graph))
+    (index (get prepared index))]
+    (pipeline/emit-entry input index (get input entry) names)))
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.

@@ -78,8 +78,8 @@ function query(input, status = 0, options = {}) {
     return diagnostic
   }
   assert.ifError(result.error)
-  assert.equal(result.bytes.compare(reference), 0, `different output for ${file ?? input.slice(0, 120)} (${name})`)
-  return result.bytes
+  assert.equal(Buffer.compare(result.bytes, reference), 0, `different output for ${file ?? input.slice(0, 120)} (${name})`)
+  return Buffer.from(result.bytes)
 }
 
 function assemble(wat) {
@@ -526,7 +526,7 @@ function checkGeneratedChecker(pack, read, host, sources) {
     ((Err e) (source/format-error e))
     ((Ok input)
       (match (symbol/collect input)
-        ((Err e) (explain (variant Query Check) "" e))
+        ((Err e) (pipeline/explain "function" "" e))
         ((Ok index)
           (match (graph/check input index)
             ((Err e) (signature/format-error e))
@@ -3450,8 +3450,7 @@ try {
   execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
   if (process.argv[2] !== '--types') {
     if (!quick) {
-      rebuilt = rebuild(prepare((file, name) =>
-        bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
+      rebuilt = rebuild(prepare(wasm, work))
     }
     if (focused.has(group)) {
       focused.get(group)()

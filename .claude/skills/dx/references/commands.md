@@ -28,7 +28,8 @@ For `./dx run` or ordinary `./dx build`, write a command with an explicit `(fn m
 
 Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../README.md#building-a-wasm-module).
 Place `--module` after any compiler and workspace selection and before the source path.
-Public monomorphic functions become exports unless you supply explicit exports.
+Public monomorphic functions become exports alongside any explicit exports.
+Add `(module/exports explicit)` to expose only the declared exports.
 An entry expression exports a function named `main`.
 The compiler adds no `_start` wrapper.
 Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.

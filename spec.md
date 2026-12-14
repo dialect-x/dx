@@ -592,7 +592,7 @@ Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses 
 It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
 
 Use [`./dx build --module FILE.dx`](README.md#building-a-wasm-module) for a plain Wasm module with no generated command wrapper.
-The entry namespace supplies public monomorphic functions or explicit exports.
+The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
 Both compilers support Wasm and WAT output for one-shot module builds.
 
@@ -1159,9 +1159,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Make the in-memory compiler a plain module that hosts can build with `./dx build --module compiler/adapter.dx`.
-Declare its Wasm exports in dX and verify the host interface against the existing self-host test.
-Exercise a source edit and a rejected program through that module without MoonBit or a compiler subprocess.
+Expose plain module compilation through the in-memory API alongside selected function compilation.
+Share export resolution and validation between the command and in-memory paths.
+Verify identical bytes for renamed exports, private helpers and imported functions.
+Check that a rejected export leaves the next compilation usable.
 
 ## Design goals
 
@@ -1402,7 +1403,10 @@ The resulting WASI command reads the same sources in Wasmtime and must produce a
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.
-The rebuilt command [emits a seed](tests/seed.mjs) containing `lookup/compile` and the [host interface](compiler/adapter.dx).
+The rebuilt command [emits a seed](tests/seed.mjs) with `./dx build --module compiler/adapter.dx`.
+The [host interface](compiler/adapter.dx) and the CLI share [source preparation and function emission](compiler/pipeline.dx).
+The [JavaScript binding](tools/in-memory.mjs) accepts source snapshots and ordered function names and returns Wasm bytes or a diagnostic.
+The [host checks](tests/in-memory.mjs) cover independent snapshots, library access and recovery from rejected inputs.
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
 A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation.

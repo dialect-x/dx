@@ -377,9 +377,7 @@ try {
     'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'], {stdio: 'inherit'})
   execFileSync('tests/commands.sh', ['--compare', command], {stdio: 'inherit'})
   checkSuites(command, cwd)
-  const {seed, sources, standardLibrary} = prepare((file, names) =>
-    execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))
-  writeFileSync(join(cwd, 'seed.wasm'), seed, {flag: 'wx'})
+  const {seed, sources, standardLibrary} = prepare(command, cwd)
   const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
   writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))

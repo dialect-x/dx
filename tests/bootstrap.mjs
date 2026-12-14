@@ -27,7 +27,7 @@ try {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,
       filter: file => statSync(file).isDirectory() || file === join(repo, 'dx') || file.endsWith('.dx') ||
-        file.endsWith('.md') || (path === 'tools' && file.endsWith('.mjs')) ||
+        file.endsWith('.md') || file === join(repo, 'tests/in-memory.mjs') || (path === 'tools' && file.endsWith('.mjs')) ||
         (native && path === 'tests' && file.endsWith('.wast')) ||
         (native && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (native && path === 'tools' && /\.(c|h)$/.test(file)) ||
@@ -71,6 +71,9 @@ try {
   }
   assert.ok(examples.includes('hello.dx'))
   console.log(`Built ${examples.length} examples without MoonBit`)
+  const adapter = join(work, 'adapter.wasm')
+  run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
+  execFileSync(process.execPath, ['tests/in-memory.mjs', adapter], {cwd, env: {PATH: ''}, stdio: 'inherit'})
   run('./dx', 'test')
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'examples/in-range.dx')
