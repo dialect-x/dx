@@ -28,7 +28,7 @@ The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a truste
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
-Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm builds.
+Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
 Each request reloads the graph and checks the current sources.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
@@ -758,7 +758,7 @@ It caches either the binary payload or fallback WAT separately from the mapped W
 Use [`./dx build --module FILE.dx`](README.md#building-a-wasm-module) for a plain Wasm module with no generated command wrapper.
 The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
-Both compilers support Wasm and WAT output for one-shot module builds.
+Both compilers support Wasm and WAT output for one-shot and resident module builds.
 
 [Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
@@ -1559,10 +1559,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend the resident build session to export Wasm modules for library and plugin development.
-Check that `dx build --module --stdio` agrees byte for byte with one-shot module builds after source and dependency edits.
-Preserve the last good output across errors and verify that fixing an input restores the session.
-Measure warmed module edits separately from startup and compare their costs with command edits.
+Measure a realistic library workload that parses structured text and traverses the result.
+Separate module startup, warmed execution and rebuild time after a dependency edit.
+Check the result against known output and include malformed input and non-ASCII text.
+Use the measurements to choose between improving collection operations and reducing compiler startup time.
 
 ## Design goals
 

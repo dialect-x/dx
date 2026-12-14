@@ -8,11 +8,13 @@ import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 import {printWat, validateWithWasmtime} from './standalone.mjs'
 
-const [entry, output, format, standalone, workspace, seed] = process.argv.slice(2)
+const [entry, output, format, standalone, workspace, seed, mode] = process.argv.slice(2)
 const session = standalone
   ? (await import('./standalone-session.mjs')).standaloneSession(standalone, entry, workspace)
   : undefined
 const assembler = fileURLToPath(new URL('./assemble-command.sh', import.meta.url))
+const plain = mode === '--module'
+const sources = new Set()
 let selected, compiler
 
 function compile() {
@@ -20,17 +22,22 @@ function compile() {
   // Never run a previously selected compiler when the current build fails.
   const bytes = compilerBinary({recover: true})
   if (!selected?.equals(bytes)) {
-    compiler = createCompilerSession(readFile, bytes)
+    compiler = createCompilerSession(path => {
+      sources.add(path)
+      return readFile(path)
+    }, bytes)
     selected = bytes
   }
+  sources.clear()
   const source = readFile(entry)
+  if (plain) return compiler.compile_module(entry, source)
   return format === 'wat'
     ? compiler.compile_command(entry, source)
     : compiler.compile_command_fixture(entry, source)
 }
 
 async function build() {
-  const reply = await session?.build()
+  const reply = await session?.build(plain)
   if (reply && !reply.ok) return reply
   const result = reply ? 'wasm:' + reply.wasm : compile()
 
@@ -50,7 +57,7 @@ async function build() {
     }
     const previous = lstatSync(output, {throwIfNoEntry: false})
     if (previous) {
-      const inputs = reply ? [standalone, entry, ...reply.sources] : [entry]
+      const inputs = reply ? [standalone, entry, ...reply.sources] : [entry, ...sources]
       if (seed) inputs.push(seed)
       if (!previous.isFile() || inputs.some(file => {
         const input = statSync(file)

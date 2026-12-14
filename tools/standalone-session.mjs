@@ -38,7 +38,7 @@ export function standaloneSession(compiler, entry, workspace) {
     check(position) {
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
-    build() { return request('build') },
+    build(module) { return request(module ? 'module' : 'build') },
   }
 
   async function request(line) {
@@ -56,7 +56,7 @@ export function standaloneSession(compiler, entry, workspace) {
         worker = start(args, key)
       }
       const reply = await worker.request(line)
-      if (line === 'build' && reply.ok) {
+      if ((line === 'build' || line === 'module') && reply.ok) {
         reply.sources = reply.sources.map(file => definitionPath(file, layout))
       }
       if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)

@@ -94,7 +94,7 @@ fn compile_library(
 /// Compiles a command to WAT with imports relative to its entry file.
 #export_name("compile_command")
 pub fn compile_command(entry : String, source : String) -> String {
-  command_output(entry, source)
+  file_output(entry, source)
 }
 
 ///|
@@ -103,16 +103,24 @@ pub fn compile_command(entry : String, source : String) -> String {
 #export_name("compile_command_fixture")
 pub fn compile_command_fixture(entry : String, source : String) -> String {
   let mut result = None
-  let wat = command_output(entry, source, prefer_binary=fn(bytes) {
+  let wat = file_output(entry, source, prefer_binary=fn(bytes) {
     result = Some("wasm:" + @base64.encode(bytes))
   })
   result.unwrap_or(wat)
 }
 
 ///|
-fn command_output(
+/// Compiles a library to WAT with imports relative to its entry file.
+#export_name("compile_module")
+pub fn compile_module(entry : String, source : String) -> String {
+  file_output(entry, source, command=false)
+}
+
+///|
+fn file_output(
   entry : String,
   source : String,
+  command~ : Bool = true,
   prefer_binary? : (Bytes) -> Unit,
 ) -> String {
   @driver.compile(
@@ -122,7 +130,7 @@ fn command_output(
     Map([]),
     path => read_file(path),
     has_manifest~,
-    command=true,
+    command~,
     prefer_binary?,
     session~,
   ) catch {

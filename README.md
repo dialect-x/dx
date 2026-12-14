@@ -259,6 +259,7 @@ The MoonBit bootstrap uses a Wasm assembler for host imports such as those in th
 The standalone compiler emits these commands directly.
 
 For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.
+For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
 Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
 The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.

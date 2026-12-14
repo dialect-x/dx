@@ -23,7 +23,8 @@ In a source checkout, [localCompiler](../../../../tools/local-compiler.mjs) buil
 Clearing `_build` keeps the seed intact.
 The command and self-hosting suites clear the inherited selection and set `DX_MOONBIT=1` for reference runs.
 
-Use `session` with `--entry` to run repeated `check`, `build`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
+Use `session` with `--entry` to run repeated `check`, `build`, `module`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
+The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
 A successful internal build reply carries Base64 Wasm and the loaded source paths.

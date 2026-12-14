@@ -33,7 +33,7 @@ Add `(module/exports explicit)` to expose only the declared exports.
 An entry expression exports a function named `main`.
 The compiler adds no `_start` wrapper.
 Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
-Native builds, source maps and `--stdio` sessions require command mode.
+Native builds and source maps require command mode.
 The standalone launcher keeps plain modules in `_build/dx-modules-v1/` separately from commands.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
@@ -279,6 +279,7 @@ The MoonBit session host uses Node.js with WasmGC and WebAssembly JS string buil
 ## Build sessions
 
 Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits to a command.
+For a library or plugin use `./dx build --module --stdio FILE [-o OUTPUT] [--format wasm|wat]`.
 Send `build` followed by a newline and wait for one JSON line before making the next edit.
 The default output is the same as a one-shot build.
 A reply of `{"ok":true}` means the output has been replaced.

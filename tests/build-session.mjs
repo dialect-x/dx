@@ -20,9 +20,9 @@ const entry = join(cwd, 'main.dx')
 const leaf = join(cwd, 'leaf.dx')
 const output = join(cwd, 'session.wasm')
 const env = {...process.env, PATH: cwd + ':' + process.env.PATH}
-const fresh = format => {
+const fresh = (format, ...flags) => {
   const file = join(cwd, 'fresh.' + format)
-  execFileSync(dx, ['build', entry, '-o', file, '--format', format], {cwd})
+  execFileSync(dx, ['build', ...flags, entry, '-o', file, '--format', format], {cwd})
   return readFileSync(file)
 }
 
@@ -117,6 +117,7 @@ try {
   for (const args of [['--format', 'native'], ['--source-map'], ['-o', entry]]) {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
     assert.equal(spawnSync(dx, ['build', '--module', entry, ...args], {cwd}).status, 2)
+    assert.equal(spawnSync(dx, ['build', '--module', '--stdio', entry, ...args], {cwd}).status, 2)
   }
   writeFileSync(entry, '(import leaf) (fn answer [] i32/T (leaf/value))')
   writeFileSync(leaf, '(fn value [] i32/T 42)')
@@ -131,6 +132,46 @@ try {
   writeFileSync(leaf, '(fn value [] i32/T false)')
   assert.equal(spawnSync(dx, [...build, '-o', output], {cwd}).status, 1)
   assert.equal(answer(), 43)
+
+  const resident = ['build', '--module', '--stdio', entry]
+  const worker = spawn(dx, [...resident, '-o', output], {cwd, stdio: ['pipe', 'pipe', 'inherit']})
+  const exit = once(worker, 'close')
+  const results = createInterface({input: worker.stdout})[Symbol.asyncIterator]()
+  async function rebuild() {
+    worker.stdin.write('build\n')
+    return JSON.parse((await results.next()).value)
+  }
+  async function verify(value) {
+    assert.deepEqual(await rebuild(), {ok: true})
+    assert.deepEqual(readFileSync(output), fresh('wasm', '--module'))
+    assert.equal(answer(), value)
+  }
+  try {
+    assert.equal((await rebuild()).ok, false)
+    assert.equal(answer(), 43)
+    writeFileSync(leaf, '(fn value [] i32/T 44)')
+    await verify(44)
+    writeFileSync(entry, '(import leaf) (fn answer [] i32/T (+ 1 (leaf/value)))')
+    await verify(45)
+    const good = readFileSync(output)
+    unlinkSync(leaf)
+    assert.equal((await rebuild()).ok, false)
+    assert.deepEqual(readFileSync(output), good)
+    writeFileSync(leaf, '(fn value [] i32/T 45)')
+    await verify(46)
+    unlinkSync(output)
+    linkSync(leaf, output)
+    assert.match((await rebuild()).diagnostic, /Invalid output path/)
+    assert.equal(readFileSync(output, 'utf8'), '(fn value [] i32/T 45)')
+    unlinkSync(output)
+    await verify(46)
+  } finally {
+    worker.stdin.end()
+    assert.deepEqual(await exit, [0, null])
+  }
+  const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
+  assert.deepEqual(JSON.parse(library), {ok: true})
+  assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

@@ -142,7 +142,7 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (Command byte-array/T source/Program))
+(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (Artifact byte-array/T source/Program))
 
 ; Hash the exact source snapshots checked by the compiler before expanding views.
 ; Inline namespaces share their enclosing file.
@@ -232,7 +232,7 @@
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
-      ((Plain) (variant _ Ok (variant _ Module (try/result (pipeline/plain-module input index)))))
+      ((Plain) (variant _ Ok (variant _ Artifact (try/result (pipeline/plain-module input index)) input)))
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
@@ -247,7 +247,7 @@
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Build)
-        (variant _ Ok (variant _ Command (try/result (pipeline/command input index)) input)))
+        (variant _ Ok (variant _ Artifact (try/result (pipeline/command input index)) input)))
       ((Emit)
         (variant _ Ok (variant _ Module (try/result (pipeline/emit-entry input index start names)))))
       (_ (variant _ Ok (variant _ Lines
@@ -256,14 +256,15 @@
 (fn/private reply [(entry Input) (line text/T)] (result/T text/T text/T)
   (let none (variant (option/T text/T) None)
     (match (text/split line " ")
-      ((:array "build")
-        (match (try/result (batch entry none (variant _ Build) (array/literal text/T)))
-          ((Command bytes graph)
-            (let paths (array/map (get graph units)
-              (lambda [item] (json/quote (get (get item source) path))))
-              (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
-                "\",\"sources\":[" (text/join paths ",") "]}"))))
-          (_ (raise "expected a command module"))))
+      ((:array mode) :when (or (text/= mode "build") (text/= mode "module"))
+        (let kind (if (text/= mode "module") (variant Query Plain) (variant Query Build))
+          (match (try/result (batch entry none kind (array/literal text/T)))
+            ((Artifact bytes graph)
+              (let paths (array/map (get graph units)
+                (lambda [item] (json/quote (get (get item source) path))))
+                (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
+                  "\",\"sources\":[" (text/join paths ",") "]}"))))
+            (_ (raise "expected a build artifact")))))
       ((:array "check")
         (do
           (try/result (batch entry none (variant _ Check) (array/literal text/T)))
@@ -277,7 +278,7 @@
             (_ (raise "expected a position result"))))]
           (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
             (if (text/= value "") "null" (json/quote value)) "}"))))
-      (_ (raise "expected check, build, type LINE COLUMN or definition LINE COLUMN")))))
+      (_ (raise "expected check, build, module, type LINE COLUMN or definition LINE COLUMN")))))
 
 ; Reloads the source graph for every request while keeping the compiler instance alive.
 (fn/private session [(entry Input)] unit/T
@@ -298,7 +299,7 @@
         (do (cli/eprintln "session requires --entry without --from, --test-block or names") (cli/exit 1))))
     (_ (match (batch entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
-      ((Ok (:or (Module data) (Command data _))) (cli/write-bytes data))
+      ((Ok (:or (Module data) (Artifact data _))) (cli/write-bytes data))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
 ; Inspects a program during compiler migration.
