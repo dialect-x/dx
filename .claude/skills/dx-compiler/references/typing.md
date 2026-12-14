@@ -34,8 +34,11 @@ For immediate application, keep the outer call span for emission and the inner m
 Count only the arguments written after the binding in `apply` diagnostics.
 Run `node tests/signatures.mjs --views --quick` to compare the emitted bytes with direct calls.
 
-When delaying a bound method, retain the partially resolved callback signature and its defining scope.
+When delaying a method reference, distinguish an unknown receiver from a known receiver with unresolved method parameters.
+For an unknown receiver, check that the method is an instance method before interpreting the first argument as its receiver.
+For a known receiver, retain the partially resolved callback signature and its defining scope.
 Check the call arguments in the caller’s scope and recheck all fixed parts of a partial annotation after specialization.
+Exercise both paths with a conflicting fixed slot in a local callback annotation.
 Test a repeated method parameter against conflicting input and result annotations while a different parameter is still open.
 An exiting argument supplies no type evidence and must leave the diagnostic at the original method label.
 

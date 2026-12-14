@@ -2277,6 +2277,9 @@ function checkViews() {
     '(apply (method/ref Counter advance Packed) (pack n) 1)')
   assert.notEqual(referenced, counter)
   assert.deepEqual(query(referenced, 0, {kind: 'emit'}), bytes)
+  const inferred = referenced.replace('advance Packed)', 'advance _)')
+  assert.notEqual(inferred, referenced)
+  assert.deepEqual(query(inferred, 0, {kind: 'emit'}), bytes)
   const callback = new WebAssembly.Instance(new WebAssembly.Module(applied)).exports
   for (const n of [39, -3, 2147483647]) assert.equal(callback.f(n), f(n))
   const keep = `(trait Keep ((keep A) [Self A] A))
@@ -2286,6 +2289,7 @@ function checkViews() {
   const direct = query(keep + '(method Keep keep true n))', 0, {kind: 'emit'})
   const immediate = query(keep + '(apply (method/bind Keep keep true) n))', 0, {kind: 'emit'})
   assert.deepEqual(immediate, direct)
+  assert.deepEqual(query(keep + '(apply (method/ref Keep keep _) true n))', 0, {kind: 'emit'}), direct)
   assert.deepEqual(query(keep + '(apply (method/ref Keep keep bool/T) true n))', 0, {kind: 'emit'}), direct)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(immediate)).exports.f(42), 42)
   const factory = `(trait Make (make [] Self :static))

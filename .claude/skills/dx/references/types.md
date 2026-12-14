@@ -3060,7 +3060,9 @@ See the [transfer tests](../../../../tests/transfer.test.dx).
 
 With the self-hosted compiler, use `(method/ref Trait label Type)` to select an implementation without capturing a value.
 For an instance method the callback takes the receiver first.
+Write `_` for the implementation type when the first callback input is known.
 For a static method it takes only the declared arguments, which can be empty.
+Always write the implementation type for static methods.
 
 ```lisp
 (import std/array)
@@ -3068,13 +3070,16 @@ For a static method it takes only the declared arguments, which can be empty.
 
 (test "one comparator sorts and searches"
   (let/* [
-    (compare (method/ref order/Ord compare i32/T))
+    (compare (method/ref order/Ord compare _))
     (items (array/sorted-with (array/literal _ 5 2 8 5) compare))
     ([start end] (array/equal-range-with items 5 compare))]
     (and (= start 1) (= end 3))))
 ```
 
-Here `compare` has type `(-> i32/T i32/T order/T)`.
+Here `array/sorted-with` supplies the element type, so `compare` has type `(-> i32/T i32/T order/T)`.
+The first argument in `(apply (method/ref order/Ord min _) 17 42)` also determines the receiver.
+An unused reference or a receiver that exits with `trap` supplies no such evidence.
+Write `(method/ref order/Ord compare i32/T)` to fix the type explicitly.
 The implementation type can also be a bounded type parameter.
 The compiler resolves inherited methods, defaults and associated types as it does for direct calls.
 A generic method can specialize from an expected callback signature, from a later use of a local binding or from immediate `apply` arguments.

@@ -497,6 +497,11 @@ An instance callback takes the receiver first and a static callback takes only t
 The written type selects the implementation, including inherited and default methods.
 Immediate application emits a direct call and generic references share the inference rules of bound methods.
 
+An [instance reference](tests/fixtures/method-reference.dx) such as `(method/ref order/Ord compare _)` infers its receiver from the first callback input or the first argument of an application.
+A local reference can wait for a later call and shares the resulting signature with its aliases.
+The compiler checks fixed annotation slots after specialization and reports the inferred receiver at the underscore.
+Static references still require an explicit type.
+
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
@@ -1288,10 +1293,10 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the b
 
 ## Next small milestone
 
-Infer the receiver type in `(method/ref order/Ord compare _)` from an expected instance callback or the first argument of an immediate application.
-Exercise this with array sorting and search, including an unannotated local callback.
-Keep the explicit type for static methods and diagnose missing or inconsistent receiver evidence at the source.
-Check that inference preserves bounds, editor signatures and emitted calls.
+Allow a packed trait view to return `(option/T Self)` so a cursor can signal exhaustion or return its next state.
+Recognize the standard option by declaration identity, including through import aliases.
+Evaluate the method once, preserve `None` and pack a `Some` payload in the original child view.
+Exercise inherited methods and generic views while continuing to reject mutable containers of `Self` and additional receiver parameters.
 
 ## Design goals
 

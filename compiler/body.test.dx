@@ -528,6 +528,16 @@
         (and (signature/same receiver input) (signature/same item result)))
       (_ false))))
 
+(test "an inferred method receiver uses the callback input and preserves its binder"
+  (let index (index-of "(trait Step (step [Self] Self)) (fn (f (A Step)) [] (-> A A) (method/ref Step step _))")
+    (let sig (signature index "f")
+      (match (body/check index sig)
+        ((Ok {type type op (Lambda (:array arg) {op (Method _ "step" receiver _ _ (:array {op (Local token)}))})})
+          (and (signature/same type (get sig result))
+            (signature/same receiver (get arg type))
+            (ref/same token (get arg token))))
+        (_ false)))))
+
 (test "a static method has a receiver type without a runtime receiver"
   (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")

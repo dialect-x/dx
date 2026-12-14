@@ -12,7 +12,7 @@ const fixtures = ['packed-view', 'bound-method', 'method-reference'].map(name =>
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /21 passed, 0 failed/)
+assert.match(suite.stdout, /26 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
@@ -42,10 +42,10 @@ try {
   (let save (method/bind c/Keep keep 0)
     (= (save 42) 42)))
 (test "unbound inherited method"
-  (let advance (method/ref c/Read step i32/T)
+  (let advance (method/ref c/Read step _)
     (= (advance 41) 42)))
 (test "immediate generic reference"
-  (= (apply (method/ref c/Keep keep i32/T) 0 42) 42))
+  (= (apply (method/ref c/Keep keep _) 0 42) 42))
 (fn answer [] i32/T 42)
 (impl c/Make i32/T (make answer))
 (test "static reference"
@@ -74,8 +74,10 @@ try {
   assert.equal(query('type', '18', '34'), '(-> i32/T i32/T)')
   assert.equal(query('definition', '18', '34'), join(cwd, 'api.dx') + ':4:15')
 
+  assert.equal(query('type', '21', '40'), 'i32/T')
   assert.equal(query('type', '21', '35'), '(-> i32/T i32/T)')
   assert.equal(query('definition', '21', '35'), join(cwd, 'api.dx') + ':1:14')
+  assert.equal(query('type', '24', '37'), 'i32/T')
   assert.equal(query('type', '24', '32'), '(-> i32/T i32/T i32/T)')
   assert.equal(query('definition', '24', '32'), join(cwd, 'api.dx') + ':4:15')
   assert.equal(query('type', '28', '32'), '(-> i32/T)')
@@ -88,6 +90,33 @@ try {
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, diagnostic)
   }
+  reject('receiver-annotation', `(import std/order)
+(fn bad [] i32/T
+  (let (f (-> _ bool/T i32/T)) (method/ref order/Ord min _)
+    (f 42 17)))`, /:3:17: expected bool\/T in type argument, got i32\/T/)
+  reject('receiver-static', `(trait Make (make [i32/T] Self :static))
+(fn bad [] i32/T (apply (method/ref Make make _) 42))`,
+    /a static method reference requires an explicit type/)
+  reject('receiver-unused', `(trait Step (step [Self] Self))
+(fn bad [] unit/T (let advance (method/ref Step step _) ()))`,
+    /cannot infer method receiver type/)
+  reject('receiver-exit', `(trait Step (step [Self] Self))
+(fn bad [] unit/T (apply (method/ref Step step _) (trap)))`,
+    /cannot infer method receiver type/)
+  reject('receiver-arity', `(trait Step (step [Self] Self))
+(fn bad [] unit/T (apply (method/ref Step step _)))`,
+    /'apply' expects 1 argument, got 0/)
+  reject('receiver-bound', `(trait Step (step [Self] Self))
+(fn bad [] i32/T (apply (method/ref Step step _) 42))`,
+    /requires i32\/T to implement Step/)
+  reject('receiver-conflict', `(import std/order)
+(fn bad [] i32/T (apply (method/ref order/Ord min _) 42 false))`,
+    /argument 2 of 'apply' expects i32\/T, got bool\/T/)
+  reject('receiver-reuse', `(import std/order)
+(fn bad [] bool/T
+  (let smaller (method/ref order/Ord min _)
+    (do (smaller 17 18) (smaller true false))))`,
+    /argument 1 of 'smaller' expects i32\/T, got bool\/T/)
   reject('reference-arity', `(trait Keep ((keep A) [Self A] A))
 (fn (bad (T Keep)) [(x T)] i32/T (apply (method/ref Keep keep T) x))`,
     /'apply' expects 2 arguments, got 1/)

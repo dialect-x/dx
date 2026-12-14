@@ -61,3 +61,39 @@
     (and (= (option/value-or (next left) 0) 1)
       (= (option/value-or (next right) 0) 40)
       (= (option/value-or (next left) 0) 2))))
+
+(test "a local comparator takes its receiver type from sorting and shares it with search"
+  (let/* [
+    (compare (method/ref order/Ord compare _))
+    (items (array/sorted-with (array/literal _ 5 2 8 5) compare))
+    ([start end] (array/equal-range-with items 5 compare))]
+    (and (= start 1) (= end 3)
+      (= (array/lower-bound-with items 7 (method/ref order/Ord compare _)) 3))))
+
+(test "a generic reference infers its receiver and method arguments through an alias"
+  (let/* [
+    (choose-one (method/ref Choose choose _))
+    (alias choose-one)]
+    (and (= (alias false 1 42) 42) (= (apply choose-one true 17 3) 17))))
+
+(test "immediate inference evaluates the receiver once before the other arguments"
+  (let trace (array/literal _ 0)
+    (let result (apply (method/ref Choose choose _)
+      (do (array/set trace 0 (+ (array/get trace 0) 1)) true)
+      (array/get trace 0)
+      (do (array/set trace 0 (+ (array/get trace 0) 10)) 0))
+      (and (= result 1) (= (array/get trace 0) 11)))))
+
+(fn/private (read-with (A Factory)) [(item A)] i32/T
+  (let (read-item (-> A _)) (method/ref Factory read _)
+    (read-item item)))
+
+(test "a bounded receiver supplies an unknown output in a partial annotation"
+  (= (read-with (new Box 42)) 42))
+
+(fn/private (earlier A) [(op (-> A A A)) (a A) (b A)] A (op a b))
+
+(test "a reference before its receiver evidence waits for later arguments"
+  (let smaller (method/ref order/Ord min _)
+    (and (= (earlier smaller 42 17) 17)
+      (= (earlier (method/ref order/Ord max _) 42 17) 42))))
