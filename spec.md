@@ -1128,12 +1128,18 @@ If that type remains open, the checker points to the first unresolved raised con
 When no raised constructor supplies an owner, the missing error type stays on the result.
 Retries keep the lambda’s parameter bindings even when a nested variant still needs a type.
 
+Calls through immutable local aliases of a named function can use the same direct Wasm call as the function itself.
+This includes chained aliases and a generic function specialized by a local type annotation.
+When the program also reads the function value, the emitter keeps the binding so reference comparisons and escaping callbacks retain their identity.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to compare the binaries and execute both versions.
+
 ## Next small milestone
 
-Close the gap between direct calls and calls through local aliases of known functions.
-Start with a named function, a second alias and an annotated generic identity in the same `let/*`.
-Compare the emitted commands with debug names removed and check that both return 42.
-Preserve effects, lexical shadowing and escaping callbacks with the `command-references` tests.
+Make repeated launches of standalone scripts reuse a verified command.
+Start by reporting the source hashes from the compilation that produced the bytes, including imported files and library metadata.
+Keep that report out of the executable and leave the ordinary bootstrap build independent of caching.
+Measure hello and shell completion with `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11`.
+Check edits, deleted inputs, changed workspace grants and compiler replacement before accepting a cache hit.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

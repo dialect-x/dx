@@ -1660,6 +1660,17 @@
         (_ ()))
         (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state rest))))))
 
+; Resolve only the callee and keep the source location of the call.
+(fn/private direct-call [(state State) (expr body/Expr)] body/Expr
+  (match (get expr op)
+    ((Call (:as {op (Local _)} local) args)
+      (match (get state live)
+        ((Some live)
+          (let target (demand/callee live local)
+            (if (ref/same target local) expr (with expr {op (variant _ Call target args)}))))
+        (_ expr)))
+    (_ expr)))
+
 ; Resolve unary calls from the outside in and emit them in operand order.
 (struct/private DirectSite [(form reader/Form) (work Work) (tail bool/T)])
 
@@ -1668,7 +1679,7 @@
   (match (get expr op)
     ((Call {op (Function target types)} (:array arg))
       (let site (new DirectSite (get expr form) (try/result (instance state (get expr form) target types)) tail)
-        (unary-calls state (get arg value) false (list/prepend site stack))))
+        (unary-calls state (direct-call state (get arg value)) false (list/prepend site stack))))
     (_
       (if (try/result (strict state expr false)) (variant _ Ok true)
         (do (list/fold stack () (lambda [_ site]
@@ -1775,8 +1786,10 @@
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
 
-(fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
-  (let out (get state out)
+(fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+  (let/* [
+    (expr (direct-call state input))
+    (out (get state out))]
     (let (emitted (result/T unit/T signature/Error)) (match (get expr op)
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
@@ -2048,7 +2061,7 @@
               (variant _ Ok (match slot
                 ((Host i) (binary/host-index out i))
                 ((Local i) (binary/function-index out i))))))))
-      ((Call {op (Function _ _)} (:array {value {op (Call {op (Function _ _)} (:array _))}}))
+      ((Call {op (Function _ _)} (:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
       ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
         token {value (Symbol (:as (:or "value-or-else" "or-else") name))}} _)}

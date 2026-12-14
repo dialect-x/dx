@@ -601,6 +601,14 @@
             (! (demand/reads live second)) (! (demand/reads live dead)))))
       (_ false))))
 
+(test "calls through aliases need no local slots but escaping values do"
+  (let index (index-of "(fn inc [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (let/* [(a inc) (b a) (c inc)] (if (ref/same c c) (apply b 41) (c 0))))")
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token first} {token second} {token escaped}) _)} expr))
+        (let live (demand/analyze expr (lambda [_] false))
+          (and (! (demand/reads live first)) (! (demand/reads live second)) (demand/reads live escaped))))
+      (_ false))))
+
 (test "a later initializer can shadow a preceding value without changing its scope"
   (let index (index-of "(fn f [] i32/T (let/* [(x true) ((x _) (do () (let x (if x 42 0) x)))] (let y x y)))")
     (result/is-ok (body/check index (signature index "f")))))

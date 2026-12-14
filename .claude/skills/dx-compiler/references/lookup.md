@@ -683,6 +683,11 @@ Compare binder tokens by identity because shadowed names and generated tokens ca
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
 Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-reachability` for byte comparisons and effect traces.
 
+For a call through a local, follow `demand/callee` in both the read analysis and the emitter.
+Resolve immutable targets in binding order before walking reads backwards.
+Keep the call site for source maps and retain a slot for any use that observes the function value.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to check aliases against direct calls, including a captured alias and a reference comparison.
+
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.

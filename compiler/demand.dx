@@ -5,24 +5,51 @@
 (import std/map)
 (import std/option)
 
-; Tracks local declarations whose values are read by the emitted program.
-(struct/opaque T [(reads (map/T i32/T (list/T reader/Form)))])
+(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T)])
 
-; Tests declaration identity even when several generated bindings share a source position.
+; Tracks local declarations whose values are read by the emitted program.
+(struct/opaque T [(entries (map/T i32/T (list/T Entry)))])
+
+; Generated bindings can share a source position while denoting distinct declarations.
+(fn/private lookup [(live T) (token reader/Form)] (option/T Entry)
+  (match (map/get (get live entries) (get token start))
+    ((Some items) (list/find items (lambda [item] (ref/same (get item token) token))))
+    (_ (variant _ None))))
+
+(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T)] unit/T
+  (let/* [
+    (table (get live entries))
+    (start (get token start))
+    (prior (option/value-or (map/get table start) (list/empty)))]
+    (map/put table start (list/prepend (new Entry token target read) prior))))
+
+; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T
-  (match (map/get (get live reads) (get token start))
-    ((Some items) (match (list/find items (lambda [item] (ref/same item token)))
-      ((Some _) true)
-      (_ false)))
+  (match (lookup live token)
+    ((Some item) (get item read))
     (_ false)))
 
 (fn/private record [(live T) (token reader/Form)] unit/T
-  (if (reads live token) ()
-    (let/* [
-      (table (get live reads))
-      (start (get token start))
-      (prior (option/value-or (map/get table start) (list/empty)))]
-      (map/put table start (list/prepend token prior)))))
+  (match (lookup live token)
+    ((Some item) (set item read true))
+    (_ (insert live token (variant _ None) true))))
+
+; Resolves a call through immutable aliases of a named function.
+; Other uses still read the original value so escaping callbacks retain their identity.
+(fn callee [(live T) (expr body/Expr)] body/Expr
+  (match (get expr op)
+    ((Local token)
+      (match (lookup live token)
+        ((Some {target (Some target)}) target)
+        (_ expr)))
+    (_ expr)))
+
+; Learn targets in source order before scanning reads in reverse.
+(fn/private define [(live T) (binding body/Binding)] unit/T
+  (let target (callee live (get binding value))
+    (match (get target op)
+      ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
+      (_ ()))))
 
 (enum/private Step (Visit body/Expr bool/T) (Define body/Binding))
 
@@ -44,7 +71,9 @@
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
       (list/prepend (variant _ Visit value needed)
-        (array/fold bindings rest (lambda [stack binding] (list/prepend (variant _ Define binding) stack)))))
+        (array/fold bindings rest (lambda [stack binding]
+          (do (if all () (define live binding))
+            (list/prepend (variant _ Define binding) stack))))))
     ((Do values) (sequence values 0 needed rest))
     ((Primitive name args) :when (and (! needed) (apply total name))
       (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit arg false) stack))))
@@ -53,7 +82,7 @@
     ((Call target args)
       (let site (match (get target op)
         ((Function _ (:array _ :rest)) :when all (with target {form (get expr form)}))
-        (_ target))
+        (_ (if all target (callee live target))))
         (need site (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))))
     ((:or (TryResult _ value handler) (TryOption _ value handler))
       (need value (match handler ((Some item) (need item rest)) (_ rest))))
