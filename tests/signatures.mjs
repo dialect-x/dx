@@ -1586,17 +1586,19 @@ function checkHostImports() {
   const name = ['run', 'truth', 'literal', 'log']
   const bytes = query(source, 0, {kind: 'emit', name})
   const module = new WebAssembly.Module(bytes)
-  assert.deepEqual(WebAssembly.Module.imports(module).map(i => [i.module, i.name]).sort(),
-    [['host', 'flag'], ['host', 'log'], ['host', '加']])
+  assert.deepEqual(WebAssembly.Module.imports(module).map(i => [i.module, i.name]),
+    [['host', '加'], ['host', '加'], ['host', 'flag'], ['host', 'log']])
   const events = []
-  const imports = {host: {加: x => x + 1, log: x => events.push(x), flag: x => -x}}
+  const functions = [x => x + 2, x => x * 2]
+  const imports = {host: {get 加() { return functions.shift() }, log: x => events.push(x), flag: x => -x}}
   const api = new WebAssembly.Instance(module, imports).exports
-  assert.equal(api.run(40), 42)
+  assert.equal(functions.length, 0)
+  assert.equal(api.run(20), 42)
   assert.equal(api.truth(3), 1)
   assert.equal(api.truth(0), 0)
   assert.equal(api.literal(), 2)
-  assert.equal(api.log(7), 0)
-  assert.deepEqual(events, [40, 7])
+  assert.equal(api.log(7), undefined)
+  assert.deepEqual(events, [20, 7])
 
   // Force local function references to grow from one to two unsigned LEB128 bytes.
   const many = Array.from({length: 129}, (_, i) => `(import/fn h${i} "env" "h${i}" [] i32/T)`)
