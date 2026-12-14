@@ -2058,6 +2058,15 @@
       (variant _ Ok (new TableHeader type min (variant _ Some max) (variant _ Local (variant _ Some init)))))
     (_ (raise (signature/error ctx form "invalid table declaration")))))
 
+; Keep all 32 bits for the unsigned LEB128 writer.
+(fn/private table-limit [(ctx signature/Context) (form reader/Form)] (result/T i32/T signature/Error)
+  (match (get form value)
+    ((Number _ n)
+      (let bits (i32/truncate-saturating-f64-unsigned n)
+        (if (f64/= n (f64/from-i32-unsigned bits)) (variant _ Ok bits)
+          (raise (signature/error ctx form "invalid table limits")))))
+    (_ (raise (signature/error ctx form "invalid table limits")))))
+
 ; Resolves table limits and initializers in the declaring namespace.
 (fn resolve-table [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
   (result/T Table signature/Error)
@@ -2075,11 +2084,11 @@
     (minimum (get header minimum))
     (type (try/result (reference-type ctx annotation)))
     (scope (table-scope index item ctx type))
-    (min (try/result (bit-word scope minimum)))
+    (min (try/result (table-limit ctx minimum)))
     (max (match (get header maximum)
-      ((Some token) (variant option/T Some (try/result (bit-word scope token))))
+      ((Some token) (variant option/T Some (try/result (table-limit ctx token))))
       ((None) (variant option/T None))))
-    (_ (if (or (< min 0) (match max ((Some n) (< n min)) (_ false)))
+    (_ (if (match max ((Some n) (i32/less-unsigned n min)) (_ false))
       (raise (signature/error ctx minimum "invalid table limits")) ()))
     (origin (match (get header source)
       ((Host module field) (variant TableOrigin Host module field))

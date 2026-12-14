@@ -315,6 +315,22 @@ function shareBindings(provider, client) {
   assert.throws(() => new WebAssembly.Instance(client, {env: {...env, slots: env.spare}}), WebAssembly.LinkError)
 }
 
+function checkTableLimits() {
+  // Inspect the limits without allocating a table with billions of elements.
+  writeFileSync(entry, `(import/table external "env" "slots" funcref 2147483648 4294967295)
+(table slots funcref 2 4294967295)
+(export "external" (table external))
+(export "slots" (table slots))
+(fn main [] unit/T ())`)
+  for (const [i, args] of compilers.entries()) {
+    const input = build(args, `limits-${i}.wasm`)
+    execFileSync('wasm-tools', ['validate', '--features', 'all'], {input})
+    const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
+    assert.match(wat, /\(import "env" "slots" \(table .*2147483648 4294967295 funcref/)
+    assert.match(wat, /^\s*\(table .* 2 4294967295 funcref/m)
+  }
+}
+
 function checkActiveElements() {
   writeFileSync(join(cwd, 'provider.dx'), `(import/table left "env" "left" funcref 3)
 (import/table right "env" "right" funcref 3)`, {flag: 'wx'})
@@ -716,6 +732,7 @@ const checks = new Map([
   ['indirect', () => checkSegments(checkIndirect)],
   ['extern', () => checkSegments(checkExternReferences)],
   ['active-elements', checkActiveElements],
+  ['table-limits', checkTableLimits],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(checkKnownBranches)],
