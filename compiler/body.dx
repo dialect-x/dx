@@ -2102,13 +2102,14 @@
 (fn/private table-signature [(scope Scope) (form reader/Form) (type signature/Type)
   (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
   (let/* [
+    (entry (symbol/entry (get scope index)))
     (last (- (array/length parts) 1))
     (result (signature/underlying (array/get parts last)))
     (unit (text/= (get result name) "unit/T"))
     (_ (if (and multiple unit) (raise (error scope form "expected a native result pair")) ()))
     (native (if multiple (try/result (signature/native-parts parts "table/call-values")) parts))
     (slots (get (array/get native last) args))
-    (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value slot false)))))
+    (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value entry slot false)))))
       (raise (error scope form "invalid table call result slot")) ()))]
     (match (reference/heap type)
       ((:as {head (Builtin) name "FnRef" args actual} callback)
@@ -2121,9 +2122,9 @@
         (let/* [
           (_ (try/result (iter/try-for-each (iter/range 0 last) (lambda [i]
             (let param (array/get parts i)
-              (if (function/abi-value param false) (variant _ Ok ())
+              (if (function/abi-value entry param false) (variant _ Ok ())
                 (raise (error scope (get param token) "invalid table call parameter"))))))))
-          (_ (if (or multiple (function/abi-value result true)) ()
+          (_ (if (or multiple (function/abi-value entry result true)) ()
             (raise (error scope form "invalid table call result"))))
           (expected (if unit (try/result (signature/native-parts parts)) native))]
           (variant _ Ok (new signature/Type (get scope source) form "FnRef" (variant _ Builtin) expected))))

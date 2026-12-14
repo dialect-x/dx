@@ -746,3 +746,21 @@
       (match (run "(array/T T)")
         ((Err {message "expanding generic layout for 'B'"}) true)
         (_ false)))))
+
+(test "host imports require stable identities through aliases and nested callbacks"
+  (and
+    (match (check "(struct Local []) (type/alias Buffer (array/T (-> text/T Local))) (import/fn f \"env\" \"f\" [Buffer] i32/T)" "")
+      ((Err {message "invalid host function type"}) true)
+      (_ false))
+    (match (check "(import dep) (type/alias Buffer (array/T (-> text/T dep/Row))) (import/fn f \"env\" \"f\" [Buffer] i32/T)" "(struct Row [])")
+      ((Ok _) true)
+      (_ false))))
+
+(test "host imports reject nullable closures even in a single result slot of a pair"
+  (and
+    (match (check "(type/alias Step (-> i32/T i32/T)) (import/fn step \"host\" \"step\" [] (Nullable Step))" "")
+      ((Err {message "invalid host function type"}) true)
+      (_ false))
+    (match (check "(import std/pair) (type/alias Step (-> i32/T i32/T)) (import/values step \"host\" \"step\" [] (pair/T i32/T (Nullable Step)))" "")
+      ((Err {message "import/values requires a pair of host values"}) true)
+      (_ false))))

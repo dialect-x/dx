@@ -2194,7 +2194,7 @@
             (storage/value (get plan types) (signature/underlying type))))
           (params (try/result (array/try-map (get sig parameters) (lambda [param] (lower (get param type))))))
           (type (get sig result))
-          (slots (if (function/imports-values target) (try/result (function/import-results type))
+          (slots (if (function/imports-values target) (try/result (function/import-results (symbol/entry (get plan symbols)) type))
             (if (text/= (get (signature/underlying type) name) "unit/T")
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))

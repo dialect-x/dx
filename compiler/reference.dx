@@ -46,12 +46,12 @@
           ({head (Builtin) name (:or "funcref" "non-null-funcref")} (text/= (kind from) "funcref"))
           (_ false))))))
 
-; A local record can have the same Wasm layout as an unrelated record.
-; Only a nominal marker can distinguish them at runtime.
-(fn/private identifiable [(ctx signature/Context) (type signature/Type)] bool/T
+; Checks whether a type retains its identity across modules.
+; Local declarations lack a nominal marker even when the entry file has a name.
+(fn identifiable [(entry text/T) (type signature/Type)] bool/T
   (match (signature/underlying type)
-    ((:as {head (Named _)} base) (> (array/length (identity/marker (signature/entry ctx) base)) 0))
-    ({head (Builtin) args args} (array/all args (lambda [arg] (identifiable ctx arg))))
+    ((:as {head (Named _)} base) (> (array/length (identity/marker entry base)) 0))
+    ({head (Builtin) args args} (array/all args (lambda [arg] (identifiable entry arg))))
     (_ false)))
 
 ; Validates a concrete cast or a checked pattern.
@@ -59,5 +59,5 @@
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "byte-array/T" "text/T")})
-      (identifiable ctx type))
+      (identifiable (signature/entry ctx) type))
     (_ false)))
