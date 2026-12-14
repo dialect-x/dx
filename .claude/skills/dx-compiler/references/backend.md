@@ -92,7 +92,9 @@ Rebuilding both ends together can hide a shared signature error.
 For tests asserting source positions in call diagnostics, use `compile_source_with_loader` so the checker has the original tokens.
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration.
-The latter includes GC, atomic and SIMD recovery.
+The latter includes GC, callback, atomic and SIMD recovery.
+After changing a public reader error enum, search for an existing variant in `tests/` and `tools/` to find exhaustive matches in embedded dX fixtures.
+For `wasm/ExpressionError`, run both `wasm-bodies` and `wasm-interface` because each compiles its own reader client.
 The focused runner shares the recovery fixture and skips duplicate groups when both are requested.
 When adding support for a formerly rejected layout, check [CLI fixtures](../../../../tests/cli-recovery.mjs) and [raw byte fixtures](../../../../tests/wasm-sections.mjs) for the old rejection.
 Search for the numeric type code as well as its text spelling.

@@ -1216,6 +1216,8 @@ export function checkFunctionSections(compile) {
     (match (wasm/expression b (get f body) sig)
       ((Ok s) (do (report-source s 0) 0))
       ((Err (UnsupportedSignature)) 1)
+      ((Err (CallbackDepthLimit _)) 22)
+      ((Err (CallbackSizeLimit _)) 23)
       ((Err (UnsupportedLocalType _)) 2)
       ((Err (UnknownLocal _)) 3)
       ((Err (UninitializedLocal _)) 19)
