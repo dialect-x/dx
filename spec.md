@@ -1316,8 +1316,23 @@ For example, `(choose flag (next (lambda [x] x)) (variant Step Seed 42))` works 
 The seed refines the partial `Step` type even though the call cannot yet determine all of `T`.
 Reversing the arguments preserves the inferred types and each call evaluates its arguments in written order.
 
-When a `let` or `let/*` body directly returns an unannotated name, the standalone checker can use the result context for its initializer.
+When a `let` or `let/*` body directly returns a name, the standalone checker can use the result context for its initializer.
 For example, `(let g (next (lambda [x] x)) g)` can infer the input from a sibling seed.
+A partial annotation on the returned name lets the same evidence fill its holes.
+In either branch order, the seed below supplies `i32/T` for the input of `x` and the lambda body determines the output.
+
+```dx
+(enum (Step A B) (Seed A) (Next (-> A B)))
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn answer [(flag bool/T)] i32/T
+  (let step (if flag (let (g (Step _ _)) (next (lambda [x] x)) g) (variant Step Seed 42))
+    (match step
+      ((Seed x) x)
+      ((Next f) (f 42)))))
+```
+
+Written arguments stay fixed, including those in aliases that reorder the parameters.
+An unused alias parameter still needs an explicit argument.
 Later bindings can shadow the name, including through destructuring.
 The initializer still runs once in its original scope.
 A generic function alias remains available at different types before its final use.
@@ -1391,9 +1406,9 @@ Run `node verify/effect.mjs --mutate` to replay an unsound compiler change again
 
 ## Next small milestone
 
-Resolve the [open inference case](#open-inference-case) for a partially annotated local returned from a branch.
-Fill holes from the sibling branch before checking an untyped lambda.
-Preserve explicit arguments and test both branch orders, aliases and conflicting hints.
+Extend sibling inference to a partial type ascription such as `(as (Step _ _) (next (lambda [x] x)))`.
+Check both branch orders and verify that an explicit argument still constrains the inferred value.
+Retain diagnostics for unresolved holes and contradictory nested ascriptions.
 
 ## Design goals
 
@@ -1485,25 +1500,6 @@ Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.
 Document the trusted assumptions, include a failing mutation and replay counterexamples where practical.
 Track which guarantees cover the standalone compiler separately from proofs about the bootstrap or a model.
-
-### Open inference case
-
-Combine an incomplete local annotation with a sibling’s type when the branch returns that local.
-The standalone checker infers `x` as `i32/T` when the binder is just `g` but loses the input type with `(g (Step _ _))`.
-
-```dx
-(enum (Step A B) (Seed A) (Next (-> A B)))
-(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
-(fn answer [(flag bool/T)] i32/T
-  (let step (if flag (let (g (Step _ _)) (next (lambda [x] x)) g) (variant Step Seed 42))
-    (match step
-      ((Seed x) x)
-      ((Next f) (f 42)))))
-```
-
-Use the sibling to fill only open slots and keep explicit arguments authoritative.
-Check both branch orders, a reordered alias and a conflict with a written type.
-Preserve the source location of each unresolved hole.
 
 ### Priorities for everyday use
 

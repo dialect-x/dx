@@ -196,6 +196,30 @@ function checkScripts(command, cwd) {
     assert.equal(invoke('definition', ['returned.dx', String(line), String(column)], 0).stdout,
       join(script, 'returned.dx') + ':' + binder + ':10\n')
   }
+  write('partial.dx', `(enum (Step A B) (Seed A) (Next (-> A B)))
+(type/alias (Flip B A) (Step A B))
+(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f))
+(fn choose [(flag bool/T)] bool/T
+  (let step
+    (if flag
+      (variant Step Seed 42)
+      (let/* [
+        (g 41)
+        ((g (Flip _ _)) (do () (next (lambda [x] (> x g)))))]
+        g))
+    (match step
+      ((Seed n) (= n 42))
+      ((Next f) (and (f 42) (! (f 41)))))))
+(test "the seed supplies the parameter and the body supplies the result"
+  (and (choose true) (choose false)))`)
+  invoke('test', ['partial.dx'], 0)
+  for (const [column, type] of [[19, 'bool/T'], [21, 'i32/T'], [47, 'i32/T']]) {
+    assert.equal(invoke('type', ['partial.dx', '10', String(column)], 0).stdout, type + '\n')
+  }
+  for (const [line, column, target] of [[10, 55, '9:10'], [11, 9, '10:11']]) {
+    assert.equal(invoke('definition', ['partial.dx', String(line), String(column)], 0).stdout,
+      join(script, 'partial.dx') + ':' + target + '\n')
+  }
   const pending = '(keep '.repeat(24) + '(next (lambda [x] x))' + ')'.repeat(24)
   write('pending.dx', `(enum (Step A B) (Next (-> A B)))
 (fn (keep T) [(x T)] T x)

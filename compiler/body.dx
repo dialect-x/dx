@@ -4049,8 +4049,7 @@
 
 ; Initializers inherit the outer scope while bodies see all completed bindings.
 (enum/private PendingValue
-  (Local Scope BindingSite i32/T reader/Form (option/T signature/Constructor))
-  (Returned Scope BindingSite i32/T reader/Form reader/Form)
+  (Local Scope BindingSite i32/T reader/Form (option/T signature/Constructor) (option/T reader/Form))
   (Body BindingSite)
   (Sequence Scope reader/Form reader/Form (vector/T Expr)))
 
@@ -4078,13 +4077,21 @@
       (match result
         ((Err problem) (finish-values rest (variant _ Err (tail-error (get site form) (get site body) problem))))
         ((Ok value) (finish-values rest (variant _ Ok (wrap-bindings site value))))))
-    ((Link (Returned scope site i token init) rest)
-      (match result
-        ((Err problem) (finish-values rest (variant _ Err (tail-error (get site form) init problem))))
-        ((Ok value) (bound-value scope site i (new Binding token value) rest))))
-    ((Link (Local scope site i token annotation) rest)
+    ((Link (Local scope site i token annotation returned) rest)
       (let/* [
-        (value (try/result result))
+        (value (match result
+          ((Ok value) value)
+          ((Err problem)
+            (match returned
+              ((Some init)
+                ; Keep the original retry demand but point an empty literal at the local hole.
+                (let cause (match (get problem demand)
+                  ((Invalid) problem)
+                  (_ (match (option/and-then annotation (lambda [plan] (empty-hole plan init)))
+                    ((Some hole) (with problem {token hole message (missing-annotation (variant _ Some token))}))
+                    (_ problem))))
+                  (return (finish-values rest (variant _ Err (tail-error (get site form) init cause))))))
+              (_ (raise problem))))))
         (checked (match annotation
           ((None) value)
           ((Some plan) (try/result (finish-annotations scope value
@@ -4159,30 +4166,32 @@
   (binder reader/Form) (init reader/Form) (stack (list/T PendingValue))] (result/T Expr signature/Error)
   (do
     ; Keep the binding so its initializer runs once and references retain their declaration.
-    (match (get binder value)
-      ((Symbol name) :when (and (! (text/= name "_"))
-        (match (get (get site body) value) ((Symbol used) (text/= used name)) (_ false))
-        (returned-expression init)
-        (or (= i 0) (still-visible scope (get site items) (+ i 1) name)))
-        (return (descend-tail scope init (get site expected) (get site guide)
-          (list/prepend (variant PendingValue Returned scope site i binder init) stack))))
-      (_ ()))
-    (if (nested-value init)
-      (match (get binder value)
-        ((Symbol _)
-          (return (descend-value scope init (variant _ None) (variant _ None)
-            (list/prepend (variant PendingValue Local scope site i binder (variant _ None)) stack))))
-        (_ :when (pattern/binding-form binder) ())
-        ((Group 40 (:array (:as {value (Symbol _)} token) annotation))
-          (let/* [
-            (plan (try/result (binding-annotation scope annotation)))
-            (type (get plan type))
-            (pending (list/prepend (variant PendingValue Local scope site i token (variant _ Some plan)) stack))]
-            (if (= (array/length (get plan variables)) 0)
-              (return (descend-value scope init (variant _ Some type) (variant _ None) pending))
-              (let context (inference/of-binders (get plan variables))
-                (return (descend-value scope init (inference/hint context type) (inference/partial context type) pending))))))
-        (_ ())) ())
+    (let/* [
+      (returned (match (get (get site body) value)
+        ((Symbol used) :when (and (! (text/= used "_"))
+          (match (lambda-type/binder binder) ((Some name) (text/= used name)) (_ false))
+          (returned-expression init)
+          (or (= i 0) (still-visible scope (get site items) (+ i 1) used))) true)
+        (_ false)))
+      (tail (if returned (variant (option/T reader/Form) Some init) (variant _ None)))]
+      (if (or returned (nested-value init))
+        (match (get binder value)
+          ((Symbol _)
+            (let pending (list/prepend (variant PendingValue Local scope site i binder (variant _ None) tail) stack)
+              (if returned
+                (return (descend-tail scope init (get site expected) (get site guide) pending))
+                (return (descend-value scope init (variant _ None) (variant _ None) pending)))))
+          (_ :when (pattern/binding-form binder) ())
+          ((Group 40 (:array (:as {value (Symbol _)} token) annotation))
+            (let/* [
+              (plan (try/result (binding-annotation scope annotation)))
+              (type (get plan type))
+              (context (inference/of-binders (get plan variables)))
+              ; Solve only holes in the written type and validate the original plan after checking the value.
+              (_ (if returned (inference/collect-result context type (get site expected) (get site guide)) ()))
+              (pending (list/prepend (variant PendingValue Local scope site i token (variant _ Some plan) tail) stack))]
+              (return (descend-tail scope init (inference/hint context type) (inference/partial context type) pending))))
+          (_ ())) ()))
     (let/* [
       (entry (if (= i 0) (initializer scope binder init)
         (local-init scope (get site items) i binder init (get site body))))

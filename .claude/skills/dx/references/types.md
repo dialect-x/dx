@@ -3989,7 +3989,9 @@ This also works with `(choose flag a b)` when a generic function takes both alte
 Either argument can supply the seed.
 
 Naming the result with `(let g (next (lambda [x] x)) g)` preserves the same inference.
-In `let/*`, the result type guides the initializer of the unannotated name returned by the body.
+For both `let` and `let/*`, the result type also guides the initializer of a directly returned name with a partial annotation.
+In `(let (g (Step _ _)) (next (lambda [x] x)) g)`, the seed still determines the input of `x`.
+An explicit argument such as `bool/T` in `(Step bool/T _)` stays fixed and conflicts with an integer seed.
 A later `{:g}` pattern binds a new `g`, while `{g other}` binds only `other`.
 A generic function bound by name can still be called at another type before the body returns it.
 

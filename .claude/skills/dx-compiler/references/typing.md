@@ -171,6 +171,9 @@ For partial annotations, preserve the reader’s underscore tokens through modul
 Test a missing payload through the CLI and query two distinct holes in a generic body after multiple specializations.
 When combining hints, check the inferred signature against each original annotation.
 Include a reordered alias and an unused alias parameter so expansion cannot silently discard a constraint.
+For a returned local, keep the original annotation for checking the completed initializer and reporting its holes.
+Test both the unresolved position and the resolved types with distinct input and output types.
+Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the `partial.dx` case in `tests/self-host.mjs`.
 
 ## Callback inference
 

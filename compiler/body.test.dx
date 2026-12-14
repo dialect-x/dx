@@ -53,6 +53,36 @@
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ((g (Step i32/T i32/T)) (variant Step Seed 7))] g)") missing)
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] g)") missing))))
 
+(fn/private returned-choice [(annotation text/T) (reverse bool/T)] text/T
+  (let/* [
+    (seed "(variant Step Seed 42)")
+    (factory (text/format "(let (g " annotation ") (next (lambda [x] x)) g)"))]
+    (text/format
+      "(enum (Step A B) (Seed A) (Next (-> A B))) "
+      "(type/alias (Flip B A) (Step A B)) "
+      "(type/alias (Extra X A B) (Step A B)) "
+      "(fn (next A B) [(f (-> A B))] (Step A B) (variant _ Next f)) "
+      "(fn f [(flag bool/T)] i32/T (let step (if flag\n"
+      (if reverse seed factory) "\n" (if reverse factory seed)
+      ") (match step ((Seed n) n) ((Next call) (call 42)))))")))
+
+(test "a returned partial local learns its callback input in either branch order"
+  (let accepts (lambda [annotation reverse]
+    (let index (index-of (returned-choice annotation reverse))
+      (result/is-ok (body/check index (signature index "f")))))
+    (and (accepts "(Step _ _)" false) (accepts "(Step _ _)" true)
+      (accepts "(Flip i32/T _)" false) (accepts "_" true))))
+
+(test "a returned partial local keeps written arguments and the position of discarded holes"
+  (let mismatch "argument 1 of 'Seed' expects bool/T, got i32/T"
+    (and
+      (reports (returned-choice "(Flip _ bool/T)" false) mismatch)
+      (reports (returned-choice "(Step bool/T _)" true) mismatch)
+      (reports (returned-choice "(Extra _ i32/T _)" false)
+        "input.dx:2:16: cannot infer '_' in the type of local 'g'" true)
+      (reports "(fn f [] i32/T\n  (let x (let (g (array/T _)) (array/literal _) g) 0))"
+        "input.dx:2:27: cannot infer '_' in the type of local 'g'" true))))
+
 (test "a factory without a seed still needs a callback input"
   (reports "(enum (Step A B) (Next (-> A B))) (fn (next A B) [(g (-> A B))] (Step A B) (variant _ Next g)) (fn f [(flag bool/T)] i32/T (let step (if flag (next (lambda [x] x)) (next (lambda [y] y))) 0))"
     "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"))
