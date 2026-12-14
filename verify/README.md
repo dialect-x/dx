@@ -40,10 +40,17 @@ Each root uses one of the seven nonempty subsets of operations.
 The expected result is rejection exactly when the two subsets intersect.
 Each operation reaches the key because the test uses a single field and compares the value with itself.
 
+Another 36 programs construct a record through a generic wrapper’s derived default.
+Each of two enum fields is required, optional or initialized with a written case.
+For each pair of choices the model checks all four subsets of default methods that can call the host.
+A host call is reachable only through a required field without a written case.
+
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
 One mutation ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
+A fourth hides record fields from the checker while leaving the emitted default intact.
+
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.
 The replay must observe that exception.

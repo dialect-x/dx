@@ -16,6 +16,23 @@ function invoke(mode, file, status) {
   return result
 }
 
+function checkBounded(name, source) {
+  writeFileSync(join(cwd, name + '.dx'), source, {flag: 'wx'})
+  writeFileSync(join(cwd, name + '-plain.dx'), source.replaceAll(' :effects []', ''), {flag: 'wx'})
+  assert.equal(invoke('run', name + '.dx', 0).stdout, 'true')
+  for (const suffix of ['', '-plain']) invoke('build', name + suffix + '.dx', 0)
+  assert.deepEqual(readFileSync(join(cwd, name + '.wasm')), readFileSync(join(cwd, name + '-plain.wasm')))
+}
+
+function checkDenied(name, source, path) {
+  const file = name + '-access.dx'
+  writeFileSync(join(cwd, file), source, {flag: 'wx'})
+  for (const mode of ['check', 'build']) {
+    const message = invoke(mode, file, 1).stderr
+    assert.ok(message.includes('cannot verify :effects []: bad -> ' + path + ' -> signal -> env.signal'), message)
+  }
+}
+
 try {
   const bounded = `(import std/cli)
 (import std/equal)
@@ -33,11 +50,7 @@ try {
     (p (new (Point i32/T) 1 2))
     (t (variant (Tree i32/T) Node p (variant _ End)))]
     (cli/print (and (point p) (compare t t) (! (compare t (variant _ End)))))))`
-  writeFileSync(join(cwd, 'bounded.dx'), bounded, {flag: 'wx'})
-  writeFileSync(join(cwd, 'plain.dx'), bounded.replaceAll(' :effects []', ''), {flag: 'wx'})
-  assert.equal(invoke('run', 'bounded.dx', 0).stdout, 'true')
-  for (const file of ['bounded.dx', 'plain.dx']) invoke('build', file, 0)
-  assert.deepEqual(readFileSync(join(cwd, 'bounded.wasm')), readFileSync(join(cwd, 'plain.wasm')))
+  checkBounded('bounded', bounded)
 
   // A prior proof of equality on Box cannot discharge hashing or ordering on Box.
   const key = equality => `(import std/equal)
@@ -60,13 +73,80 @@ ${equality ? '' : '(fn safe [(a Box)] bool/T :effects [] (equal/same a a))'}`
     ['hash', 'i32/T :effects [] (hash/of a)', 'hash/of -> Box -> code'],
     ['order', 'order/T :effects [] (order/compare a a)', 'order/compare -> Box -> compare'],
   ]) {
-    const file = name + '-access.dx'
-    writeFileSync(join(cwd, file), key(name === 'equal') + '\n(fn bad [(a Box)] ' + body + ')', {flag: 'wx'})
-    for (const mode of ['check', 'build']) {
-      const message = invoke(mode, file, 1).stderr
-      assert.ok(message.includes('cannot verify :effects []: bad -> ' + path + ' -> signal -> env.signal'), message)
-    }
+    checkDenied(name, key(name === 'equal') + '\n(fn bad [(a Box)] ' + body + ')', path)
   }
+
+  const generated = `(import std/default :as d)
+(import std/enum)
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/option)
+(enum Choice (Off) (On) :derive [enum/Values])
+(enum Mode (Off) (More Mode) :derive [text/Display json/Encode json/Decode])
+(struct (Box A) [(item A)] :derive [d/T text/Display json/Encode json/Decode])
+(struct Settings [
+  (mode Mode :default (variant _ Off))
+  (port i32/T :default 42)
+  (items (array/T Mode))
+  (next (option/T Settings) :optional)] :derive [d/T])
+(fn config [] (Box Settings) :effects [] (d/value))
+(fn modes [] (array/T Choice) :effects [] (enum/values))
+(fn render [(x (Box Mode))] text/T :effects [] (text/of x))
+(fn encode [(x (Box Mode))] json/T :effects [] (json/of x))
+(fn decode [(x json/T)] (result/T (Box Mode) json/DecodeError) :effects [] (json/decode x))
+(fn main [] unit/T
+  (let/* [
+    (s (get (config) item))
+    (m (get s mode))
+    (x (new (Box Mode) (variant Mode More m)))]
+    (cli/print (and (= (get s port) 42) (= (array/length (modes)) 2)
+      (match (decode (encode x))
+        ((Ok y) (text/= (render y) (render x)))
+        (_ false))))))`
+  checkBounded('generated', generated)
+
+  const factories = `(import std/default :as d)
+(import std/text)
+(import std/json)
+(import std/result)
+(import std/option)
+(import/fn signal "env" "signal" [] unit/T)
+(enum Key (Off))
+(fn factory [] Key (do (signal) (variant _ Off)))
+(fn show [(x Key)] text/T (do (signal) "key"))
+(fn encode [(x Key)] json/T (do (signal) (json/of 1)))
+(fn decode [(x json/T)] (result/T Key json/DecodeError) (do (signal) (variant _ Ok (variant _ Off))))
+(impl d/T Key (value factory))
+(impl text/Display Key (display show))
+(impl json/Encode Key (encode encode))
+(impl json/Decode Key (decode decode))
+(struct (Box A) [(key A)] :derive [d/T text/Display json/Encode json/Decode])
+(struct Settings [(mode Key :default (variant _ Off)) (key (option/T Key) :optional)] :derive [d/T])
+(fn safe [] Settings :effects [] (d/value))
+(fn main [] unit/T ())`
+  writeFileSync(join(cwd, 'omitted.dx'), factories, {flag: 'wx'})
+  invoke('check', 'omitted.dx', 0)
+  for (const [name, body, path] of [
+    ['default', '[] (Box Key) :effects [] (d/value)', 'd/value -> Box -> factory'],
+    ['display', '[(x (Box Key))] text/T :effects [] (text/of x)', 'text/of -> Box -> show'],
+    ['encode', '[(x (Box Key))] json/T :effects [] (json/of x)', 'json/of -> Box -> json/of -> encode'],
+    ['decode', '[(x json/T)] (result/T (Box Key) json/DecodeError) :effects [] (json/decode x)',
+      'json/decode -> Box -> json/decode-field -> json/decode -> decode'],
+  ]) {
+    checkDenied(name, factories + '\n(fn bad ' + body + ')', path)
+  }
+
+  checkDenied('values', `(import std/enum)
+(import std/array)
+(import/fn signal "env" "signal" [] unit/T)
+(enum Mode (Off))
+(fn custom [] (array/T Mode) (do (signal) (array/literal Mode (variant Mode Off))))
+(impl enum/Values Mode (values custom))
+(fn bad [] (array/T Mode) :effects [] (enum/values))
+(fn main [] unit/T ())`, 'enum/values -> custom')
 
   const defaults = fileURLToPath(new URL('./fixtures/default.dx', import.meta.url))
   assert.match(invoke('test', defaults, 0).stdout, /6 passed, 0 failed/)

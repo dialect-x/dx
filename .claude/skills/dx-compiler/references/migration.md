@@ -48,7 +48,10 @@ For a concrete method receiver, use the same `trait/resolve-method` selection as
 Follow the selected `Direct` implementation and test both a default and an override.
 For derived equality, hashing and ordering, mirror `emit/derived-fields` using the specialized types from `derive/field-types`.
 Include every case payload and keep the selected method in the visit key so proving equality cannot discharge hashing.
-Keep other generated calls unresolved until their implicit edges are checked.
+For record defaults, display and JSON codecs, inspect the specialized expression from `body/default-record` or `body/derive-method` in the defining namespace.
+Start with empty callback bindings because these generated bodies receive no callback parameters.
+Only the generated `Values` dispatch is call-free by construction.
+Keep new dispatch kinds unresolved until their implicit calls are checked.
 Run `tests/commands.sh --compiler FILE.wasm derived-traits` for direct execution, negative cases and byte comparisons.
 Give negative command fixtures a valid `main` and check the diagnostic path so a missing entry cannot mask the intended failure.
 Run `node tests/check-session.mjs --compiler FILE.wasm --derivations` to exercise edits behind an opaque imported type.

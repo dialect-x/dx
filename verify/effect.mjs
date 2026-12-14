@@ -105,17 +105,53 @@ function* derived() {
   }
 }
 
+// A written case or an optional field bypasses the factory for its element type.
+function* defaults() {
+  const modes = ['required', 'written', 'optional']
+  function field(name, type, mode) {
+    if (mode === 'optional') return `(${name} (option/T ${type}) :optional)`
+    if (mode === 'written') return `(${name} ${type} :default (variant _ Off))`
+    return `(${name} ${type})`
+  }
+  for (const a of modes) for (const b of modes) {
+    for (let access = 0; access < 4; access++) {
+      const text = `(import std/default :as d)
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(enum A (Off))
+(enum B (Off))
+(fn first [] A (do ${access & 1 ? '(read)' : '0'} (variant _ Off)))
+(fn second [] B (do ${access & 2 ? '(read)' : '0'} (variant _ Off)))
+(impl d/T A (value first))
+(impl d/T B (value second))
+(struct Config [${field('a', 'A', a)} ${field('b', 'B', b)}] :derive [d/T])
+(struct (Box Item) [(item Item)] :derive [d/T])
+(fn root [] i32/T :effects [] (do ((d/value (Box Config))) 0))`
+      const expected = (a === 'required' && !!(access & 1)) || (b === 'required' && !!(access & 2))
+      yield {text, expected}
+    }
+  }
+}
+
+const models = [
+  [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
+  [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
+  [derived, 112, '(same-method (get known derived) derived)', 'true'],
+  [defaults, 36, '(body/default-record (get item decl) receiver fields)',
+    '(body/default-record (get item decl) receiver (array/literal record/Field))'],
+]
+
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
-async function verify(args, source, witness = false) {
+async function verify(args, source, count, witness = false) {
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let accepted = 0, denied = 0
   try {
-    const cases = source === derived ? derived() : recursiveCases(source)
+    const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const {text, expected} of cases) {
       writeFileSync(file, text)
       proc.stdin.write('check\n')
@@ -142,7 +178,7 @@ async function verify(args, source, witness = false) {
       assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
     }
     assert.ok(!witness, 'mutation escaped detection')
-    assert.equal(accepted + denied, source === derived ? 112 : 784)
+    assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
     proc.stdin.end()
@@ -152,26 +188,20 @@ async function verify(args, source, witness = false) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  await verify(selected, callbacks)
-  await verify(selected, methods)
-  await verify(selected, derived)
+  for (const [source, count] of models) await verify(selected, source, count)
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})
     const path = join(dir, 'effect.dx')
     const original = readFileSync(path, 'utf8')
-    // Drop one part of the visit key at a time and require an executable counterexample.
-    for (const [source, condition] of [
-      [callbacks, '(same-callbacks (get known callbacks) args)'],
-      [derived, '(same-method (get known derived) derived)'],
-      [methods, '(signature/same-types (get (get known origin) types) (get origin types))'],
-    ]) {
-      const mutant = original.replace(condition, 'true')
+    // Change only the checker and require a counterexample that executes the missed call.
+    for (const [source, count, before, after] of models) {
+      const mutant = original.replace(before, after)
       assert.notEqual(mutant, original)
       writeFileSync(path, mutant)
       const output = join(work, source.name + '.wasm')
       execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
-      await verify(['--compiler', output], source, true)
+      await verify(['--compiler', output], source, count, true)
     }
   }
 } finally {

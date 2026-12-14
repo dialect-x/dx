@@ -249,9 +249,13 @@ The compiler checks every field even when a mismatch in an earlier field could e
 A field can have host-independent equality and a hash function that calls the host.
 The checker considers only the operations the program requests.
 
+For a derived record default the checker follows the default methods of required fields without written defaults.
+An optional field starts empty and a written literal or enum case bypasses the field type’s default method.
+Derived display and JSON methods also inherit host access from the methods they call.
+A derived enum value list only constructs cases, while an explicit implementation must pass the same checks as any other method.
+
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
 It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
-Other generated implementations such as derived display and JSON codecs remain unresolved.
 A callback selected at runtime or retrieved from a data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.

@@ -147,12 +147,12 @@
 
 ; Visits checked expressions before optimization while tracking immutable callee aliases.
 ; Seeds parameter bindings by resolved slot before following local aliases.
-(fn inspect [(expr body/Expr) (sig function/T) (callbacks (list/T body/Argument))
+(fn inspect [(expr body/Expr) (parameters (array/T function/Parameter)) (callbacks (list/T body/Argument))
   (visit (-> T body/Expr unit/T))] unit/T
   (let live (new T (map/create))
     (do
       (list/for-each callbacks (lambda [arg]
-        (let param (array/get (get sig parameters) (get arg slot))
+        (let param (array/get parameters (get arg slot))
           (insert live (get param token) (variant _ Some (get arg value)) false))))
       (inspect-steps live (need expr (list/empty)) visit))))
 

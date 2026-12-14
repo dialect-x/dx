@@ -2275,6 +2275,20 @@ async function checkDerivations() {
       if (host) assert.match((await request()).diagnostic,
         /same -> equal\/same -> m\/T -> .* -> m\/same-key -> m\/signal -> env\.signal$/)
     }
+    writeFileSync(file, `(import dep :as m)
+(import std/default :as d)
+(fn config [] m/T :effects [] (d/value))`)
+    for (const written of [true, false, true]) {
+      writeFileSync(dep, `(import std/default :as d)
+(enum/private Mode (Off))
+(import/fn signal "env" "signal" [] unit/T)
+(fn/private load [] Mode (do (signal) (variant _ Off)))
+(impl d/T Mode (value load))
+(struct/opaque T [(mode Mode${written ? ' :default (variant _ Off)' : ''})] :derive [d/T])`)
+      await compare(written)
+      if (!written) assert.match((await request()).diagnostic,
+        /config -> d\/value -> m\/T -> m\/load -> m\/signal -> env\.signal$/)
+    }
   }
   const imports = '(import std/equal :as e) (import std/hash :as h) (import std/order :as o)'
   const unrelated = '(struct Other [] :derive [e/Eq])'

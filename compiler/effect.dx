@@ -5,9 +5,11 @@
 (import inference)
 (import instance)
 (import std/reader)
+(import record)
 (import signature)
 (import symbol)
 (import trait)
+(import variant)
 (import std/array)
 (import std/iter)
 (import std/list)
@@ -22,7 +24,7 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (type/alias/private Callbacks (list/T body/Argument))
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
-  (output signature/Type) (arity i32/T)])
+  (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
 (type/alias/private Visits (map/T Key (list/T Work)))
 (struct/private Search [(queue (vector/T Work)) (seen Visits)
@@ -132,23 +134,54 @@
     (if (instance/closed receiver)
       (match (trait/resolve-method index decl name receiver inputs output extra)
         ((Ok (Direct target types)) (follow search work target types args))
-        ((Ok (:or (Equality) (Hash) (Ordering)))
+        ; Emission builds a literal array of payload-free cases without invoking user code.
+        ((Ok (Values)) ())
+        ((Ok (:as (:or (Equality) (Hash) (Ordering) (DefaultRecord) (Generate _)) dispatch))
           (match (get receiver head)
             ((Named item)
               (follow search work item (get receiver args) (list/empty)
-                (variant _ Some (new Derivation decl name receiver output (array/length inputs)))))
+                (variant _ Some (new Derivation decl name receiver output inputs dispatch))))
             (_ (unresolved))))
         (_ (unresolved)))
       (unresolved))))
 
-; Mirror the emitter's derived-fields calls, including every possible enum payload.
+; Inspect the same specialized expression that emission lowers for defaults, display and JSON.
+; The generated input is a value, so there are no callback bindings to seed.
+(fn/private inspect-generated [(index symbol/T) (search Search) (work Work) (item Derivation)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (receiver (get item receiver))
+    (target (get (get work origin) target))
+    (owner (get target owner))
+    (ctx (signature/context index target owner))
+    (enum? (variant/is-enum receiver))
+    (fields (if enum? (array/literal record/Field)
+      (try/result (record/fields ctx owner receiver (get target source) (get target token)))))
+    (expr (match (get item dispatch)
+      ((DefaultRecord) (body/default-record (get item decl) receiver fields))
+      ((Generate kind)
+        (let cases (if enum? (try/result (variant/cases ctx receiver (get target source) (get target token)))
+          (array/literal variant/Case))
+          (try/result (body/derive-method index (array/get (get item inputs) 0) receiver
+            (get item output) fields cases kind))))
+      (_ (trap))))
+    (bindings (inference/of-binders (array/literal reader/Form)))]
+    (variant _ Ok (demand/inspect expr (array/literal function/Parameter) (list/empty)
+      (lambda [live node] (observe index search work bindings live node))))))
+
 ; Queue nested derivations so recursive data types use the ordinary specialization guard.
 (fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
   (result/T unit/T signature/Error)
-  (let fields (try/result (derive/field-types index (get (get work origin) target) (get item receiver)))
-    (variant _ Ok (array/for-each fields (lambda [field]
-      (method-call index search work (get item decl) (get item name) (signature/underlying field)
-        (array/repeat field (get item arity)) (get item output) (array/literal signature/Type) (list/empty)))))))
+  (match (get item dispatch)
+    ((:or (DefaultRecord) (Generate _)) (inspect-generated index search work item))
+    ; Mirror the emitter's derived-fields calls, including every possible enum payload.
+    ((:or (Equality) (Hash) (Ordering))
+      (let fields (try/result (derive/field-types index (get (get work origin) target) (get item receiver)))
+        (variant _ Ok (array/for-each fields (lambda [field]
+          (method-call index search work (get item decl) (get item name) (signature/underlying field)
+            (array/repeat field (array/length (get item inputs))) (get item output)
+            (array/literal signature/Type) (list/empty)))))))
+    (_ (trap))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (live demand/T) (expr body/Expr)] unit/T
@@ -214,7 +247,7 @@
           (match (get checked body)
             ((None) (raise (problem index root site work "host import")))
             ((Some expr)
-              (variant _ Ok (demand/inspect expr sig (get work callbacks)
+              (variant _ Ok (demand/inspect expr (get sig parameters) (get work callbacks)
                 (lambda [live node] (observe index search work bindings live node)))))))))))
 
 ; Standard library bodies are normally checked on demand.

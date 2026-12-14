@@ -1407,7 +1407,10 @@ For concrete receivers the checker follows directly resolved trait methods, incl
 It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.
 For derived equality, hashing and ordering it visits every specialized record field and enum payload.
 The checker distinguishes the three methods even when they share a receiver.
-Unresolved calls and other generated dispatch remain unsupported.
+For record defaults, display and JSON codecs the checker follows the generated body, including calls to user implementations.
+Written defaults and optional fields bypass the field type’s default method.
+Generated enum value lists construct cases without calling user code.
+Unresolved calls remain unsupported.
 The bound does not change the Wasm signature, enforce termination or restrict local mutation.
 
 ### Loopback TCP
@@ -1608,12 +1611,12 @@ It retains indexed documents in WasmGC across session requests.
 The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow derived equality, hashing and ordering through concrete recursive types.
-The [effect model](verify/README.md#host-access-through-callbacks) tests combinations of field implementations and operations against the standalone checker.
+[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow derived methods through concrete recursive types.
+The [effect model](verify/README.md#host-access-through-callbacks) covers field defaults as well as equality, hashing and ordering.
 
-Next, follow the calls made by a derived record default under `:effects []`.
-Follow the same required fields as `body/default-record` and skip optional fields and written literal defaults.
-Reject host access in a required field’s default method and compare successful builds with their unannotated equivalents.
+Next, track callbacks selected by `if` through local bindings and helper parameters under `:effects []`.
+Accept the call when both targets are host-independent and compare the Wasm with an unannotated build.
+Reject a host call on either branch and keep unknown targets unresolved.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
