@@ -99,6 +99,22 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "null-only continuations widen only to continuation signatures"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn f [(x nocont/T)] (cont/T i32/T) x)" ""))
+      (result/is-ok (check "(fn f [(x (Nullable nocont/T))] (Nullable (cont/T i32/T [])) x)" ""))
+      (blocked "(fn f [(x (Nullable nocont/T))] (cont/T i32/T) x)")
+      (blocked "(fn f [(x (Nullable (cont/T i32/T)))] (Nullable nocont/T) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable nocont/T) x)")
+      (blocked "(fn f [(x (Nullable nocont/T))] (Nullable (FnRef i32/T)) x)")
+      (blocked "(fn f [(x (Nullable nocont/T))] (Nullable exception) x)")
+      (blocked "(fn f [(x (Nullable nocont/T))] bool/T (ref/same x x))")
+      (blocked "(fn f [(x (Nullable nocont/T))] bool/T (ref/test (Nullable nocont/T) x))")
+      (blocked "(fn f [(x (Nullable nocont/T))] bool/T (match x ((non-null _) false) (null true)))")
+      (blocked "(global g (Nullable nocont/T) (ref/null (cont/T i32/T)))")
+      (blocked "(table t (Nullable nocont/T) 1 :init (ref/null nofunc/T))"))))
+
 (test "null-only exceptions stay separate from other null references"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

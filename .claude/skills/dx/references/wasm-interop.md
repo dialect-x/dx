@@ -71,6 +71,9 @@ Use `(cont/new callback)` with a typed Wasm function reference.
 For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`.
 The final slot describes the result.
 A zero-argument continuation has type `(cont/T R)`.
+A [null-only continuation](types.md#null-only-continuation-references) carries no signature.
+Supply one by widening the value, for example with `(as (Nullable (cont/T i32/T)) x)`.
+Binding or resuming that null traps.
 An expected continuation type supplies the corresponding function signature to `cont/new`, so it can specialize a generic `ref/func` or `ref/values` callback.
 A partial signature works too.
 For example, a parameter of type `(cont/T [(option/T i32/T) B])` can accept `(cont/new (ref/values empty-two))` from the [two-result example](types.md#partially-known-callback-results).

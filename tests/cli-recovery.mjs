@@ -937,8 +937,8 @@ for (const module of recoveredModules(`(module
 }
 
 for (const body of [
-  '(table 1 nullcontref)',
-  '(func (param nullcontref) (result nullcontref) local.get 0)',
+  '(table 1 contref)',
+  '(func (param contref) (result contref) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -1144,7 +1144,7 @@ for (const [field, error] of [
   ['(global (ref none) (ref.null none))', /unsupported global type at index 0/],
   ['(global nullexternref (ref.null extern))', /unsupported global type at index 0/],
   ['(global nullexternref (ref.null none))', /unsupported global type at index 0/],
-  ['(global nullcontref (ref.null nocont))', /unsupported global type at index 0/],
+  ['(global contref (ref.null cont))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
@@ -1648,7 +1648,7 @@ for (const module of recoveredModules('(module (func (export "") (result i32) i3
 }
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
   (func (export "ok") (result i32) i32.const 1)
-  (global (export "bad") nullcontref (ref.null nocont)))`})
+  (global (export "bad") contref (ref.null cont)))`})
 const unsupported = reverse()
 assert.equal(unsupported.status, 1)
 assert.equal(unsupported.stdout, '')
@@ -1789,9 +1789,9 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   }
 }
 for (const [field, message] of [
-  ['(global (export "field") nullcontref (ref.null nocont))', /unsupported global type at index 0/],
+  ['(global (export "field") contref (ref.null cont))', /unsupported global type at index 0/],
   ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
-  ['(table (export "field") 1 nullcontref)', /unsupported table at index 0/],
+  ['(table (export "field") 1 contref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],
   ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],

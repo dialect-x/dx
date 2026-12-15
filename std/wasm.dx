@@ -4911,7 +4911,16 @@
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
         (let/* [
-          (k (try/result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+          (value (try/result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+          ; A null-only value needs the instruction's signature before dX can resume or bind it.
+          (k (match operand
+            ((Reference (Dynamic {heap (NoCont)} _))
+              (let out (text/builder)
+                (do (text/append out "(as (Nullable ")
+                  (write-native-signature out "(cont/T " shape)
+                  (text/append out ") ")
+                  (variant Expression Unary (variant Operator Numeric (text/of-builder out)) value))))
+            (_ value)))
           (_ (match op
             ((Switch _ tag) (return (recover-switch ctx position rest tag k shape inputs)))
             (_ ())))
@@ -5056,12 +5065,13 @@
   (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array) (None)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Exn) (NoExn) (Extern) (NoExtern) (NoFunc)) true) (_ (internal-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (NoExn) (Extern) (NoExtern) (NoFunc) (NoCont)) true) (_ (internal-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
     ((NoExn) "noexn/T")
+    ((NoCont) "nocont/T")
     ((Extern) "extern/T")
     ((NoExtern) "noextern/T")
     ((NoFunc) "nofunc/T")
@@ -7119,8 +7129,8 @@
       ((Null heap) (variant Expression Reference (variant ReferenceValue Null heap)))
       ((Seed source) :when (i32/less-unsigned source i)
         (let ty (match (vector/maybe-get (get reader values) source)
-          ((Some (ImportedCallback entry ty)) :when (! (mutable-import entry)) ty)
-          ((Some (Callback ty false _)) ty)
+          ((Some (:or (ImportedCallback entry ty) (ImportedGc entry ty))) :when (! (mutable-import entry)) ty)
+          ((Some (:or (Callback ty false _) (GcAlias ty false _ _) (GcNull ty false))) ty)
           (_ (return (raise bad))))
           (variant Expression Reference (variant ReferenceValue Dynamic ty (global-reference reader source)))))
       (_ (return (raise bad)))))

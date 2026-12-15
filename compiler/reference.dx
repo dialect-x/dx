@@ -33,7 +33,7 @@
 ; Checks whether a nullable reference can only hold null.
 (fn null-only [(type signature/Type)] bool/T
   (and (nullable type) (match (heap type)
-    ({head (Builtin) name (:or "none/T" "noextern/T" "nofunc/T" "noexn/T")} true)
+    ({head (Builtin) name (:or "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T")} true)
     (_ false))))
 
 ; Classifies a reference for type tests and copies.

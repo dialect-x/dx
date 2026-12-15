@@ -139,7 +139,7 @@
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (fn intrinsic [(target text/T)] bool/T
   (match target
-    ((:or "std/eq" "std/any" "std/none" "std/noextern" "std/nofunc" "std/noexn" "std/extern" "std/immutable-array" "std/immutable-byte-array" "std/immutable-u16-array" "std/cont" "std/i31" "std/v128" "std/unit") true)
+    ((:or "std/eq" "std/any" "std/none" "std/noextern" "std/nofunc" "std/noexn" "std/nocont" "std/extern" "std/immutable-array" "std/immutable-byte-array" "std/immutable-u16-array" "std/cont" "std/i31" "std/v128" "std/unit") true)
     (_ false)))
 
 ; Registration and traversal are separate.

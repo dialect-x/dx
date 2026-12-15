@@ -1875,11 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend null-only references to the continuation heap.
-Check widening to typed nullable continuations and rejection of unrelated heaps.
-Validate recovered modules with stack switching enabled and keep the ordinary runtime suite independent of that feature.
+Support erased continuation references in signatures, globals and tables.
+Preserve Wasm `contref` and `(ref cont)` without inventing a concrete signature.
+Check widening from typed and null-only continuations and reject resumption through an erased reference.
 
 ### Recent progress
+
+The self-hosted compiler and reader preserve [null-only continuations](.claude/skills/dx/references/types.md#null-only-continuation-references) as `(Nullable nocont/T)`.
+Stack-switching tests check that typed widening preserves null and that binding or resuming null traps.
 
 The self-hosted compiler and reader preserve [null-only exception references](.claude/skills/dx/references/types.md#null-only-exception-references) as `(Nullable noexn/T)`.
 Exception casts stay within the exception heap and throwing a null reference traps.

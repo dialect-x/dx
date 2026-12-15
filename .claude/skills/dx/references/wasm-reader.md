@@ -134,6 +134,8 @@ dX evaluates the continuation first.
 Bind computations in instruction order before emitting the dX call, including a potentially trapping `cont.new` whose result is dropped.
 A typed null callback traps at construction.
 A typed null continuation traps on binding or resumption.
+The self-hosted reader preserves [`nullcontref`](types.md#null-only-continuation-references) as `(Nullable nocont/T)` in signatures, tables and globals.
+When a continuation instruction consumes a null-only table read, recovery preserves the read and supplies the signature from the instruction.
 
 Recover [`switch`](wasm-interop.md#switching-between-continuations) as `cont/switch`.
 The peer’s final parameter is the outgoing continuation, supplied by Wasm.

@@ -2576,7 +2576,7 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 32, 0, 11], [109], [110]), 0)
   assert.equal(emittedText(), '(any/of-ref p0)')
   assert.equal(expressionStatus([0, 32, 0, 11], [110], [109]), 7)
-  for (const [params, results] of [[[117], [127]], [[117], []], [[], [126, 117]]]) {
+  for (const [params, results] of [[[104], [127]], [[104], []], [[], [126, 104]]]) {
     assert.equal(expressionStatus([0, 11], params, results), 1)
   }
   const mixedParams = '[(p0 i64/T) (p1 i32/T) (p2 i64/T)]'
@@ -2635,7 +2635,14 @@ export function checkFunctionSections(compile) {
   for (const [from, to] of [[105, 116], [116, 115], [113, 116], [116, 111]]) {
     assert.equal(expressionStatus([0, 32, 0, 11], [from], [to]), 7)
   }
-  assert.equal(expressionStatus([1, 1, 117, 32, 1, 11]), 2)
+  assert.equal(expressionStatus([1, 1, 117, 32, 1, 11], [127], [117]), 0)
+  assert.equal(emittedText(), '(ref/null nocont/T)')
+  assert.equal(expressionStatus([0, 32, 0, 11], [117], [117]), 0)
+  assert.equal(emittedText(), 'p0')
+  for (const [from, to] of [[116, 117], [117, 115], [113, 117], [117, 111]]) {
+    assert.equal(expressionStatus([0, 32, 0, 11], [from], [to]), 7)
+  }
+  assert.equal(expressionStatus([1, 1, 104, 32, 1, 11]), 2)
   assert.equal(expressionStatus([1, 1, 110, 32, 1, 11], [127], [110]), 0)
   assert.equal(emittedText(), '(ref/null any/T)')
   assert.equal(expressionStatus([1, 1, 123, 32, 1, 11]), 7)
@@ -6840,7 +6847,7 @@ export function checkFunctionInterface(compile, work) {
   // Three i32 results are valid, but run must leave only one on its stack.
   const triple = section(1, [2, 96, 0, 3, 127, 127, 127, 96, 0, 1, 127])
   assert.equal(recover(callModule([16, 1], triple), 'run'), 'wrong result count')
-  for (const unsupported of [[96, 1, 117, 1, 127], [96, 0, 1, 117], [96, 0, 3, 127, 117, 127]]) {
+  for (const unsupported of [[96, 1, 104, 1, 127], [96, 0, 1, 104], [96, 0, 3, 127, 104, 127]]) {
     const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
     assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
   }

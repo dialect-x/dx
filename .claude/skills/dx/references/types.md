@@ -1058,6 +1058,16 @@ Use `(ref/test (Nullable noexn/T) x)` to test for null within the exception heap
 A caught exception fails that test and a cast to the same target traps.
 See the [exception tests](../../../../tests/standalone/noexn.test.dx) for array copies and rethrowing a caught value.
 
+### Null-only continuation references
+
+With stack switching enabled, use `(Nullable nocont/T)` for Wasm `nullcontref`.
+Its only value is `(ref/null nocont/T)` and the non-null type `nocont/T` has no values.
+The nullable form widens to any nullable `cont/T` signature.
+A choice between a concrete continuation and this null preserves the continuation’s signature.
+Use `ref/is-null` or a null pattern to inspect the value.
+Wasm forbids `ref/test` and `ref/cast` on continuation types.
+See the [continuation tests](../../../../tests/continuation-recovery.mjs) for linked globals and traps.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.

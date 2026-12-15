@@ -212,7 +212,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "structref"
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -624,6 +624,10 @@
 ; The caller checks nullability independently.
 (fn bottom-fits [(expected Type) (actual Type)] bool/T
   (match (underlying actual)
+    ({head (Builtin) name "nocont/T"}
+      (match (underlying expected)
+        ({head (Builtin) name (:or "cont/T" "nocont/T")} true)
+        (_ false)))
     ({head (Builtin) name "noexn/T"}
       (match (underlying expected)
         ({head (Builtin) name (:or "exception" "noexn/T")} true)
@@ -638,7 +642,7 @@
         (_ false)))
     ({head (Builtin) name "none/T"}
       (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T")} false)
+        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T")} false)
         (_ (reference expected))))
     (_ false)))
 

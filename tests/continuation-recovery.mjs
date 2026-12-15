@@ -57,6 +57,61 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     checkTrap('run', /wasm trap: null reference/)
   }
+  if (standalone) {
+    const empty = `(module
+      (type $f (func (result i32)))
+      (type $k (cont $f))
+      (global $absent (export "absent") nullcontref (ref.null nocont))
+      (global $typed (ref null $k) (global.get $absent))
+      (table $slots (export "slots") 2 nullcontref)
+      (func $id (param nullcontref) (result (ref null $k)) local.get 0)
+      (func (export "test") (result i32) global.get $absent call $id ref.is_null)
+      (func (export "read") (result i32) i32.const 0 table.get $slots ref.is_null)
+      (func (export "typed") (result i32) global.get $typed ref.is_null)
+      (func (export "run") (result i32) i32.const 1 table.get $slots resume $k)
+      (func (export "bind") (result i32) i32.const 0 table.get $slots cont.bind $k $k ref.is_null))`
+    function checkEmpty() {
+      validate()
+      for (const name of ['test', 'read', 'typed']) assert.equal(run(name), '1')
+      for (const name of ['run', 'bind']) checkTrap(name, /wasm trap: null reference/)
+    }
+    assemble(empty)
+    checkEmpty()
+    const result = reverse()
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /\(Nullable nocont\/T\)/)
+    assemble(compile(result.stdout))
+    checkEmpty()
+    const host = path + '.empty.wasm'
+    copyFileSync(path, host)
+    assemble(`(module
+      (type $f (func (result i32)))
+      (type $k (cont $f))
+      (import "host" "absent" (global $seed nullcontref))
+      (global $alias nullcontref (global.get $seed))
+      (global $direct (ref null $k) (global.get $seed))
+      (global $indirect (ref null $k) (global.get $alias))
+      (func (export "run") (result i32)
+        global.get $direct ref.is_null global.get $indirect ref.is_null i32.add))`)
+    validate()
+    assert.equal(run('run', '--preload', 'host=' + host), '2')
+    const consumer = reverse()
+    assert.equal(consumer.status, 0, consumer.stderr)
+    assemble(compile(consumer.stdout))
+    validate()
+    assert.equal(run('run', '--preload', 'host=' + host), '2')
+    assemble(compile(`(import std/nocont :as empty)
+      (type/alias Missing (Nullable empty/T))
+      (fn/private work [] i32/T 42)
+      (fn/private absent [(x Missing)] bool/T (match x (null true)))
+      (fn run [] i32/T
+        (let/* [
+          (x (ref/null empty/T))
+          (k (if (absent x) (cont/new (ref/func work)) x))]
+          (cont/resume k)))`))
+    validate()
+    assert.equal(run('run'), '42')
+  }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
   validate()
