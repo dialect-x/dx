@@ -233,15 +233,18 @@ function checkScripts(command, cwd) {
     (if flag (return (lambda [] (+ x (read)))) (lambda [] x))))
 (fn run [(flag bool/T)] i32/T :effects [tick read] (apply (make flag)))
 (fn skip [] i32/T :effects [tick] (do (make true) 0))`
-  write('producer.dx', producer)
-  write('plain-producer.dx', producer.replaceAll(/ :effects \[[^\]]*\]/g, ''))
-  for (const name of ['producer', 'plain-producer']) {
-    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  function producerModule(base, source) {
+    write(base + '.dx', source)
+    write('plain-' + base + '.dx', source.replaceAll(/ :effects \[[^\]]*\]/g, ''))
+    for (const name of [base, 'plain-' + base]) {
+      invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+    }
+    const bytes = readFileSync(join(script, base + '.wasm'))
+    assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
+    return new WebAssembly.Module(bytes)
   }
-  const producerBytes = readFileSync(join(script, 'producer.wasm'))
-  assert.deepEqual(producerBytes, readFileSync(join(script, 'plain-producer.wasm')))
   const producerEvents = []
-  const consumer = new WebAssembly.Instance(new WebAssembly.Module(producerBytes), {env: {
+  const consumer = new WebAssembly.Instance(producerModule('producer', producer), {env: {
     read() { producerEvents.push('read'); return 7 },
     tick() { producerEvents.push('tick'); return 11 },
   }}).exports
@@ -249,6 +252,25 @@ function checkScripts(command, cwd) {
   assert.equal(consumer.run(0), 11)
   assert.equal(consumer.run(1), 18)
   assert.deepEqual(producerEvents, ['tick', 'tick', 'tick', 'read'])
+
+  const nativeProducer = `(import std/pair)
+(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
+(import/fn tick "env" "tick" [] i32/T)
+(fn/private local [] (pair/T i32/T i32/T) (pair/make 42 7))
+(fn/private make [(flag bool/T)] (FnRef [i32/T i32/T] :effects [fetch]) :effects [tick]
+  (do (tick) (if flag (return (ref/values fetch)) (ref/values local))))
+(fn run [(flag bool/T)] i32/T :effects [tick fetch]
+  (let p (apply (make flag)) (- (get p first) (get p second))))
+(fn skip [] i32/T :effects [tick] (do (make true) 0))`
+  const nativeEvents = []
+  const nativeConsumer = new WebAssembly.Instance(producerModule('native-producer', nativeProducer), {env: {
+    fetch() { nativeEvents.push('fetch'); return [21, 4] },
+    tick() { nativeEvents.push('tick'); return 11 },
+  }}).exports
+  assert.equal(nativeConsumer.skip(), 0)
+  assert.equal(nativeConsumer.run(0), 35)
+  assert.equal(nativeConsumer.run(1), 17)
+  assert.deepEqual(nativeEvents, ['tick', 'tick', 'tick', 'fetch'])
 
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)

@@ -1471,16 +1471,19 @@ Conditions, scrutinees, guards, casts and generic identities cannot use it to er
 The host access report includes all possible targets even when the emitted code selects just one.
 Only one level of checked helper inputs is supported.
 
-A named function can declare a closure result such as `(-> i32/T :effects [read])`.
+A named function can declare a closure result such as `(-> i32/T :effects [read])` or a native result such as `(FnRef i32/T :effects [read])`.
 Each explicit return and the final expression must independently satisfy this promise even if the result is discarded.
 A return inside a lambda belongs to that lambda.
 Parameters captured by a returned closure need sufficient bounds for every call the closure makes.
 The producer’s outer `:effects` list covers construction, including callbacks invoked before returning.
-A direct call to the producer supplies its declared permission set when the resulting closure is invoked or passed to another helper.
+A direct call to the producer supplies its declared permission set when the resulting callback is invoked or passed to another helper.
 This is an upper bound even when a particular call returns a host-independent function.
 A receiver with a narrower allowance rejects the result.
 Recursive construction can conservatively count nested lambda bodies when the same producer is entered again.
-Native results and results wrapped in options cannot yet declare these bounds.
+A native producer can return `(ref/func read)` or use `ref/values` for multiple slots such as `(FnRef [i32/T i32/T] :effects [fetch])`.
+A matching type annotation preserves the producer’s permission set.
+A runtime cast can recover an erased signature but cannot prove its host access.
+Results wrapped in options cannot yet declare these bounds.
 
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
@@ -1650,7 +1653,7 @@ The native model checks 144 typed reference choices under empty and named bounds
 The optionalBounds model checks 192 combinations of presence, invocation, call syntax and callback permissions.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
-The producers model checks 144 declared closure results and counts construction and invocation separately.
+The producers and nativeProducers models each check 144 declared callback results and count construction and invocation separately.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1882,10 +1885,15 @@ Named functions can now declare a closure result with empty or named host permis
 The [producers model](verify/README.md#host-access-through-callbacks) checks early returns, captured calls and discarded results.
 The [editor tests](tests/check-session.mjs) recheck the producer and its consumer after edits to the imported declaration.
 
-Next, carry the same guarantees on typed native callback results such as `(FnRef i32/T :effects [read])`.
-Check early returns, `ref/func` and multi-result `ref/values` without permitting erased or nullable references to manufacture a guarantee.
-Verify a consumer cannot widen an imported result bound through a cast or a type hint.
-Compare emitted bytes and host traces with the unannotated equivalent.
+Native callback results now use the same permission checks as closures.
+The [nativeProducers model](verify/README.md#host-access-through-callbacks) checks both outcomes of direct and aliased reference choices.
+The [self-host suite](tests/self-host.mjs) checks the order of host calls and byte equality for a multi-result reference.
+
+Next, let a named function return one standard option containing a bounded closure or native callback.
+Prove every possible `Some` payload, including early returns and imported factories.
+Check construction separately even when the caller discards the result or the function returns `None`.
+Verify matching, forwarding into checked option parameters, permission diagnostics and both outcomes of emitted Wasm.
+Reject lookalike enums and nested containers until their payloads can be checked.
 
 ## Design goals
 
@@ -1990,8 +1998,8 @@ General effect inference remains planned.
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Extend function types with effect sets so those guarantees can travel with function values.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
-Named functions can promise a checked closure result.
-Extend those guarantees to native results and stored functions with explicit checks at each boundary.
+Named functions can promise a checked closure or native callback result.
+Extend those guarantees to optional results and stored functions with explicit checks at each boundary.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

@@ -347,6 +347,23 @@ A return inside a lambda exits only that lambda.
 Use an explicit result bound when construction and invocation need separate checks.
 Recursive calls can conservatively include effects from nested lambdas.
 
+For a native callback result use `FnRef`.
+Here the first list describes the two Wasm results and the second names the permitted host import.
+
+```dx
+(import std/pair)
+(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
+
+(fn make [] (FnRef [i32/T i32/T] :effects [fetch]) :effects []
+  (ref/values fetch))
+
+(fn first [] i32/T :effects [fetch]
+  (get (apply (make)) first))
+```
+
+An explicit type hint on the returned reference preserves the permission check.
+After erasure, a cast or null check cannot establish a host permission.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.

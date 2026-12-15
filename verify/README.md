@@ -190,7 +190,8 @@ Ignoring the second target lets a forbidden import run when the flag is false.
 
 Run `node verify/effect.mjs --model producers --mutate` for 144 programs returning a closure with a declared permission list.
 Use both branches, named targets and captured aliases with or without an early return.
-Every construction calls `tick` once and only an invoked closure contributes another call.
+Run `node verify/effect.mjs --model nativeProducers --mutate` for 144 matching programs returning direct or aliased native references.
+Every construction calls `tick` once and only an invoked callback contributes another call.
 Replay rejected programs with the annotations removed and check both input values.
 Removing just the result proof must let a forbidden invocation execute.
 

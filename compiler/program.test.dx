@@ -2360,3 +2360,55 @@
       (match (check (text/replace source "[i32/T i32/T] :effects [fetch]" "[i32/T i32/T] :effects []") "")
         ((Err {message message}) (text/contains message "run -> fetch -> env.fetch"))
         (_ false)))))
+
+(test "host effects check native callback results before any caller invokes them"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn/private make [(flag bool/T)] (FnRef i32/T :effects []) "
+      "(if flag (return (ref/func local)) "))
+    (bad (lambda [(value text/T) (reason text/T)] bool/T
+      (match (check (text/format prefix value "))") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/format prefix "(ref/func local)))") ""))
+      (bad "(ref/func read)" "returned callback must be host-independent")
+      (bad "(as funcref (ref/func local))" "got funcref")
+      (bad "(ref/nullable (ref/func local))" "got (Nullable (FnRef i32/T))")
+      (bad "(ref/cast (FnRef i32/T) (as funcref (ref/func read)))" "make -> indirect call")
+      (bad "(ref/require-non-null (ref/nullable (ref/func read)))" "make -> indirect call"))))
+
+(test "host effects preserve native result permissions across imports and type hints"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [] (FnRef i32/T :effects [read]) :effects [] (ref/func read))"))
+    (source (lambda [(value text/T)] text/T
+      (text/format "(import dep :as api) "
+        "(fn/private use [(f (FnRef i32/T :effects []))] i32/T (apply f)) "
+        "(fn run [] i32/T :effects [api/read] (use " value "))")))
+    (bad (lambda [(value text/T) (reason text/T)] bool/T
+      (match (check (source value) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/replace (source "(api/make)") "i32/T :effects []" "i32/T :effects [api/read]") dep))
+      (bad "(api/make)" "run -> api/read -> env.read")
+      (bad "(as (FnRef i32/T) (api/make))" "run -> api/read -> env.read")
+      (bad "(let (g (FnRef i32/T)) (api/make) g)" "run -> api/read -> env.read")
+      (bad "(ref/cast (FnRef i32/T) (as funcref (api/make)))" "run -> indirect call")
+      (bad "(as (FnRef i32/T :effects []) (api/make))" "unsupported type annotation"))))
+
+(test "host effects check the early return of a multi-result native reference"
+  (let source (text/format
+    "(import std/pair) (import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i32/T)) "
+    "(fn make [] (FnRef [i32/T i32/T] :effects [fetch]) :effects [] (return (ref/values fetch))) "
+    "(fn run [] i32/T :effects [fetch] (get (apply (make)) first))")
+    (and
+      (text/= (report-effects source "make") "(effects)")
+      (text/= (report-effects source "run")
+        "(effects\n  (import/values \"env\" \"fetch\" (path \"run\" \"fetch\")))")
+      (match (check (text/replace source "[i32/T i32/T] :effects [fetch]" "[i32/T i32/T] :effects []") "")
+        ((Err {message message}) (text/contains message "make -> fetch -> env.fetch"))
+        (_ false)))))
