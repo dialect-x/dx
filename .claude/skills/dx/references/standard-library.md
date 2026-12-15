@@ -2814,6 +2814,26 @@ The writer detects cycles in an existing JSON tree.
 A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references.
 The writer validates number tokens even when an encoder supplies them directly.
 
+### Formatting JSON source
+
+Use `json/try-format` to change whitespace while keeping duplicate keys, member order, numeric spellings and string escapes intact.
+It validates with `json/read` and returns the same zero-based UTF-16 offset on malformed input.
+The formatter uses LF and two spaces per level with no trailing newline.
+Indentation stops growing after 64 levels to bound output growth on deep inputs.
+Empty arrays and objects stay on one line.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "preserve duplicate keys and numeric precision"
+  (match (json/try-format "{\"x\":-0,\"x\":1.00e+02}")
+    ((Ok output) (text/= output "{\n  \"x\": -0,\n  \"x\": 1.00e+02\n}"))
+    (_ false)))
+```
+
+The [directory formatter](../../../../app/README.md#format-a-directory-of-json-files) adds one final newline for files.
+
 ### Typed JSON decoding
 
 Use `((json/read-as Type) source)` to parse a complete document and decode it into a type implementing `json/Decode`.

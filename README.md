@@ -596,6 +596,8 @@ The command exits with status 1 and writes this report to standard error.
 
 Run `./dx run --read-dir ./configs app/check-directory.dx --json` to [check a directory](app/README.md#validate-a-directory-of-server-configurations).
 The checker reports each failing file and keeps going after a malformed record.
+Preview [JSON formatting](app/README.md#format-a-directory-of-json-files) with `./dx run --read-dir ./configs app/format-json.dx`.
+The formatter keeps duplicate keys, number spellings and string escapes intact.
 
 The [JSON Lines totals command](app/json-total.dx) checks each payment and adds up the paid amounts in cents.
 

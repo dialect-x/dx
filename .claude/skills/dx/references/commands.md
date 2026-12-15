@@ -1641,6 +1641,7 @@ A failure after opening can leave a truncated or partially written file.
 
 Use `(cli/replace-file path bytes)` to stage a complete buffer in a trusted writable directory with no competing writers.
 It returns `(result/T unit/T cli/ReplaceError)`.
+Use `text/of` to display the failed step and error code, including a secondary cleanup failure.
 It creates `path.dx-stage` exclusively and writes all bytes before closing and renaming that sibling over `path`.
 The rename can create a missing destination or replace an existing directory entry, including a final symlink.
 The [replace example](../../../../app/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.

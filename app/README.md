@@ -3,6 +3,30 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Format a directory of JSON files
+
+[format-json](format-json.dx) previews the quoted path and proposed contents of each changed file.
+It follows the same [file selection rules](#validate-a-directory-of-server-configurations) as the directory checker.
+It accepts any JSON document and changes only whitespace outside tokens.
+Each formatted file ends in one LF.
+
+```sh
+./dx run --read-dir ./configs app/format-json.dx
+./dx run --read-dir ./configs app/format-json.dx --check
+./dx run --write-dir ./configs app/format-json.dx --write
+```
+
+Use `--check` in CI to list changed paths without their contents and exit 1 if formatting is needed.
+The command checks all selected files before printing a preview or starting replacements.
+A listing, reading or JSON syntax error leaves every file untouched.
+Check mode retains just the changed paths between files.
+Preview and write modes keep the proposed outputs in memory until the scan completes.
+
+Use `--write` only in a trusted directory without concurrent writers.
+Unchanged files keep their inode.
+Each changed file gets a new inode with default permissions through [staged replacement](../.claude/skills/dx/references/commands.md#arguments-streams-and-file-access).
+A replacement failure stops the command and leaves earlier successful replacements in place.
+
 ## Validate a directory of server configurations
 
 [check-directory](check-directory.dx) applies the [stdin checker](check-config.dx) to visible `.json` files under a read-only directory grant.

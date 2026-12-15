@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -113,6 +113,49 @@ try {
     assert.equal(failure.file, path)
     assert.match(failure.issues[0].reason, /^cannot list directory, I\/O error \d+$/)
   }
+
+  const formatter = join(work, 'formatter.wasm')
+  execFileSync('./dx', ['build', 'app/format-json.dx', '-o', formatter])
+  const format = (status, args, stdout = '') => {
+    const result = spawnSync('wasmtime', ['run', '--dir', root + '::.', formatter, ...args],
+      {encoding: 'utf8', timeout: 15000})
+    assert.equal(result.status, status, result.stderr)
+    assert.equal(result.stdout, stdout)
+    if (status === 0) assert.equal(result.stderr, '')
+    return result.stderr
+  }
+  const original = '{"x":1.00e2,"x":"\\u0061"}\r\n'
+  const formatted = '{\n  "x": 1.00e2,\n  "x": "\\u0061"\n}\n'
+  const target = join(root, '0.json')
+  file('0.json', original)
+  assert.match(format(1, ['--write']), /"a\/config.json": invalid JSON at UTF-16 offset 1/)
+  assert.equal(readFileSync(target, 'utf8'), original)
+  assert.match(format(2, ['--write', '--check']), /cannot be combined/)
+  rmSync(join(root, 'a/config.json'))
+  rmSync(join(root, 'b.json'))
+  const names = ['0.json', 'a/quoted"\n.json', 'a.json', 'clean/config.json', 'z.json']
+  const paths = names.map(name => JSON.stringify(name) + '\n')
+  const preview = names.map((name, i) => paths[i] + (i === 0 ? formatted
+    : JSON.stringify(JSON.parse(readFileSync(join(root, name), 'utf8')), null, 2) + '\n')).join('')
+  format(0, [], preview)
+  assert.equal(format(1, ['--check'], paths.join('')), '')
+  assert.equal(readFileSync(target, 'utf8'), original)
+  const stage = target + '.dx-stage'
+  file('0.json.dx-stage', 'occupied')
+  assert.match(format(1, ['-w']), /"0.json": cannot create stage/)
+  assert.equal(readFileSync(stage, 'utf8'), 'occupied')
+  assert.equal(readFileSync(target, 'utf8'), original)
+  rmSync(stage)
+  format(0, ['--write'])
+  assert.equal(readFileSync(target, 'utf8'), formatted)
+  assert.equal(existsSync(stage), false)
+  assert.equal(readFileSync(join(root, '.ignored.json'), 'utf8'), '{')
+  const inode = statSync(target).ino
+  file('0.json.dx-stage', 'still occupied')
+  format(0, ['--check'])
+  format(0, ['-w'])
+  assert.equal(statSync(target).ino, inode)
+  assert.equal(readFileSync(stage, 'utf8'), 'still occupied')
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

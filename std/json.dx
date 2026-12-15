@@ -325,6 +325,58 @@
 (fn read [(s text/T)] (result/T T i32/T)
   (read-value s (skip-space s 0) (variant Frames Root)))
 
+; Formatting runs only after read has validated every token and escape.
+(fn/private quoted-end [(s text/T) (at i32/T)] i32/T
+  (match (text/code-unit-at s at)
+    (34 (+ at 1))
+    (92 (quoted-end s (+ at 2)))
+    (_ (quoted-end s (+ at 1)))))
+
+(fn/private scalar-end [(s text/T) (at i32/T)] i32/T
+  (match (peek-unit s at)
+    ((:or -1 9 10 13 32 44 93 125) at)
+    (_ (scalar-end s (+ at 1)))))
+
+(fn/private pad [(out text/Builder) (levels i32/T)] unit/T
+  (if (>= levels 8)
+    (do (text/append out "                ") (pad out (- levels 8)))
+    (if (> levels 0) (do (text/append out "  ") (pad out (- levels 1))) ())))
+
+(fn/private newline [(out text/Builder) (depth i32/T)] unit/T
+  (do (text/append out "\n") (pad out (if (> depth 64) 64 depth))))
+
+(fn/private layout [(s text/T) (start i32/T) (depth i32/T) (out text/Builder)] text/T
+  (let/* [
+    (at (skip-space s start))
+    (code (peek-unit s at))
+    (after (+ at 1))]
+    (match code
+      (-1 (text/of-builder out))
+      ((:or 91 123)
+        (let next (skip-space s after)
+          (do
+            (text/append out (if (= code 91) "[" "{"))
+            (match (peek-unit s next)
+              ((:or 93 125)
+                (do (text/append out (if (= code 91) "]" "}"))
+                  (layout s (+ next 1) depth out)))
+              (_ (do (newline out (+ depth 1)) (layout s next (+ depth 1) out)))))))
+      ((:or 93 125)
+        (do (newline out (- depth 1))
+          (text/append out (if (= code 93) "]" "}"))
+          (layout s after (- depth 1) out)))
+      (44 (do (text/append out ",") (newline out depth) (layout s after depth out)))
+      (58 (do (text/append out ": ") (layout s after depth out)))
+      (_
+        (let end (if (= code 34) (quoted-end s after) (scalar-end s after))
+          (do (text/append out (text/slice s at end)) (layout s end depth out)))))))
+
+; Formats one JSON document without changing token spellings or adding a final newline.
+; Uses two spaces per level up to 64 levels and reports the same UTF-16 offsets as read.
+(fn try-format [(source text/T)] (result/T text/T i32/T)
+  (do (try/result (read source))
+    (variant _ Ok (layout source 0 0 (text/builder)))))
+
 ; Diagnoses a failed JSON serialization.
 ; Distinguishes invalid number tokens from cycles in the value graph.
 (enum WriteError (InvalidNumber i32/T) (Cycle))

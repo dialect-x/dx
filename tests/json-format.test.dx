@@ -1,0 +1,44 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private formats [(source text/T) (expected text/T)] bool/T
+  (match (json/try-format source)
+    ((Ok output)
+      (and (text/= output expected)
+        (match (json/try-format output) ((Ok again) (text/= output again)) (_ false))))
+    (_ false)))
+
+(test "pretty JSON preserves duplicate keys, numeric tokens and quoted punctuation"
+  (formats
+    " \r\n{\"x\":-0,\"x\":1.00e+02, \"\\u0078\" :[{}, [  ],\"🍋\\\"\\\\, : } ]\\/\\n\",true,false,null]} "
+    "{\n  \"x\": -0,\n  \"x\": 1.00e+02,\n  \"\\u0078\": [\n    {},\n    [],\n    \"🍋\\\"\\\\, : } ]\\/\\n\",\n    true,\n    false,\n    null\n  ]\n}"))
+
+(test "root scalars and empty containers have no surrounding spaces"
+  (and
+    (formats "\t123456789012345678901234567890 " "123456789012345678901234567890")
+    (formats "\n\"\\uD83C\\uDF4B\" " "\"\\uD83C\\uDF4B\"")
+    (formats "{\n}" "{}")
+    (formats "[ \t ]" "[]")
+    (formats "null" "null")))
+
+(test "formatter and reader agree on syntax offsets"
+  (array/all (array/literal _ "" "1 2" "[,]" "[1,]" "{\"🍋\":}" "\"\\uD800\"" "\"\\" "01" "[3.4e-]")
+    (lambda [s]
+      (match (json/read s)
+        ((Err at) (match (json/try-format s) ((Err pos) (= pos at)) (_ false)))
+        (_ false)))))
+
+(test "deep formatting bounds indentation and retains every bracket"
+  (let/* [
+    (source (text/format (text/join (array/repeat "[" 512) "") "0" (text/join (array/repeat "]" 512) "")))
+    (spaces (text/join (array/repeat "  " 64) ""))]
+    (match (json/try-format source)
+      ((Ok value)
+        (and (text/contains value (text/format "\n" spaces "0\n"))
+          (! (text/contains value (text/format spaces " ")))
+          (formats value value)
+          (match (json/read value)
+            ((Ok tree) (match (json/write tree) ((Ok s) (text/= source s)) (_ false)))
+            (_ false))))
+      (_ false))))

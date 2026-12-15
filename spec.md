@@ -1810,11 +1810,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Pair typed directory reads with a previewable JSON formatting command.
-Preserve number spellings, duplicate properties and member order.
-Make writing explicit, skip unchanged files and check malformed inputs and replacement failures.
+Separate structured diagnostic events from terminal rendering in command tools.
+Start with path-specific failures and progress counts from directory processing.
+Keep machine-readable output deterministic and test terminal output and JSON independently.
 
 ### Recent progress
+
+[`json/try-format`](.claude/skills/dx/references/standard-library.md#formatting-json-source) changes whitespace without rewriting tokens.
+[format-json](app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
+Each replacement is independent and requires an explicit write flag.
+Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec` for the pure operation and command checks.
 
 [`directory/read-files`](.claude/skills/dx/references/commands.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
 [check-directory](app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
@@ -2208,7 +2213,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Connect typed file readers to previewable writers.
    Keep structured logs and progress events independent of terminal rendering.
    Use resident compiler sessions for interactive evaluation.
 4. **Concurrency and services.**

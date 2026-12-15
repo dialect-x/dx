@@ -1,0 +1,31 @@
+(import std/cli)
+(import std/directory :as dir)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(fn/private visible [(entry dir/Visit)] bool/T
+  (let name (get entry name)
+    (! (or (text/starts-with name ".") (text/= name "node_modules") (text/= name "_build")))))
+
+(fn/private selected [(entry dir/Visit)] bool/T
+  (and (visible entry) (text/ends-with (get entry name) ".json")))
+
+; Reads visible JSON files in directory traversal order without following symlinks.
+(fn (files A E) [(root text/T) (read (-> text/T (result/T A E)))] (iter/T (dir/Read A E))
+  (dir/read-files (dir/walk root cli/read-directory :descend visible) read :select selected))
+
+; Reads a UTF-8 source file and rejects a final symlink.
+(fn read-text [(path text/T)] (result/T text/T text/T)
+  (match (cli/read-file-text path :follow false)
+    ((Err (Io code)) (raise (text/format "cannot read file, I/O error " code)))
+    ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))
+    ((Ok source) (variant _ Ok source))))
+
+; Describes a directory listing failure without its path.
+(fn listing-error [(error dir/Error)] text/T
+  (match error
+    ((Io code) (text/format "cannot list directory, I/O error " code))
+    ((Malformed at) (text/format "malformed directory entry at byte " at))
+    ((InvalidUtf8 at) (text/format "invalid directory name at byte " at))
+    ((TooLarge) "directory entry too large")))

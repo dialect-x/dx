@@ -287,6 +287,15 @@
 ; Identifies the failed replacement step and retains both errors if cleanup fails.
 (enum ReplaceError (Create i32/T) (Save i32/T) (Rename i32/T) (Cleanup ReplaceError i32/T))
 
+(fn/private display-replace-error [(problem ReplaceError)] text/T
+  (match problem
+    ((Create code) (text/format "cannot create stage (errno " code ")"))
+    ((Save code) (text/format "cannot save stage (errno " code ")"))
+    ((Rename code) (text/format "cannot rename stage (errno " code ")"))
+    ((Cleanup cause code) (text/format (display-replace-error cause) ", cannot remove stage (errno " code ")"))))
+
+(impl text/Display ReplaceError (display display-replace-error))
+
 (fn/private discard-stage [(n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
   (let error (path-unlink-file 3 16 n)
     (if (= error 0) (raise cause) (raise (variant _ Cleanup cause error)))))

@@ -5,20 +5,13 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln (text/format "replace: " message)) (cli/exit 1)))
 
-(fn/private describe [(problem cli/ReplaceError)] text/T
-  (match problem
-    ((Create code) (text/format "cannot create stage (errno " code ")"))
-    ((Save code) (text/format "cannot save stage (errno " code ")"))
-    ((Rename code) (text/format "cannot rename stage (errno " code ")"))
-    ((Cleanup cause code) (text/format (describe cause) ", cannot remove stage (errno " code ")"))))
-
 (fn/private save [(path text/T) (output text/T)] unit/T
   (match (utf8/encode output)
     ((Err _) (fail "cannot encode output"))
     ((Ok bytes)
       (match (cli/replace-file path bytes)
         ((Ok _) ())
-        ((Err problem) (fail (describe problem)))))))
+        ((Err problem) (fail (text/of problem)))))))
 
 (fn/private run [(write bool/T) (path text/T) (search text/T) (replacement text/T)] unit/T
   (if (text/= search "") (fail "search must be nonempty")
