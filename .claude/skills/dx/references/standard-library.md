@@ -423,6 +423,62 @@ Here each producer immediately refills its slot so all three are always ready.
 
 Run `./dx test tests/channel.test.dx` for the [exhaustive short schedules](../../../../tests/channel.test.dx).
 
+## Serial work
+
+Use [`std/serial`](../../../../std/serial.dx) to feed one worker from a bounded channel.
+`((serial/create Item) capacity)` accepts a positive waiting capacity.
+One active job can run in addition to the waiting jobs counted by `serial/pending`.
+Keep the latest snapshot in one place and route all events through it.
+Replaying an older snapshot can start the same work twice.
+
+- `serial/submit` returns `(Accepted ticket next)`, `(Full item)` or `(Closed item)`.
+  Keep the ticket to cancel this particular submission.
+- `serial/dispatch` returns `(Start lease item next)`, `Busy`, `Empty` or `Drained`.
+  Give the worker its lease so it can identify the dispatch when it finishes.
+- `serial/cancel` removes a waiting job in linear time and returns `(Removed item next)`.
+  For active work it returns `(Stop lease next)` so the caller can ask the worker to stop.
+  It returns `Missing` for an unknown or retired ticket.
+- `serial/complete` acknowledges worker termination.
+  Publish the result on `(Completed next)` and discard it on `(Cancelled next)`.
+  Ignore `Stale` and keep the current snapshot if the lease belongs to another dispatch.
+- `serial/close` stops admission and preserves all accepted work.
+  Dispatch reports `Drained` once the worker and waiting queue are both empty.
+
+Cancellation is cooperative.
+Even if the worker ignores a stop request, the queue waits for its acknowledgement before starting another job.
+Cancellation cannot undo effects that already occurred.
+
+This producer retries each rejected number after processing one job.
+The worker checks FIFO order and acknowledges every dispatch before the next one starts.
+
+```dx
+(import std/serial)
+
+(fn/private pump [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
+  (if (< input end)
+    (match (serial/submit state input)
+      ((Accepted _ next) (pump next (+ input 1) expected end))
+      ((Full rejected) (process-one state rejected expected end))
+      ((Closed _) false))
+    (process-one (serial/close state) input expected end)))
+
+(fn/private process-one [(state (serial/T i32/T)) (input i32/T) (expected i32/T) (end i32/T)] bool/T
+  (match (serial/dispatch state)
+    ((Start lease item active)
+      (match (serial/complete active lease)
+        ((Completed next) (if (= item expected) (pump next input (+ expected 1) end) false))
+        (_ false)))
+    ((Drained) (= expected end))
+    (_ false)))
+
+(test "serial producer retries rejected work and drains on close"
+  (match ((serial/create i32/T) 2)
+    ((Some state) (pump state 0 0 1000))
+    ((None) false)))
+```
+
+See the [serial queue tests](../../../../tests/serial.test.dx) for duplicate payloads, cancellation and late acknowledgements.
+
 ## Persistent ordered collections
 
 Use `std/rb-tree` for an ordered key and value index and `std/bag` for a collection of items with duplicate counts.

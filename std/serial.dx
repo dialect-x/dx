@@ -1,0 +1,107 @@
+; @module
+; Dispatches one job at a time from a bounded FIFO buffer.
+; The caller runs the job and acknowledges its termination before taking another.
+
+(import std/channel)
+(import std/option)
+
+; Identifies one accepted submission even when its payload is repeated.
+(struct/opaque Ticket [])
+
+; Identifies one dispatch, including when a queued snapshot is replayed.
+(struct/opaque Lease [(ticket Ticket)])
+
+(struct/private (Job Item) [(ticket Ticket) (item Item)])
+(enum/private Active (Idle) (Running Lease) (Stopping Lease))
+
+; Holds a persistent queue snapshot with at most one active dispatch.
+(struct/opaque (T Item) [(waiting (channel/T (Job Item))) (active Active)])
+
+; Returns a cancellation ticket on admission and the original item on rejection.
+(enum (Submission Item) (Accepted Ticket (T Item)) (Full Item) (Closed Item))
+
+; Starts the oldest job or reports why no work can start.
+(enum (Dispatch Item) (Start Lease Item (T Item)) (Busy) (Empty) (Drained))
+
+; Returns a removed item or asks the caller to stop an active dispatch.
+(enum (Cancellation Item) (Removed Item (T Item)) (Stop Lease (T Item)) (Missing))
+
+; Discards results from cancelled jobs and rejects stale acknowledgements.
+(enum (Completion Item) (Completed (T Item)) (Cancelled (T Item)) (Stale))
+
+; Creates a queue with room for the given number of waiting jobs plus one active job.
+; @returns None for a nonpositive waiting capacity.
+(fn (create Item) [(capacity i32/T)] (option/T (T Item))
+  (match ((channel/create (Job Item)) capacity)
+    ((Some waiting) (variant _ Some (new T waiting (variant Active Idle))))
+    ((None) (variant _ None))))
+
+; Counts waiting jobs without the active dispatch.
+(fn (pending Item) [(state (T Item))] i32/T
+  (channel/size (get state waiting)))
+
+; Closes admission while allowing accepted jobs to finish.
+(fn (close Item) [(state (T Item))] (T Item)
+  (with state {waiting (channel/close (get state waiting))}))
+
+; Enqueues an item without starting it.
+(fn (submit Item) [(state (T Item)) (item Item)] (Submission Item)
+  (let ticket (new Ticket)
+    (match (channel/send (get state waiting) (new Job ticket item))
+      ((Sent next) (variant _ Accepted ticket (with state {waiting next})))
+      ((Full _) (variant _ Full item))
+      ((Closed _) (variant _ Closed item)))))
+
+; Reserves the worker until the returned lease is acknowledged with complete.
+(fn (dispatch Item) [(state (T Item))] (Dispatch Item)
+  (match (get state active)
+    ((Idle)
+      (match (channel/receive (get state waiting))
+        ((Received job next)
+          (let lease (new Lease (get job ticket))
+            (variant _ Start lease (get job item)
+              (with state {waiting next active (variant Active Running lease)}))))
+        ((Empty) (variant _ Empty))
+        ((Drained) (variant _ Drained))))
+    (_ (variant _ Busy))))
+
+; Copy at most the original capacity, preserving the order of survivors and the closed flag.
+(fn/private (remove-waiting Item) [(state (T Item)) (ticket Ticket)
+  (rest (channel/T (Job Item))) (kept (channel/T (Job Item))) (found (option/T Item))] (Cancellation Item)
+  (match (channel/receive rest)
+    ((Received job next)
+      (if (ref/same ticket (get job ticket))
+        (remove-waiting state ticket next kept (variant _ Some (get job item)))
+        (match (channel/send kept job)
+          ((Sent more) (remove-waiting state ticket next more found))
+          (_ (trap)))))
+    (_
+      (match found
+        ((None) (variant _ Missing))
+        ((Some item)
+          (variant _ Removed item (with state {
+            waiting (if (channel/is-closed rest) (channel/close kept) kept)})))))))
+
+; Removes a waiting job immediately or requests cooperative cancellation of a running job.
+; Repeating an active request returns the same lease until the worker acknowledges termination.
+(fn (cancel Item) [(state (T Item)) (ticket Ticket)] (Cancellation Item)
+  (match (get state active)
+    ((Running lease) :when (ref/same ticket (get lease ticket))
+      (variant _ Stop lease (with state {active (variant Active Stopping lease)})))
+    ((Stopping lease) :when (ref/same ticket (get lease ticket))
+      (variant _ Stop lease state))
+    (_
+      (let waiting (get state waiting)
+        (match ((channel/create (Job Item)) (channel/capacity waiting))
+          ((Some empty) (remove-waiting state ticket waiting empty (variant _ None)))
+          ((None) (trap)))))))
+
+; Releases the worker only for its current lease.
+; Publish the result only on Completed and keep the original state on Stale.
+(fn (complete Item) [(state (T Item)) (lease Lease)] (Completion Item)
+  (match (get state active)
+    ((Running current) :when (ref/same lease current)
+      (variant _ Completed (with state {active (variant Active Idle)})))
+    ((Stopping current) :when (ref/same lease current)
+      (variant _ Cancelled (with state {active (variant Active Idle)})))
+    (_ (variant _ Stale))))

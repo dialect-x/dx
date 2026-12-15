@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Build a serial work queue on bounded channels with one active job at a time.
-Keep admission, completion and cancellation deterministic and independent of a host scheduler.
-Test cancellation before dispatch, late completion after cancellation and shutdown while work is pending.
-Exercise it with a caller that retries work under backpressure.
+Model a bounded task group with independent completion handles and cooperative cancellation.
+Close admission on the first failure and request cancellation of remaining workers.
+Wait for every acknowledgement before reporting the outcome and preserve the first failure.
+Test completion order, duplicate acknowledgements and cancellation races without a host scheduler.
 
 ### Recent progress
+
+[Serial work](.claude/skills/dx/references/standard-library.md#serial-work) admits bounded waiting jobs and reserves one worker until termination.
+Separate submission tickets and dispatch leases let callers remove queued work, request cancellation and ignore stale completions.
+[Lifecycle tests](tests/serial.test.dx) cover shutdown, replayed snapshots and repeated payloads.
 
 [Bounded channels](.claude/skills/dx/references/standard-library.md#bounded-channels) preserve rejected items and drain buffered values after closing.
 Circular selection leaves the inputs intact and lets callers rotate fairly across ready producers.
@@ -2251,7 +2255,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 3. **Testing and tools.**
    Extend interactive evaluation with nested value previews and explicit output budgets.
 4. **Concurrency and services.**
-   Build serial work, task groups and event subscriptions on bounded channels and circular selection.
+   Build task groups and event subscriptions alongside bounded channels, circular selection and serial work.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
    Build supervised actors, remote request handling and clock synchronization on those contracts.
 

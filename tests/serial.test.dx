@@ -1,0 +1,118 @@
+(import std/serial :as s)
+(import std/array)
+
+(type/alias/private Work (s/T i32/T))
+(struct/private Entry [(ticket s/Ticket) (state Work)])
+(struct/private Run [(lease s/Lease) (item i32/T) (state Work)])
+
+(fn/private create [(limit i32/T)] Work
+  (match ((s/create i32/T) limit) ((Some work) work) (_ (trap))))
+
+(fn/private add [(work Work) (item i32/T)] Entry
+  (match (s/submit work item)
+    ((Accepted ticket state) (new Entry ticket state))
+    (_ (trap))))
+
+(fn/private begin-job [(work Work)] Run
+  (match (s/dispatch work)
+    ((Start lease item state) (new Run lease item state))
+    (_ (trap))))
+
+(fn/private finish [(run Run)] Work
+  (match (s/complete (get run state) (get run lease))
+    ((Completed state) state)
+    (_ (trap))))
+
+(test "waiting capacity excludes the active job and admission closes before draining"
+  (let/* [
+    (empty (create 1))
+    (first (add empty 7))
+    (run (begin-job (get first state)))
+    (next (add (get run state) 8))
+    (closed (s/close (get next state)))
+    (last (match (s/complete closed (get run lease)) ((Completed state) (begin-job state)) (_ (trap))))]
+    (and
+      (match ((s/create i32/T) 0) ((None) true) (_ false))
+      (match (s/dispatch empty) ((Empty) true) (_ false))
+      (match (s/submit (get first state) 8) ((Full item) (= item 8)) (_ false))
+      (= (get run item) 7)
+      (= (s/pending closed) 1)
+      (match (s/submit closed 9) ((Closed item) (= item 9)) (_ false))
+      (match (s/dispatch closed) ((Busy) true) (_ false))
+      (= (get last item) 8)
+      (match (s/dispatch (finish last)) ((Drained) true) (_ false)))))
+
+(test "queued cancellation frees capacity and preserves FIFO order across shutdown"
+  (let/* [
+    (a (add (create 3) 1))
+    (b (add (get a state) 2))
+    (c (add (get b state) 3))
+    (full (get c state))
+    (ticket (get b ticket))
+    (removed (match (s/cancel full ticket) ((Removed 2 next) next) (_ (trap))))
+    (retry (add removed 4))
+    (first (begin-job (get retry state)))
+    (second (begin-job (finish first)))
+    (third (begin-job (finish second)))]
+    (and
+      (= (s/pending full) 3)
+      (= (s/pending removed) 2)
+      (= (get first item) 1) (= (get second item) 3) (= (get third item) 4)
+      (match (s/cancel removed ticket) ((Missing) true) (_ false))
+      (match (s/cancel (s/close full) ticket)
+        ((Removed 2 next)
+          (and (match (s/submit next 4) ((Closed 4) true) (_ false))
+            (match (s/dispatch (finish (begin-job (finish (begin-job next))))) ((Drained) true) (_ false))))
+        (_ false)))))
+
+(test "active cancellation retains the slot until acknowledgement and rejects late completions"
+  (let/* [
+    (a (add (create 2) 42))
+    (b (add (get a state) 42))
+    (run (begin-job (get b state)))
+    (replay (begin-job (get b state)))
+    (ticket (get a ticket))
+    (lease (get run lease))
+    (stopping (match (s/cancel (get run state) ticket)
+      ((Stop id state) (if (ref/same id lease) state (trap))) (_ (trap))))
+    (released (match (s/complete stopping lease) ((Cancelled state) state) (_ (trap))))
+    (next (begin-job released))]
+    (and
+      (! (ref/same ticket (get b ticket)))
+      (match (s/dispatch stopping) ((Busy) true) (_ false))
+      (match (s/cancel stopping ticket)
+        ((Stop id state) (and (ref/same id lease) (ref/same state stopping))) (_ false))
+      (match (s/complete stopping (get replay lease)) ((Stale) true) (_ false))
+      (match (s/complete released lease) ((Stale) true) (_ false))
+      (match (s/complete (get next state) lease) ((Stale) true) (_ false))
+      (match (s/cancel (get next state) ticket) ((Missing) true) (_ false))
+      (match (s/dispatch (finish next)) ((Empty) true) (_ false)))))
+
+(test "rejection and removal preserve the exact payload while another job is stopping"
+  (let/* [
+    (empty (match ((s/create (array/T i32/T)) 1) ((Some q) q) (_ (trap))))
+    (item (array/literal _ 1))
+    (other (array/literal _ 1))]
+    (match (s/submit empty item)
+      ((Accepted first queued)
+        (match (s/dispatch queued)
+          ((Start id value active)
+            (match (s/submit active other)
+              ((Accepted second full)
+                (let/* [
+                  (stopping (match (s/cancel full first) ((Stop _ q) q) (_ (trap))))
+                  (closed (s/close stopping))]
+                  (and (ref/same value item)
+                    (match (s/submit stopping item) ((Full rejected) (ref/same item rejected)) (_ false))
+                    (match (s/submit closed other) ((Closed rejected) (ref/same other rejected)) (_ false))
+                    (match (s/cancel closed second)
+                      ((Removed removed rest)
+                        (and (ref/same removed other)
+                          (match (s/dispatch rest) ((Busy) true) (_ false))
+                          (match (s/complete rest id)
+                            ((Cancelled done) (match (s/dispatch done) ((Drained) true) (_ false)))
+                            (_ false))))
+                      (_ false)))))
+              (_ false)))
+          (_ false)))
+      (_ false))))

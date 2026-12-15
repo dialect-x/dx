@@ -774,6 +774,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-serial",
+  command: "moon tool embed --text --name serial_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-serial",
+  input: "../std/serial.dx",
+  output: "serial_source.mbt",
+)
+
+rule(
   name: "embed-reader",
   command: "moon tool embed --text --name reader_source -i $input -o $output",
 )
