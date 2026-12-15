@@ -273,6 +273,9 @@
                 ((Required) (variant _ Ok false))
                 (_ (variant _ Ok true)))))))
           (plan (match resolve
+            (_ :when (and (> (signature/callback-bound result) 0)
+              (match (get result value) ((Group 40 (:array {value (Symbol "->")} :rest)) true) (_ false)))
+              (new signature/Constructor (try/result (callback-type index ctx result)) (array/literal reader/Form)))
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
           (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false))]

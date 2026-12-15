@@ -667,6 +667,33 @@ function* aliases() {
   }
 }
 
+// Construction always ticks once, even when the consumer drops the returned closure.
+function* producers() {
+  for (const bound of [[], ['read']]) for (const early of [true, false]) {
+    for (const capture of [true, false]) for (const used of [true, false]) {
+      for (const left of ['local', 'read', 'tick']) for (const right of ['local', 'read', 'tick']) {
+        const clause = ` :effects [${bound.join(' ')}]`
+        const wrap = name => capture ? `(let g ${name} (lambda [] (return (g))))` : name
+        const yes = early ? `(return ${wrap(left)})` : wrap(left)
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(fn/private make [(flag bool/T)] (-> i32/T${clause}) :effects [tick]
+  (do (tick) (if flag ${yes} ${wrap(right)})))
+(fn root [(flag bool/T)] i32/T (let f (make flag) ${used ? '(f)' : '0'}))`
+        const denied = [left, right].filter(name => name !== 'local' && !bound.includes(name))
+        const expected = denied.length > 0
+        const runs = [right, left].map((name, input) => ({
+          input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
+          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0,
+        }))
+        yield {text, expected, bound, denied, runs, input: Number(denied.includes(left)),
+          replay: expected ? text.replace(clause, '').replace(' :effects [tick]', '') : text}
+      }
+    }
+  }
+}
+
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -1033,6 +1060,8 @@ function* delegation() {
 }
 
 const models = [
+  [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+    '(variant (result/T unit/T signature/Error) Ok ())'],
   [optionalBounds, 192, '(vector/push pending (new Obligation (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
@@ -1199,9 +1228,11 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (source === permissions || source === native || source === optionalBounds) {
+        if (source === producers || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          const prefix = `callback argument 'f' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
+          const prefix = source === producers
+            ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
+            : `callback argument 'f' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (source === contracts || source === aliases || source === higher) {
           assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
@@ -1233,7 +1264,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

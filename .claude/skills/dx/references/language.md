@@ -325,6 +325,28 @@ An omitted callback or a known `None` cannot invoke a host function.
 Constructing the option can still perform host calls.
 The checker verifies every possible payload even when the helper ignores its argument.
 
+A named function can also promise what its returned closure may call.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(fn make [(cached bool/T)] (-> i32/T :effects [read]) :effects []
+  (if cached
+    (return (lambda [] 42))
+    (lambda [] (read))))
+
+(fn run [(cached bool/T)] i32/T :effects [read]
+  (apply (make cached)))
+```
+
+Creating either closure needs no host access.
+Invoking the result requires permission for `read` even when a particular call selects the cached branch.
+The checker verifies every return at the declaration, including when no consumer calls the closure.
+The inner list bounds invocation and the outer list bounds construction.
+A return inside a lambda exits only that lambda.
+Use an explicit result bound when construction and invocation need separate checks.
+Recursive calls can conservatively include effects from nested lambdas.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
@@ -751,7 +773,8 @@ An optional field starts empty and a written literal or enum case bypasses the f
 Derived display and JSON methods also inherit host access from the methods they call.
 A derived enum value list only constructs cases, while an explicit implementation must pass the same checks as any other method.
 
-The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
+The checker inspects branches before dead code elimination, even when they might never execute.
+Without a declared callback result bound this includes nested lambda bodies.
 It rejects unlisted host calls, access to imported resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
 A callback extracted from an enum payload or another data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.

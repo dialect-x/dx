@@ -225,6 +225,31 @@ function checkScripts(command, cwd) {
     }
   }
 
+  // A producer pays for construction once and the chosen callback runs only on demand.
+  const producer = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn/private make [(flag bool/T)] (-> i32/T :effects [read]) :effects [tick]
+  (let x (tick)
+    (if flag (return (lambda [] (+ x (read)))) (lambda [] x))))
+(fn run [(flag bool/T)] i32/T :effects [tick read] (apply (make flag)))
+(fn skip [] i32/T :effects [tick] (do (make true) 0))`
+  write('producer.dx', producer)
+  write('plain-producer.dx', producer.replaceAll(/ :effects \[[^\]]*\]/g, ''))
+  for (const name of ['producer', 'plain-producer']) {
+    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  }
+  const producerBytes = readFileSync(join(script, 'producer.wasm'))
+  assert.deepEqual(producerBytes, readFileSync(join(script, 'plain-producer.wasm')))
+  const producerEvents = []
+  const consumer = new WebAssembly.Instance(new WebAssembly.Module(producerBytes), {env: {
+    read() { producerEvents.push('read'); return 7 },
+    tick() { producerEvents.push('tick'); return 11 },
+  }}).exports
+  assert.equal(consumer.skip(), 0)
+  assert.equal(consumer.run(0), 11)
+  assert.equal(consumer.run(1), 18)
+  assert.deepEqual(producerEvents, ['tick', 'tick', 'tick', 'read'])
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

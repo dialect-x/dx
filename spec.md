@@ -1469,7 +1469,18 @@ Earlier expressions still contribute their effects and cannot use the slot to hi
 An initializer that happens to be returned by name may have other uses, so it receives only inference hints.
 Conditions, scrutinees, guards, casts and generic identities cannot use it to erase a requirement.
 The host access report includes all possible targets even when the emitted code selects just one.
-Only one level of helper inputs is supported and a result cannot carry a guarantee.
+Only one level of checked helper inputs is supported.
+
+A named function can declare a closure result such as `(-> i32/T :effects [read])`.
+Each explicit return and the final expression must independently satisfy this promise even if the result is discarded.
+A return inside a lambda belongs to that lambda.
+Parameters captured by a returned closure need sufficient bounds for every call the closure makes.
+The producer’s outer `:effects` list covers construction, including callbacks invoked before returning.
+A direct call to the producer supplies its declared permission set when the resulting closure is invoked or passed to another helper.
+This is an upper bound even when a particular call returns a host-independent function.
+A receiver with a narrower allowance rejects the result.
+Recursive construction can conservatively count nested lambda bodies when the same producer is entered again.
+Native results and results wrapped in options cannot yet declare these bounds.
 
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
@@ -1523,7 +1534,7 @@ A generic identity function preserves the caller’s callback dependency, includ
 For `if`, `match` and `select`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
 A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a branch that constructs `Use` with an unknown payload prevents a proof about that payload.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
-The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
+For factories without a result bound the checker specializes each call separately and inspects factory initializers and captured lambda bodies.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
@@ -1639,6 +1650,7 @@ The native model checks 144 typed reference choices under empty and named bounds
 The optionalBounds model checks 192 combinations of presence, invocation, call syntax and callback permissions.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
+The producers model checks 144 declared closure results and counts construction and invocation separately.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1866,12 +1878,14 @@ The [optionalBounds model](verify/README.md#host-access-through-callbacks) check
 A bounded callback in a standard option can default to `(variant _ None)`.
 The [self-host suite](tests/self-host.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
 
-Next, let a named function promise a bound on its returned callback, starting with a single closure result such as `(-> i32/T :effects [read])`.
-Check the producer even when no caller invokes the result.
-Cover captured parameters, conditional choices, explicit early returns and imported producers.
-Keep effects incurred while constructing the result separate from those incurred when invoking it.
-Reject unchecked producers and prevent the result annotation from relaxing a stricter receiving slot.
-Compare host traces with the equivalent unannotated program and exercise the editor across a dependency edit.
+Named functions can now declare a closure result with empty or named host permissions.
+The [producers model](verify/README.md#host-access-through-callbacks) checks early returns, captured calls and discarded results.
+The [editor tests](tests/check-session.mjs) recheck the producer and its consumer after edits to the imported declaration.
+
+Next, carry the same guarantees on typed native callback results such as `(FnRef i32/T :effects [read])`.
+Check early returns, `ref/func` and multi-result `ref/values` without permitting erased or nullable references to manufacture a guarantee.
+Verify a consumer cannot widen an imported result bound through a cast or a type hint.
+Compare emitted bytes and host traces with the unannotated equivalent.
 
 ## Design goals
 
@@ -1976,7 +1990,8 @@ General effect inference remains planned.
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Extend function types with effect sets so those guarantees can travel with function values.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
-Extend those guarantees to stored and returned functions with explicit checks at each boundary.
+Named functions can promise a checked closure result.
+Extend those guarantees to native results and stored functions with explicit checks at each boundary.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

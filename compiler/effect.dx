@@ -222,6 +222,12 @@
         (_ ())))
     (_ ())))
 
+; A declared bound supplies a conservative set of targets even when the body has multiple exits.
+(fn/private permitted-targets [(allowed (array/T symbol/Definition))] Known
+  (variant _ Direct (if (= (array/length allowed) 0) (single (variant _ Closure))
+    (array/fold allowed ((list/empty Target)) (lambda [items item]
+      (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))
+
 (fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
   (let scope (new Scope (map/create) factory (map/create))
     (do
@@ -233,8 +239,7 @@
             ((Some (:array)) (bind scope token (variant _ Direct (single (variant _ Closure)))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
             ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
-              (bind scope token (variant _ Direct (array/fold allowed ((list/empty Target)) (lambda [items item]
-                (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))
+              (bind scope token (permitted-targets allowed)))
             (_ ())))))
       scope)))
 
@@ -255,6 +260,8 @@
     (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
       ((Some entry) (resume-value bindings scope stack (get entry value)))
       (_ (match (apply (get (get scope factory) lookup) item)
+        ((Some {signature {result {permissions (Some allowed)}}})
+          (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
         ((Some {signature sig body (Some expr)})
           (let call (new Invocation sig expr (array/map types (lambda [type] (specialize bindings type))) args)
             (arguments bindings scope call 0 (list/empty)
@@ -536,6 +543,8 @@
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
   (match (get expr op)
+    ; Explicit returns are checked separately at their own source sites.
+    ((:or (Return _) (Trap)) (list/empty))
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
     ((Lambda _ body)
@@ -796,9 +805,13 @@
     (_ (trap))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (expr body/Expr) (parameters (array/T function/Parameter))] unit/T
-  (let scope (environment (get search factory) parameters (get work callbacks))
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)))))
+  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false)] unit/T
+  (let/* [
+    (factory (get search factory))
+    ; Keep delayed captures separate from the ordinary eager factory cache.
+    (active (if producer (with factory {capture true results (map/create)}) factory))
+    (scope (environment active parameters (get work callbacks)))]
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr)] unit/T
@@ -1056,6 +1069,8 @@
 ; Conservatively include nested lambdas when ruling out early exits.
 (fn/private factory-body [(item body/Function)] (option/T body/Function)
   (match (get item body)
+    ((Some _) :when (match (get (get (get item signature) result) permissions) ((Some _) true) (_ false))
+      (variant _ Some item))
     ((Some expr) :when (factory-tail expr)
       (let early (array/literal bool/T false)
         (do
@@ -1080,6 +1095,13 @@
             (do (map/put plans key plan) plan))))))
       (set/create) (map/create) false)))
 
+; Re-entering a producer can wrap its previous callback in a fresh closure forever.
+; Use the conservative eager walk on the recursive edge to bound the captured environments.
+(fn/private reentered [(origin instance/T) (item symbol/Definition)] bool/T
+  (match (get origin parent)
+    ((Some parent) (or (ref/same item (get parent target)) (reentered parent item)))
+    (_ false)))
+
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
   (resolve Resolver)]
@@ -1101,7 +1123,10 @@
           (match (get checked body)
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
-              (variant _ Ok (inspect-body index search work bindings expr (get sig parameters))))))))))
+              (variant _ Ok (inspect-body index search work bindings expr (get sig parameters)
+                :producer (match (get (get sig result) permissions)
+                  ((Some _) (! (reentered (get work origin) item)))
+                  (_ false)))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
@@ -1190,24 +1215,21 @@
 ; Check invocation separately from evaluating the expression that produces the callback.
 ; A caller's own host permissions cannot discharge an argument's stronger requirement.
 (fn/private prove [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
-  (scope Scope) (bindings inference/T) (obligation Obligation)] (result/T unit/T signature/Error)
+  (scope Scope) (bindings inference/T) (value body/Expr) (allowed (array/T symbol/Definition)) (label text/T)]
+  (result/T unit/T signature/Error)
   (let/* [
-    (value (get obligation argument))
     (site (get value form))
-    (param (get obligation parameter))
-    (allowed (match (signature/permissions (get param type)) ((Some imports) imports) (_ (trap))))
     (bound (new Annotation site (signature/effect-entries index (get root owner) allowed)))
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) mode (vector/create) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
-    (work (new Work origin (list/empty) (variant _ None)))
-    (name (match (get (get (get obligation parameter) token) value) ((Symbol name) name) (_ "_")))]
+    (work (new Work origin (list/empty) (variant _ None)))]
     (do
       (call search work bindings scope value (array/literal body/Argument))
       (result/map-error (finish index cache root search resolve) (lambda [issue]
         (signature/problem (get root source) site
-          (text/format "callback argument '" name
-            (if (= (array/length allowed) 0) "' must be host-independent: " "' exceeds its permitted effects: ")
+          (text/format label
+            (if (= (array/length allowed) 0) " must be host-independent: " " exceeds its permitted effects: ")
             (get issue message))))))))
 
 ; Validate every supplied callback even if the callee never invokes it.
@@ -1215,9 +1237,9 @@
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (match item
-    ({signature {contracts true} body (Some expr)}
+    ({signature sig body (Some expr)}
+      :when (or (get sig contracts) (match (get (get sig result) permissions) ((Some _) true) (_ false)))
       (let/* [
-        (sig (get item signature))
         (cache (bodies (array/literal _ item)))
         (factory (with (factories index cache resolve) {capture true}))
         (scope (environment factory (get sig parameters) (list/empty)))
@@ -1238,8 +1260,25 @@
           ; Diagnose the first failing argument in source order, including across nested calls.
           (let ordered (array/sorted-by (array/of-vector pending) (lambda [entry]
             (get (get (get entry argument) form) start)))
-            (array/try-for-each ordered (lambda [entry]
-              (prove index cache resolve (get sig definition) scope bindings entry)))))))
+            (try/result (array/try-for-each ordered (lambda [entry]
+              (let/* [
+                (param (get entry parameter))
+                (name (match (get (get param token) value) ((Symbol name) name) (_ "_")))
+                (allowed (match (signature/permissions (get param type)) ((Some imports) imports) (_ (trap))))]
+                (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed
+                  (text/format "callback argument '" name "'")))))))
+          (match (get (get sig result) permissions)
+            ((Some allowed)
+              (let exits ((vector/create body/Expr))
+                (do
+                  (demand/inspect expr (lambda [node]
+                    (match (get node op)
+                      ((Return value) (vector/push exits value))
+                      (_ ()))) :nested false)
+                  (vector/push exits expr)
+                  (array/try-for-each (array/of-vector exits) (lambda [value]
+                    (prove index cache resolve (get sig definition) scope bindings value allowed "returned callback"))))))
+            (_ (variant _ Ok ()))))))
     (_ (variant _ Ok ()))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.

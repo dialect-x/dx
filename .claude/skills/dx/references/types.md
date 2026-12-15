@@ -22,6 +22,8 @@ Wrap either callback in one `option/T` for a required option value, an `:optiona
 The bound belongs on the callback inside the option.
 An explicit `(as non-null-funcref (ref/func read))` erases its signature.
 A nullable annotation likewise requires the caller to establish presence before invocation.
+As the result of a named function, `(-> i32/T :effects [read])` bounds invocation of the returned closure.
+An outer `:effects []` after the result means constructing it requires no host access.
 In `(-> (-> i32/T :effects []) i32/T)` the promise applies to the argument supplied to the helper.
 A helper that accepts `[read write]` callbacks can be used where the caller supplies only `[read]` callbacks.
 A helper that requires `[read]` cannot accept the reverse assignment.

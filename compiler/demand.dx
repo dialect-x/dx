@@ -130,19 +130,24 @@
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
 
-(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))] unit/T
+(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T)) (nested bool/T)] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
-      (inspect-steps live (need (get binding value) rest) visit))
+      (inspect-steps live (need (get binding value) rest) visit nested))
     ((Link (Visit expr _) rest)
       (do
         (apply visit expr)
-        (inspect-steps live (children live expr true (lambda [_] false) rest true) visit)))))
+        (inspect-steps live
+          (match (get expr op)
+            ((Lambda _ _) :when (! nested) rest)
+            (_ (children live expr true (lambda [_] false) rest true)))
+          visit nested)))))
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
-(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T))] unit/T
-  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit))
+; Pass false for nested to stay within the current return destination.
+(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)] unit/T
+  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit nested))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

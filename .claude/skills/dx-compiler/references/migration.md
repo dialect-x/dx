@@ -86,6 +86,10 @@ For native callbacks, run `node verify/effect.mjs --model native --mutate` and e
 When widening a typed reference, keep the operand’s exact type for emission and expose the widened type to later checks.
 Test an erased argument, a typed local and a constant initializer because they share the ascription path.
 
+For a bounded closure result, inspect explicit returns with `demand/inspect` and `:nested false` to respect lambda return destinations.
+Keep the delayed capture cache separate from eager inference and test recursive producers that wrap their previous callback in a fresh lambda.
+Run `node verify/effect.mjs --model producers --mutate` to check the producer without relying on a consumer.
+
 Use `signature/permissions` to read a parameter bound and keep the annotation on the callback itself for rendering.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.
 Validate the resolved presence on declarations and aliases because omitted arguments bypass the proof for supplied values.

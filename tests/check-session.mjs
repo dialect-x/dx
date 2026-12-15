@@ -2436,6 +2436,25 @@ async function checkAnnotations() {
       }
     }
 
+    // Return permissions belong to the producer and must refresh in the importing namespace.
+    writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T :effects [api/read] (apply (api/make)))`)
+    for (const [bound, body] of [['read', 'read'], ['tick', 'tick'], ['read', 'tick'], ['read', 'read']]) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn make [] (-> i32/T :effects [${bound}]) :effects [] (lambda [] (${body})))`)
+      if (bound !== body) {
+        assert.match((await request()).diagnostic, /returned callback exceeds .*make -> tick -> env.tick/)
+      } else if (bound === 'tick') {
+        assert.match((await request()).diagnostic, /run -> api\/tick -> env.tick/)
+      } else {
+        assert.deepEqual(await request('type 2 48'), {ok: true, type: '(-> (-> i32/T :effects [api/read]))'})
+        assert.deepEqual(await request('effects run'), {
+          ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
+        })
+      }
+    }
+
     // Changing a nested requirement changes which helpers the caller can pass.
     writeFileSync(file, `(import dep)
 (fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))

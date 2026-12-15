@@ -1914,6 +1914,50 @@
         (_ false))
       (text/= (report-effects helpers "invoke") "(effects)"))))
 
+(test "host effects check returned closures separately from construction and early exits"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private make [(flag bool/T) (f (-> i32/T :effects [read]))] (-> i32/T :effects [read]) :effects [] "
+      "(if flag (return (lambda [] (return (f)))) (lambda [] (read)))) "
+      "(fn run [(flag bool/T)] i32/T :effects [read] (let g (make flag local) (g))) "
+      "(fn skip [] i32/T :effects [] (do (make false local) 0))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "skip") "(effects)")
+      (text/= (report-effects source "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (bad "(return (f))" "(return (tick))" "make -> tick -> env.tick")
+      (bad "(lambda [] (read))" "tick" "returned callback exceeds")
+      (bad "(lambda [] (read))" "(do (tick) read)" "make -> tick -> env.tick")
+      (bad "(lambda [] (read))" "(let g (lambda [] (tick)) (do (g) read))" "make -> tick -> env.tick")
+      (bad "(f (-> i32/T :effects [read]))" "(f (-> i32/T))" "make -> indirect call")
+      (bad "(make flag local)" "(make flag tick)" "run -> tick -> env.tick"))))
+
+(test "host effects enforce returned permissions even without consumers"
+  (let source (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [] (-> i32/T :effects [read]) (do (return read) (lambda [] 0))) ")
+    (and
+      (match (check (text/replace source "[read]" "[]") "")
+        ((Err {message message}) (text/contains message "returned callback must be host-independent"))
+        (_ false))
+      (match (check (text/format source
+        "(fn ignore [(f (-> i32/T :effects []))] i32/T 0) (fn run [] i32/T (ignore (make)))") "")
+        ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
+        (_ false)))))
+
+(test "host effects stop expanding recursive producer captures"
+  (result/is-ok (check (text/format
+    "(fn/private make [(n i32/T) (g (-> i32/T :effects []))] (-> i32/T :effects []) :effects [] "
+    "(if (= n 0) (lambda [] 0) (make (- n 1) (lambda [] (g))))) "
+    "(fn run [] i32/T :effects [] (apply (make 3 (lambda [] 2))))") "")))
+
 (test "host effects distinguish the captures of two closures from one factory"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "
