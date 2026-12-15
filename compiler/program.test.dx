@@ -99,6 +99,19 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "table allocations observe the global environment at each initialization phase"
+  (let/* [
+    (accept (lambda [(input text/T)] (result/is-ok (check (text/format "(struct Box [(n i32/T)]) " input) ""))))]
+    (and
+      (accept "(import/global n \"env\" \"n\" i32/T) (table t Box 2 :init (new Box (global/get n)))")
+      (accept "(global n i32/T 7) (table t Box 2 :init (new Box 0)) (elements t 0 [(new Box (global/get n))])")
+      (accept "(table t (array/T Box) 1 :init (array/literal Box (new Box (+ 40 2))))")
+      (! (accept "(global n i32/T 7) (table t Box 2 :init (new Box (global/get n)))"))
+      (! (accept "(global (mut n) i32/T 7) (table t Box 2 :init (new Box 0)) (elements t 0 [(new Box (global/get n))])"))
+      (! (accept "(table t Box 2 :init (new Box (table/size t)))"))
+      (! (accept "(table t (array/T i32/T) 1 :init (array/new-default i32/T (table/size t)))"))
+      (! (accept "(fn n [] i32/T 7) (table t Box 1 :init (new Box (n)))")))))
+
 (test "array global initializers check each value and length as constants"
   (let/* [
     (accept (lambda [(input text/T)] (result/is-ok (check input ""))))]

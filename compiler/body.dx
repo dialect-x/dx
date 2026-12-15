@@ -124,7 +124,7 @@
 (struct/private Helper [(sig function/T) (plan signature/Constructor)])
 (struct/private Request [(mut next (option/T Helper))])
 (struct/private Scope [(caller function/T) (index symbol/T) (owner text/T) (source source/Source) (context signature/Context) (locals (list/T Local))
-  (output (option/T signature/Type)) (in-lambda bool/T) (request (option/T Request)) (probe (option/T Probe)) (labels (list/T Control))])
+  (output (option/T signature/Type)) (in-lambda bool/T) (request (option/T Request)) (probe (option/T Probe)) (labels (list/T Control)) (in-table bool/T)])
 
 (fn/private error [(scope Scope) (token reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) token message))
@@ -2260,37 +2260,11 @@
 (fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type) (segment bool/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (if (table-literal scope form) () (raise (error scope form "expected a constant table initializer"))))
+    (_ (match (get form value) ((Group 40 _) ()) (_ (raise (error scope form "expected a constant table initializer")))))
     (expr (try/result (infer scope form (variant _ Some type))))]
     (do (try/result (require-type scope type expr "table initializer"))
       (try/result (constant scope (variant _ TableEntry segment) expr (list/empty)))
       (variant _ Ok expr))))
-
-; Check syntax before inference so a table initializer cannot recursively request the same table.
-(fn/private table-literal [(scope Scope) (form reader/Form)] bool/T
-  (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values" "ref/null" "global/get"))} _)) true)
-    ((Group 40 (:array {value (Symbol "ref/null-func")})) true)
-    ((Group 40 (:array {value (Symbol "as")} _ inner)) (table-literal scope inner))
-    ((Group 40 (:array {value (Symbol op)} inner))
-      (match (symbol/scalar (get scope index) (get scope owner) op)
-        ((Some "i31/from-i32") (integer-literal inner (list/empty)))
-        ((Some (:or "ref/nullable" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any"))
-          (table-literal scope inner))
-        (_ false)))
-    (_ false)))
-
-; Reject table reads before inference and check the resolved operators again after lookup.
-(fn/private integer-literal [(form reader/Form) (pending (list/T reader/Form))] bool/T
-  (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "+" "-" "*" "i32/+" "i32/-" "i32/*"))} left right))
-      (integer-literal left (list/prepend right pending)))
-    ((Group 40 (:array {value (Symbol "as")} {value (Symbol "i32/T")} inner)) (integer-literal inner pending))
-    ((:or (Number _ _) (Group 40 (:array {value (Symbol "global/get")} _)))
-      (match pending
-        ((Empty) true)
-        ((Link next rest) (integer-literal next rest))))
-    (_ false)))
 
 (fn/private entries [(scope Scope) (items (array/T reader/Form)) (type signature/Type)]
   (result/T (array/T Expr) signature/Error)
@@ -2299,7 +2273,7 @@
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
   (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false)
-    (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty))))
+    (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) true)))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx annotation))
@@ -2454,6 +2428,8 @@
   (result/T Expr signature/Error)
   (let/* [
     (_ (if (< (array/length items) 2) (raise (error scope form "expected a table name")) ()))
+    ; Stop recursive lookups before resolving a nested initializer.
+    (_ (if (get scope in-table) (raise (error scope form "expected a constant table initializer")) ()))
     (target (try/result (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 1))))
     (type (get target type))
     (index (builtin scope form "i32/T"))]
@@ -2550,10 +2526,9 @@
       ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
       ((Primitive (:or "array/literal" "packed-array/literal" "array/repeat" "packed-array/repeat" "array/new-default") args)
-        :when (match site ((GlobalCell _) true) (_ false))
         ; Larger literals need local variables and writes, which are unavailable during initialization.
         (do (if (> (array/length args) 10000)
-          (raise (error scope (get expr form) "global array literal exceeds 10000 elements")) ())
+          (raise (error scope (get expr form) "initializer array literal exceeds 10000 elements")) ())
           (try/result (array/try-fold args 0
             (lambda [(i i32/T) (input Expr)] (result/T i32/T signature/Error)
               (do (array/set args i (try/result (constant-operand scope input)))
@@ -2561,7 +2536,7 @@
           (match (array/fold args pending (lambda [rest value] (list/prepend value rest)))
             ((Link next rest) (return (constant scope site next rest)))
             ((Empty) (return (variant _ Ok ()))))))
-      ((New fields) :when (match site ((GlobalCell _) true) (_ false))
+      ((New fields)
         ; Only constant operands can be reordered without observable effects.
         ; Normalize this fresh initializer so emission never needs local spill slots.
         (do (try/result (array/try-for-each (array/clone fields)
@@ -2598,7 +2573,7 @@
     (ctx (signature/context index item owner))
     (type (get target type))
     (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false))
-    (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty)))
+    (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)
       ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
@@ -2718,7 +2693,8 @@
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ Bytes data) true args) args))))
 
 (fn/private element-source [(scope Scope) (token reader/Form)] (result/T Passive signature/Error)
-  (resolve-elements (get scope index) (get scope owner) (get scope source) token))
+  (if (get scope in-table) (raise (error scope token "expected a constant table initializer"))
+    (resolve-elements (get scope index) (get scope owner) (get scope source) token)))
 
 (fn/private compatible [(scope Scope) (token reader/Form) (segment Passive) (target signature/Type)]
   (result/T unit/T signature/Error)
@@ -4807,7 +4783,7 @@
     (sig (try/result (function/check index definition)))
     (ctx (get sig body-context))
     (scope (new Scope sig index "std/json" source ctx
-      (list/prepend (new Local "value" site (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty)))
+      (list/prepend (new Local "value" site (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty) false))
     (arg (with site {value (variant _ Symbol "value")}))
     (inputs (try/result (array/try-map fields (lambda [(field record/Field)] (result/T Initializer signature/Error)
       (let value (try/result (decode-member scope arg (variant _ Some field)))
@@ -4838,7 +4814,7 @@
       (sig (try/result (function/check index definition)))
       (ctx (signature/for-body (signature/context index item owner)))
       (scope (new Scope sig index owner source ctx
-        (list/prepend (new Local "value" (get receiver token) (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty)))
+        (list/prepend (new Local "value" (get receiver token) (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty) false))
       (prefix (if (text/= owner namespace) "" (text/format (symbol/prefix index owner namespace) "/")))
       (form (match kind
         ((Display) (if (variant/is-enum receiver) (derive-form/display-enum site prefix cases)
@@ -4896,7 +4872,7 @@
     (state (inference/of-binders (get plan variables)))
     (guide (inference/partial state (get plan type)))
     (scope (new Scope sig index (get item owner) (get item source) ctx (list/empty)
-      (variant _ None) false (variant _ Some request) (variant _ None) (list/empty)))
+      (variant _ None) false (variant _ Some request) (variant _ None) (list/empty) false))
     (body (match (get sig body) ((Some form) form) (_ (trap))))
     (written (match (get (get item form) value)
       ((Group 40 (:array _ _ _ result :rest)) result)
@@ -5048,7 +5024,7 @@
   (let/* [
     (item (get signature definition))
     (scope (new Scope signature index (get item owner) (get item source) (get signature body-context) (list/empty)
-      (variant _ Some (get signature result)) false (variant _ None) (variant _ None) (list/empty)))
+      (variant _ Some (get signature result)) false (variant _ None) (variant _ None) (list/empty) false))
     (body (match (get signature body)
       ((Some form) form)
       ((None) (raise (error scope (get item token) "imported function has no body")))))

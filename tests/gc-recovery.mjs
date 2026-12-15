@@ -247,7 +247,7 @@ function checkArrayInitializers(compile, recover, recoverAll) {
   ]) {
     const source = n => `(global items ${type} (${literal} ${'1 '.repeat(n)}))
       (fn size [] i32/T (${length} (global/get items)))`
-    assert.throws(() => compile(source(10001)), /global array literal exceeds 10000 elements/)
+    assert.throws(() => compile(source(10001)), /initializer array literal exceeds 10000 elements/)
     const full = compile(source(10000))
     for (const bytes of [full, compile(recover(full, 'size'))]) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.size(), 10000)
@@ -413,6 +413,28 @@ function checkAggregateTables(compile, recover, recoverAll) {
     ['struct', '(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'struct.set $box 0'],
     ['array', '(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'array.set $box'],
   ]) {
+    const initialized = assemble(`(module
+      (type $box ${shape})
+      (import "env" "seed" (global $seed i32))
+      (table $t 5 (ref $box) (${kind}.new $box (global.get $seed) ${kind === 'array' ? '(i32.const 1)' : ''}))
+      (global $n i32 (i32.const 7))
+      (elem (table $t) (i32.const 2) (ref $box)
+        (item global.get $n ${create}) (item global.get $n ${create}))
+      (elem $saved (ref $box) (item global.get $n ${create}))
+      (func (export "run") (param i32) (result i32)
+        i32.const 4 i32.const 0 i32.const 1 table.init $t $saved
+        i32.const 1 table.get $t ${kind === 'array' ? 'i32.const 0' : ''} i32.const 42 ${write}
+        i32.const 2 table.get $t ${kind === 'array' ? 'i32.const 0' : ''} i32.const 21 ${write}
+        local.get 0 table.get $t ${read})
+      (func (export "first") (result i32) i32.const 0 table.get $t ${read}))`)
+    for (const bytes of [initialized, compile(recover(initialized, 'run')), compile(recoverAll(initialized))]) {
+      const module = new WebAssembly.Module(bytes)
+      const instance = () => new WebAssembly.Instance(module, {env: {seed: 13}}).exports
+      const {run} = instance()
+      assert.deepEqual([0, 1, 2, 3, 4].map(i => run(i)), [42, 42, 21, 7, 7])
+      const fresh = instance()
+      if (fresh.first) assert.equal(fresh.first(), 13)
+    }
     const provider = assemble(`(module
       (type $box ${shape})
       (table $boxes (export "boxes") 2 4 (ref null $box) (ref.null $box))
@@ -449,8 +471,49 @@ function checkAggregateTables(compile, recover, recoverAll) {
     const selected = compile(recover(provider, 'run'))
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.run(), 42)
   }
+  const nested = assemble(`(module
+    (type $sig (func (result i32)))
+    (type $hooks (array (ref $sig)))
+    (type $box (struct (field (ref $hooks))))
+    (table $t 2 (ref $box) (struct.new $box (array.new_fixed $hooks 1 (ref.func $read))))
+    (elem (table $t) (i32.const 1) (ref $box)
+      (struct.new $box (array.new_fixed $hooks 1 (ref.func $read))))
+    (func $read (type $sig) table.size $t i32.const 40 i32.add)
+    (func (export "run") (param i32) (result i32)
+      local.get 0 table.get $t struct.get $box 0
+      i32.const 0 array.get $hooks call_ref $sig))`)
+  for (const bytes of [nested, compile(recover(nested, 'run')), compile(recoverAll(nested))]) {
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(run(0), 42)
+    assert.equal(run(1), 42)
+  }
+  const erased = assemble(`(module
+    (type $a (array i32))
+    (table $t 3 eqref (array.new_default $a (i32.const 1)))
+    (elem (table $t) (i32.const 2) (ref $a) (array.new_fixed $a 1 (i32.const 0)))
+    (func (export "run") (param i32) (result i32)
+      i32.const 0 table.get $t local.get 0 table.get $t ref.eq))`)
+  for (const bytes of [erased, compile(recover(erased, 'run')), compile(recoverAll(erased))]) {
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(run(1), 1)
+    assert.equal(run(2), 0)
+  }
+  const converted = assemble(`(module
+    (type $box (struct (field anyref)))
+    (import "env" "object" (global $object externref))
+    (table $t 1 (ref $box) (struct.new $box (any.convert_extern (global.get $object))))
+    (func (export "run") (result externref)
+      i32.const 0 table.get $t struct.get $box 0 extern.convert_any))`)
+  for (const bytes of [converted, compile(recover(converted, 'run')), compile(recoverAll(converted))]) {
+    const object = {}
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {object}}).exports
+    assert.equal(run(), object)
+  }
   const types = '(type $a (struct (field i32))) (type $b (struct (field (mut i32))))'
   checkInvalidTables(recover, [
+    [types + ' (table 1 (ref $a) (struct.new_default $b))', 'table.size 0 drop'],
+    [types + ' (global $n i32 (i32.const 1)) (table 1 (ref $a) (struct.new $a (global.get $n)))', 'table.size 0 drop'],
+    [types + ' (table 1 eqref) (elem (i32.const 0) (ref $b) (struct.new_default $a))', 'table.size 0 drop'],
     [types + ' (table 1 (ref null $a) (ref.null $b))', 'table.size 0 drop'],
     [types + ' (table 1 (ref null $a)) (table 1 (ref null $b))',
       'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],

@@ -2147,6 +2147,21 @@
       (GcNull _ false) (PackedGlobal _ false _))) true)
     (_ false)))
 
+(fn/private allocation-op [(reader GlobalReader) (op Instruction)] bool/T
+  (match op
+    ((GlobalGet i) (immutable-input reader i))
+    ((ArrayNewFixed _ count) (and (>= count 0) (<= count 10000)))
+    ((:or (AnyConvertExtern) (ExternConvertAny) (RefFunc _) (ArrayNew _) (ArrayNewDefault _) (StructNew _) (StructNewDefault _) (RefNull _) (RefI31) (I32Const _) (I64Const _)
+      (F32Const _) (F64Const _) (V128Const _) (I32Add) (I32Sub) (I32Mul) (I64Add) (I64Sub) (I64Mul) (End)) true)
+    (_ false)))
+
+(fn/private allocation-type [(ops (list/T Instruction))] (option/T i32/T)
+  (match ops
+    ((Link (:or (StructNew i) (StructNewDefault i) (ArrayNew i) (ArrayNewDefault i) (ArrayNewFixed i _))
+      (Link (End) (Empty))) (variant _ Some i))
+    ((Link _ rest) (allocation-type rest))
+    ((Empty) (variant _ None))))
+
 (fn/private aggregate-global [(bytes byte-array/T) (reader GlobalReader) (start i32/T) (ty RefType) (mutable bool/T)] (ReadStep GlobalValue GlobalError)
   (let [[_ last] stop] (try/result (scan-constant-from bytes start (get reader end) (list/empty) start))
     (let code (if (= (byte-array/get bytes last) 251)
@@ -2157,13 +2172,7 @@
             (fail (variant GlobalError UnsupportedInitializer start))
             (ops (try/result (body-sequence bytes start (+ stop 1)) :map-error (lambda [_] fail)))]
             ; Check the prefix before the reader advances to later declarations.
-            (if (list/all ops (lambda [op]
-              (match op
-                ((GlobalGet i) (immutable-input reader i))
-                ((ArrayNewFixed _ count) (and (>= count 0) (<= count 10000)))
-                ((:or (RefFunc _) (ArrayNew _) (ArrayNewDefault _) (StructNew _) (StructNewDefault _) (RefNull _) (RefI31) (I32Const _) (I64Const _)
-                  (F32Const _) (F64Const _) (V128Const _) (I32Add) (I32Sub) (I32Mul) (I64Add) (I64Sub) (I64Mul) (End)) true)
-                (_ false))))
+            (if (list/all ops (lambda [op] (allocation-op reader op)))
               (variant _ Ok (pair/make (variant GlobalValue Allocation ty mutable ops) stop))
               ; Selection can skip a global with an unsupported initializer.
               (variant _ Ok (pair/make (variant GlobalValue OtherType) stop)))))
@@ -3762,6 +3771,21 @@
   (slot SlotType) (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
     (interface (get bindings interface))
+    ; Check the segment type before widening an active entry to its destination table.
+    (_ (match (allocation-type ops)
+      ((Some i)
+        (let/* [
+          (source (try/result (storage-slot bindings (new RefType false (variant _ TypeIndex i)) fail)))
+          (_ (if (accepts-entry (get interface types) slot source) () (raise fail)))
+          (context (variant ConstantContext Segment bindings (! element)))
+          (reader (try/result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))]
+          (do (try/result (list/try-for-each ops (lambda [(op Instruction)] (result/T unit/T ExpressionError)
+            (do (match op
+              ((GlobalGet index) (do (try/result (constant-reader bytes context index fail)) ()))
+              (_ ()))
+              (if (allocation-op reader op) (variant _ Ok ()) (raise fail))))))
+            (return (allocation-text bytes bindings reader dest ops fail)))))
+      ((None) ())))
     (target (match slot
       ((Gc ref _) (get ref heap))
       ((:or (Callback cb) (Continuation cb)) (get (get cb type) heap))
@@ -7247,16 +7271,21 @@
       (variant _ Ok ()))))
 
 ; Reuse function operand checking with one result and no local captures.
+(fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
+  (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
+  (let/* [
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create)))
+    (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
+      (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
+      (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]
+    (result/map-error (reconstruct ops ctx 0 (list/empty)) (lambda [_] fail))))
+
 (fn/private write-allocation [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (i i32/T) (ty RefType) (mutable bool/T) (ops (list/T Instruction))] (result/T unit/T ExpressionError)
   (let/* [
     (fail (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (slot (try/result (storage-slot bindings ty fail)))
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create)))
-    (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
-      (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
-      (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))
-    (expr (try/result (reconstruct ops ctx 0 (list/empty)) :map-error (lambda [_] fail)))
+    (expr (try/result (allocation-text bytes bindings reader slot ops fail)))
     (out (get bindings source))]
     (do (write-global-head out "(global " (source-global bindings i) mutable)
       (write-slot-type out slot)

@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support record and array construction in WasmGC table defaults and element segments.
-Show that a default object is shared by all initial slots in one instance.
-Check independent allocations in separate segment entries and reject a table default that reads a local global.
+Recover a newly allocated record or array wrapped in `extern.convert_any` in a global, table default or element segment.
+Check identity after conversion back to an internal reference and reject invalid conversion directions.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [record and array allocation in tables](.claude/skills/dx/references/wasm-interop.md#allocating-table-entries).
+Each instance shares its default object across the initial slots.
+Active and passive segments allocate each constructor separately.
+The checker enforces global visibility inside nested constructors and rejects recursive reads of tables and segments.
 
 [Array global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) support literals, repetition and default values.
 The reader preserves packed and immutable storage, empty arrays and shared references.

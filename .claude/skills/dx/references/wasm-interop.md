@@ -1004,6 +1004,30 @@ A segment or table can copy narrower references into an equality table if nullab
 Importing a mutable table requires an exact element type, including nullability.
 Only function tables support indirect calls.
 
+### Allocating table entries
+
+Use a record or array constructor in `:init` to share one object across the initial slots of a table.
+Each instance allocates a fresh default.
+Write a constructor in each segment entry that needs its own object.
+
+```dx
+(struct Cell [(mut value i32/T)])
+(table cells Cell 4 :init (new Cell 7))
+(elements cells 2 [(new Cell 7) (new Cell 7)])
+
+(fn run [] i32/T
+  (do
+    (set (table/get cells 1) value 42)
+    (set (table/get cells 2) value 21)
+    (- (get (table/get cells 0) value) (get (table/get cells 3) value))))
+```
+
+The result is 35 because slots 0 and 1 share a cell while slots 2 and 3 hold separate cells.
+A default can read immutable imported globals.
+Active and passive segments can also read immutable local globals.
+The same restrictions apply to nested fields, array lengths and repeated values.
+Each array literal in an initializer can contain at most 10,000 elements.
+
 ## Packed integer tables
 
 A Wasm32 table can store signed 31-bit integers as references.
