@@ -173,6 +173,9 @@ Exercise an early return before the saved lambda with both branches selected.
 For propagation, follow the successful operand separately from the mapper or fallback.
 Count calls before and after propagation on both paths and test a discarded result with an eager callback call.
 Compare native and closure call rows with their returned invocation rows.
+Keep the original checked body when a transformation depends on type arguments.
+Use the same specialization for the effect walk, factory eligibility and type queries.
+Test scalar and callback errors in both orders and execute an early failure that invokes the error payload.
 Use the function’s checked body context to inspect specialized enum cases for both optional callback inputs and result errors.
 Test a dependency edit that adds an unused callback-bearing case and then removes it.
 For callback results inside `result/T`, recognize the standard declaration through `propagation/parts` and project the success slot from the enum summary.

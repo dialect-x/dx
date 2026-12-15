@@ -28,7 +28,10 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(type/alias/private Bodies (map/T Key body/Function))
+(struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
+  (mut eligible (option/T bool/T))])
+(struct/private Body [(original body/Function) (mut views (list/T View))])
+(type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
@@ -51,7 +54,7 @@
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
-(struct/private Factories [(lookup (-> symbol/Definition (option/T body/Function)))
+(struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T body/Function)))
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
@@ -346,7 +349,7 @@
       (resume-value bindings scope (producer-stack rest args prior stack)
         (variant _ Some (variant _ Direct items))))
     ((Link (Named item types) rest)
-      (match (apply (get (get scope factory) lookup) item)
+      (match (apply (get (get scope factory) lookup) item types)
         ((Some {signature sig body (Some expr)})
           (let next (producer-stack rest args prior stack)
             (match (signature/permissions (get sig result))
@@ -1115,11 +1118,12 @@
           (_ false))))))
 
 ; Only project the success row when the error cannot carry another callback.
-(fn/private output-type [(sig function/T)] signature/Type
+(fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type
   (let type (get sig result)
     (match (propagation/parts type)
-      ((Some {success success failure failure}) :when (and (callable success) (row-data sig failure))
-        (signature/underlying success))
+      ((Some {success success failure failure}) :when (callable success)
+        (let error (if (= (array/length types) 0) failure (specialize (substitutions sig types) failure))
+          (if (row-data sig error) (signature/underlying success) (signature/underlying type))))
       (_ (callback-type type)))))
 
 ; Only a declared function type can promise a callback dependency.
@@ -1630,8 +1634,8 @@
 
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
-(fn/private effect-body [(checked body/Function)] body/Function
-  (match (output-type (get checked signature))
+(fn/private effect-body [(checked body/Function) (output signature/Type)] body/Function
+  (match output
     ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
       (match (get checked body)
         ((Some expr)
@@ -1644,13 +1648,33 @@
         (_ checked)))
     (_ checked)))
 
-(fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
-  (result/T body/Function signature/Error)
-  (let key (symbol/result-key item)
-    (match (map/get cache key)
-      ((Some checked) (variant _ Ok checked))
-      (_ (let fresh (effect-body (try/result (apply resolve index item)))
-        (do (map/put cache key fresh) (variant _ Ok fresh)))))))
+; Only the error shape of a result carrying a callback depends on the specialization.
+; Keep the original body available when a later call needs conservative traversal.
+(fn/private body-view [(entry Body) (actual (array/T signature/Type))] View
+  (let/* [
+    (original (get entry original))
+    (sig (get original signature))
+    (types (if (= (array/length actual) 0) actual
+      (match (propagation/parts (get sig result))
+        ((Some {success success}) :when (callable success) actual)
+        (_ (array/literal signature/Type)))))]
+    (match (list/find (get entry views) (lambda [view] (signature/same-types (get view types) types)))
+      ((Some view) view)
+      (_
+        (let/* [
+          (output (output-type sig types))
+          (view (new View types (effect-body original output) output (variant _ None)))]
+          (do (set entry views (list/prepend view (get entry views))) view))))))
+
+(fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
+  (types (array/T signature/Type))] (result/T View signature/Error)
+  (let/* [
+    (key (symbol/result-key item))
+    (entry (match (map/get cache key)
+      ((Some entry) entry)
+      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty))
+        (do (map/put cache key fresh) fresh)))))]
+    (variant _ Ok (body-view entry types))))
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get expr op)
@@ -1674,26 +1698,25 @@
             (_ ()))) :nested false)
         (! (array/get early 0))))))
 
-(fn/private factory-body [(item body/Function)] (option/T body/Function)
-  (match (get item body)
-    ((Some expr) :when (or (signature/bounded (get (get item signature) result))
-      (single-exit expr :allow-error (callable (output-type (get item signature)))))
-      (variant _ Some item))
-    (_ (variant _ None))))
+; Cache the early-exit check alongside the body it inspected.
+(fn/private factory-body [(view View)] (option/T body/Function)
+  (let/* [
+    (item (get view checked))
+    (eligible (option/value-or-else (get view eligible) (lambda []
+      (let ok (match (get item body)
+        ((Some expr) (or (signature/bounded (get (get item signature) result))
+          (single-exit expr :allow-error (callable (get view output)))))
+        (_ false))
+        (do (set view eligible (variant _ Some ok)) ok)))))]
+    (if eligible (variant _ Some item) (variant _ None))))
 
-; Check eligibility once per declaration in this walk.
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
-  (let plans ((map/create Key (option/T body/Function)))
-    (new Factories (lambda [item]
-      (let key (symbol/result-key item)
-        (match (map/get plans key)
-          ((Some plan) plan)
-          (_ (let plan (match (checked-body index cache item resolve)
-            ((Ok checked) (factory-body checked))
-            ; The normal call walk propagates any error.
-            (_ (variant _ None)))
-            (do (map/put plans key plan) plan))))))
-      (set/create) (map/create) false)))
+  (new Factories (lambda [item types]
+    (match (checked-body index cache item resolve types)
+      ((Ok view) (factory-body view))
+      ; The normal call walk propagates any error.
+      (_ (variant _ None))))
+    (set/create) (map/create) false))
 
 ; Re-entering a producer can wrap its previous callback in a fresh closure forever.
 ; Use the conservative eager walk on the recursive edge to bound the captured environments.
@@ -1718,9 +1741,10 @@
               (raise (problem index root bound work (text/format module "." field)))))))
       (_
         (let/* [
-          (checked (try/result (checked-body index cache item resolve)))
+          (types (get (get work origin) types))
+          (checked (get (try/result (checked-body index cache item resolve types)) checked))
           (sig (get checked signature))
-          (bindings (substitutions sig (get (get work origin) types)))]
+          (bindings (substitutions sig types))]
           (match (get checked body)
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
@@ -1766,10 +1790,10 @@
         (_ (variant _ Ok ()))))))
 
 (fn/private bodies [(items (array/T body/Function))] Bodies
-  (let cache ((map/create Key body/Function))
+  (let cache ((map/create Key Body))
     (do
       (array/for-each items (lambda [item]
-        (map/put cache (symbol/result-key (get (get item signature) definition)) (effect-body item))))
+        (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty)))))
       cache)))
 
 ; Inspect only fields visible from the query site.
@@ -1819,10 +1843,12 @@
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error))) (types (array/T signature/Type))] (result/T Rows signature/Error)
   (let/* [
     (cache (bodies items))
-    (checked (try/result (checked-body index cache root resolve)))
-    (actual (if (array/all types signature/scalar) types (array/literal _)))
+    (view (try/result (checked-body index cache root resolve types)))
+    ; A result factory must use the same error specialization for both rows.
+    (actual (if (or (> (array/length (get view types)) 0) (array/all types signature/scalar))
+      types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
-    (result (match (output-type (get checked signature))
+    (result (match (get view output)
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
         (try/result (infer index cache owner root resolve true actual :invocation true)))
       (_ (variant _ None))))]
@@ -1879,7 +1905,7 @@
   (compose bool/T) (types (array/T signature/Type)) (invocation bool/T :default false)]
   (result/T (option/T Row) signature/Error)
   (let/* [
-    (checked (try/result (checked-body index cache root resolve)))
+    (checked (get (try/result (checked-body index cache root resolve types)) checked))
     (sig (get checked signature))
     (params (get sig parameters))
     (bindings (substitutions sig types))
@@ -1930,8 +1956,8 @@
       (match (list/find prior (lambda [saved] (signature/same-types (get saved types) types)))
         ((Some entry) (get entry row))
         (_
-          (let value (match (checked-body index cache item resolve)
-            ((Ok checked) :when (simple (get checked signature) types)
+          (let value (match (checked-body index cache item resolve types)
+            ((Ok {checked checked}) :when (simple (get checked signature) types)
               (match (infer index cache (get item owner) item resolve false types)
                 ((Ok row) row)
                 (_ (variant option/T None))))
@@ -2040,7 +2066,7 @@
   (result/T text/T signature/Error)
   (let/* [
     (cache (bodies items))
-    (checked (try/result (checked-body index cache root resolve)))
+    (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
     (out (new Report index owner (set/create) (set/create)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
       (inputs (get checked signature) owner) resolve)))

@@ -4116,3 +4116,23 @@
       (conservative (text/replace code "(Error i32/T)" "(Error (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
+
+(test "generic result factories keep distinct error shapes across imported calls"
+  (let/* [
+    (dep (text/format
+      "(import std/result) (enum (Error A) (Status A)) "
+      "(fn (make A) [(v A) (flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) (Error A)) "
+      "  (if flag (variant _ Ok (lambda [] (f))) (variant _ Err (variant _ Status v))))"))
+    (prefix (text/format
+      "(import dep :as api) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 0) (fn root [(flag bool/T)] i32/T :effects [] (do "))
+    (scalar "(api/make 5 flag read) ")
+    (other "(api/make local flag local) ")
+    (run (lambda [(calls text/T)] (check (text/format prefix calls "0))") dep)))]
+    (array/all (array/literal text/T (text/format scalar other) (text/format other scalar))
+      (lambda [calls]
+        (and
+          (result/is-ok (run calls))
+          (match (run (text/replace calls "local flag local" "local flag read"))
+            ((Err {message message}) (text/contains message "root -> api/make -> read -> env.read"))
+            (_ false)))))))

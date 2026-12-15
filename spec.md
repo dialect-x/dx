@@ -1623,6 +1623,8 @@ It also follows the payload of `Some` when the result is a standard option of a 
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
 For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a scalar or an enum with scalar arguments and scalar payloads.
 All cases must be visible and satisfy this rule, including cases that the factory never constructs.
+For a generic factory, apply the rule after substituting the call’s type arguments into the error.
+Keep the declaration conservative when its error is still unknown.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1848,13 +1850,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Specialize callback factories whose result error depends on a function type argument.
-Start with `(fn (make A) [(v A) (f (-> i32/T))] (result/T (-> i32/T) (Error A)) ...)`.
-Use the specialized error shape for construction, invocation and type queries.
-Check scalar and callback-bearing specializations of the same declaration in both orders.
-Keep the unspecialized declaration conservative.
+Track a callback propagated through `Err` when the error itself is a function.
+Start with `(try/result (if flag (variant _ Ok 0) (variant _ Err f)))` followed by a successful return.
+Keep both cases in the factory summary so matching the failure can recover the original callback.
+Check a local callback, a host import and an unknown alternative.
+Preserve the conservative check when an error mapper changes the target without a known summary.
 
 ### Recent progress
+
+A generic callback factory can infer separate construction and invocation rows once a call fixes its error type.
+The checker shares the original declaration and caches its effect analysis by ordered type arguments.
+An unresolved error or a callback-bearing specialization retains the conservative check even when a scalar call came first.
 
 A concrete enum error with scalar arguments and scalar payloads permits a separate callback row on `Ok`.
 The checker resolves every case in the declaring namespace and falls back to conservative checking for recursive, hidden or callback-bearing payloads.

@@ -452,6 +452,9 @@ For a standard `result/T`, the checker can infer the row of a closure or native 
 For example, `(enum Error (Missing) (Status i32/T))` qualifies.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
 The same rule excludes recursive enums and cases that are opaque to the factory.
+For a generic factory returning `(result/T (-> i32/T) (Error A))`, query the factory at a call site to see the specialized row.
+If `Error` stores an `A`, an `i32/T` argument can permit inference while a function argument keeps the conservative construction check.
+The declaration alone leaves `A` unresolved.
 For example, `(if flag (variant _ Ok (lambda [] (f))) (variant _ Err (tick)))` requires permission for `tick` during construction.
 The caller needs the permissions of `f` when invoking the extracted callback.
 A type alias for the standard result works too.

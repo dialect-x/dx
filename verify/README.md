@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model genericResults --mutate` for 60 programs calling one generic factory at two different error types.
+Compare the generic declaration and both call-site rows in both orders.
+Run each program on success and on a propagated failure with a callable error.
+Ignoring type arguments in the body cache must allow a forbidden import through the error payload.
+
 Run `node verify/effect.mjs --model enumResults --mutate` for 128 programs using enum errors and success callbacks.
 Compare direct propagation with conversion between a specialized generic enum and a second error enum.
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
