@@ -2512,6 +2512,32 @@ async function checkAnnotations() {
       }
     }
 
+    // Both the declaration and each specialization need the imported case's current bound.
+    for (const owner of ['api/Event', '(api/Event i32/T)']) {
+      writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T :effects [api/read]
+  (let/* [
+    (make (variant/fn ${owner} Run))
+    (alias make)
+    (event (apply alias 2 api/read))]
+    (match event ((Run n f) (+ n (f))) ((Idle) 0))))`)
+      for (const bound of ['read', 'tick', 'read']) {
+        writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(enum (Event A) (Run A (-> i32/T :effects [${bound}])) (Idle))`)
+        if (bound === 'tick') {
+          assert.match((await request()).diagnostic, /callback argument 'alias' exceeds .*run -> api\/read -> env.read/)
+        } else {
+          const arrow = item => `(-> ${item} (-> i32/T :effects [api/read]) (api/Event ${item}))`
+          assert.deepEqual(await request('type 5 7'), {ok: true, type: arrow(owner === 'api/Event' ? 'A' : 'i32/T')})
+          assert.deepEqual(await request('type 6 20'), {ok: true, type: arrow('i32/T')})
+          assert.deepEqual(await request('effects run'), {
+            ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
+          })
+        }
+      }
+    }
+
     // Return permissions belong to the producer and must refresh in the importing namespace.
     for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
       const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'

@@ -155,6 +155,11 @@
         (inspect-steps live
           (match (get expr op)
             ((Lambda _ _) :when (! nested) rest)
+            ; A local case constructor stores its checked arguments without invoking them.
+            ((Call (:as {op (Local _) type {token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))}}} target) args)
+              :when defer-fields
+              (need target (array/fold args rest (lambda [stack arg]
+                (field-step (match (get arg contract) ((Some _) true) (_ false)) (get arg value) stack)))))
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))
             ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))

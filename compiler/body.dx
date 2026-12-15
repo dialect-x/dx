@@ -635,6 +635,10 @@
           (return (variant _ Ok (new Binding token (try/result (annotated scope annotation init (variant _ Some token) (list/empty))))))))
       (_ ()))
     (match (get init value)
+      ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
+        :when (match (get binder value) ((Symbol _) true) (_ false))
+        (variant _ Ok (new Binding binder (try/result (variant-function scope init head token name
+          (array/literal (option/T signature/Type)) (variant _ None) (variant _ None) :binding true)))))
       ((Symbol name)
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
@@ -1290,6 +1294,11 @@
         (_ (match output
           ((Some type) (try/result (require-type scope type value "lambda result")))
           ((None) ())))
+        ; Specialize the case declaration independently of the actual callback’s permissions.
+        (_ (match (get value op)
+          ((Variant token item _) :when (and (case-reference input) (> (array/length (get item checked)) 0))
+            (return (variant _ Ok (constructor-closure scope form token item (get value type)))))
+          (_ ())))
         (types (array/init (+ count 1) (lambda [i]
           (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
         (type (signature/make (get scope source) form "->" (variant _ Builtin) types))]
@@ -1305,7 +1314,8 @@
     (match (signature/underlying pattern)
       ({head (Builtin) name "->" args types} :when callback-input
         (let output (array/get types (- (array/length types) 1))
-          (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output) receiver)))
+          (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output) receiver
+            :recipient (if named (variant _ Some pattern) (variant _ None)))))
       (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)
         :recipient (if named (variant _ Some pattern) (variant _ None)))))))
 
@@ -1785,8 +1795,17 @@
         (target (new Expr (array/get items (- start 1)) (get value type) (variant Op Local slot)))]
         (variant _ Ok (invocation scope form target args)))))))
 
+; A type hint alone cannot authorize passing a constrained local to an unchecked caller.
+(fn/private local-reference [(scope Scope) (form reader/Form) (expr Expr) (recipient (option/T signature/Type))]
+  (result/T Expr signature/Error)
+  (let type (get expr type)
+    (if (and (function/helper type) (! (accepts-helper (get type args) recipient)))
+      (raise (error scope form "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter"))
+      (variant _ Ok expr))))
+
 (fn/private delayed-reference [(site reader/Form) (token reader/Form) (pending Delayed) (receiver bool/T)
-  (expected (option/T signature/Type)) (context (option/T inference/T)) (guide (option/T signature/Constructor))]
+  (expected (option/T signature/Type)) (context (option/T inference/T)) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))]
   (result/T Expr signature/Error)
   (match expected
     ((Some type) :when (match (signature/underlying type) ({head (Builtin) name "->"} true) (_ false))
@@ -1797,6 +1816,7 @@
             ((Some state) (try/result (generic-argument scope init state type)))
             (_ (try/result (infer scope init expected)))))
           ((Lambda input) (try/result (callback scope input (callback-hints expected context) guide)))))
+        (_ (try/result (local-reference scope site value recipient)))
         (_ (match (get pending annotation)
           ((Some written)
             (let plan (try/result (signature/open-type (get scope context) written))
@@ -1808,7 +1828,9 @@
       ((Some group)
         (match (vector/maybe-get (get group instances) 0)
           ((Some {binding {value value}})
-            (let slot (try/result (specialize-local pending token value true true))
+            (let/* [
+              (_ (try/result (local-reference (get pending scope) site value recipient)))
+              (slot (try/result (specialize-local pending token value true true)))]
               (variant _ Ok (new Expr site (get value type) (variant Op Local slot)))))
           (_ (raise (get pending problem)))))
       (_ (raise (get pending problem)))))))
@@ -3191,7 +3213,7 @@
 ; Give each slot a distinct binder even when two slots have the same type and source span.
 (fn/private variant-function [(scope Scope) (form reader/Form) (head reader/Form) (token reader/Form)
   (name text/T) (hints (array/T (option/T signature/Type))) (guide (option/T signature/Constructor))
-  (recipient (option/T signature/Type))]
+  (recipient (option/T signature/Type)) (binding bool/T :default false)]
   (result/T Expr signature/Error)
   (let/* [
     (last (- (array/length hints) 1))
@@ -3212,17 +3234,27 @@
       (missing-type scope (get ctor type) head variable))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
     (result (inference/substitute state (get ctor type)))
+    (value (constructor-closure scope form token (with item {:payload}) result))]
+    (if (and (! binding) (> (array/length (get item checked)) 0)
+      (! (accepts-helper (get (get value type) args) recipient)))
+      (raise (error scope token "a constructor requiring a bounded callback must be applied directly, bound locally or passed to a matching helper parameter"))
+      (variant _ Ok value))))
+
+; Local calls check the constructor’s arrow at invocation and forwarding checks the recipient.
+; The synthetic body only moves those proven arguments into their original slots.
+(fn/private constructor-closure [(scope Scope) (form reader/Form) (token reader/Form) (item variant/Case)
+  (result signature/Type)] Expr
+  (let/* [
+    (payload (get item payload))
+    (count (array/length payload))
     (params (array/map payload (lambda [type]
       (new function/Parameter (new reader/Form (get token start) (get token end) (get token value)) type (variant _ Required) (variant _ None)))))
     (args (array/map params (lambda [param]
       (new Expr token (get param type) (variant Op Local (get param token))))))
     (parts (array/init (+ count 1) (lambda [i] (if (= i count) result (array/get payload i)))))
-    ; A matching helper checks every argument before invoking this synthetic lambda.
-    (_ (if (and (> (array/length (get item checked)) 0) (! (accepts-helper parts recipient)))
-      (raise (error scope token "a constructor requiring a bounded callback must be applied directly or passed to a matching helper parameter")) ()))
-    (value (new Expr form result (variant Op Variant token (with item {payload payload checked (array/literal bool/T)}) args)))
+    (value (new Expr form result (variant Op Variant token (with item {checked (array/literal bool/T)}) args)))
     (type (signature/make (get scope source) form "->" (variant _ Builtin) parts))]
-    (variant _ Ok (new Expr form type (variant Op Lambda params value)))))
+    (new Expr form type (variant Op Lambda params value))))
 
 (fn/private exit-type [(scope Scope) (form reader/Form)] signature/Type
   (signature/make (get scope source) form "never" (variant _ Exit (builtin scope form "unit/T")) (array/literal signature/Type)))
@@ -4511,12 +4543,8 @@
     ((Group 40 (:array)) (variant _ Ok (literal scope form "unit/T" (variant Op Unit))))
     ((Symbol name)
       (match (try/result (target scope form name))
-        ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide))
-        ((Bound expr)
-          (let type (get expr type)
-            (if (and (function/helper type) (! (accepts-helper (get type args) recipient)))
-              (raise (error scope form "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter"))
-              (variant _ Ok expr))))
+        ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide recipient))
+        ((Bound expr) (local-reference scope form expr recipient))
         ((Declared sig) (reference scope form name sig expected guide :recipient recipient))
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))

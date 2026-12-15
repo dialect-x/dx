@@ -488,6 +488,27 @@ The checker verifies the payload even if the program never calls `handle`.
 You can also use a `FnRef` or wrap either callback in one `option/T`.
 Keep these enums inside dX and expose entry points that take and return ordinary values.
 
+A local constructor alias checks each supplied callback at its call site.
+The first payload can have a different type on each call while the second retains the same permission list.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(enum (Event A) (Run A (-> i32/T :effects [read])))
+
+(fn run [] i32/T :effects [read]
+  (let/* [
+    (make (variant/fn Event Run))
+    (alias make)
+    (_ (make true (lambda [] 0)))
+    (event (apply alias 3 read))]
+    (match event
+      ((Run n f) (+ n (f))))))
+```
+
+You can forward `alias` to a matching helper.
+A plain function annotation cannot remove its requirements.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
@@ -579,6 +600,11 @@ Use `:effects [(call f)]` to declare that the helper can invoke its parameter `f
 Here `local` can promise host independence because `double` only adds integers.
 Changing `times` to `:effects []` fails because `now` reads the clock.
 Calling the clock directly inside `transform` would require its own entry, as in `:effects [clock/read-nanoseconds (call f)]`.
+
+For example, `:effects [log (call f)]` allows the helper to log and invoke `f`.
+A caller supplying a host-independent callback only needs to allow `log`.
+A caller supplying `read` must also allow `read`.
+This dependency names a parameter and does not introduce a polymorphic effect row in the function type.
 
 Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in one `option/T`.
 Aliases work as well.

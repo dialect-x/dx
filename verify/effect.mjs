@@ -7,11 +7,15 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {parseArgs} from 'node:util'
+import {moduleSnapshot} from '../tools/check-source.mjs'
+import {createCompiler} from '../tools/in-memory.mjs'
 
-const {values: {compiler, mutate, model}} = parseArgs({options: {
-  compiler: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'},
+const {values: {compiler, adapter, mutate, model}} = parseArgs({options: {
+  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'},
 }})
-const selected = compiler ? ['--compiler', compiler] : []
+if (adapter !== undefined && (!adapter || compiler !== undefined)) {
+  throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
+}
 const targets = ['local', 'read']
 const edges = [null]
 for (const next of [0, 1]) {
@@ -1137,6 +1141,39 @@ function* payloadBounds() {
   }
 }
 
+// The same alias must protect calls before and after a generic specialization.
+function* constructorAliases() {
+  for (const owner of ['Event', '(Event i32/T)']) for (const raw of [false, true]) {
+    for (const optional of [false, true]) for (const apply of [false, true]) {
+      const callback = `(${raw ? 'FnRef' : '->'} i32/T :effects [read])`
+      const type = optional ? `(option/T ${callback})` : callback
+      const invoke = optional ? '(match value ((Some f) (apply f)) ((None) 0))' : '(apply value)'
+      const wrap = target => optional ? `(variant option/T Some ${target})` : target
+      for (const used of [true, false]) for (const name of ['local', 'read', 'tick']) {
+        const target = raw ? `(ref/func ${name})` : `(lambda [] (${name}))`
+        const first = owner === 'Event' ? 'true' : '1'
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(enum (Event A) (Run A ${type}) (Idle))
+(fn root [] i32/T :effects [read tick]
+  (let/* [
+    (make (variant/fn ${owner} Run))
+    (alias make)
+    (_ (make ${first} ${wrap(raw ? '(ref/func local)' : 'local')}))
+    (event (${apply ? 'apply ' : ''}alias 2 ${wrap(target)}))]
+    ${used ? `(match event ((Run _ value) ${invoke}) ((Idle) 0))` : '0'}))`
+        const expected = name === 'tick'
+        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && expected),
+          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
+        yield {text, expected, bound: ['read'], denied: ['tick'], runs,
+          replay: expected ? text.replace(' :effects [read]', '').replace(' :effects [read tick]', '') : text}
+      }
+    }
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -1241,6 +1278,8 @@ const models = [
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
+  [constructorAliases, 96, '(vector/push pending (argument-proof (get arg value) param))',
+    '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [payloadBounds, 224, '(if (variant/bounded item i)\n                    (vector/push pending',
     '(if false\n                    (vector/push pending'],
   [fieldWrites, 168, '(field-proof pending field value)', '()'],
@@ -1414,9 +1453,10 @@ async function verify(args, source, count, mutation = null) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (producer || field || source === payloadBounds || source === permissions || source === native || source === optionalBounds) {
+        if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          const label = source === payloadBounds ? `callback payload 'Run[${slot}]'`
+          const label = source === constructorAliases ? "callback argument 'alias'"
+            : source === payloadBounds ? `callback payload 'Run[${slot}]'`
             : field ? "callback field 'run'" : "callback argument 'f'"
           const prefix = producer
             ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
@@ -1449,10 +1489,27 @@ async function verify(args, source, count, mutation = null) {
   }
 }
 
+// An import-free seed can build each checker from the same source snapshot.
+// Run the resulting commands through the regular CLI for every check and replay.
+function snapshotBuilder(path) {
+  const host = createCompiler(new WebAssembly.Module(readFileSync(path)), moduleSnapshot('std'))
+  const sources = moduleSnapshot('compiler')
+  assert.equal(sources['compiler/effect.dx'], original)
+  return (source, output) => {
+    const result = host.buildCommand({...sources, 'compiler/effect.dx': source}, 'compiler/lookup.dx')
+    if (result.error) throw new Error(result.error)
+    writeFileSync(output, result.bytes, {flag: 'wx'})
+  }
+}
+
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
+  const build = adapter && snapshotBuilder(adapter)
+  const command = build ? join(work, 'candidate.wasm') : compiler
+  if (build) build(original, command)
+  const selected = command ? ['--compiler', command] : []
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
@@ -1465,24 +1522,25 @@ try {
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const dir = join(work, 'compiler')
-    cpSync('compiler', dir, {recursive: true})
-    const path = join(dir, 'effect.dx')
+    if (!build) cpSync('compiler', dir, {recursive: true})
+    const compile = build || ((source, output) => {
+      writeFileSync(join(dir, 'effect.dx'), source)
+      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
+    })
     if (!model || model === 'callbacks') {
       // A report can lose an import even if the checker still enforces the bound.
       const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)
-      writeFileSync(path, missing)
       const silent = join(work, 'silent.wasm')
-      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', silent])
+      compile(missing, silent)
       await verify(['--compiler', silent], callbacks, 784, 'report')
     }
     // Change only the checker and require a counterexample that executes the missed call.
     for (const [source, count, before, after] of chosen) {
       const mutant = original.replace(before, after)
       assert.notEqual(mutant, original)
-      writeFileSync(path, mutant)
       const output = join(work, source.name + '.wasm')
-      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
+      compile(mutant, output)
       await verify(['--compiler', output], source, count, 'bound')
     }
   }

@@ -2666,3 +2666,49 @@
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"use\" \"read\")))")
       (! (result/is-ok (check (text/replace source "i32/T :effects [read])))" "i32/T :effects [])))") "")))
       (! (result/is-ok (check (text/replace source "(variant _ Some (lambda [] (read)))" "(do (read) (variant _ None))") ""))))))
+
+(test "host effects preserve constructor requirements across local aliases and specializations"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(enum (Event A) (Run A (-> i32/T :effects [read])) (Idle))"))
+    (check-owner (lambda [(owner text/T) (first text/T)] bool/T
+      (let/* [
+        (source (text/format
+          "(import dep :as d) "
+          "(fn/private pass [(k (-> i32/T (-> i32/T :effects [d/read]) (d/Event i32/T)))] (d/Event i32/T) (k 1 d/read)) "
+          "(fn run [] i32/T :effects [d/read d/tick] (let/* ["
+          "(make (variant/fn " owner " Run)) (another make) (alias another) "
+          "(_ (make " first " d/read)) (_ (pass alias)) "
+          "(event (apply alias 3 d/read))] (match event ((Run n f) (+ n (f))) ((Idle) 0))))"))
+        (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+          (match (check (text/replace source from replacement) dep)
+            ((Err {message message}) (text/contains message reason))
+            (_ false))))]
+        (and
+          (result/is-ok (check source dep))
+          (bad "apply alias 3 d/read" "apply alias 3 d/tick" "callback argument 'alias' exceeds")
+          (bad "apply alias 3 d/read" "another 3 d/tick" "run -> d/tick -> env.tick")
+          (bad "(k 1 d/read)" "(k 1 d/tick)" "pass -> d/tick -> env.tick")
+          (bad "[d/read]) (d/Event" "[d/read d/tick]) (d/Event" "matching helper parameter")
+          (bad " :effects [d/read]) (d/Event" ") (d/Event" "matching helper parameter")
+          (bad "pass alias" "pass (as (-> i32/T (-> i32/T) (d/Event i32/T)) alias)" "matching helper parameter")))))]
+    (and (apply check-owner "d/Event" "true") (apply check-owner "(d/Event i32/T)" "2"))))
+
+(test "host effects check delayed constructor arguments without executing stored closures"
+  (let/* [
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Item (Run (-> i32/T :effects [read]))) "
+      "(fn skip [] i32/T :effects [] (let make (variant/fn Item Run) "
+      "(do (make (lambda [] (read))) 0)))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "skip") "(effects)")
+      (bad "(lambda [] (read))" "(do (read) read)" "skip -> read -> env.read")
+      (bad "[read]" "[]" "callback argument 'make' must be host-independent")
+      (bad " :effects [read]" "" "skip -> read -> env.read")
+      (bad "(do (make (lambda [] (read))) 0)" "(do (let copy make (array/literal _ copy)) 0)" "matching helper parameter"))))

@@ -148,7 +148,11 @@ Use `node verify/effect.mjs --model optional --mutate` to exercise both represen
 For a case with bounded callback payloads, keep the written slot flags on `variant/Case` across specialization.
 Use `effect/project-slots` to recover each declared bound even when the enum has no known constructor.
 Keep excluded cases separate from unknown inputs.
-Require a matching helper recipient before discharging the synthetic lambda’s obligations in `body/variant-function`.
+Use `body/constructor-closure` for both concrete and delayed aliases so their arrows retain the specialized case’s permissions.
+Check the receiving helper before fixing a delayed local to one signature.
+Otherwise a prior generic use can hide an unsafe escape behind an unrelated type error.
+Defer a directly stored lambda at a local constructor call only when its argument has a checked contract.
+Ordinary helpers can invoke a callback immediately.
 Check a concrete owner and a generic owner separately for local `variant/fn` bindings.
 A generic constructor can go through `body/local-callback` and delayed specialization instead of `body/variant-function`.
 Test a permitted and a forbidden call on both paths because rejecting a synthetic parameter as unknown can hide a missing use-site check.
@@ -482,6 +486,10 @@ A diamond must share the common parent within each parameter while keeping the p
 ## Rebuilding the compiler
 
 Use [the bootstrap helper](../../../../tools/bootstrap.mjs) for a single local compiler build.
+For repeated edits prefer a trusted import-free adapter seed when available.
+Run `node tools/bootstrap.mjs OUTPUT.wasm ADAPTER.wasm` to build the current command from a fresh snapshot.
+Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --mutate` to run both checkers from the same inputs.
+Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
 Pass `--candidate` only for an artifact emitted by this exact source revision.

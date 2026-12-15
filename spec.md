@@ -1529,7 +1529,12 @@ The diagnostic identifies the case and its one-based payload position.
 A constructor with checked slots can be passed directly to a helper parameter that guarantees every callback the constructor requires.
 For example, a helper that supplies only host-independent callbacks can use a constructor permitting `read`.
 An unrestricted function value would lose the proof and is rejected.
-Use an immediate call or a matching helper instead of a local constructor alias for these cases.
+A plain local binding of `variant/fn` and subsequent aliases retain the case’s callback requirements.
+Each call by name or through `apply` checks its own arguments.
+A generic alias can specialize independently at each use while keeping the same restrictions on the declared slots.
+Forwarding to a matching helper preserves these checks.
+Storing a checked lambda directly through a constructor alias defers its body just as direct construction does.
+Expressions that compute its arguments still run at the call site.
 
 Records with checked fields and enums with checked payloads cannot cross a Wasm function boundary through an import or export.
 This restriction includes nested records, enum payloads and type arguments.
@@ -1709,6 +1714,9 @@ The fieldBounds model checks 144 constructions and updates with direct reads, de
 The optionalFields model checks 288 combinations of field presence, construction, replacement and invocation.
 The fieldWrites model checks 168 assignments through direct and aliased receivers with reads, destructuring or discarded writes.
 The payloadBounds model checks 224 direct and applied enum constructors with either payload position carrying the callback.
+The constructorAliases model checks 96 direct and applied calls through concrete and generic constructor aliases.
+Use `node verify/effect.mjs --adapter SEED.wasm --model constructorAliases --mutate` with a trusted in-memory compiler to build both the candidate and the modified checker from one source snapshot.
+The verifier runs the resulting commands through the ordinary CLI.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1964,12 +1972,16 @@ Enum cases now support callback bounds directly and inside one standard option.
 The [payloadBounds model](verify/README.md#host-access-through-callbacks) checks both payload positions and observes the results and host calls of each program.
 The self-host suite checks a constructor passed to a helper with two independently bounded callback parameters.
 
-Next, preserve constructor requirements through local `variant/fn` aliases.
-Check each call through a local name or `apply` and allow forwarding to compatible helper parameters.
-Keep the constructor’s declaration identity and payload positions across generic specializations.
-Reject a value escaping as an unrestricted callback even after aliasing.
-Compare emitted bytes with unannotated aliases and verify that an imported case edit invalidates the caller.
-Measure the cost of the focused checks and the full self-host run before expanding the matrix again.
+Local constructor aliases now carry payload requirements through calls, generic specialization and forwarding.
+The [constructorAliases model](verify/README.md#host-access-through-callbacks) checks both accepted and rejected calls and executes a counterexample with the argument proof removed.
+The self-host suite checks byte equality and invocation timing and the annotation session checks edits to an imported case.
+
+Next, shorten the compiler edit loop using the existing in-memory adapter.
+Measure rebuilding a command and its adapter from the same source tree with a trusted command seed and a trusted adapter seed.
+Allow the clean bootstrap to retain its verified adapter for the next edit without building it again.
+Keep ordinary launcher selection, runtime grants and release checks independent of this local optimization.
+Test an invalid seed, a diagnostic during recompilation and an occupied output path.
+Verify that a retained adapter reproduces the command and itself before using it as a seed.
 
 ## Design goals
 
@@ -2069,10 +2081,11 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
-General effect inference remains planned.
+The checker tracks callback dependencies by parameter name.
+It does not yet infer or quantify effect rows in function types.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
-Extend function types with effect sets so those guarantees can travel with function values.
+Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
 A standard option can wrap either result.
@@ -2084,6 +2097,21 @@ Keep the syntax open until those cases work together.
 An effect describes what a program might do.
 The host still controls which resources it may use and enforces limits at runtime.
 Distinguish absence of host access from stronger claims about mutation, traps, termination and determinism.
+
+#### Row-polymorphic host effects (planned)
+
+Start with a helper that logs and invokes a callback.
+If the callback has effect row `ε`, the helper needs `{log} ∪ ε`.
+This is mathematical notation and leaves the source syntax open.
+Generalize the row variable in the helper’s signature and instantiate it freshly at each use.
+Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
+Count a repeated host import once and keep unresolved rows distinct from the empty row.
+Check inferred requirements against explicit `:effects` upper bounds.
+
+For the first milestone, pass the same imported helper through a local binding and invoke it with two different callbacks.
+Show the shared row variable in `dx type` and report just `log` for a host-independent callback and both `log` and `read` for a reading callback in `dx effects`.
+Reject the second call under a `[log]` bound and show the path to `read`.
+Check that inference leaves emitted Wasm and host traces unchanged.
 
 ### Formal verification
 
@@ -2342,6 +2370,7 @@ Implement one feature family at a time and test its supported behavior, diagnost
 | Binary and tooling parity | Exercise assembly, validation, decoding and reverse conversion through the standalone toolchain. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
 | Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
 | [Organization and website](#organization-and-website) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
+| [Row-polymorphic host effects](#row-polymorphic-host-effects-planned) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
 | Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
 
 The MoonBit compiler compiles and runs a loop exit under 512 nested conditionals.

@@ -47,6 +47,8 @@
   (match type
     ({head (Builtin) name "->" token {value (Group 40 (:as (:array {value (Symbol "->")} :rest) parts))}}
       (constrained parts))
+    ({head (Builtin) name "->" token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} args parts}
+      (array/any parts signature/bounded))
     (_ false)))
 
 (fn/private restricted-input [(type signature/Type)] bool/T

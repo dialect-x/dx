@@ -402,6 +402,31 @@ function checkScripts(command, cwd) {
   assert.match(invoke('build', ['--module', 'public-payload.dx', '-o', 'payload-export.wasm'], 1).stderr,
     /cannot export a function with checked callback fields or payloads/)
 
+  const constructorAliases = `(import/fn read "env" "read" [] i32/T)
+(enum (Event A) (Run A (-> i32/T :effects [read])) (Idle))
+(fn/private (use A) [(e (Event A))] i32/T :effects [read]
+  (match e ((Run _ f) (f)) ((Idle) 0)))
+(fn/private pass [(k (-> i32/T (-> i32/T :effects [read]) (Event i32/T)))] (Event i32/T)
+  (k 3 read))
+(fn skip [] i32/T :effects []
+  (let make (variant/fn (Event i32/T) Run)
+    (do (make 1 (lambda [] (read))) 0)))
+(fn run [] i32/T :effects [read]
+  (let/* [
+    (make (variant/fn Event Run))
+    (alias make)
+    (first (make true (lambda [] 2)))
+    (second (apply alias 1 read))
+    (third (pass alias))]
+    (+ (use first) (+ (use second) (use third)))))`
+  let aliasReads = 0
+  const aliasHooks = new WebAssembly.Instance(producerModule('constructor-aliases', constructorAliases),
+    {env: {read() { aliasReads++; return 7 }}}).exports
+  assert.equal(aliasHooks.skip(), 0)
+  assert.equal(aliasReads, 0)
+  assert.equal(aliasHooks.run(), 16)
+  assert.equal(aliasReads, 2)
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

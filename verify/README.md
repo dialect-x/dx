@@ -14,6 +14,11 @@ The clean native bootstrap runs the standalone checks without a MoonBit installa
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
+For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
+The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
+The verifier still checks and replays programs through standalone commands.
+Choose one of `--adapter` and `--compiler` per run.
+
 The summary counts checked programs, compiled modules and executions separately.
 Some models only check static decisions and others run the same module with several inputs.
 Each replay model must run every generated program on at least one input.
@@ -223,6 +228,12 @@ Place a closure or native reference in either slot directly or inside one standa
 Use `variant` or immediate `apply` and either match the result in a helper or discard it.
 Check the case name and one-based position in each rejection.
 The mutation skips the payload proof and must execute a forbidden callback through a match.
+
+Run `node verify/effect.mjs --model constructorAliases --mutate` to check 96 constructor alias calls.
+Vary the owner, callback representation, option wrapper, call syntax and whether the program uses the result.
+The generic case first specializes at a different type.
+Check the alias name and the forbidden import in each rejection.
+The mutation drops the proof at the alias call while retaining the earlier call and must execute the disallowed callback.
 
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
