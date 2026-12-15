@@ -430,6 +430,13 @@ Otherwise the checker can conservatively count calls in those wrappers during co
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])
 ```
 
+The checker can infer the same dependency inside one standard option.
+For example, `(variant _ Some (lambda [] (f)))` can return a callback that uses the row of `f`.
+The row appears inside `option/T` on the callback arrow or native `FnRef`.
+Matching the option does not call its payload.
+Invoking the extracted function requires its host permissions.
+A `None` branch can still perform setup before returning.
+
 The self-hosted compiler also accepts a named row on the returned callback.
 
 ```lisp

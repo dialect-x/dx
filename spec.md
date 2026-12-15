@@ -1617,6 +1617,9 @@ Expansion stops at recursive calls and reuses completed field summaries for matc
 For factories without a result bound the checker specializes each call separately and inspects factory initializers.
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
+It also follows the payload of `Some` when the result is a standard option of a callback.
+An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
+Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
 Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
@@ -1838,13 +1841,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer invocation rows for closures returned inside one standard option.
-Start with `(variant _ Some (lambda [] (f)))` and a choice between `Some` and `None`.
-Show the inferred row on the callback inside the option and keep eager setup on construction.
-Verify discarded results, pattern extraction, an unknown payload and independent calls through aliases.
-Keep explicit result bounds authoritative.
+Follow locally bound forwarding closures into a direct or optional return.
+Start with `(let h (lambda [] (f)) (variant _ Some h))` and a chain of immutable aliases.
+Account for calls to the local during construction as well as calls after extraction.
+Check shadowing, a local passed to another consumer and escapes through unsupported containers.
+Keep the conservative walk wherever delaying an effect would lose an obligation.
 
 ### Recent progress
+
+The checker infers invocation rows for a closure or native reference returned inside one standard option.
+The type query puts the row on the payload and preserves the option around it.
+The same callback slot can pass through an optional parameter and an optional result.
 
 Returned scalar closures now follow local bindings and aliases through shadowing and choices.
 An unused callback alias adds no call, while an initializer such as `(read)` contributes its effect even when its result is unused.

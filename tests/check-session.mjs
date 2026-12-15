@@ -2677,6 +2677,32 @@ async function checkAnnotations() {
       }
     }
 
+    // A missing payload contributes no call, while an unknown one invalidates the whole result row.
+    for (const known of [true, false, true]) {
+      const other = known ? '(variant _ None)' : '(variant _ Some (array/get xs 0))'
+      writeFileSync(file, `(import std/option)
+(fn choose [(flag bool/T) (f (-> i32/T)) (xs (array/T (-> i32/T)))] (option/T (-> i32/T))
+  (if flag (variant _ Some (lambda [] (f))) ${other}))`)
+      const type = known
+        ? '(-> bool/T (-> i32/T :effects [(row 1)]) (array/T (-> i32/T)) (option/T (-> i32/T :effects [(row 1)])) :effects [])'
+        : '(-> bool/T (-> i32/T) (array/T (-> i32/T)) (option/T (-> i32/T)))'
+      assert.deepEqual(await request('type 2 5'), {ok: true, type})
+    }
+
+    // An optional argument can pass through unchanged to the returned option.
+    writeFileSync(file, `(import std/option :as opt)
+(type/alias Maybe (opt/T (-> i32/T)))
+(import/fn read "env" "read" [] i32/T)
+(fn keep [(v Maybe :optional)] Maybe v)
+(fn skip [] i32/T :effects [] (match (keep) ((Some h) (h)) ((None) 0)))
+(fn run [] i32/T (match (keep :v read) ((Some h) (h)) ((None) 0)))`)
+    const payloadRow = '(opt/T (-> i32/T :effects [(row 0)]))'
+    assert.deepEqual(await request('type 4 5'), {ok: true, type: `(-> ${payloadRow} ${payloadRow} :effects [])`})
+    assert.deepEqual(await request('effects skip'), {ok: true, effects: '(effects)'})
+    assert.deepEqual(await request('effects run'), {
+      ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "read")))',
+    })
+
     // The outer option keeps the caller's spelling and the inner arrow owns the row.
     {
       const library = `(import std/option :as o)

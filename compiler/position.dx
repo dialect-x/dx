@@ -160,16 +160,14 @@
     ({head (Builtin) name "->" permissions (None)} true)
     (_ false)))
 
-; An optional parameter delegates through its payload while keeping the outer option visible.
-(fn/private row-input [(input signature/Type)] signature/Type
-  (option/value-or (default/payload input) input))
+; Mark the callback inside one standard option while keeping the outer type visible.
+(fn/private row-type [(type signature/Type)] signature/Type
+  (option/value-or (default/payload type) type))
 
-(fn/private with-row [(input signature/Type) (slot i32/T)] signature/Type
-  (let/* [
-    (row (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _)))
-    (marked (with (signature/underlying (row-input input)) {permissions (variant _ Some row)}))]
-    (match (default/payload input)
-      ((Some _) (with (signature/underlying input) {args (array/literal _ marked)}))
+(fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
+  (let marked (with (signature/underlying (row-type type)) {permissions (variant _ Some row)})
+    (match (default/payload type)
+      ((Some _) (with (signature/underlying type) {args (array/literal _ marked)}))
       (_ marked))))
 
 ; A row variable belongs to one argument position in this arrow.
@@ -184,7 +182,7 @@
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (_ (if (array/any inputs (lambda [input] (apply candidate (row-input input)))) ()
+    (_ (if (array/any inputs (lambda [input] (apply candidate (row-type input)))) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
@@ -192,22 +190,22 @@
     (inferred (option/filter (get rows result) (lambda [row]
       (and (> (array/length (get row slots)) 0)
         (array/all (get row slots) (lambda [slot]
-          (and (< slot (array/length inputs)) (apply candidate (array/get inputs slot)))))))))
+          (and (< slot (array/length inputs)) (apply candidate (row-type (array/get inputs slot))))))))))
     (slots (match inferred ((Some row) (get row slots)) (_ written)))
     (output (match inferred
       ((Some row)
         (let bound (new signature/Effects (get row imports) slots (array/literal _))
-          (with (signature/underlying result) {permissions (variant _ Some bound)})))
+          (with-row result bound)))
       (_ result)))
     (call (option/filter (get rows call) (lambda [row]
       (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))
         (array/all (get row slots) (lambda [i]
-          (and (< i (array/length inputs)) (direct (row-input (array/get inputs i))))))))))
+          (and (< i (array/length inputs)) (direct (row-type (array/get inputs i))))))))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
         (if (or (array/any slots (lambda [slot] (= i slot)))
           (match call ((Some row) (array/any (get row slots) (lambda [slot] (= i slot)))) (_ false)))
-          (with-row input i) input)))))]
+          (with-row input (new signature/Effects (array/literal _) (array/literal _ i) (array/literal _))) input)))))]
     (match call
       ((Some row)
         (let/* [

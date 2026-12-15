@@ -159,6 +159,11 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
+Run `node verify/effect.mjs --model optionalResults --mutate` for 96 pairs of inferred and explicitly bounded optional callbacks.
+Compare type queries and Wasm bytes for closures and native references.
+Execute each pair with both branches selected to check setup, discarded options, pattern extraction and calls through a helper.
+The mutation ignores a present callback and must expose an undeclared host call.
+
 Run `node verify/effect.mjs --model resultSequences --mutate` for 64 programs returning a closure that calls two callbacks.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
 The mutation drops all but one target and must expose a reachable host call.

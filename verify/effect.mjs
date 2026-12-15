@@ -2064,6 +2064,50 @@ function* resultRows() {
   }
 }
 
+// The inner callback owns the inferred row even when the factory sometimes returns None.
+function* optionalResults() {
+  for (const kind of ['->', 'FnRef']) for (const early of [false, true]) {
+    const type = `(${kind} i32/T)`
+    const marked = `(${kind} i32/T :effects [(row 1)])`
+    const argument = name => kind === '->' ? name : `(ref/func ${name})`
+    const some = `(variant _ Some ${kind === '->' ? '(lambda [] (f))' : 'f'})`
+    const none = '(variant _ None)'
+    const match = value => `(match ${value} ((Some h) (apply h)) ((None) 0))`
+    for (const present of [false, true]) for (const setup of [false, true]) {
+      const yes = present ? some : none
+      const choice = `(if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})`
+      const body = setup ? `(do (tick) ${choice})` : choice
+      for (const target of ['local', 'read']) for (const mode of ['discard', 'match', 'invoke']) {
+        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match('value')
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(flag bool/T) (f ${type})] (option/T ${type}) ${body})
+(fn invoke [(v (option/T ${type}))] i32/T ${match('v')})
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let/* [
+    (via make)
+    (_ (via flag ${argument('read')}))
+    (value (via flag ${argument(target)}))]
+    ${use}))`
+        const runs = [0, 1].map(input => {
+          const called = mode !== 'discard' && Boolean(input) === present
+          const calls = Number(called && target === 'read')
+          return {input, calls, ticks: setup ? 2 : 0, result: called ? 3 + 4 * calls : 0}
+        })
+        const expected = runs.some(run => run.calls > 0)
+        const queries = [['5 5', `(-> bool/T ${marked} (option/T ${marked}) :effects [${setup ? 'tick' : ''}])`]]
+        const example = {text, replay: text.replace(' :effects [tick]', ''), expected, runs, queries,
+          input: Number(present), slot: mode}
+        yield example
+        const declared = code => code.replace(`(option/T ${type})`, `(option/T (${kind} i32/T :effects [(call f)]))`)
+        yield {...example, text: declared(text), replay: declared(example.replay), sameAsPrevious: true}
+      }
+    }
+  }
+}
+
 // Nested calls and scalar branches share a static row but execute different calls.
 function* resultComposition() {
   for (const left of ['inc', 'read']) for (const right of ['inc', 'read']) {
@@ -2228,6 +2272,8 @@ ${wrap}
 }
 
 const models = [
+  [optionalResults, 192, '(optional-callback (get expr type)) (targets bindings scope value)',
+    '(optional-callback (get expr type)) (list/empty)'],
   [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
   [resultSequences, 64, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
@@ -2499,7 +2545,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === resultSequences) {
+        } else if (source === resultSequences || source === optionalResults) {
           const via = slot === 'invoke' ? 'invoke -> ' : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === resultChoices) {
@@ -2551,7 +2597,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, optionalResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

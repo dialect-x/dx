@@ -1087,10 +1087,14 @@
         (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T))))
     (_ (variant _ None))))
 
+; A single standard option carries the callback's invocation bound on its payload.
+(fn/private callback-type [(type signature/Type)] signature/Type
+  (signature/underlying (option/value-or (default/payload type) type)))
+
 ; Only a declared function type can promise a callback dependency.
 ; A generic value may carry a target during specialization without making that promise.
 (fn/private callback-parameter [(type signature/Type)] bool/T
-  (match (signature/underlying (option/value-or (default/payload type) type))
+  (match (callback-type type)
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
@@ -1297,6 +1301,8 @@
     ((Link (Setup parent old) rest)
       (restore-result (if (ref/same old value) parent
         (match (get parent op)
+          ((Present _) (with parent {op (variant _ Present value)}))
+          ((Variant token item _) (with parent {op (variant _ Variant token item (array/literal body/Expr value))}))
           ((Let entries _) (with parent {op (variant _ Let entries value)}))
           ((Do steps)
             (let copy (array/clone steps)
@@ -1525,6 +1531,9 @@
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 (fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
+    ((:or (Present value) (Variant _ {name "Some"} (:array value)))
+      :when (optional-callback (get expr type))
+      (forwarding-result value (list/prepend (variant _ Setup expr value) parents)))
     ((Return value) (forwarding-result value parents))
     ((Let entries body) (forwarding-sequence expr (array/length entries) body parents))
     ((Do steps) :when (> (array/length steps) 0)
@@ -1541,8 +1550,8 @@
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
 (fn/private effect-body [(checked body/Function)] body/Function
-  (match (signature/underlying (get (get checked signature) result))
-    ({head (Builtin) name "->" permissions (None)}
+  (match (callback-type (get (get checked signature) result))
+    ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
       (match (get checked body)
         ((Some expr)
           (let value (forwarding-result expr (list/empty))
@@ -1566,7 +1575,7 @@
   (match (get expr op)
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
-    ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
+    ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
@@ -1730,7 +1739,7 @@
     (output (get (get checked signature) result))
     (actual (if (array/all types signature/scalar) types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
-    (result (match (signature/underlying output)
+    (result (match (callback-type output)
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
         (try/result (infer index cache owner root resolve true actual :invocation true)))
       (_ (variant _ None))))]
@@ -1801,12 +1810,13 @@
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
-            ((:as _ param) :when (and (! invocation)
-              (signature/scalar (specialize bindings (get sig result)))
+            ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
+              :when invocation (callback-parameter type))
+            ((:as _ param) :when (and
+              (or (signature/scalar (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (optional-row-input index sig param bindings)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name "->"} true)
-              ({head (Builtin) name "FnRef"} invocation)
               (_ false)))
             (_ false)))))
         (variant _ Some (new Row (array/of-vector (get out imports)) slots))

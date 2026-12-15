@@ -3891,3 +3891,41 @@
     (and (result/is-ok (check input ""))
       (text/= (report-effects input "run")
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))
+
+(test "inferred optional results isolate callback aliases and preserve eager setup"
+  (let input (text/format
+    "(import std/option :as o) "
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(type/alias Action (-> i32/T)) "
+    "(type/alias Maybe (o/T Action)) "
+    "(fn local [] i32/T 1) "
+    "(fn make [(f Action)] Maybe (do (tick) (variant _ Some (lambda [] (f))))) "
+    "(fn run [] i32/T :effects [tick] "
+    "  (let/* [(via make) (a (via local)) (b (via read))] "
+    "    (match a ((Some h) (h)) ((None) 0))))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "run -> make -> tick -> env.tick"))
+        (_ false))
+      (match (check (text/replace input "match a" "match b") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
+(test "inferred optional results keep an unknown payload alongside a known callback"
+  (let input (text/format
+    "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn choose [(flag bool/T) (f (-> i32/T)) (xs (array/T (-> i32/T)))] (option/T (-> i32/T)) "
+    "  (if flag (variant _ Some (lambda [] (f))) (variant _ Some (array/get xs 0)))) "
+    "(fn discard [(xs (array/T (-> i32/T)))] i32/T :effects [] (let _ (choose true read xs) 0)) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
+    "  (match (choose true read xs) ((Some h) (h)) ((None) 0)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace input "(match (choose" ":effects [read] (match (choose") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))

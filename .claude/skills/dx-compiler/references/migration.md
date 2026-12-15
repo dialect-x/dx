@@ -164,6 +164,9 @@ Check that unsupported operations keep the entire original body available for co
 Collect bindings before following called aliases because demand inspection can reach a body before its initializers.
 Use declaration token identity to distinguish shadowing and visit each shared alias once per closure.
 Test an unused callback alias separately from an unread initializer that invokes the callback.
+For optional callback results, keep the wrapper in the checked effect view and attach the displayed row to the payload.
+Test a known, unknown and absent payload separately.
+Compare inferred and explicitly bounded versions for identical emitted bytes.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
