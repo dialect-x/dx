@@ -51,6 +51,7 @@ export function createCompiler(module, standardLibrary) {
     if (diagnostic) return {ok: false, diagnostic}
     if (field === 'check') return {ok: true}
     const answer = unpack(host.answer(result))
+    if (field === 'matches') return {ok: true, matches: Object.freeze(JSON.parse(answer).map(Object.freeze))}
     if (field === 'types' || field === 'definitions') return {ok: true, [field]: Object.freeze(JSON.parse(answer))}
     return {ok: true, [field]: answer || null}
   }
@@ -67,6 +68,7 @@ export function createCompiler(module, standardLibrary) {
 
   function inspect(input, field, position) {
     if (field === 'check') return host.check(input)
+    if (field === 'matches') return host['query-selector'](input, pack(position[0]), Number(position[1]))
     if (field === 'types' || field === 'definitions') {
       const values = position[0]
       const buffer = host.units(values.length)
@@ -88,6 +90,7 @@ export function createCompiler(module, standardLibrary) {
     let active
     function query(field, path, standard, ...position) {
       if (typeof path !== 'string') throw new TypeError('Expected a string')
+      if (field === 'matches' && typeof position[0] !== 'string') throw new TypeError('Expected a selector string')
       const key = JSON.stringify([field, path, Boolean(standard), ...position])
       let answer = answers?.get(key)
       if (answer) {
@@ -127,6 +130,12 @@ export function createCompiler(module, standardLibrary) {
       definitionsAtOffsets(path, values, standard = standardLibrary !== undefined) {
         return query('definitions', path, standard, offsets(values))
       },
+      selectTypes(path, selector, standard = standardLibrary !== undefined) {
+        return query('matches', path, standard, selector, false)
+      },
+      selectDefinitions(path, selector, standard = standardLibrary !== undefined) {
+        return query('matches', path, standard, selector, true)
+      },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
           ? host['compile-module'](pack(path), loader(standard), Number(standard))
@@ -162,6 +171,12 @@ export function createCompiler(module, standardLibrary) {
     },
     definitionsAtOffsets(sources, path, values, standard) {
       return snapshot(sources).definitionsAtOffsets(path, values, standard)
+    },
+    selectTypes(sources, path, selector, standard) {
+      return snapshot(sources).selectTypes(path, selector, standard)
+    },
+    selectDefinitions(sources, path, selector, standard) {
+      return snapshot(sources).selectDefinitions(path, selector, standard)
     },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)

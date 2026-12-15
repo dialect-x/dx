@@ -147,6 +147,10 @@ Pass a selector atom’s original start to `project.typeAtOffset(entry, start)` 
 Both use the adapter’s `query-offset` export and share the same checked lookup with line and column requests.
 For multiple positions, pass a nonempty array to `project.typesAtOffsets(entry, offsets)` or `project.definitionsAtOffsets(entry, offsets)`.
 Compare each element with an individual query on the same snapshot and check invalidation after edits with `tests/editor.mjs`.
+Use `project.selectTypes(entry, selector)` or `project.selectDefinitions(entry, selector)` to resolve selected atoms without reading the source twice.
+Keep the reader document from the entry before namespace and trait expansion.
+Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
+Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.
 Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
 When sharing a prepared graph, use `symbol/for-pass` for a fresh inference table and cursor state.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.

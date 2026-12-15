@@ -240,13 +240,16 @@
     (match query
       ((:or (TypeAt) (DefinitionAt))
         (match names
+          ((:array "--select" expression) :when (match owner ((None) true) (_ false))
+            (let rows (try/result (pipeline/query-selector prepared expression (match query ((DefinitionAt) true) (_ false))))
+              (variant _ Ok (variant _ Lines (array/literal text/T rows)))))
           ((:array "--offsets" _ :rest) :when (match owner ((None) true) (_ false))
             (let answers (try/result (positions prepared names 1 (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T answers)))))
           ((:array row col) :when (match owner ((None) true) (_ false))
             (let answer (try/result (position-answer prepared row col (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
-          (_ (raise "position queries take LINE COLUMN, --offset N or --offsets N ... without --from"))))
+          (_ (raise "position queries take LINE COLUMN, --offset N, --offsets N ... or --select QUERY without --from"))))
       ((Effects)
         (match names
           ((:array name)
@@ -403,6 +406,14 @@
             (match element ((Some item) (text/format ",\"element\":" (json/quote item))) ((None) ""))
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
+      ((:array mode "--select" _ :rest) :when (or (text/= mode "type") (text/= mode "definition"))
+        (let/* [
+          (definition (text/= mode "definition"))
+          (expression (text/slice line (text/code-unit-length (text/format mode " --select ")) (text/code-unit-length line)))]
+          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--select"
+            (lambda [prepared]
+              (let rows (try/result (pipeline/query-selector prepared expression definition))
+                (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}")))))))
       ((:as (:array mode "--offsets" _ :rest) parts) :when (or (text/= mode "type") (text/= mode "definition"))
         (let definition (text/= mode "definition")
           (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--offsets"
@@ -427,7 +438,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN, --offset N or --offsets N ...")))))
+      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

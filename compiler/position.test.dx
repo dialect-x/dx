@@ -23,7 +23,7 @@
     (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (do \"🙂\" x))")
     (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
-    (doc (match (selector/try-read "sample.dx" code) ((Ok tree) tree) (_ (trap))))
+    (doc (selector/of-document "sample.dx" code (get input document)))
     (query (match (selector/try-parse "(atom x)") ((Ok plan) plan) (_ (trap))))]
     (match (selector/select query doc)
       ((:array binder use)

@@ -99,12 +99,24 @@ try {
     const args = ['--compiler', standalone]
     const hit = JSON.parse(run(0, 'select', ...args, '--json', '(atom h/value)', calls).stdout)
     assert.equal(hit.start, readFileSync(calls, 'utf8').indexOf('h/value'))
+    const selector = '(atom value)'
+    const spans = run(0, 'select', ...args, '--json', selector, calls).stdout.trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(spans.length, 4)
     for (const mode of ['type', 'definition']) {
       const expected = run(0, mode, ...args, calls, '3', String(imported)).stdout
       assert.equal(run(0, mode, ...args, calls, '--offset', String(hit.start)).stdout, expected)
       const batch = run(0, mode, ...args, calls, '--offsets', String(hit.start + 1), '0', String(hit.start))
       assert.deepEqual(JSON.parse(batch.stdout), [expected.trimEnd(), null, expected.trimEnd()])
+      const answers = JSON.parse(run(0, mode, ...args, calls, '--offsets', ...spans.map(s => String(s.start))).stdout)
+      const selected = JSON.parse(run(0, mode, ...args, calls, '--select', selector).stdout)
+      assert.deepEqual(selected, spans.map(({start, end}, i) => ({start, end, [mode]: answers[i]})))
+      const scoped = '(inside (form fn use) (atom h/value))'
+      assert.deepEqual(JSON.parse(run(0, mode, ...args, calls, '--select', scoped).stdout),
+        [{start: hit.start, end: hit.end, [mode]: expected.trimEnd()}])
     }
+    assert.equal(run(0, 'type', ...args, calls, '--select', '(atom missing)').stdout, '[]\n')
+    assert.match(run(1, 'type', ...args, calls, '--select', '(form missing)').stderr, /returns atoms/)
+    assert.match(run(2, 'definition', ...args, calls, '--select').stderr, /Usage: dx definition/)
     const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
     assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)

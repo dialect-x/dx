@@ -744,6 +744,14 @@ Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
 
+For semantic queries on the current file, prefer `./dx type FILE --select QUERY` or `./dx definition FILE --select QUERY`.
+The self-hosted compiler matches atoms and checks their meanings against the same snapshot.
+Use an atom query such as `(atom files)` or constrain it with `(inside (form fn/private run) (atom files))`.
+Form and enclosing queries return groups and are rejected even when they would match nothing.
+The JSON array contains `start`, `end` and either `type` or `definition` for each match in source order.
+Each range is half-open and counts UTF-16 code units from zero.
+No matches produce `[]` while a matched atom without a semantic answer keeps its span and a `null` field.
+
 With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
 Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.
 An enclosing form starts at a delimiter, so select its name when you need a symbol.
@@ -904,6 +912,7 @@ Try `./dx definition std/fold.dx 14 COLUMN` on the [array implementation](../../
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`.
 The self-hosted checker also accepts `type --offset N` and `definition --offset N`.
 Use `type --offsets N ...` or `definition --offsets N ...` to receive a `types` or `definitions` array in one reply.
+Send `type --select (atom files)` or `definition --select (atom files)` without shell quotes to receive a `matches` array.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.

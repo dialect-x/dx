@@ -17,6 +17,7 @@
 (import std/json)
 (import std/option)
 (import std/result)
+(import std/selector)
 (import std/set)
 (import std/text)
 (import std/vector)
@@ -31,7 +32,7 @@
     ((Private _) (text/format "private " label " " name))))
 
 ; Pairs an expanded source graph with its resolved symbols.
-(struct Prepared [(graph source/Program) (index symbol/T)])
+(struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))])
 
 ; Collects headers and rebuilds the index when trait views expand the graph.
 (fn prepare [(input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
@@ -41,7 +42,7 @@
     (expanded (try/result (view/expand index input) :map-error signature/format-error))
     (resolved (if (ref/same expanded input) index
       (try/result (symbol/collect expanded) :map-error report)))]
-    (variant _ Ok (new Prepared expanded resolved))))
+    (variant _ Ok (new Prepared expanded resolved (variant _ None)))))
 
 ; Resolves a public function that a host can request by name.
 (fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
@@ -278,9 +279,39 @@
 (fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
   (position/query-offset (get prepared graph) (get prepared index) at definition))
 
+(fn/private encode-answer [(answer text/T)] text/T
+  (if (text/= answer "") "null" (json/quote answer)))
+
 ; Encodes one answer per requested position, preserving misses as JSON nulls.
 (fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
   (let/* [
     (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
-    (values (array/map answers (lambda [answer] (if (text/= answer "") "null" (json/quote answer)))))]
+    (values (array/map answers encode-answer))]
     (variant _ Ok (text/format "[" (text/join values ",") "]"))))
+
+; Build the parent index only on demand and discard it with the prepared graph.
+(fn/private entry-document [(prepared Prepared)] selector/Document
+  (match (get prepared document)
+    ((Some doc) doc)
+    ((None)
+      (let/* [
+        (input (get prepared graph))
+        (file (get (array/get (get input units) 0) source))
+        (doc (selector/of-document (get file path) (get file text) (get input document)))]
+        (do (set prepared document (variant _ Some doc)) doc)))))
+
+; Resolves atom matches against the entry syntax and symbols of the same snapshot.
+; @returns A JSON array of original UTF-16 spans with a type or definition for each match.
+(fn query-selector [(prepared Prepared) (expression text/T) (definition bool/T)] (result/T text/T text/T)
+  (let/* [
+    (plan (try/result (selector/try-parse expression)))
+    (_ (if (selector/selects-atoms plan) () (raise "expected a selector that returns atoms")))
+    (spans (selector/select plan (entry-document prepared)))
+    (offsets (array/map spans (lambda [span] (get span start))))
+    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
+    (field (if definition "definition" "type"))
+    (rows (array/init (array/length spans) (lambda [i]
+      (let span (array/get spans i)
+        (text/format "{\"start\":" (get span start) ",\"end\":" (get span end) ",\"" field "\":"
+          (encode-answer (array/get answers i)) "}")))))]
+    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))

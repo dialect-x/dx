@@ -33,6 +33,7 @@ async function request(line = 'check') {
     previous = files
   }
   const query = snapshot => mode === 'check' ? snapshot.check(entry)
+    : row === '--select' ? snapshot[mode === 'type' ? 'selectTypes' : 'selectDefinitions'](entry, line.slice((mode + ' --select ').length))
     : row === '--offsets' ? snapshot[mode + 'sAtOffsets'](entry, line.split(' ').slice(2).map(Number))
     : row === '--offset' ? snapshot[mode + 'AtOffset'](entry, Number(col))
     : mode === 'type' ? snapshot.typeAt(entry, Number(row), Number(col))
@@ -42,6 +43,9 @@ async function request(line = 'check') {
   const {value, done} = await lines.next()
   assert.equal(done, false, 'CLI checker stopped before replying')
   const expected = JSON.parse(value)
+  for (const hit of expected.matches ?? []) {
+    if (hit.definition?.startsWith(root + '/')) hit.definition = hit.definition.slice(root.length + 1)
+  }
   if (expected.definitions) {
     expected.definitions = expected.definitions.map(path => path?.startsWith(root + '/') ? path.slice(root.length + 1) : path)
   }
@@ -79,7 +83,14 @@ try {
   writeFileSync(file, source)
   const offset = source.indexOf('dep/value')
   const batch = 'definition --offsets ' + [offset + 2, 0, offset, offset].join(' ')
+  const select = 'definition --select (inside (form fn run) (atom dep/value))'
   await compare(true)
+  assert.deepEqual((await request(select)).matches, [{start: offset, end: offset + 9, definition: 'dep.dx:1:5'}])
+  assert.deepEqual((await request('type --select (atom dep/value)')).matches,
+    [{start: offset, end: offset + 9, type: '(-> i32/T)'}])
+  assert.equal((await request('type --select (atom')).ok, false)
+  assert.equal((await request('type --select (enclosing (form fn) (atom run))')).ok, false)
+  assert.deepEqual(await request('type --select (atom absent)'), {ok: true, matches: []})
   await request(batch)
   for (const mode of ['type', 'definition']) {
     assert.deepEqual(await request(mode + ' --offsets ' + offset + ' ' + (source.indexOf('🙂') + 1)),
@@ -94,6 +105,7 @@ try {
   await request('definition 1 1')
   rmSync(dep)
   await compare(false)
+  assert.equal((await request(select)).ok, false)
   assert.equal((await request(batch)).ok, false)
   assert.equal((await request('type --offset ' + offset)).ok, false)
   await request('type 2 27')
@@ -101,11 +113,16 @@ try {
   writeFileSync(dep, '\n(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
   assert.deepEqual((await request(batch)).definitions, ['dep.dx:2:5', null, 'dep.dx:2:5', 'dep.dx:2:5'])
+  assert.equal((await request(select)).matches[0].definition, 'dep.dx:2:5')
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: 'dep.dx:2:5'})
   writeFileSync(file, '; shifted\n' + source)
+  assert.equal((await request(select)).matches[0].start, offset + '; shifted\n'.length)
   await request(batch)
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: null})
+  writeFileSync(file, '(test "two  spaces" (let answer true answer))')
+  assert.equal((await request('type --select (inside (form test "two  spaces") (atom answer))')).matches.length, 2)
+  assert.equal((await request('type --select (inside (form test "two spaces") (atom answer))')).matches.length, 0)
   writeFileSync(file, `(import dep :as d)
 (fn run [] i32/T (try 1 (catch d/bad [_] 0)))
 (export "request" (tag d/ask))`)

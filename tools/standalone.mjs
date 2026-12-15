@@ -32,6 +32,11 @@ export function definitionPath(answer, layout) {
   return resolve(answer.startsWith('std/') ? dirname(standard) : layout.root, answer)
 }
 
+/** Maps the resolved locations of selected atoms while preserving spans and misses. */
+export function definitionMatches(matches, layout) {
+  return matches.map(hit => hit.definition ? {...hit, definition: definitionPath(hit.definition, layout)} : hit)
+}
+
 /** Resolves the file in a source diagnostic without rewriting any quoted message text. */
 export function sourceDiagnostic(message, layout) {
   return message.replace(/^([^\r\n]+?\.dx)(?=:\d+:\d+: )/, file => definitionPath(file, layout))

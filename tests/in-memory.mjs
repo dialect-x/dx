@@ -39,6 +39,17 @@ const hits = [offset + 1, 0, offset]
 assert.deepEqual(compiler.typesAtOffsets(edited, entry, hits), {ok: true, types: ['(-> i32/T)', null, '(-> i32/T)']})
 assert.deepEqual(compiler.definitionsAtOffsets(edited, entry, hits),
   {ok: true, definitions: ['helper.dx:1:5', null, 'helper.dx:1:5']})
+const selector = '(atom helper/value)'
+const selected = compiler.snapshot(edited)
+const match = {start: offset, end: offset + 'helper/value'.length}
+const types = selected.selectTypes(entry, selector)
+assert.deepEqual(types, {ok: true, matches: [{...match, type: '(-> i32/T)'}]})
+assert.ok(Object.isFrozen(types.matches) && Object.isFrozen(types.matches[0]))
+assert.equal(selected.selectTypes(entry, selector), types)
+assert.deepEqual(compiler.selectDefinitions(edited, entry, selector),
+  {ok: true, matches: [{...match, definition: 'helper.dx:1:5'}]})
+assert.deepEqual(compiler.selectTypes(edited, entry, '(atom i32/T)').matches.map(hit => hit.type), [null])
+assert.throws(() => selected.selectTypes(entry, undefined), TypeError)
 const cached = original.typesAtOffsets(entry, [4, 0])
 assert.ok(Object.isFrozen(cached.types))
 assert.equal(original.typesAtOffsets(entry, [4, 0]), cached)

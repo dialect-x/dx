@@ -87,6 +87,14 @@
           (variant _ Ok (new T (array/of-vector steps) (variant _ None)))))
       (_ (raise "Expected one selector")))))
 
+; Checks whether a query returns individual tokens instead of enclosing forms.
+(fn selects-atoms [(query T)] bool/T
+  (let steps (get query steps)
+    (and (match (get query scope) ((None) true) (_ false))
+      (match (get (array/get steps (- (array/length steps) 1)) pattern)
+        ((Atom _) true)
+        (_ false)))))
+
 (fn/private longer [(a text/T) (b text/T)] text/T
   (if (> (text/code-unit-length b) (text/code-unit-length a)) b a))
 
@@ -146,13 +154,17 @@
 ; Reads source once for repeated queries.
 ; @param label Names the input in diagnostics.
 (fn try-read [(label text/T) (source text/T)] (result/T Document text/T)
+  (variant _ Ok (of-document label source (try/result (parse label source)))))
+
+; Indexes the written forms of an already parsed document.
+; @param source The exact source string used to read the document.
+(fn of-document [(label text/T) (source text/T) (doc reader/Document)] Document
   (let/* [
-    (doc (try/result (parse label source)))
     (forms (get doc written))
     (parents (array/repeat 0 (array/length forms)))]
     (do
       (index-forms forms parents (- (array/length forms) 1))
-      (variant _ Ok (new Document label source forms parents)))))
+      (new Document label source forms parents))))
 
 ; Each pass records whether a node or any strict ancestor matched the previous step.
 (fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))

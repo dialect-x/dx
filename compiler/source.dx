@@ -20,8 +20,8 @@
 ; Keeps its declarations with the file that supplied them.
 (struct Unit [(source Source) (body module/T)])
 ; Passes a resolved import graph between compiler stages.
-; Identifies the entry namespace and its loaded units.
-(struct Program [(entry text/T) (units (array/T Unit))])
+; Keeps the entry syntax alongside resolved units so editor queries see the original written forms.
+(struct Program [(entry text/T) (units (array/T Unit)) (document reader/Document)])
 ; Diagnoses source loading.
 ; Distinguishes file access, parsing and namespace failures.
 (enum Error (Read Source reader/Error) (Module Source module/Error)
@@ -83,8 +83,10 @@
       (vector/push (get state units) item)
       item)))
 
+(struct/private Registered [(unit Unit) (document reader/Document)])
+
 ; Publish every namespace in a file before following its first import.
-(fn/private register [(state State) (source Source) (owner text/T)] (result/T Unit Error)
+(fn/private register [(state State) (source Source) (owner text/T)] (result/T Registered Error)
   (let/* [
     (doc (try/result (document state source)
       :map-error (lambda [e] (variant Error Read source e))))
@@ -100,14 +102,15 @@
                 (variant module/Error Duplicate (get (get binding form) start) target)))
               (variant _ Ok ()))))))
       (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
-      (variant _ Ok entry))))
+      (variant _ Ok (new Registered entry doc)))))
 
 ; Checks a standalone document.
 ; Parses one source and collects its inline namespaces.
 (fn single [(source Source)] (result/T Program Error)
-  (let state (create false (variant _ None) (variant _ None))
-    (do (try/result (register state source ""))
-      (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
+  (let/* [
+    (state (create false (variant _ None) (variant _ None)))
+    (entry (try/result (register state source "")))]
+    (variant _ Ok (new Program "" (array/of-vector (get state units)) (get entry document)))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
 
@@ -131,7 +134,7 @@
               (apply (get resolver read) target file load))
             (_ (apply load file)))
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
-          (register state (new Source file content) target))))))
+          (variant _ Ok (get (try/result (register state (new Source file content) target)) unit)))))))
 
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (fn intrinsic [(target text/T)] bool/T
@@ -205,8 +208,8 @@
       (first (try/result (register state (new Source file content) owner)))]
       (do
         (set/insert seen owner)
-        (try/result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))
+        (try/result (walk state root read seen (list/prepend (new Frame (get first unit) 0) (list/empty))))
         (match revision
           ((Some current) (set (get current cache) documents (get current next)))
           (_ ()))
-        (variant _ Ok (new Program owner (array/of-vector (get state units))))))))
+        (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document)))))))

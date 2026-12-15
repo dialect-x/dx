@@ -1821,11 +1821,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let a caller supply an atom selector directly to the type and definition commands.
-Select and resolve against the same source snapshot so an intervening file edit cannot redirect the query.
-Return the original spans with the answers and compare them with independent selection and offset batches.
+Find uses of a selected binding in the entry file before proposing edits.
+Start with local variables and parameters, preserving shadowing and captures across nested closures.
+Compare results with individual definition queries and keep unresolved tokens out of any edit plan.
 
 ### Recent progress
+
+The [type and definition commands](tools/type.mjs) accept `--select QUERY` to resolve atom matches in source order.
+The compiler indexes the entry’s original written forms on demand and checks all hits against the same graph.
+The [editor tests](tests/editor.mjs) exercise moved matches, dependency edits and whitespace in quoted selectors.
 
 The [self-hosted checker](compiler/position.dx) resolves a batch of type or definition queries in one checking pass.
 Use `--offsets N ...` with either command or the resident session.

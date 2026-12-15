@@ -208,7 +208,17 @@ For example, the following queries inspect `cli/println` in the same version of 
 ./dx definition app/hello.dx --offset 119
 ```
 
-Pass several starts with `--offsets` to share one checking pass.
+To inspect several occurrences together, use `--select` with a query that returns atoms.
+The compiler selects and resolves names in one snapshot, even if the file changes while the command runs.
+Each result includes the original UTF-16 span and the inferred type or definition location.
+
+```sh
+./dx type tools/find-files.dx --select '(inside (form fn/private show) (atom path))'
+# [{"start":292,"end":296,"type":"text/T"},{"start":353,"end":357,"type":"text/T"}]
+./dx definition tools/find-files.dx --select '(inside (form fn/private show) (atom path))'
+```
+
+If you already have several starts, pass them with `--offsets` to share one checking pass.
 Both commands return a JSON array in request order with `null` for positions that have no answer.
 For example, the two `path` fields below have the same type but belong to different records.
 
@@ -899,6 +909,8 @@ For the source above, column 5 is the start of `double`.
 | `project.definitionAtOffset('math.dx', 4)` | `{ok: true, definition: 'math.dx:1:5'}` |
 | `project.typesAtOffsets('math.dx', [4, 0])` | `{ok: true, types: ['(-> i32/T i32/T)', null]}` |
 | `project.definitionsAtOffsets('math.dx', [4, 0])` | `{ok: true, definitions: ['math.dx:1:5', null]}` |
+| `project.selectTypes('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, type: '(-> i32/T i32/T)'}]}` |
+| `project.selectDefinitions('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, definition: 'math.dx:1:5'}]}` |
 
 Lines and columns start at one and columns count Unicode scalar values.
 Offsets start at zero and count UTF-16 code units in the original source, just like JavaScript string indices.

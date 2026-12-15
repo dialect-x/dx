@@ -1,12 +1,12 @@
 import {coordinate} from './coordinate.mjs'
 import {resolve} from 'node:path'
-import {compileStandalone, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
+import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
 import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const effects = mode === 'effects'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : '{LINE COLUMN | --offset N | --offsets N ...}'}`
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'}`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -19,6 +19,7 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   if (!effects) console.log('Use --offset N for a zero-based UTF-16 offset from dx select --json.')
   if (!effects) console.log('Use --offsets N ... for a JSON array of answers in request order with null for misses.')
+  if (!effects) console.log('Use --select QUERY to resolve atom matches with their UTF-16 spans in a single snapshot.')
   console.log(effects
     ? 'Report host imports, callback dependencies and unresolved calls for a function as an S-expression.'
     : definition
@@ -28,24 +29,30 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
 }
 const offset = value === '--offset' && !effects
 const batch = value === '--offsets' && !effects
-const valid = effects ? args.length === 2 && value
-  : batch ? args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
-    : args.length === 3 && (offset ? coordinate(column, 0) : coordinate(value) && coordinate(column))
-if (workspace === '' || !file || !valid) {
+const select = value === '--select' && !effects
+function validRequest() {
+  if (effects) return args.length === 2 && value
+  if (batch) return args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
+  if (args.length !== 3) return false
+  if (select) return Boolean(column)
+  return offset ? coordinate(column, 0) : coordinate(value) && coordinate(column)
+}
+if (workspace === '' || !file || !validRequest()) {
   console.error(usage)
   process.exit(2)
 }
 function query() {
   const entry = resolve(file)
   if (effects && !standalone) throw new Error('dx effects requires the self-hosted compiler.')
-  if ((offset || batch) && !standalone) throw new Error(value + ' requires the self-hosted compiler.')
+  if ((offset || batch || select) && !standalone) throw new Error(value + ' requires the self-hosted compiler.')
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
-    const names = offset || batch ? ['--', ...args.slice(1)] : [value, column]
+    const names = offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, mode + '-at', {names, layout}).toString().trimEnd()
     if (!definition || !answer) return answer
+    if (select) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
     if (batch) return JSON.stringify(JSON.parse(answer).map(path => path && definitionPath(path, layout)))
     return definitionPath(answer, layout)
   } catch (error) {

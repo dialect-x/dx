@@ -21,6 +21,13 @@
       (= 0 (array/length (selector/select query (read ""))))
       (= 0 (array/length (selector/select query (read "; (f)\n\"(f)\"")))))))
 
+(test "atom selection depends on the final step and enclosing scope"
+  (and
+    (selector/selects-atoms (parse "(atom item)"))
+    (selector/selects-atoms (parse "(inside (form fn) (child (form get) (atom path)))"))
+    (! (selector/selects-atoms (parse "(form fn)")))
+    (! (selector/selects-atoms (parse "(enclosing (form fn) (atom item))")))))
+
 (test "selectors keep written tokens and exclude synthetic forms"
   (let doc (read "[list 01 :x] {true null} (new X {:field})")
     (and

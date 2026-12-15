@@ -22,6 +22,8 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
   See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
+  Before renaming a token, use `./dx definition FILE --select '(atom NAME)'` to distinguish bindings that share a spelling.
+  Use `./dx type FILE --select '(inside (form fn NAME) (atom TOKEN))'` to inspect types in one function.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
 - With a trusted [seed](../../../README.md#bootstrap-the-standalone-compiler) at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
   Without a seed the checkout uses MoonBit.
