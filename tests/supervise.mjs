@@ -392,3 +392,74 @@ for (const invalid of [{attempts: 0}, {capMs: 1}, {initialMs: -1}, {attempts: 0x
     {clock: manual(), retry}), e => e === error)
   assert.equal(started, false)
 }
+
+// A fresh job and a retry compete for one shared bucket in arrival order.
+{
+  const clock = manual()
+  const launches = []
+  const rate = {burst: 2, refill: 1, periodMs: 4}
+  const jobs = [0, 1, 2, 3].map(index => () => {
+    launches.push([index, clock.time])
+    if (launches.length === 1) throw new Error('busy')
+    return index
+  })
+  const run = supervise(api, jobs, 20, {clock, rate, limit: 3, retry: {...retry, initialMs: 1}})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(launches, [[0, 0n], [1, 0n]])
+  assert.deepEqual(clock.timers.map(t => t.delay), [20, 1, 4])
+  for (const [i, time, delay] of [
+    [1, 1000000n, 1], [2, 3999999n, 4], [3, 4000000n, 1], [4, 8000000n, 4], [5, 12000000n, 4],
+  ]) {
+    clock.time = time
+    assert.equal(clock.timers[i].delay, delay)
+    clock.timers[i].wake()
+    await new Promise(resolve => setImmediate(resolve))
+    if (time < 4000000n) assert.equal(launches.length, 2)
+  }
+  assert.deepEqual(await run, [0, 1, 2, 3])
+  assert.deepEqual(launches, [[0, 0n], [1, 0n], [2, 4000000n], [3, 8000000n], [0, 12000000n]])
+  assert.equal(clock.timers.length, 6)
+  assert.ok(clock.timers[0].cleared)
+}
+
+// The deadline is sufficient when no new token can arrive in time.
+for (const periodMs of [5, 6]) {
+  const clock = manual()
+  let starts = 0
+  const run = supervise(api, Array(10).fill(() => ++starts), 5,
+    {clock, rate: {burst: 1, refill: 1, periodMs}})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(clock.timers.length, 1)
+  clock.time = 5000000n
+  clock.timers[0].wake()
+  await assert.rejects(run, {name: 'TimeoutError'})
+  assert.equal(starts, 1)
+}
+
+// Cancellation releases a whole queue of simultaneous waiters and disarms its one refill timer.
+for (const cause of ['cancel', 'failure']) {
+  const clock = manual()
+  const controller = new AbortController()
+  const active = worker()
+  const error = new Error('failed')
+  let starts = 0
+  const jobs = Array(100).fill(signal => {
+    starts++
+    return active.job(signal)
+  })
+  const run = supervise(api, jobs, 50, {clock, signal: controller.signal, rate: {burst: 1, refill: 1, periodMs: 3}})
+  assert.deepEqual(clock.timers.map(t => t.delay), [50, 3])
+  if (cause === 'cancel') controller.abort(error)
+  active.reject(error)
+  await assert.rejects(run, e => e === error)
+  assert.ok(clock.timers.every(t => t.cleared))
+  clock.time = 3000000n
+  clock.timers[1].wake()
+  assert.equal(starts, 1)
+}
+
+for (const invalid of [{burst: 0}, {refill: -1}, {periodMs: 1.5}, {refill: 0x80000000},
+  {burst: 0x7fffffff, periodMs: 0x7fffffff}]) {
+  await assert.rejects(supervise(api, [() => 1], 1, {rate: {burst: 1, refill: 1, periodMs: 1, ...invalid}}),
+    RangeError)
+}

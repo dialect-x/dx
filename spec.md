@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use one shared token bucket to pace launches and retries in the supervised batch example.
-Keep admission decisions in dX and avoid double charging when a timer fires early.
-Exercise simultaneous waiters, a deadline shorter than the next refill and cancellation while work is queued.
-Verify the rate bound across both fresh jobs and retries with a simulated clock.
+Extend host effect inference to helpers that match an optional closure parameter and invoke its payload.
+Start with a direct `Some` binding and scalar return type.
+Show the relationship in `dx type` and check omitted, pure and host-calling arguments independently.
+Keep unknown uses conservative and verify that queries leave emitted Wasm unchanged.
 
 ### Recent progress
+
+[Rate-limited batches](app/README.md#pace-launches-and-retries) share one token bucket across fresh launches and retries.
+Only the first waiter arms a refill timer and an early wakeup checks the remaining delay without spending credit.
+[Host checks](tests/supervise.mjs) cover simultaneous waiters, deadline ties, cancellation and failure while waiting.
 
 [Token buckets](.claude/skills/dx/references/standard-library.md#token-bucket-rate-limits) track fractional credit with integer arithmetic and return an exact whole-nanosecond wait.
 A request can consume multiple tokens and a rejected request never reserves future capacity.

@@ -15,6 +15,11 @@ function timerDelay(ns) {
 function wait(clock, delay, signal) {
   signal.throwIfAborted()
   return new Promise(resolve => {
+    if (delay < 0n) {
+      // Only the existing batch deadline or another stop request can end this wait.
+      addAbortListener(signal, () => resolve())
+      return
+    }
     const timer = clock.schedule(timerDelay(delay), () => {
       listener[Symbol.dispose]()
       resolve()
@@ -36,7 +41,7 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
   if (!Number.isInteger(milliseconds) || milliseconds < 1 || milliseconds > 0x7fffffff) {
     throw new RangeError('Expected a positive signed 32-bit timeout in milliseconds')
   }
-  const {limit = batch.length, signal, clock = system, retry} = options
+  const {limit = batch.length, signal, clock = system, retry, rate} = options
   if (!Number.isInteger(limit) || limit < 1 || limit > 0x7fffffff) {
     throw new RangeError('Expected a positive signed 32-bit concurrency limit')
   }
@@ -55,6 +60,13 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
   const origin = clock.now()
   const elapsed = () => clock.now() - origin
   const session = api.create(batch.length, limit, milliseconds)
+  if (rate !== undefined) {
+    const {burst, refill, periodMs} = rate
+    if (![burst, refill, periodMs].every(n => Number.isInteger(n) && n > 0 && n <= 0x7fffffff) ||
+        !api.pace(session, burst, refill, periodMs)) {
+      throw new RangeError('Expected a positive burst, refill and periodMs with a representable refill time')
+    }
+  }
   const workers = new Map()
   const results = new Array(batch.length)
 
@@ -100,6 +112,28 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
     return decision
   }
 
+  // Serialize only token requests so all waiters share one refill timer.
+  let tail
+  function join() {
+    const previous = tail
+    const turn = Promise.withResolvers()
+    tail = turn.promise
+    return {
+      previous,
+      leave() {
+        if (tail === turn.promise) tail = undefined
+        turn.resolve()
+      },
+    }
+  }
+
+  function charge(workerSignal) {
+    const now = elapsed()
+    dispatch(api.wake(session, now))
+    workerSignal.throwIfAborted()
+    return api.charge(session, now)
+  }
+
   async function run(first) {
     for (let next = first; next; next = claim()) {
       const {job, index} = next
@@ -111,6 +145,19 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
         const launch = batch[index]
         let decision = policy
         for (;;) {
+          if (rate) {
+            const turn = join()
+            try {
+              if (turn.previous) await turn.previous
+              let delay = charge(controller.signal)
+              while (delay !== 0n) {
+                await wait(clock, delay, controller.signal)
+                delay = charge(controller.signal)
+              }
+            } finally {
+              turn.leave()
+            }
+          }
           controller.signal.throwIfAborted()
           try {
             results[index] = await launch(controller.signal)

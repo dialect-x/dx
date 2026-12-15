@@ -8,9 +8,11 @@
 (import std/result)
 (import std/retry)
 (import std/task-group :as group)
+(import std/token-bucket :as bucket)
 
 ; Holds the worker group and the unclaimed suffix of a fixed batch.
-(struct/opaque Session [(mut state (group/T i32/T)) (mut cursor i32/T) (total i32/T)])
+(struct/opaque Session [(mut state (group/T i32/T)) (mut cursor i32/T) (total i32/T)
+  (mut bucket (option/T bucket/T))])
 
 ; Binds the immutable input position to one admission across worker slot reuse.
 (struct/opaque Job [(index i32/T) (id group/Handle)])
@@ -19,8 +21,38 @@
 (fn create [(total i32/T) (limit i32/T) (ms i32/T)] Session
   (if (or (<= total 0) (<= ms 0)) (trap)
     (match ((group/create i32/T) limit :timeout (duration/of-milliseconds ms))
-      ((Some state) (new Session state 0 total))
+      ((Some state) (new Session state 0 total (variant _ None)))
       (_ (trap)))))
+
+; Configures one shared token bucket before admitting work.
+; Returns false for an invalid rate or a second configuration.
+(fn pace [(session Session) (burst i32/T) (refill i32/T) (period-ms i32/T)] bool/T
+  (match (get session bucket)
+    ((None) :when (= (get session cursor) 0)
+      (match (bucket/create burst refill (duration/of-milliseconds period-ms))
+        ((Some state) (do (set session bucket (variant _ Some state)) true))
+        ((None) false)))
+    (_ false)))
+
+; Charges exactly one launch or returns a positive delay in nanoseconds.
+; Minus one means only a stop event can wake this worker before the deadline.
+(fn charge [(session Session) (elapsed i64/T)] i64/T
+  (let/* [
+    (zero (i64/from-i32 0))
+    (blocked (i64/from-i32 -1))
+    (left (remaining session elapsed))]
+    (if (i64/<= left zero) blocked
+      (match (get session bucket)
+        ((None) zero)
+        ((Some state)
+          (match (bucket/take state (duration/of-nanoseconds elapsed))
+            ((Granted next) (do (set session bucket (variant _ Some next)) zero))
+            ((Wait delay next)
+              (let ticks (duration/nanoseconds delay)
+                (do
+                  (set session bucket (variant _ Some next))
+                  (if (i64/< ticks left) ticks blocked))))
+            (_ (trap))))))))
 
 ; Claims the next input only when a worker is available and admission remains open.
 ; Closes the group when the final input is claimed so the last completion can finish it.

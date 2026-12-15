@@ -55,6 +55,29 @@ The host maps them to abort controllers and delivers each stop request once.
 The module imports no host functions.
 Run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
 
+### Pace launches and retries
+
+Use `rate` to share one [token bucket](../.claude/skills/dx/references/standard-library.md#token-bucket-rate-limits) across the batch.
+This example permits four immediate launches and replenishes three tokens per second.
+
+```js
+const results = await supervise(instance.exports, jobs, 30000, {
+  limit: 8,
+  rate: {burst: 4, refill: 3, periodMs: 1000},
+})
+```
+
+Each initial launch and each retry costs one token.
+The concurrency limit counts admitted jobs, including jobs waiting for a token or a retry.
+The rate limits how often those jobs may start an attempt.
+Omit `rate` for unrestricted launches.
+
+The three rate settings must be positive signed 32-bit integers and a full refill must fit a dX duration.
+Ready attempts request tokens in arrival order.
+Only the first waiter schedules a refill timer and it checks the bucket again on wakeup.
+When the next token cannot arrive before the deadline, the existing batch timer handles expiry.
+Cancellation or failure wakes the queue without launching any remaining attempts.
+
 ### Retry transient failures
 
 By default a job runs once.
