@@ -1760,7 +1760,8 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 ### Typed validation
 
 [Validation rules](.claude/skills/dx/references/standard-library.md#typed-validation) support predicate checks and typed results with field and index paths.
-Failed alternatives share a limit on retained issues while a later alternative can still succeed.
+Independent checks share a limit on retained issues with alternatives.
+A later successful alternative discards its own earlier failures and restores the budget.
 Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](app/check-config.dx).
 
 ### Reproducible array sampling
@@ -1809,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add opt-in accumulation across independent fields and array elements in `app/check-config.dx`.
-Retain short-circuiting for dependent rules and preserve the existing diagnostic limit.
-Exercise escaped keys, truncation and deterministic issue ordering through command and library tests.
+Reuse typed validation paths in test assertions.
+Include the failing field or index in test output and keep the full path available to tools.
+Cover nested collections, escaped field names and a bounded failure report.
 
 ### Recent progress
+
+`validation/collect` and `validation/collect-each` check independent requirements and array items in order.
+[Configuration validation](app/check-config.dx) accepts `--json` for structured reports from decoding and domain checks.
+`validation/of-json-error` preserves typed paths while omitting rejected tokens.
 
 `parser/take-bounded` reads a range of matching Unicode scalars without consuming the next field.
 The [library guide](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) exercises adjacent fixed-width fields.
@@ -2185,7 +2190,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
-   Reuse typed validation paths in assertions and structured diagnostics.
+   Reuse typed validation paths in assertions.
    Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
    Reduce stateful failure traces while preserving the kind of failure.

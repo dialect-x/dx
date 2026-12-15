@@ -9,11 +9,43 @@
 ; Identifies a record field or a zero-based array index.
 (enum Segment (Field text/T) (Index i32/T))
 
-; Describes a failed rule with a path from the root to the rejected value.
-(struct Issue [(path (array/T Segment)) (reason text/T)])
+(fn/private segment-value [(segment Segment)] json/T
+  (match segment
+    ((Field name) (json/of name))
+    ((Index at) (json/of at))))
 
-; Collects failed alternatives in evaluation order and flags omitted issues.
-(struct Error [(issues (array/T Issue)) (truncated bool/T)])
+(impl json/Encode Segment (encode segment-value))
+
+; Describes a failed rule with a path from the root to the rejected value.
+(struct Issue [(path (array/T Segment)) (reason text/T)] :derive [json/Encode])
+
+; Records failed checks in evaluation order and flags omitted issues.
+(struct Error [(issues (array/T Issue)) (truncated bool/T)] :derive [json/Encode])
+
+(fn/private issue [(path (list/T Segment)) (reason text/T)] Issue
+  (new Issue (array/of-list (list/reverse path)) reason))
+
+(fn/private decode-issue [(error json/DecodeError) (path (list/T Segment))] Issue
+  (match error
+    ((AtField name cause) (decode-issue cause (list/prepend (variant Segment Field name) path)))
+    ((AtIndex at cause) (decode-issue cause (list/prepend (variant Segment Index at) path)))
+    ((MissingField name) (issue (list/prepend (variant Segment Field name) path) "missing field"))
+    ((UnexpectedKind expected actual) (issue path (text/format "expected " expected ", got " actual)))
+    ((InvalidInteger target _)
+      (issue path (match target
+        ((I32) "expected a signed 32-bit integer")
+        ((I64) "expected a signed 64-bit integer"))))
+    ((InvalidFloat width _)
+      (issue path (match width
+        ((Binary32) "expected a finite f32")
+        ((Binary64) "expected a finite f64"))))
+    ((UnknownConstructor _) (issue path "unknown constructor"))
+    ((Validation reason) (issue path reason))))
+
+; Converts a JSON decoding failure into a single issue with a typed path.
+; Omits rejected tokens and preserves custom validation reasons verbatim.
+(fn of-json-error [(error json/DecodeError)] Error
+  (new Error (array/literal Issue (decode-issue error (list/empty))) false))
 
 (struct/private Report [(mut issues (list/T Issue)) (mut room i32/T) (mut truncated bool/T)])
 
@@ -27,9 +59,9 @@
   (do
     (if (<= (get report room) 0)
       (set report truncated true)
-      (let issue (new Issue (array/of-list (list/reverse path)) reason)
+      (let item (issue path reason)
         (do
-          (set report issues (list/prepend issue (get report issues)))
+          (set report issues (list/prepend item (get report issues)))
           (set report room (- (get report room) 1)))))
     false))
 
@@ -84,6 +116,30 @@
   (let steps (array/clone rules)
     (new T (lambda [value path report]
       (array/all steps (lambda [step] (check step value path report)))))))
+
+; An enclosing alternative may already have exhausted the budget.
+; Only a failure in this group establishes that we can stop.
+(fn/private gather [(at i32/T) (size i32/T) (valid bool/T) (report Report) (visit (-> i32/T bool/T))] bool/T
+  (if (= at size) valid
+    (if (visit at)
+      (gather (+ at 1) size valid report visit)
+      (if (get report truncated) false
+        (gather (+ at 1) size false report visit)))))
+
+; Requires every independent rule and collects failures in declaration order.
+; Snapshots the rules and stops once a failure has been omitted.
+(fn (collect A) [(rules (array/T (T A)))] (T A)
+  (let steps (array/clone rules)
+    (new T (lambda [value path report]
+      (gather 0 (array/length steps) true report
+        (lambda [at] (check (array/get steps at) value path report)))))))
+
+; Checks independent elements in index order until a failure has been omitted.
+(fn (collect-each A) [(child (T A))] (T (array/T A))
+  (new T (lambda [values path report]
+    (gather 0 (array/length values) true report
+      (lambda [at]
+        (check child (array/get values at) (list/prepend (variant Segment Index at) path) report))))))
 
 ; Tries alternatives until one succeeds and discards failures from that choice.
 ; An empty set of alternatives fails.

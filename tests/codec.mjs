@@ -27,5 +27,29 @@ config([local, {host: '🍋', port: 65535}])
 config([], '$["servers"]: expected at least one server\n')
 config([local, {...local, port: '80'}], '$["servers"][1]["port"]: expected number, got string\n')
 config([local, {...local, port: 0}], '$["servers"][1]["port"]: expected a port from 1 through 65535\n')
-config([{host: '', port: -1}], '$["servers"][0]["host"]: expected a nonempty host\n')
+const invalid = {host: '', port: -1}
+function issues(index) {
+  return `$["servers"][${index}]["host"]: expected a nonempty host\n` +
+    `$["servers"][${index}]["port"]: expected a port from 1 through 65535\n`
+}
+config([invalid, local, invalid], issues(0) + issues(2))
+const full = issues(0) + issues(1) + issues(2) + issues(3)
+config([...Array(4).fill(invalid), local], full)
+config(Array(5).fill(invalid), full + '...\n')
+config([invalid, {...local, port: '80'}], '$["servers"][1]["port"]: expected number, got string\n')
 check('check-config', [], '', 'invalid JSON at offset 1\n', '{')
+
+function report(source, issues, truncated = false) {
+  const line = JSON.stringify({issues, truncated}) + '\n'
+  const valid = !issues.length
+  check('check-config', ['--json'], valid ? line : '', valid ? '' : line, source)
+}
+report(JSON.stringify({servers: [local]}), [])
+report('{', [{path: [], reason: 'invalid JSON at offset 1'}])
+report('{"servers":[{"host":"private"}]}', [{path: ['servers', 0, 'port'], reason: 'missing field'}])
+report('{"servers":[{"host":"private","port":98765432101234}]}',
+  [{path: ['servers', 0, 'port'], reason: 'expected a signed 32-bit integer'}])
+report(JSON.stringify({servers: Array(5).fill(invalid)}), Array.from({length: 4}, (_, i) => [
+  {path: ['servers', i, 'host'], reason: 'expected a nonempty host'},
+  {path: ['servers', i, 'port'], reason: 'expected a port from 1 through 65535'}
+]).flat(), true)

@@ -575,10 +575,23 @@ Syntax errors carry an offset.
 Decoding errors preserve the field and array path.
 
 After decoding, [typed validation](.claude/skills/dx/references/standard-library.md#typed-validation) checks application rules.
-The [configuration command](app/check-config.dx) rejects port zero and reports `$["servers"][0]["port"]: expected a port from 1 through 65535`.
+The [configuration command](app/check-config.dx) checks independent fields together and reports up to eight issues in server order.
+Pass `--json` to get paths that a tool can follow without parsing diagnostic text.
 
 ```sh
-printf '%s\n' '{"servers":[{"host":"localhost","port":0}]}' | ./dx run app/check-config.dx
+printf '%s\n' '{"servers":[{"host":"","port":0}]}' | ./dx run app/check-config.dx --json
+```
+
+The command exits with status 1 and writes this report to standard error.
+
+```json
+{
+  "issues": [
+    {"path": ["servers", 0, "host"], "reason": "expected a nonempty host"},
+    {"path": ["servers", 0, "port"], "reason": "expected a port from 1 through 65535"}
+  ],
+  "truncated": false
+}
 ```
 
 The [JSON Lines totals command](app/json-total.dx) checks each payment and adds up the paid amounts in cents.

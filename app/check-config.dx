@@ -8,7 +8,7 @@
 (struct/private Config [(servers (array/T Server))] :derive [json/Decode])
 
 (fn/private server [] (v/T Server)
-  (v/all (array/literal _
+  (v/collect (array/literal _
     (v/field "host" (lambda [s] (get s host))
       (v/rule "expected a nonempty host" (lambda [host] (> (text/code-unit-length host) 0))))
     (v/field "port" (lambda [s] (get s port))
@@ -18,22 +18,34 @@
   (v/field "servers" (lambda [c] (get c servers))
     (v/all (array/literal _
       (v/rule "expected at least one server" (lambda [items] (> (array/length items) 0)))
-      (v/each (server))))))
+      (v/collect-each (server))))))
 
-(fn/private fail [(message text/T)] unit/T
-  (do (cli/eprintln message) (cli/exit 1)))
+(fn/private report [(error v/Error)] text/T
+  (match (json/write error)
+    ((Ok line) line)
+    ((Err _) (trap))))
+
+(fn/private fail [(structured bool/T) (error v/Error)] unit/T
+  (do
+    (cli/eprintln (if structured (report error) (text/of error)))
+    (cli/exit 1)))
+
+(fn/private root-error [(structured bool/T) (message text/T)] unit/T
+  (if structured
+    (fail true (new v/Error (array/literal _ (new v/Issue (array/literal v/Segment) message)) false))
+    (do (cli/eprintln message) (cli/exit 1))))
 
 ; Checks the structure and values of a JSON server configuration from stdin.
 (fn main [] unit/T
-  (do
-    (cli/parse-as "check-config" "Validate a JSON server configuration from stdin." (cli/empty))
+  (let structured (cli/parse-as "check-config" "Validate a JSON server configuration from stdin."
+    (cli/flag "json" :help "Write a JSON report with typed paths."))
     (match (cli/read-stdin-text)
-      ((Err _) (fail "could not read UTF-8 input"))
+      ((Err _) (root-error structured "could not read UTF-8 input"))
       ((Ok source)
         (match ((json/read-as Config) source)
-          ((Err (Syntax at)) (fail (text/format "invalid JSON at offset " at)))
-          ((Err (Decode error)) (fail (text/of error)))
+          ((Err (Syntax at)) (root-error structured (text/format "invalid JSON at offset " at)))
+          ((Err (Decode error)) (fail structured (v/of-json-error error)))
           ((Ok value)
             (match (v/try-check (config) value)
-              ((Err error) (fail (text/of error)))
-              ((Ok _) (cli/println "valid")))))))))
+              ((Err error) (fail structured error))
+              ((Ok _) (cli/println (if structured (report (new v/Error (array/literal v/Issue) false)) "valid"))))))))))

@@ -3082,15 +3082,41 @@ The first failure stops `all` and the first success stops `any`.
 An empty `all` accepts every value and an empty `any` fails.
 When an alternative succeeds, earlier failures from that choice disappear.
 
+Use `v/collect` for independent requirements and `v/collect-each` for independent array elements.
+They require every check to succeed and retain issues in rule and index order.
+Like `v/all`, `v/collect` snapshots the supplied rules.
+Group dependent checks with `v/all` inside a collection when a later predicate requires a previous one to pass.
+
+```dx
+(import std/validation :as v)
+
+(test "report two bad ports and keep the original indices"
+  (let check (v/collect-each (v/between 1 65535 "invalid port"))
+    (match (v/try-check check (array/literal _ 0 443 70000) :limit 2)
+      ((Err {issues (:array {path (:array (Index 0))} {path (:array (Index 2))}) truncated false}) true)
+      (_ false))))
+```
+
 `v/accepts` returns a boolean.
 `v/try-check` returns the original value on success or a `v/Error` on failure.
-The error retains up to eight issues across nested alternatives by default.
+The error retains up to eight issues across all nested checks by default.
 Pass `:limit 2` to keep only the first two.
 A nonpositive limit suppresses all issues.
 The `truncated` field indicates whether any issues were omitted.
-Rules continue to run after the issue limit is reached until the outcome is known.
+Filling the last slot leaves `truncated` false until another issue is omitted.
+A collecting group can stop on its first failure after truncation.
+Alternatives still run until one succeeds or all have failed.
 Field names are quoted in the displayed path and reasons appear verbatim.
 Keep sensitive data out of reasons.
+
+Pass a `v/Error` to `json/write` for a report with `issues` and `truncated`.
+Each issue includes a `reason` and a `path` containing strings for fields and numbers for indices.
+`v/of-json-error` converts a `json/DecodeError` to a single issue, retaining missing field names and omitting rejected tokens.
+Custom reasons remain visible.
+
+The configuration command accepts `--json` to write an empty report to stdout on success or an error report to stderr with exit status 1 on failure.
+Input and syntax failures use an empty path.
+Decoding stops on the first structural error before independent checks begin.
 
 ## JSON-RPC
 

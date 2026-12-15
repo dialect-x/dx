@@ -122,3 +122,90 @@
     (match (v/try-check choice input)
       ((Err error) (text/= (text/of error) "$[1][1]: low\n$[1][0]: high"))
       (_ false))))
+
+(test "independent rules retain field order and quote keys across array entries"
+  (let/* [
+    (low (v/field "a\"\n" (lambda [(s Server)] (get s port)) (v/between 1 5 "range")))
+    (even (v/field "port" (lambda [(s Server)] (get s port))
+      (v/rule "even" (lambda [n] (= (i32/rem-unsigned n 2) 0)))))
+    (servers (v/collect-each (v/collect (array/literal _ low even))))
+    (values (array/literal _ (new Server 7) (new Server 2) (new Server 0)))]
+    (match (v/try-check servers values)
+      ((Err error)
+        (text/= (text/of error) "$[0][\"a\\\"\\n\"]: range\n$[0][\"port\"]: even\n$[2][\"a\\\"\\n\"]: range"))
+      (_ false))))
+
+(test "a full report remains exact through later successes and stops at the first omitted issue"
+  (let/* [
+    (positive (v/rule "positive" (lambda [(n i32/T)] (if (= n 99) (trap) (> n 0)))))
+    (check (v/collect-each positive))
+    (values (array/literal _ 0 1 0 99))]
+    (and
+      (match (v/try-check check (array/literal _ 0 1) 1)
+        ((Err {issues (:array {path (:array (Index 0))}) truncated false}) true) (_ false))
+      (match (v/try-check check values 1)
+        ((Err {issues (:array {path (:array (Index 0))}) truncated true}) true) (_ false))
+      (match (v/try-check check values -1)
+        ((Err {issues (:array) truncated true}) true) (_ false))
+      (! (v/accepts check values)))))
+
+(test "collect snapshots its rules and preserves short circuiting within dependent groups"
+  (let/* [
+    (never (v/rule "unreachable" unexpected))
+    (dependent (v/all (array/literal _ (fails "first") never)))
+    (steps (array/literal _ dependent (fails "second") never))
+    (check (v/collect steps))]
+    (do
+      (array/set steps 0 never)
+      (and
+        (v/accepts (v/collect (array/literal (v/T i32/T))) 0)
+        (match (v/try-check check 0 1)
+          ((Err {issues (:array {reason "first"}) truncated true}) true) (_ false))
+        (! (v/accepts check 0))))))
+
+(test "a winning collection restores an exhausted alternative budget"
+  (let/* [
+    (positive (v/between 1 9 "positive"))
+    (winning (v/collect (array/literal _ positive positive)))
+    (choice (v/any (array/literal _ (fails "discard") (fails "also discard") winning)))
+    (group (v/collect (array/literal _ choice (fails "keep"))))]
+    (and
+      (match (v/try-check group 1 1)
+        ((Err {issues (:array {reason "keep"}) truncated false}) true) (_ false))
+      (v/accepts choice 1)
+      (! (v/accepts choice 0))
+      (match (v/try-check choice 1 0) ((Ok 1) true) (_ false)))))
+
+(test "generated issue limits retain exactly the available prefix" [seed]
+  (let/* [
+    (count (gen/sample (gen/integer 0 40) seed))
+    (limit (gen/sample (gen/integer -2 10) (+ seed 1)))
+    (values (array/repeat 0 count))
+    (check (v/collect-each (fails "bad")))
+    (kept (if (< limit 0) 0 (if (< limit count) limit count)))]
+    (match (v/try-check check values limit)
+      ((Ok same) (and (= count 0) (ref/same same values)))
+      ((Err error)
+        (and (> count 0)
+          (= (array/length (get error issues)) kept)
+          (if (get error truncated) (< kept count) (= kept count)))))))
+
+(test "JSON diagnostics preserve numeric field names separately from array indices"
+  (let/* [
+    (missing (variant json/DecodeError MissingField "a\"\n"))
+    (child (variant json/DecodeError AtIndex 1 missing))
+    (error (v/of-json-error (variant json/DecodeError AtField "1" child)))]
+    (match (json/write error)
+      ((Ok line)
+        (text/= line "{\"issues\":[{\"path\":[\"1\",1,\"a\\\"\\n\"],\"reason\":\"missing field\"}],\"truncated\":false}"))
+      (_ false))))
+
+(test "JSON decoding issues omit rejected tokens and retain custom reasons"
+  (and
+    (text/= (text/of (v/of-json-error (variant json/DecodeError UnknownConstructor "secret")))
+      "$: unknown constructor")
+    (text/= (text/of (v/of-json-error (variant json/DecodeError Validation "not enabled")))
+      "$: not enabled")
+    (match ((json/read-as f64/T) "1e999")
+      ((Err (Decode e)) (text/= (text/of (v/of-json-error e)) "$: expected a finite f64"))
+      (_ false))))
