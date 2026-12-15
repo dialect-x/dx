@@ -2206,3 +2206,54 @@
       (bad "write read" "first" "is not a host function import")
       (bad "write read" "(call f)" "expected a host function name")
       (bad "write read" "absent" "unknown host function absent"))))
+
+(test "host effects check native callback parameters and preserve exact import paths"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private (use A) [(f (FnRef A :effects [read]))] A :effects [read] (apply f)) "
+      "(fn/private pass [(k (-> (FnRef i32/T :effects [read]) i32/T))] i32/T :effects [(call k)] "
+      "(k (ref/func read))) "
+      "(fn run [] i32/T :effects [read] (pass use))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"pass\" \"use\" \"read\")))")
+      (bad "(ref/func read)" "(ref/func tick)" "pass -> tick -> env.tick")
+      (bad "FnRef A :effects [read]" "FnRef A :effects []" "must be called directly")
+      (bad "(pass use)" "(use (ref/func tick))" "run -> tick -> env.tick"))))
+
+(test "host effects reject erased and nullable arguments to bounded native callbacks"
+  (let/* [
+    (prefix (text/format
+      "(fn local [] i32/T 42) "
+      "(fn/private use [(f (FnRef i32/T :effects []))] i32/T (apply f)) "
+      "(fn run [] i32/T (use "))
+    (bad (lambda [(value text/T) (reason text/T)] bool/T
+      (match (check (text/format prefix value "))") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (bad "(as non-null-funcref (ref/func local))" "got non-null-funcref")
+      (bad "(let (g funcref) (ref/func local) g)" "got funcref")
+      (bad "(as (Nullable (FnRef i32/T)) (ref/func local))" "got (Nullable (FnRef i32/T))")
+      (bad "(ref/null (FnRef i32/T))" "got (Nullable (FnRef i32/T))")
+      (bad "(ref/require-non-null (ref/nullable (ref/func local)))" "indirect call")
+      (bad "(ref/func use)" "must be called directly"))))
+
+(test "host effects retain multiple native results before the permission list"
+  (let source (text/format
+    "(import std/pair) (import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i32/T)) "
+    "(fn/private use [(f (FnRef [i32/T i32/T] :effects [fetch]))] i32/T (get (apply f) first)) "
+    "(fn run [] i32/T :effects [fetch] (use (ref/values fetch)))")
+    (and
+      (text/= (report-effects source "run")
+        "(effects\n  (import/values \"env\" \"fetch\" (path \"run\" \"use\" \"fetch\")))")
+      (match (check (text/replace source "[i32/T i32/T] :effects [fetch]" "[i32/T i32/T] :effects []") "")
+        ((Err {message message}) (text/contains message "run -> fetch -> env.fetch"))
+        (_ false)))))

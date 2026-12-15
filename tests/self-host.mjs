@@ -196,20 +196,36 @@ function checkScripts(command, cwd) {
   const helperBytes = readFileSync(join(script, 'higher.wasm'))
   assert.deepEqual(helperBytes, readFileSync(join(script, 'plain-higher.wasm')))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(helperBytes)).exports.run(41), 42)
-  const permitted = `(import/fn read "env" "read" [] i32/T)
-(fn/private use [(f (-> i32/T :effects [read]))] i32/T :effects [read] (f))
-(fn run [] i32/T :effects [read] (use read))`
-  write('permitted.dx', permitted)
-  write('plain-permitted.dx', permitted.replaceAll(' :effects [read]', ''))
-  for (const name of ['permitted', 'plain-permitted']) {
-    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  for (const [kind, argument, call] of [['->', 'read', '(f)'], ['FnRef', '(ref/func read)', '(apply f)']]) {
+    const permitted = `(import/fn read "env" "read" [] i32/T)
+(fn/private use [(f (${kind} i32/T :effects [read]))] i32/T :effects [read] ${call})
+(fn run [] i32/T :effects [read] (use ${argument}))`
+    const base = kind === 'FnRef' ? 'native-permitted' : 'permitted'
+    write(base + '.dx', permitted)
+    write('plain-' + base + '.dx', permitted.replaceAll(' :effects [read]', ''))
+    for (const name of [base, 'plain-' + base]) {
+      invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+    }
+    const bytes = readFileSync(join(script, base + '.wasm'))
+    assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
+    const module = new WebAssembly.Module(bytes)
+    assert.equal(new WebAssembly.Instance(module, {env: {read: () => 42}}).exports.run(), 42)
+    write('export-' + base + '.dx', permitted + '\n(export "use" use)')
+    assert.match(invoke('check', ['export-' + base + '.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
   }
-  const permittedBytes = readFileSync(join(script, 'permitted.wasm'))
-  assert.deepEqual(permittedBytes, readFileSync(join(script, 'plain-permitted.wasm')))
-  const permittedModule = new WebAssembly.Module(permittedBytes)
-  assert.equal(new WebAssembly.Instance(permittedModule, {env: {read: () => 42}}).exports.run(), 42)
-  write('export-permitted.dx', permitted + '\n(export "use" use)')
-  assert.match(invoke('check', ['export-permitted.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
+
+  // Widening hides the signature while preserving a valid typed operand for emission.
+  write('widen.dx', `(fn/private value [] i32/T 42)
+(global callback funcref (as funcref (ref/func value)))
+(table callbacks non-null-funcref 1 :init (as non-null-funcref (ref/func value)))
+(fn check [] bool/T (ref/is-null (global/get callback)))
+(fn local [] bool/T (let (f funcref) (ref/func value) (ref/is-null f)))
+(fn erased [] non-null-funcref (as non-null-funcref (ref/func value)))`)
+  invoke('build', ['--module', 'widen.dx', '-o', 'widen.wasm'], 0)
+  const widened = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(join(script, 'widen.wasm')))).exports
+  assert.equal(widened.check(), 0)
+  assert.equal(widened.local(), 0)
+  assert.equal(widened.erased()(), 42)
   write('export-helper.dx', higher + '\n(export "pass" pass)')
   assert.match(invoke('check', ['export-helper.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
   write('public.dx', constrained.replace('fn/private', 'fn'))

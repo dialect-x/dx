@@ -928,16 +928,30 @@ function* matches() {
 
 // The caller permits both imports but the callback slot may allow only one.
 function* permissions() {
-  for (const bound of [['read'], ['tick'], ['tick', 'read']]) {
+  yield* permissionCases(false)
+}
+
+function* native() {
+  yield* permissionCases(true)
+}
+
+function* permissionCases(raw) {
+  const bounds = [['read'], ['tick'], ['tick', 'read']]
+  if (raw) bounds.push([])
+  for (const bound of bounds) {
     const clause = ` :effects [${bound.join(' ')}]`
     for (const used of [true, false]) for (const left of ['local', 'read', 'tick']) {
-      for (const right of ['local', 'read', 'tick']) for (const capture of [false, true]) {
-        const target = `(if flag ${left} ${right})`
-        const argument = capture ? `(let g ${target} (lambda [] (g)))` : target
+      for (const right of ['local', 'read', 'tick']) for (const indirect of [false, true]) {
+        const ref = name => raw ? `(ref/func ${name})` : name
+        const target = `(if flag ${ref(left)} ${ref(right)})`
+        const argument = !indirect ? target : raw
+          ? `(let g (select ${ref(left)} ${ref(right)} flag) g)`
+          : `(let g ${target} (lambda [] (g)))`
+        const invoke = raw ? '(apply f)' : '(f)'
         const text = `(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 42)
-(fn/private helper [(f (-> i32/T${clause}))] i32/T ${used ? '(f)' : '0'})
+(fn/private helper [(f (${raw ? 'FnRef' : '->'} i32/T${clause}))] i32/T ${used ? invoke : '0'})
 (fn root [(flag bool/T)] i32/T :effects [read tick] (helper ${argument}))`
         const denied = [left, right].filter(name => name !== 'local' && !bound.includes(name))
         const expected = denied.length > 0
@@ -992,6 +1006,8 @@ function* delegation() {
 }
 
 const models = [
+  [native, 144, '((:or (Function item types) (Native item types))',
+    '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],
   [permissions, 108, '(if (permits imports item) (variant _ Ok ())',
     '(if (or (> (array/length imports) 0) (permits imports item)) (variant _ Ok ())'],
   [eager, 144, '(union (targets bindings scope yes) (targets bindings scope no))',
@@ -1154,8 +1170,9 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (source === permissions) {
-          const prefix = `callback argument 'f' exceeds its permitted effects: cannot verify :effects [${bound.join(' ')}]: root -> `
+        if (source === permissions || source === native) {
+          const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
+          const prefix = `callback argument 'f' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (source === contracts || source === aliases || source === higher) {
           assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
@@ -1187,7 +1204,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

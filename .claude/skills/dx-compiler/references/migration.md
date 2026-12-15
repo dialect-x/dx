@@ -82,6 +82,9 @@ Render those identities in the caller’s namespace and test with a same-spellin
 An absent bound permits arbitrary host access while an empty bound forbids it.
 Seed an abstract callback with its permissions and retain narrower known targets at concrete calls.
 Run `node verify/effect.mjs --model permissions --mutate` after changing this distinction.
+For native callbacks, run `node verify/effect.mjs --model native --mutate` and exercise `ref/values` with more than one result.
+When widening a typed reference, keep the operand’s exact type for emission and expose the widened type to later checks.
+Test an erased argument, a typed local and a constant initializer because they share the ascription path.
 
 Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.
 Collect obligations during the demand walk and check them by source position because the traversal can visit later arguments first.

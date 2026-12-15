@@ -22,7 +22,7 @@
   (permissions (option/T (array/T symbol/Definition)))])
 
 ; Constructs a type without a callback requirement.
-; A checked arrow can add a bound without changing its Wasm representation.
+; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
   (new Type file token name head args (variant _ None)))
 
@@ -693,11 +693,11 @@
           (variant _ Ok (nest (with output {head (variant _ Named item) name "pair/T"}) slots 0)))))
     (_ (variant _ Ok output))))
 
-; Finds the trailing effect clause on a callback arrow before checking the bound.
+; Finds the trailing effect clause on a closure or native callback before checking the bound.
 ; @returns The index of the keyword or zero when the arrow has no clause.
 (fn callback-bound [(form reader/Form)] i32/T
   (match (get form value)
-    ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
+    ((Group 40 (:as (:array {value (Symbol (:or "->" "FnRef"))} :rest) parts))
       (let i (- (array/length parts) 2)
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))

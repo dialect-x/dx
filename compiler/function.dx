@@ -87,12 +87,12 @@
                 (raise (signature/error ctx entry (text/format "duplicate host function " name))))))
           (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
 
-; Resolve the ordinary arrow first and retain the guarantee on its outermost annotation.
+; Keep native result lists in the signature when stripping the trailing effect clause.
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
-  (match (get written value)
-    ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
-      (let end (signature/callback-bound written)
-        (if (> end 0)
+  (let end (signature/callback-bound written)
+    (if (= end 0) (signature/annotation ctx written)
+      (match (get written value)
+        ((Group 40 parts)
           (match (get (array/get parts (+ end 1)) value)
             ((Group 91 entries)
               (let/* [
@@ -100,9 +100,8 @@
                 (type (try/result (signature/annotation ctx plain)))
                 (allowed (try/result (permissions index ctx entries)))]
                 (variant _ Ok (with type {token written permissions (variant _ Some allowed)}))))
-            (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects"))))
-          (signature/annotation ctx written))))
-    (_ (signature/annotation ctx written))))
+            (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
+        (_ (trap))))))
 
 ; Only direct inputs of a required helper can carry a guarantee.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)

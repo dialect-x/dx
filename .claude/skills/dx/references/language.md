@@ -282,7 +282,27 @@ A callback using another import fails even when the caller can use that import o
 Import the same declaration to share a permission across files.
 Declaring the same host module and field again creates a separate permission.
 
-Use this guarantee on the outer arrow of a required parameter of `fn` or `fn/private`.
+Use `FnRef` for a typed native callback and `ref/func` to supply a named function.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(fn/private invoke [(f (FnRef i32/T :effects [read]))] i32/T :effects [read]
+  (apply f))
+
+(fn local [] i32/T 42)
+
+(fn run [(flag bool/T)] i32/T :effects [read]
+  (invoke (if flag (ref/func local) (ref/func read))))
+```
+
+Both choices have the expected signature and fit the permission list.
+Changing the callback bound to `:effects []` rejects the `read` choice.
+For multiple native results, write the result slots before the bound as in `(FnRef [i32/T i32/T] :effects [fetch])` and pass `(ref/values fetch)`.
+Keep the precise reference type until the checked call.
+A runtime cast can recover a signature but cannot establish a host permission.
+
+Use this guarantee on a required callback parameter of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
 An inferred alias keeps the callback requirements and any generic parameters.

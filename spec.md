@@ -1424,6 +1424,14 @@ The argument must meet its bound even when the helper never calls it.
 Use `(call f)` only for an unrestricted callback.
 The inner bound checks the callback independently of the outer function’s own host access.
 
+The same checks apply to typed native callbacks such as `(f (FnRef i32/T :effects [read]))`.
+Use `ref/func` for a single result or `ref/values` for native result slots such as `(FnRef [i32/T i32/T] :effects [fetch])`.
+The result list precedes the effect list.
+Only a known target with the expected non-null signature can satisfy the callback requirement.
+Ascribing `funcref`, `non-null-funcref` or a nullable type hides the more precise source type.
+A cast or null check alone cannot prove what a callback may call.
+Constrained helpers themselves cannot become native references.
+
 The guarantee applies to a required parameter of a named declaration or a local alias of that declaration.
 An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
 A local alias of a nongeneric helper can explicitly require host independence in additional callback slots.
@@ -1616,6 +1624,7 @@ The contracts model checks 48 combinations of callback producers, call syntax an
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
 The permissions model checks 108 named callback bounds against direct and captured choices with two independent host counters.
+The native model checks 144 typed reference choices under empty and named bounds.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
@@ -1835,11 +1844,16 @@ Required callback parameters now accept named host permissions through direct ca
 The [permissions model](verify/README.md#host-access-through-callbacks) compares both branch outcomes and executes a counterexample after weakening the import check.
 Editor queries qualify permission names in the caller’s namespace and invalidate a call when its dependency changes its bound.
 
-Next, extend empty and named callback bounds to required native function references such as `(f (FnRef i32/T :effects [read]))`.
-Check calls via `apply`, direct native references and choices that preserve the same signature.
-Reject erased references, nullable values and unsupported conversions that cannot establish the bound.
-Keep constrained helpers themselves out of raw function references and Wasm exports.
-Verify exact host paths and compare the Wasm bytes with the unannotated equivalent.
+Required native callbacks now accept empty and named effect bounds, including multi-result references.
+The [native model](verify/README.md#host-access-through-callbacks) checks both outcomes and runs a counterexample after treating native targets as host-independent.
+The [self-host suite](tests/self-host.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
+
+Next, check a bounded callback inside one standard option such as `(option/T (-> i32/T :effects [read]))`.
+Cover required option arguments, `:optional` parameters, labeled payloads, explicit `Some` and `None` and omitted arguments.
+Prove each possible present callback even when the helper ignores it.
+Keep omitted and known absent inputs free of invocation effects while checking their construction.
+Reject lookalike enums and unsupported containers that could hide a requirement.
+Exercise both closures and typed native references with generated examples and compare host calls in emitted Wasm.
 
 ## Design goals
 

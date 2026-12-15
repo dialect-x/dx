@@ -2416,21 +2416,23 @@ async function checkAnnotations() {
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
     // The imported signature owns its permission even when a local import has the same name.
-    writeFileSync(file, `(import dep :as d)
+    for (const [kind, argument, call] of [['->', 'd/read', '(f)'], ['FnRef', '(ref/func d/read)', '(apply f)']]) {
+      writeFileSync(file, `(import dep :as d)
 (import/fn read "env" "read" [] i32/T)
-(fn run [] i32/T (d/use d/read))`)
-    for (const name of ['read', 'tick', 'read']) {
-      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn run [] i32/T (d/use ${argument}))`)
+      for (const name of ['read', 'tick', 'read']) {
+        writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn use [(f (-> i32/T :effects [${name}]))] i32/T (f))`)
-      if (name === 'tick') {
-        assert.match((await request()).diagnostic, /cannot verify :effects \[d\/tick\]: run -> d\/read -> env.read/)
-      } else {
-        assert.deepEqual(await request('type 3 19'), {ok: true, type: '(-> (-> i32/T :effects [d/read]) i32/T)'})
-        assert.deepEqual(await request('effects run'), {
-          ok: true,
-          effects: '(effects\n  (import/fn "env" "read" (path "run" "d/use" "d/read")))'
-        })
+(fn use [(f (${kind} i32/T :effects [${name}]))] i32/T ${call})`)
+        if (name === 'tick') {
+          assert.match((await request()).diagnostic, /cannot verify :effects \[d\/tick\]: run -> d\/read -> env.read/)
+        } else {
+          assert.deepEqual(await request('type 3 19'), {ok: true, type: `(-> (${kind} i32/T :effects [d/read]) i32/T)`})
+          assert.deepEqual(await request('effects run'), {
+            ok: true,
+            effects: '(effects\n  (import/fn "env" "read" (path "run" "d/use" "d/read")))'
+          })
+        }
       }
     }
 

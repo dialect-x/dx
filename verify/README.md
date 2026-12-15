@@ -160,6 +160,11 @@ Vary the two possible targets, closure capture and whether the helper calls its 
 Remove only the callback bound for rejected programs and count reads and ticks separately for both flag values.
 Allowing any import under a nonempty bound must execute a denied host call.
 
+Run `node verify/effect.mjs --model native --mutate` for 144 native callback programs.
+Choose between typed references with `if` or an aliased `select` and vary the bound from empty to both imports.
+Check each flag value even when the helper discards its argument.
+Treating every native reference as host-independent must let a forbidden call execute.
+
 Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
 Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.
 Check accepted modules unchanged and remove the requirements from denied modules before replay.

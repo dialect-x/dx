@@ -530,7 +530,12 @@
   (if (and (signature/exits (get value type)) (! (signature/exits type)))
     (let exit (with (get value type) {head (variant _ Exit type)})
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
-    value))
+    ; Widening hides the precise signature but the emitter still needs it on the operand.
+    (match (signature/underlying type)
+      ({head (Builtin) name (:or "funcref" "non-null-funcref" "Nullable")}
+        :when (! (signature/same type (get value type)))
+        (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value))))
+      (_ value))))
 
 (struct/private Annotation [(plan signature/Constructor) (binder (option/T reader/Form))])
 
@@ -608,9 +613,9 @@
         (if (= (array/length (get plan variables)) 0)
           (do (try/result (require-type scope pattern value label))
             (finish-annotations scope (ascribed value pattern) rest))
-          (do (try/result (lambda-type/resolve (get scope context) plan (get value type) label
+          (let resolved (try/result (lambda-type/resolve (get scope context) plan (get value type) label
             (variant _ Some (missing-annotation binder))))
-            (finish-annotations scope value rest)))))))
+            (finish-annotations scope (ascribed value resolved) rest)))))))
 
 (fn/private initializer-label [(token reader/Form)] text/T
   (match (get token value)
@@ -2433,7 +2438,7 @@
     (match (get expr op)
       ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
-      ((Primitive (:or "ref/nullable" "eq/of-ref" "i31/from-i32") (:array inner))
+      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
         (return (constant scope site left (list/prepend right pending))))
