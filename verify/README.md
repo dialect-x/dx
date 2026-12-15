@@ -140,6 +140,15 @@ The second call can use either the same value or a value read through a mutable 
 All 16 must report the second call as unresolved and reject an empty host bound.
 Running each unbounded module on both inputs checks the conservative rejection even when the particular mutable field holds a local function.
 
+Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
+Each program supplies two independently chosen callbacks to the same function.
+The checker follows generic identities, aliases, chained calls and immutable field reads.
+A captured callback is checked inside the defining lambda and an early return leaves the target unresolved.
+
+A final program exports both a producer and a consumer.
+Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
+Check that passing the closure inside dX and passing it back through the host each reach the same import exactly once.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -234,6 +243,8 @@ A twenty-fifth compares record arguments by field identity alone.
 The replay reuses a helper's proof for abstract fields even when the caller supplies a host import in the selected field.
 A twenty-sixth ignores parent field identity when comparing child records.
 The replay swaps the children and reaches the host through the same leaf on the second visit.
+A twenty-seventh assumes that every returned callback has already been checked as a lambda.
+The replay calls a host import returned by a generic identity function.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

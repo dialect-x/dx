@@ -510,6 +510,11 @@ ${useLink}
   assert.equal(invoke('type', ['nested.dx', '3', String(writes.lastIndexOf('value') + 1)], 0).stdout, 'unit/T\n')
   assert.equal(invoke('type', ['nested.dx', '4', String(generic.lastIndexOf('n') + 1)], 0).stdout, 'i32/T\n')
   assert.match(invoke('definition', ['nested.dx', '5', String(exit.lastIndexOf('keep') + 1)], 0).stdout, /nested\.dx:2:6\n$/)
+  const forwarded = '(keep '.repeat(4000) + 'f' + ')'.repeat(4000)
+  write('forwarded.dx', `(fn (keep A) [(x A)] A x)
+(fn run [(f (-> i32/T))] i32/T :effects [(call f)] (apply ${forwarded}))`)
+  assert.equal(invoke('effects', ['forwarded.dx', 'run'], 0).stdout,
+    '(effects\n  (callback "f" (path "run")))\n')
   write('expression.dx', '(import local) (+ (local/code) 25)')
   invoke('check', ['expression.dx'], 0)
   write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')

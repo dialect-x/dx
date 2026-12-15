@@ -1443,7 +1443,9 @@ An excluded alternative imposes no constraint on the other alternatives.
 An alternative whose callback source is unknown still contributes an unresolved call.
 A matching case with an unknown payload still leaves an unresolved call.
 The checker continues to inspect every initializer, guard and arm body.
-A named factory can return a record or enum through local bindings, the final expression of a `do` or a call to another named factory.
+A named factory can return a callback, record or enum through local bindings, the final expression of a `do` or a call to another named factory.
+Calling a returned function or native reference follows the target at the point of invocation.
+A generic identity function preserves the caller’s callback dependency, including when the caller passes the result to another helper.
 For an `if` or a `match`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
 A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a branch that constructs `Use` with an unknown payload prevents a proof about that payload.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
@@ -1555,6 +1557,8 @@ Each runs with both inputs to check guard and body calls against the emitted Was
 The partial model checks 16 more programs where a helper receives a known argument before an alternative adds an unknown source.
 The checker must revisit the helper even when the known part of the argument stays the same.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
+The returns model compares 48 programs that call returned functions directly or through another helper.
+One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
 Another 128 programs swap nested records and 16 replace a mutable link through an alias.
@@ -1740,12 +1744,17 @@ Nested callback paths now work in reports and bounds.
 The [session test](tests/check-session.mjs) joins a 40-level record tree with a parameter and reports only the path selected by the program.
 It also verifies that making an imported child opaque invalidates an enclosing field permission.
 
+The checker now follows a callback through 4,000 nested calls to a generic identity function on the default Wasm stack.
+The [returns model](verify/README.md#host-access-through-callbacks) verifies that forwarding a host import this way still requires permission to call it.
+
 Next, let a function type carry an explicit guarantee of host independence.
 Start with a callback parameter such as `(f (-> i32/T :effects []))` and a helper that calls it under `:effects []`.
 Keep unrestricted callback types available and require a proof before admitting a function into the restricted type.
 Check named functions, lambdas with captures and forwarding through aliases.
 Reject a host import or an unrestricted parameter even when it reaches the helper through another generic call.
 Test the boundary at function values, including indirect calls and exported functions, before relying on these guarantees across a host interface.
+Use the `offer` and `invoke` exports in the returns model as a control.
+A host can pass an ordinary closure back into the module, so an exported parameter cannot rely on a guarantee erased from its Wasm type.
 Keep the Wasm calling convention unchanged.
 
 ## Design goals

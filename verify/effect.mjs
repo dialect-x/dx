@@ -542,6 +542,53 @@ ${decl}
   }
 }
 
+// A returned function runs at the consumer while a capturing lambda is checked at its definition.
+function* returns() {
+  const definitions = {
+    identity: '(fn (make A) [(f A)] A f)',
+    alias: '(fn (make A) [(f A)] A (let g f (do () g)))',
+    chain: '(fn (keep A) [(f A)] A f) (fn (make A) [(f A)] A (keep f))',
+    field: '(fn make [(f (-> i32/T))] (-> i32/T) (get (new Hook f) run))',
+    capture: '(fn make [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))',
+    early: '(fn make [(f (-> i32/T))] (-> i32/T) (do (return f) local))',
+  }
+  for (const [mode, definition] of Object.entries(definitions)) {
+    for (const first of ['read', 'local']) for (const second of targets) {
+      for (const direct of [false, true]) {
+        const use = name => direct ? `(apply (make ${name}))` : `(invoke (make ${name}))`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hook [(run (-> i32/T))])
+(fn local [] i32/T 42)
+${definition}
+(fn invoke [(f (-> i32/T))] i32/T (f))
+(fn root [] i32/T :effects []
+  (+ (* 2 ${use(first)}) ${use(second)}))`
+        const calls = Number(first === 'read') + Number(second === 'read')
+        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
+        const consumer = direct ? ['root'] : ['root', 'invoke']
+        const site = mode === 'capture' ? ['root', 'make'] : consumer
+        const unresolved = mode === 'early'
+        const path = unresolved ? consumer : calls ? [...site, 'read'] : null
+        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result}
+      }
+    }
+  }
+  // Compare internal forwarding with a host handing the same opaque closure back to dX.
+  yield {
+    text: `(import/fn read "env" "read" [] i32/T)
+(fn offer [] (-> i32/T) read)
+(fn invoke [(f (-> i32/T))] i32/T (f))
+(fn root [] i32/T :effects [] (invoke (offer)))`,
+    expected: true,
+    path: ['root', 'invoke', 'read'],
+    reports: {offer: '(effects)', invoke: '(effects\n  (callback "f" (path "invoke")))'},
+    runs: [
+      {result: 7, calls: 1},
+      {result: 7, calls: 1, execute: ({offer, invoke}) => invoke(offer())},
+    ],
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -794,6 +841,8 @@ function* delegation() {
 }
 
 const models = [
+  [returns, 49, '((:or (Get _ _ _) (Call _ _))',
+    '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
   [paths, 128, '(same-field (get x field) (get y field))',
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
@@ -871,7 +920,8 @@ async function replayValues(args, source, count) {
       assert.ok(runs.length > 0, text)
       for (const run of runs) {
         reads = 0
-        assert.equal(instance.exports.root(run.input), run.result, text)
+        const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
+        assert.equal(value, run.result, text)
         assert.equal(reads, run.calls, text)
         executions++
       }
@@ -966,7 +1016,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers])
+    branches, arms, tags, whole, partial, factories, wrappers, returns])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

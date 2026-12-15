@@ -460,6 +460,19 @@ If either possible payload has an unknown `run` callback, the checker cannot ver
 For example, if `First` carries an unknown record and `Second` supplies `read`, the report includes both an unresolved call and the import of `read`.
 The same rule applies to a call in a guard.
 
+A named function can return a callback directly.
+Passing it through a generic identity function preserves the original dependency.
+Here `keep` needs no host access and `run` needs permission to call `f`.
+
+```dx
+(fn (keep A) [(x A)] A :effects [] x)
+(fn run [(f (-> i32/T))] i32/T :effects [(call f)]
+  (apply (keep f)))
+
+(fn answer [] i32/T :effects []
+  (run (lambda [] 42)))
+```
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

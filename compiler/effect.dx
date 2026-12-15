@@ -47,7 +47,9 @@
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (option/T body/Function)))
   (active (set/T Key)) (results (map/T Key (list/T Summary)))])
-(struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)])
+(struct/private Returned [(site body/Expr) (value (option/T Known))])
+(struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
+  (calls (map/T i32/T (list/T Returned)))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
@@ -148,7 +150,7 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (map/create) (get scope factory))
+      (let local (new Scope (map/create) (get scope factory) (map/create))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -215,7 +217,7 @@
     (_ ())))
 
 (fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
-  (let scope (new Scope (map/create) factory)
+  (let scope (new Scope (map/create) factory (map/create))
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -225,43 +227,44 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-; Stop cycles by declaration even if recursive calls change their arguments.
-; Share completed results only when both types and callback slots agree.
-(fn/private expand [(factory Factories) (item symbol/Definition) (sig function/T) (expr body/Expr)
-  (types (array/T signature/Type)) (args Callbacks)] (option/T Known)
-  (let/* [
-    (key (symbol/result-key item))
-    (results (get factory results))
-    (prior (option/value-or (map/get results key) (list/empty)))
-    (active (get factory active))]
-    (match (list/find prior (lambda [entry]
-      (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
-      ((Some entry) (get entry value))
-      (_ :when (set/insert active key)
-        (let/* [
-          (inner (environment factory (get sig parameters) args))
-          (found (known-value (substitutions sig types) inner expr))]
-          (do
-            (set/remove active key)
-            (map/put results key (list/prepend (new Summary types args found) prior))
-            found)))
-      (_ (variant _ None)))))
+(struct/private Invocation [(sig function/T) (expr body/Expr)
+  (types (array/T signature/Type)) (args (array/T body/Argument))])
 
-; The ordinary walk still visits the call, initializers and captured lambda bodies.
-(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
-  (match (get value op)
-    ((Call {op (Function item types)} args)
-      :when (match (signature/underlying (get value type))
-        ({head (Named _)} true)
-        (_ false))
-      (let factory (get scope factory)
-        (match (apply (get factory lookup) item)
-          ((Some {signature sig body (Some expr)})
-            (expand factory item sig expr
-              (array/map types (lambda [type] (specialize bindings type)))
-              (callbacks bindings scope args)))
-          (_ (variant _ None)))))
-    (_ (variant _ None))))
+; A checked expression can be visited first as an argument and again as a call.
+; Share its result only within one specialization and set of parameter bindings.
+(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr) (item symbol/Definition)
+  (types (array/T signature/Type)) (args (array/T body/Argument)) (stack (list/T Parent))] (option/T Known)
+  (let/* [
+    (at (get (get value form) start))
+    (prior (option/value-or (map/get (get scope calls) at) (list/empty)))]
+    (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
+      ((Some entry) (resume-value bindings scope stack (get entry value)))
+      (_ (match (apply (get (get scope factory) lookup) item)
+        ((Some {signature sig body (Some expr)})
+          (let call (new Invocation sig expr (array/map types (lambda [type] (specialize bindings type))) args)
+            (arguments bindings scope call 0 (list/empty)
+              (list/prepend (variant _ Remember value) stack))))
+        (_ (resume-value bindings scope stack (variant _ None))))))))
+
+; Stop cycles by declaration even when recursive calls change their arguments.
+(fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
+  (args Callbacks) (stack (list/T Parent))] (option/T Known)
+  (if (< i (array/length (get call args)))
+    (descend bindings scope (get (array/get (get call args) i) value)
+      (list/prepend (variant _ Argument call i args) stack))
+    (let/* [
+      (sig (get call sig))
+      (key (symbol/result-key (get sig definition)))
+      (factory (get scope factory))
+      (types (get call types))
+      (prior (option/value-or (map/get (get factory results) key) (list/empty)))]
+      (match (list/find prior (lambda [entry]
+        (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
+        ((Some entry) (resume-value bindings scope stack (get entry value)))
+        (_ :when (set/insert (get factory active) key)
+          (descend (substitutions sig types) (environment factory (get sig parameters) args) (get call expr)
+            (list/prepend (variant _ Restore bindings scope key types args) stack)))
+        (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
   (list/any types (lambda [item] (signature/same item type))))
@@ -379,6 +382,9 @@
             (lambda [value] (new Callback index value)))))))))
 
 (enum/private Parent
+  (Argument Invocation i32/T Callbacks)
+  (Remember body/Expr)
+  (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
@@ -389,6 +395,26 @@
   (option/T Known)
   (match stack
     ((Empty) value)
+    ((Link (Argument call i args) rest)
+      (let slot (get (array/get (get call args) i) slot)
+        (arguments bindings scope call (+ i 1) (add-callback args slot value) rest)))
+    ((Link (Restore outer caller key types args) rest)
+      (let/* [
+        (factory (get caller factory))
+        (results (get factory results))
+        (prior (option/value-or (map/get results key) (list/empty)))]
+        (do
+          (set/remove (get factory active) key)
+          (map/put results key (list/prepend (new Summary types args value) prior))
+          (resume-value outer caller rest value))))
+    ((Link (Remember site) rest)
+      (let/* [
+        (at (get (get site form) start))
+        (calls (get scope calls))
+        (prior (option/value-or (map/get calls at) (list/empty)))]
+        (do
+          (map/put calls at (list/prepend (new Returned site value) prior))
+          (resume-value bindings scope rest value))))
     ((Link (Read label field) rest)
       (let selected (match value
         ((Some (Excluded)) value)
@@ -450,6 +476,11 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
+    ((Call {op (Function item types)} args)
+      :when (match (specialize bindings (get value type))
+        ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
+        (_ false))
+      (returned bindings scope value item types args stack))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((If _ yes no) :when (aggregate-result bindings value)
@@ -466,7 +497,7 @@
       (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
     (_ (resume-value bindings scope stack (match (get value op)
       ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
-      ((Call _ _) :when (! (tracked value)) (returned bindings scope value))
+      ((Call _ _) (variant _ None))
       (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
       (_ (variant _ None)))))))
 
@@ -502,7 +533,7 @@
         ((Some {value (Excluded)}) (list/empty))
         ((Some {value (Direct items)}) items)
         (_ (single (variant _ Unknown)))))
-    ((Get _ _ _)
+    ((:or (Get _ _ _) (Call _ _))
       (match (known-value bindings scope expr)
         ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
@@ -520,12 +551,15 @@
     (_ (single (variant _ Unknown)))))
 
 ; An absent binding already denotes an unknown target.
+(fn/private add-callback [(out Callbacks) (slot i32/T) (known (option/T Known))] Callbacks
+  (match known
+    ((Some (Direct (Link (Unknown) (Empty)))) out)
+    ((Some value) (list/prepend (new Callback slot value) out))
+    (_ out)))
+
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    (match (known-value bindings scope (get arg value))
-      ((Some (Direct (Link (Unknown) (Empty)))) out)
-      ((Some value) (list/prepend (new Callback (get arg slot) value) out))
-      (_ out)))))
+    (add-callback out (get arg slot) (known-value bindings scope (get arg value))))))
 
 (fn/private same-targets [(a Targets) (b Targets)] bool/T
   (and (= (list/length a) (list/length b))
@@ -997,7 +1031,8 @@
   (match (get expr op)
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
-    ((:or (New _) (Variant _ _ _) (Call {op (Function _ _)} _) (If _ _ _) (Match _ _)) true)
+    ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
+      (Call {op (Function _ _)} _) (If _ _ _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

@@ -1846,3 +1846,35 @@
       (text/= (report-effects input "twice")
         "(effects\n  (callback \"x\" \"next\" \"next\" \"run\" (path \"twice\")))")
       (text/contains (report-effects input "walk") "(unresolved \"indirect call\""))))
+
+(test "host effects recover the original parameter through generic callback results"
+  (let/* [
+    (helpers (text/format
+      "(fn (keep A) [(x A)] A x) "
+      "(fn (pass A) [(x A)] A (keep x)) "
+      "(fn run [(f (-> i32/T))] i32/T :effects [(call f)] (apply (pass f))) "))
+    (input (text/format helpers "(fn local [] i32/T 42) (fn clean [] i32/T :effects [] (run local))"))]
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") "(effects\n  (callback \"f\" (path \"run\")))")
+      (match (check (text/format helpers
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn bad [] i32/T :effects [] (run read))") "")
+        ((Err {message "cannot verify :effects []: bad -> run -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects check returned native references and reject recursive or unknown producers"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn source [] (FnRef i32/T) (ref/func read)) "
+    "(fn (keep A) [(x A)] A x) "
+    "(fn cycle [] (-> i32/T) (cycle)) ")
+    (and
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (apply (source)))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (apply (cycle)))") "")
+        ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers "(fn bad [(f (-> i32/T))] i32/T :effects [] (apply (keep f)))") "")
+        ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+        (_ false)))))

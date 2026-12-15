@@ -66,6 +66,8 @@ Compare delegated targets by binder identity and never reuse their proof for a c
 Keep annotation references available to type and definition queries without adding edges to the emitter.
 Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after editing the host-access guide.
 It checks every dX block containing `:effects [` in the language guide, including examples without named tests.
+Keep these blocks free of named tests because the shared documentation suite also runs them through the reference compiler.
+Run `DX_MOONBIT=1 ./dx test .claude/skills/dx/references/language.md` with `DX_COMPILER` unset to catch accidental inclusion before the full comparison.
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.
@@ -129,7 +131,10 @@ Use the `nested` model for records inside records and `mutable` for updates thro
 
 For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
 Use a fresh environment for each call’s argument slots and type substitutions.
-Follow a final constructor or named factory call through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
+Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
+Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
+Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.
+Use `node verify/effect.mjs --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/self-host.mjs` for stack safety.
 Keep direct and optional callback resolution in `targets`.
 For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
 Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.
