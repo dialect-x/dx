@@ -1,0 +1,41 @@
+; @module
+; Checks unit annotations against a call snapshot supplied on standard input.
+
+(import analysis/call)
+(import unit-lint)
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/result)
+(import std/text)
+
+(fn/private load [(sources (map/T text/T text/T)) (path text/T)] (result/T unit/T text/T)
+  (let code (try/result (cli/read-file-text path) :map-error (lambda [_] (text/format "cannot read " path)))
+    (variant _ Ok (map/put sources path code))))
+
+(fn/private run [(paths (array/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
+    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
+    (facts (try/result (call/try-parse sources input)))
+    (report (try/result (unit-lint/try-check facts)))]
+    (do
+      (array/for-each (get report warnings) (lambda [item]
+        (let/* [
+          (flow (get item flow))
+          (result (get (get flow producer) form))
+          (use (get (get flow consumer) form))]
+          (cli/println (text/format (get (get facts entry) path) ":" (get result start) ".." (get result end)
+            " warning [unit-mismatch] Result in " (get item actual) " reaches slot " (get flow slot)
+            " expecting " (get item expected) " at " (get use start) ".." (get use end) ".")))))
+      (variant _ Ok (cli/println (text/format "Checked " (get report checked) ", unknown inputs " (get report unknown)
+        ", indirect calls " (get report indirect)))))))
+
+; Opens only explicitly listed files relative to the granted directory.
+(fn main [] unit/T
+  (let files (cli/parse-as "check-unit" "Check a dx calls snapshot from stdin."
+    (cli/rest "source" "Source paths as named in the report." :required true))
+    (match (run files)
+      ((Ok _) ())
+      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

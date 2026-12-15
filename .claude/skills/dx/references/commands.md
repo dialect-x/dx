@@ -970,6 +970,7 @@ Call row order does not indicate execution order.
 The query covers checked function invocations before optimization, including nested closures.
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.
+Use [`call/try-parse`](../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-unit.dx`](../../../../pkg/README.md#checking-unit-annotations) for a documentation-based rule.
 
 ### Binding snapshots
 

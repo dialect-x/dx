@@ -1,7 +1,10 @@
-# Checked local names
+# Checked local names and calls
 
-The analysis library reads [binding snapshots](../../.claude/skills/dx/references/commands.md#binding-snapshots) from the self-hosted dX compiler.
+The analysis library reads [binding snapshots](../../.claude/skills/dx/references/commands.md#binding-snapshots) and [call snapshots](../../.claude/skills/dx/references/commands.md#call-snapshots) from the self-hosted dX compiler.
 It has no compiler imports or host dependencies.
+
+## Finding unread names
+
 The [command](check.dx) reads a snapshot from standard input and reads the source from a directory you grant.
 
 From the repository root, try a file with an unused name.
@@ -50,3 +53,23 @@ Use snapshots from a trusted compiler and regenerate them when dependencies chan
 The digest covers the entry text only.
 The reader cannot establish completeness or independently prove which of two shadowed names a use refers to.
 The command opens only the caller-supplied file, never the path embedded in a report.
+
+## Linking nested results to parameters
+
+Import `call` through the same library and pass a map of source paths to text plus the output of `dx calls FILE` to `call/try-parse`.
+Use the compiler paths from the report as keys, including the entry file and any referenced standard library files.
+Only populate this map from sources you intended to analyze.
+Every reported digest must match before the reader inspects documentation.
+Duplicate identities, ambiguous result spans, invalid slots and partial argument forms are errors.
+
+Each site carries a checked target, its own result form and the arguments in written order followed by omissions.
+A direct target includes the defining file, declaration, name token and any attached leading top-level comment.
+Nested declarations without a top-level comment record have no documentation in this view.
+An indirect target keeps the callee expression so clients can explain gaps in coverage.
+
+Use `call/flows` to obtain producer, consumer and zero-based parameter slot for every exact nested result.
+In `(wait :delay (now) :id 0)`, the `now` invocation supplies the slot named `delay`, even if `id` is the first parameter.
+Two uses of `now` share a declaration but have separate call IDs.
+In `(wait :delay (+ 1 (now)) :id 0)`, the addition supplies the value and there is no direct edge from `now` to `wait`.
+An edge describes a checked expression and makes no claim about runtime reachability.
+See the [unit checker](../README.md#checking-unit-annotations) for a complete consumer.

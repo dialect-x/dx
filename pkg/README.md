@@ -14,7 +14,7 @@ Run `./dx test pkg` from the repository root.
 To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language.md#local-libraries).
 Pass their shared parent to `--workspace` when using a standalone compiler.
 
-- [Code analysis](analysis) checks local names against a compiler snapshot and reports unread bindings.
+- [Code analysis](analysis) checks local names and links nested results to parameter slots in compiler snapshots.
 - [Technical analysis](technical-analysis) computes paired moving averages and relative strength indices using SIMD.
 - [Physics](physics/motion.dx) advances independent points under gravity with a floor and fixed time steps.
 - [HTML](html) builds escaped fragments, local links and standalone documents.
@@ -22,7 +22,7 @@ Pass their shared parent to `--workspace` when using a standalone compiler.
 
 ## Generating an API page
 
-The project at the root of `pkg/` consumes both libraries through its own [manifest](dx.lib).
+The project at the root of `pkg/` consumes the documentation and HTML libraries through its own [manifest](dx.lib).
 The [page renderer](page.dx) takes a title and a source string.
 The [command](manual.dx) supplies its title argument and standard input.
 
@@ -39,3 +39,45 @@ Use a checked dX module as input.
 This command reads the source directly and stops at an unbalanced form.
 It does not resolve imports, infer omitted types, expand inline namespaces or run code.
 Use `./dx check FILE` for language diagnostics and `node tools/check-docs.mjs` to check the repository's summaries and tags.
+
+## Checking unit annotations
+
+The [unit checker](unit-lint.dx) combines checked call sites with the documentation tag reader.
+It compares an explicit `@returns-unit UNIT` with the receiving function’s `@param-unit NAME UNIT`.
+Units are case-sensitive labels with no implicit conversions.
+These comments have no effect on compilation.
+
+Run this example from the repository root.
+
+```sh
+dir=$(mktemp -d)
+cat > "$dir/units.dx" <<'DX'
+; @returns-unit ms
+(fn now [] i32/T 1000)
+; @param-unit delay s
+(fn wait [(id i32/T) (delay i32/T)] i32/T delay)
+(fn demo [] i32/T (wait :delay (now) :id 0))
+DX
+./dx calls "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-unit.dx units.dx
+rm "$dir/units.dx"
+rmdir "$dir"
+```
+
+The warning identifies the producer and the receiving call by half-open UTF-16 ranges.
+The named argument goes to slot 1 even though it appears first.
+
+```text
+units.dx:144..149 warning [unit-mismatch] Result in ms reaches slot 1 expecting s at 131..156.
+Checked 1, unknown inputs 0, indirect calls 0
+```
+
+For multiple files, list each source path exactly as it appears in the report under the granted directory.
+The [command](check-unit.dx) opens only files named on its command line.
+A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
+Warnings leave the exit status at zero.
+
+The rule reads leading top-level documentation and skips fenced examples and tail comments.
+Only named parameters on ordinary functions can carry input labels.
+Omitted inputs are skipped.
+A supplied annotated input with no known result label counts as unknown, including values passed through locals, arithmetic and callbacks.
+Indirect calls are counted separately because their parameter labels are unknown.

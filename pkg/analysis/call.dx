@@ -1,0 +1,201 @@
+; @module
+; Links checked invocation results to the parameters that receive them.
+
+(import snapshot)
+(import std/array)
+(import std/comment)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Identifies one verified source revision within a report.
+(struct File [(id i32/T) (path text/T) (revision text/T)])
+
+; Retains the defining form, name token and attached top-level documentation.
+(struct Declaration [(id i32/T) (file File) (form reader/Form) (name reader/Form) (leading (option/T comment/Block))])
+
+; Distinguishes a resolved function from an indirect callee expression.
+(enum Target (Direct Declaration) (Indirect reader/Form))
+
+; Associates a formal slot with a written value or an omission.
+(struct Input [(slot i32/T) (value (option/T reader/Form))])
+
+; Identifies one invocation and its result by the complete call form.
+(struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
+
+; Collects checked call sites in the entry file.
+(struct T [(entry File) (sites (array/T Site))])
+
+; Connects one nested result to the formal slot receiving that exact value.
+(struct Flow [(producer Site) (consumer Site) (slot i32/T)])
+
+(struct/private Source [(file File) (text text/T)])
+(struct/private Index [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
+(struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
+  (calls (vector/T reader/Form))])
+
+(fn/private partition [(sources (map/T text/T text/T)) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
+  (match (get row value)
+    ((Group 40 (:array {value (Symbol "file")} key {value (Text path)} {value (Text revision)}))
+      (let/* [
+        (id (try/result (snapshot/number key)))
+        (_ (if (set/insert (get rows paths) path) () (raise "duplicate source path")))
+        (code (match (map/get sources path)
+          ((Some value) value)
+          (_ (raise (text/format "missing source " path)))))
+        (_ (try/result (snapshot/verify code revision) :map-error (lambda [why] (text/format path ": " why))))]
+        (variant _ Ok (vector/push (get rows files) (new Source (new File id path revision) code)))))
+    ((Group 40 (:array {value (Symbol "decl")} :rest))
+      (variant _ Ok (vector/push (get rows declarations) row)))
+    ((Group 40 (:array {value (Symbol "call")} :rest))
+      (variant _ Ok (vector/push (get rows calls) row)))
+    (_ (raise "unexpected call snapshot row"))))
+
+(fn/private index [(files (map/T i32/T Index)) (source Source)] (result/T unit/T text/T)
+  (let/* [
+    (id (get (get source file) id))
+    (_ (if (map/contains files id) (raise "duplicate file ID") ()))
+    (tokens (try/result (snapshot/tokens (get source text))))
+    (docs ((map/create i32/T comment/Block)))]
+    (do
+      (array/for-each (comment/declarations (get source text)) (lambda [decl]
+        (match (get decl leading)
+          ((Some block) (map/put docs (get decl start) block))
+          (_ ()))))
+      (variant _ Ok (map/put files id (new Index (get source file) tokens docs))))))
+
+(fn/private form-at [(file Index) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
+  (let/* [
+    (start (try/result (snapshot/number lo)))
+    (end (try/result (snapshot/number hi)))]
+    (match (map/get (get file tokens) start)
+      ((Some form) :when (= end (get form end)) (variant _ Ok form))
+      (_ (raise (text/format "unknown source form at " (get (get file file) path) ":" start))))))
+
+(fn/private declaration [(files (map/T i32/T Index)) (targets (map/T i32/T Declaration)) (row reader/Form)]
+  (result/T unit/T text/T)
+  (match (get row value)
+    ((Group _ (:array _ key owner lo hi first last))
+      (let/* [
+        (id (try/result (snapshot/number key)))
+        (_ (if (map/contains targets id) (raise "duplicate declaration ID") ()))
+        (file (match (map/get files (try/result (snapshot/number owner)))
+          ((Some value) value)
+          (_ (raise "unknown declaration file"))))
+        (form (try/result (form-at file lo hi)))
+        (token (try/result (form-at file first last)))
+        (name (match (get form value)
+          ((Group 40 (:array _ {value (Group 40 (:array head :rest))} :rest)) head)
+          ((Group 40 (:array _ head :rest)) head)
+          (_ (raise "invalid declaration form"))))
+        (_ (if (ref/same name token) () (raise "declaration name mismatch")))
+        (leading (map/get (get file docs) (get form start)))]
+        (variant _ Ok (map/put targets id (new Declaration id (get file file) form token leading)))))
+    (_ (raise "invalid declaration row"))))
+
+(fn/private child [(entry Index) (form reader/Form) (lo reader/Form) (hi reader/Form)] (result/T reader/Form text/T)
+  (let value (try/result (form-at entry lo hi))
+    (if (and (> (get value start) (get form start)) (< (get value end) (get form end)))
+      (variant _ Ok value) (raise "expression outside call"))))
+
+(fn/private target [(entry Index) (targets (map/T i32/T Declaration)) (form reader/Form) (head reader/Form)]
+  (result/T Target text/T)
+  (match (get head value)
+    ((Group 40 (:array {value (Symbol "direct")} key))
+      (match (map/get targets (try/result (snapshot/number key)))
+        ((Some item) (variant _ Ok (variant _ Direct item)))
+        (_ (raise "unknown call target"))))
+    ((Group 40 (:array {value (Symbol "indirect")} lo hi))
+      (variant _ Ok (variant _ Indirect (try/result (child entry form lo hi)))))
+    (_ (raise "invalid call target"))))
+
+(struct/private Cursor [(mut end i32/T)])
+
+(fn/private inputs [(entry Index) (form reader/Form) (parts (array/T reader/Form))]
+  (result/T (array/T Input) text/T)
+  (let/* [
+    (count (- (array/length parts) 5))
+    (seen (array/repeat false count))
+    (children (match (get form value) ((Group 40 values) values) (_ (raise "expected a call"))))
+    (cursor (new Cursor (get form start)))
+    (slot (lambda [(key reader/Form)] (result/T i32/T text/T)
+      (let n (try/result (snapshot/number key))
+        (if (or (>= n count) (array/get seen n)) (raise "invalid parameter slot")
+          (do (array/set seen n true) (variant _ Ok n))))))]
+    (array/try-init count (lambda [(i i32/T)] (result/T Input text/T)
+      (match (get (array/get parts (+ 5 i)) value)
+        ((Group 40 (:array {value (Symbol "arg")} key lo hi))
+          (let/* [
+            (value (try/result (child entry form lo hi)))
+            (at (array/lower-bound-by children (get value start) (lambda [item] (get item start))))
+            (_ (match (array/maybe-get children at)
+              ((Some item) :when (and (> at 0) (ref/same value item) (>= (get item start) (get cursor end)))
+                (set cursor end (get value end)))
+              (_ (raise "expected a complete argument in source order"))))]
+            (variant _ Ok (new Input (try/result (slot key)) (variant _ Some value)))))
+        ((Group 40 (:array {value (Symbol "omitted")} key))
+          (do (set cursor end (get form end))
+            (variant _ Ok (new Input (try/result (slot key)) (variant _ None)))))
+        (_ (raise "invalid call input")))))))
+
+(fn/private site [(entry Index) (targets (map/T i32/T Declaration)) (ids (set/T i32/T))
+  (starts (set/T i32/T)) (row reader/Form)] (result/T Site text/T)
+  (match (get row value)
+    ((Group _ (:as (:array _ key lo hi head :rest) parts))
+      (let/* [
+        (id (try/result (snapshot/number key)))
+        (_ (if (set/insert ids id) () (raise "duplicate call ID")))
+        (form (try/result (form-at entry lo hi)))
+        (_ (match (get form value) ((Group 40 _) ()) (_ (raise "invalid call form"))))
+        (_ (if (set/insert starts (get form start)) () (raise "ambiguous call result")))
+        (callee (try/result (target entry targets form head)))
+        (args (try/result (inputs entry form parts)))]
+        (variant _ Ok (new Site id form callee args))))
+    (_ (raise "invalid call row"))))
+
+; Reads a version 1 report against caller-supplied text keyed by compiler paths.
+; Verifies every source digest before associating comments with declarations.
+(fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
+  (let/* [
+    (input (try/result (reader/read-one report) :map-error (lambda [_] "invalid snapshot syntax")))
+    (items (match input
+      ((Some {value (Group 40 (:as (:array {value (Symbol "calls")} {value (Number "1" _)} :rest) parts))}) parts)
+      (_ (raise "expected a calls version 1 snapshot"))))
+    (rows (new Rows (vector/create) (set/create) (vector/create) (vector/create)))
+    (_ (try/result (iter/try-for-each (iter/range 2 (array/length items))
+      (lambda [i] (partition sources rows (array/get items i))))))
+    (files ((map/create i32/T Index)))
+    (_ (try/result (array/try-for-each (array/of-vector (get rows files)) (lambda [file] (index files file)))))
+    (entry (match (map/get files 0) ((Some file) file) (_ (raise "missing entry file"))))
+    (targets ((map/create i32/T Declaration)))
+    (_ (try/result (array/try-for-each (array/of-vector (get rows declarations))
+      (lambda [row] (declaration files targets row)))))
+    (ids ((set/create i32/T)))
+    (starts ((set/create i32/T)))
+    (sites (try/result (array/try-map (array/of-vector (get rows calls))
+      (lambda [row] (site entry targets ids starts row)))))]
+    (variant _ Ok (new T (get entry file) sites))))
+
+; Finds exact result-to-argument matches without following aliases or arbitrary subexpressions.
+(fn flows [(facts T)] (array/T Flow)
+  (let/* [
+    (results ((map/create i32/T Site)))
+    (out ((vector/create Flow)))]
+    (do
+      (array/for-each (get facts sites) (lambda [item]
+        (map/put results (get (get item form) start) item)))
+      (array/for-each (get facts sites) (lambda [consumer]
+        (array/for-each (get consumer inputs) (lambda [input]
+          (match (get input value)
+            ((Some value)
+              (match (map/get results (get value start))
+                ((Some producer) :when (ref/same value (get producer form))
+                  (vector/push out (new Flow producer consumer (get input slot))))
+                (_ ())))
+            (_ ()))))))
+      (array/of-vector out))))

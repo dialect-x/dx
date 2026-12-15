@@ -1,3 +1,4 @@
 (library "manual"
+  (depend analysis (path "analysis"))
   (depend doc (path "documentation"))
   (depend html (path "html")))

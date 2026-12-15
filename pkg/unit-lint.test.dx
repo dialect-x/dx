@@ -1,0 +1,63 @@
+(import analysis/call)
+(import unit-lint)
+(import std/map)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+; Keep offsets relative to each declaration while varying the documentation between them.
+(fn/private check [(before text/T) (between text/T)] (result/T unit-lint/Report text/T)
+  (let/* [
+    (clock "(fn now [] i32/T 1000)")
+    (wait "(fn wait [(id i32/T) (delay i32/T)] i32/T delay)")
+    (a (text/code-unit-length before))
+    (b (+ (+ a (text/code-unit-length clock)) (text/code-unit-length between)))
+    (start (+ b (text/code-unit-length wait)))
+    (source (text/format before clock between wait "\n(fn demo [] i32/T (wait :delay (now) :id 0))\n"))
+    (digest (sha256/hex (try/result (utf8/encode source) :map-error (lambda [_] "encoding failure"))))
+    (snapshot (text/format "(calls 1 (file 0 \"units.dx\" \"sha256:" digest "\")"
+      " (decl 0 0 " b " " start " " (+ b 4) " " (+ b 8) ")"
+      " (decl 1 0 " a " " (+ a (text/code-unit-length clock)) " " (+ a 4) " " (+ a 7) ")"
+      " (call 0 " (+ start 19) " " (+ start 44) " (direct 0)"
+      " (arg 1 " (+ start 32) " " (+ start 37) ") (arg 0 " (+ start 42) " " (+ start 43) "))"
+      " (call 1 " (+ start 32) " " (+ start 37) " (direct 1)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "units.dx" source))
+    (facts (try/result (call/try-parse sources snapshot)))]
+    (unit-lint/try-check facts)))
+
+(test "a named input uses its checked slot and carries the producer and consumer ranges"
+  (match (check "; @returns-unit ms\n" "\n; @param-unit delay s\n")
+    ((Ok {checked 1 unknown 0 indirect 0 warnings (:array {actual "ms" expected "s"
+      flow {slot 1 producer {form {start 144 end 149}} consumer {form {start 131 end 156}}}})}) true)
+    (_ false)))
+
+(test "matching units allow extra whitespace and ignore unrelated tags"
+  (match (check "; @returns-unit   ms\n" "\n; @param id A number.\n; @param-unit delay\tms\n")
+    ((Ok {checked 1 unknown 0 warnings (:array)}) true)
+    (_ false)))
+
+(test "fenced examples and detached blocks do not establish a result unit"
+  (let unknown (lambda [(doc text/T)]
+    (match (check doc "\n; @param-unit delay s\n")
+      ((Ok {unknown 1 checked 0 warnings (:array)}) true)
+      (_ false)))
+    (and (unknown "; ```dx\n; @returns-unit ms\n; ```\n")
+      (unknown "; @returns-unit ms\n\n"))))
+
+(test "a tail annotation on the producer cannot describe the next function"
+  (match (check "; @returns-unit ms\n" " ; @param-unit delay s\n")
+    ((Ok {checked 0 unknown 0 warnings (:array)}) true)
+    (_ false)))
+
+(test "invalid models identify stale parameters, malformed labels and conflicting tags"
+  (let fails (lambda [(a text/T) (b text/T) (message text/T)]
+    (match (check a b)
+      ((Err why) (text/contains why message))
+      (_ false)))
+    (and (fails "" "\n; @param-unit old s\n" "unknown parameter old")
+      (fails "" "\n; @param-unit delay\n" "expected @param-unit")
+      (fails "" "\n; @param-unit delay s\n; @param-unit delay ms\n" "duplicate @param-unit")
+      (fails "; @returns-unit ms s\n" "\n" "expected @returns-unit")
+      (fails "; @returns-unit ms\n; @returns-unit s\n" "\n" "duplicate @returns-unit"))))

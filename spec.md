@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Read call snapshots in the analysis package and join nested call results to their actual argument slots.
-Use caller-supplied source text for every referenced file and verify each digest before reading declaration comments.
-Exercise two calls to the same producer with different consumers and a shadowed callback.
-Keep unknown targets explicit and avoid inferring that a computation preserves the value of its input.
+Follow immutable local aliases from a checked call result to a receiving argument.
+Expose exact initializer links for simple bindings and keep projections and mutable storage outside this relation.
+Verify the source revision before joining binding and call facts.
+Test shadowing, captures and independent calls with the same target.
+Report a deterministic path through the local reads and keep unmodeled computations unknown.
 
 ### Recent progress
+
+The [analysis library](pkg/analysis) verifies all referenced source revisions and joins nested call results to parameter slots.
+The [unit checker](pkg/README.md#checking-unit-annotations) uses leading documentation to compare result and parameter labels.
+It reports unknown inputs separately and leaves the language’s type rules unchanged.
 
 [`dx calls FILE`](.claude/skills/dx/references/commands.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
 Supplied arguments retain source order and carry their formal slots.

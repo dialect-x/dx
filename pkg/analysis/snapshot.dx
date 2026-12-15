@@ -1,0 +1,34 @@
+; @module
+; Checks the common wire format of compiler analysis reports.
+
+(import std/array)
+(import std/map)
+(import std/reader)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+; Parses a nonnegative ID or offset without rounding through a floating-point value.
+(fn number [(form reader/Form)] (result/T i32/T text/T)
+  (match (get form value)
+    ((Number digits _)
+      (match (text/parse-i32 digits)
+        ((Some n) :when (>= n 0) (variant _ Ok n))
+        (_ (raise "expected a nonnegative i32"))))
+    (_ (raise "expected a nonnegative i32"))))
+
+; Compares the exact UTF-8 text with a compiler revision.
+(fn verify [(source text/T) (revision text/T)] (result/T unit/T text/T)
+  (let bytes (try/result (utf8/encode source) :map-error (lambda [_] "invalid source encoding"))
+    (if (text/= revision (text/format "sha256:" (sha256/hex bytes)))
+      (variant _ Ok ()) (raise "source revision mismatch"))))
+
+; Indexes only written forms so synthesized group heads cannot hide the original delimiters.
+(fn tokens [(source text/T)] (result/T (map/T i32/T reader/Form) text/T)
+  (let/* [
+    (doc (try/result (reader/read source) :map-error (lambda [_] "invalid source syntax")))
+    (table ((map/create i32/T reader/Form)))]
+    (do
+      (array/for-each (get doc written) (lambda [token] (map/put table (get token start) token)))
+      (variant _ Ok table))))

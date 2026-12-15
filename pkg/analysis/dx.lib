@@ -1,3 +1,4 @@
 (library "analysis"
   (expose binding)
+  (expose call)
   (expose lint))
