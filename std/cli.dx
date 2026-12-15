@@ -123,16 +123,20 @@
     (do (byte-array/set bytes i (memory/load-byte scratch (+ start i)))
       (copy-from-memory bytes start (+ i 1)))))
 
-(fn/private read-descriptor [(fd i32/T)] (result/T byte-array/T i32/T)
+(fn/private read-scratch [(fd i32/T)] (result/T i32/T i32/T)
   (do
     (memory/store-i32 scratch 0 16)
     (memory/store-i32 scratch 4 4096)
     (let error (fd-read fd 0 1 8)
       (if (!= error 0) (variant result/T Err error)
         (let n (memory/load-i32 scratch 8)
-          (if (i32/greater-unsigned n 4096) (trap)
-            (let bytes (byte-array/repeat 0 n)
-              (do (copy-from-memory bytes 16 0) (variant result/T Ok bytes)))))))))
+          (if (i32/greater-unsigned n 4096) (trap) (variant _ Ok n)))))))
+
+(fn/private read-descriptor [(fd i32/T)] (result/T byte-array/T i32/T)
+  (let/* [
+    (n (try/result (read-scratch fd)))
+    (bytes (byte-array/repeat 0 n))]
+    (do (copy-from-memory bytes 16 0) (variant _ Ok bytes))))
 
 ; Consumes standard input incrementally.
 ; Reads up to 4096 bytes and returns an empty buffer at end of input.
@@ -192,6 +196,25 @@
     (match value
       ((Err _) value)
       ((Ok _) (match closed ((Ok _) value) ((Err e) (variant result/T Err (io-error e))))))))
+
+(fn/private matches-scratch [(bytes byte-array/T) (offset i32/T) (i i32/T) (count i32/T)] bool/T
+  (if (= i count) true
+    (if (= (byte-array/get bytes (+ offset i)) (memory/load-byte scratch (+ 16 i)))
+      (matches-scratch bytes offset (+ i 1) count) false)))
+
+(fn/private matches-file [(fd i32/T) (bytes byte-array/T) (offset i32/T)] (result/T bool/T i32/T)
+  (let n (try/result (read-scratch fd))
+    (if (= n 0) (variant _ Ok (= offset (byte-array/length bytes)))
+      (if (and (i32/<= n (- (byte-array/length bytes) offset)) (matches-scratch bytes offset 0 n))
+        (matches-file fd bytes (+ offset n))
+        (variant _ Ok false)))))
+
+; Compares a file under a directory grant with exact bytes, stopping at the first difference.
+; @returns false for a length or content mismatch and Err for an I/O failure.
+(fn file-equals-at [(directory i32/T) (path text/T) (bytes byte-array/T) (follow bool/T :default true)]
+  (result/T bool/T i32/T)
+  (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
+    (lambda [file] (matches-file (get file fd) bytes 0)) (lambda [e] e)))
 
 ; Scopes file reads to a callback.
 ; Opens the file for reading and closes it after use while preserving callback errors.

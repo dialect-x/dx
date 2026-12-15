@@ -17,7 +17,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
   'compare-acceptance': {type: 'string'}, 'diagnostic-diff': {type: 'boolean'},
-  ...Object.fromEntries(['names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
+  ...Object.fromEntries(['reuse', 'names', 'callbacks', 'calls', 'patterns', 'propagation', 'items', 'suggestions', 'exits', 'growth', 'derivations', 'constructors', 'bindings', 'annotations', 'results']
     .map(name => [name, {type: 'boolean'}])),
 }})
 const standalone = options.compiler !== undefined
@@ -4057,13 +4057,55 @@ async function checkAll() {
     ? 'expected check, effects NAME, type LINE COLUMN or definition LINE COLUMN'
     : 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
+// Compare mixed resident requests with an independent process for each revision.
+async function checkReuse() {
+  const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run']
+  async function revision(ok) {
+    const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
+      input: queries.join('\n') + '\n', encoding: 'utf8',
+    })
+    assert.equal(fresh.status, 0, fresh.stderr)
+    const expected = fresh.stdout.trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(expected.length, queries.length)
+    assert.equal(expected[0].ok, ok)
+    if (ok) {
+      assert.equal(expected[1].type, '(-> i32/T)')
+      assert.match(expected[2].definition, /dep\.dx:/)
+      assert.ok(expected[3].ok)
+    }
+    for (const i of [0, 1, 2, 3, 3, 2, 1, 0]) assert.deepEqual(await request(queries[i]), expected[i])
+  }
+  writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
+  const body = '(fn value [] i32/T 1)'
+  const prefix = ';' + 'x'.repeat(4093) + '🌍\n'
+  writeFileSync(dep, prefix + body)
+  await revision(true)
+  for (let i = 1; i <= 20; i++) await request('type 2 ' + i)
+  await revision(true)
+  writeFileSync(dep, prefix + body.replace('1)', 'x)'))
+  await revision(false)
+  writeFileSync(dep, body)
+  await revision(true)
+  writeFileSync(dep, body + '\n(fn extra [] i32/T missing)')
+  await revision(false)
+  writeFileSync(dep, body)
+  await revision(true)
+  writeFileSync(dep, Buffer.concat([Buffer.from(body), Buffer.from([255])]))
+  await revision(false)
+  rmSync(dep)
+  await revision(false)
+  writeFileSync(dep, '(import/fn value "io" "read" [] i32/T)', {flag: 'wx'})
+  await revision(true)
+  writeFileSync(file, '(import dep)\n(fn run [] i32/T 0)')
+  assert.doesNotMatch((await request('effects run')).effects, /read/)
+}
 try {
-  const groups = {names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
+  const groups = {reuse: checkReuse, names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,
     callbacks: checkCallbacks, calls: checkIndirectCalls, patterns: checkPatterns, exits: checkExits, growth: checkGrowth, constructors: checkConstructors,
     bindings: checkBindings, annotations: checkAnnotations, results: checkPrivateResults, derivations: checkDerivations}
   const names = Object.keys(groups).filter(name => options[name])
   if (options.patterns && !options.callbacks && !options.bindings) names.push('bindings')
-  if (standalone && !names.length) names.push('names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
+  if (standalone && !names.length) names.push(...(reference ? [] : ['reuse']), 'names', 'suggestions', 'calls', 'propagation', 'exits', 'growth', 'items', 'derivations', 'constructors', 'bindings', 'annotations', 'results')
   if (names.length) {
     for (const name of names) await groups[name]()
     proc.stdin.end()

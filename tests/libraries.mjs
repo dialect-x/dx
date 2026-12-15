@@ -65,9 +65,12 @@ try {
     assert.equal(denied.stdout, '')
     assert.match(denied.stderr, /first\/dx\.lib: outside the granted directory/)
     const lock = join(app, 'dx.lock')
+    assert.deepEqual(await query(), {ok: true})
     writeFileSync(lock, 'invalid', {flag: 'wx'})
+    assert.match((await query()).diagnostic, /dx\.lock/)
     assert.match(command(1, 'run', entry), /dx\.lock/)
     unlinkSync(lock)
+    assert.deepEqual(await query(), {ok: true})
     assert.equal(run(), 'first\n')
   }
   assert.equal(command(0, 'type', entry, '3', '34'), '(-> text/T)\n')

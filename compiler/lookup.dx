@@ -5,6 +5,7 @@
 (import manifest)
 (import signature)
 (import source)
+(import std/map)
 (import std/option)
 (import std/path)
 (import suite)
@@ -92,11 +93,18 @@
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
 
-(fn/private program [(input Input) (files (option/T (vector/T InputFile)))] (result/T source/Program text/T)
+(fn/private program [(input Input) (files (option/T (vector/T InputFile)))
+  (trace bool/T :default false)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
-        (load (lambda [(file text/T)] (result/T text/T text/T) (read (get input separate) file)))
+        (load (lambda [(file text/T)] (result/T text/T text/T)
+          (let data (try/result (read (get input separate) file))
+            (do
+              (match files
+                ((Some log) :when trace (vector/push log (new InputFile file (variant _ Some data))))
+                (_ ()))
+              (variant _ Ok data)))))
         (standard (get input standard))
         (block (if (get input block)
           (match (cli/read-stdin-text)
@@ -271,7 +279,63 @@
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
-(fn/private reply [(entry Input) (line text/T)] (result/T text/T text/T)
+(struct/private Watched [(directory i32/T) (path text/T) (bytes (option/T byte-array/T))])
+
+(fn/private watch [(entry Input) (file InputFile)] Watched
+  (let/* [
+    (path (get file path))
+    (std (and (get entry separate) (text/starts-with path "std/")))
+    (bytes (option/map (get file content) (lambda [data]
+      (match (utf8/encode data) ((Ok value) value) (_ (trap))))))]
+    (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
+      (new Watched 3 path bytes))))
+
+(struct/private Snapshot [(inputs (array/T Watched)) (prepared pipeline/Prepared)
+  (mut answers (map/T text/T text/T))])
+
+(struct/private SessionCache [(mut current (option/T Snapshot))])
+
+; Recheck every read including the absence of an optional lockfile.
+; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
+(fn/private unchanged [(snapshot Snapshot)] bool/T
+  (array/all (get snapshot inputs) (lambda [file]
+    (match (get file bytes)
+      ((Some bytes)
+        (match (cli/file-equals-at (get file directory) (get file path) bytes)
+          ((Ok same) same)
+          (_ false)))
+      (_ (match (cli/read-file-text (get file path))
+        ((Err (Io 44)) true)
+        (_ false)))))))
+
+(fn/private snapshot [(cache SessionCache) (entry Input) (kind Query) (name text/T)]
+  (result/T Snapshot text/T)
+  (match (get cache current)
+    ((Some previous) :when (unchanged previous) (variant _ Ok previous))
+    (_
+      (let/* [
+        (_ (set cache current (variant _ None)))
+        (files ((vector/create InputFile)))
+        (original (try/result (program entry (variant _ Some files) true)))
+        (prepared (try/result (pipeline/prepare original (label kind) name)))
+        (inputs (array/map (array/of-vector files) (lambda [file] (watch entry file))))
+        (next (new Snapshot inputs prepared (map/create)))]
+        (do (set cache current (variant _ Some next)) (variant _ Ok next))))))
+
+(fn/private inspect [(cache SessionCache) (entry Input) (line text/T) (kind Query) (name text/T)
+  (run (-> pipeline/Prepared (result/T text/T text/T)))] (result/T text/T text/T)
+  (let/* [
+    (state (try/result (snapshot cache entry kind name)))
+    (_ (match (map/get (get state answers) line)
+      ((Some answer) (return (variant _ Ok answer)))
+      (_ ())))
+    (answer (try/result (apply run (get state prepared))))]
+    (do
+      (if (>= (map/size (get state answers)) 16) (set state answers (map/create)) ())
+      (map/put (get state answers) line answer)
+      (variant _ Ok answer))))
+
+(fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
   (let none (variant (option/T text/T) None)
     (match (text/split line " ")
       ((:array mode) :when (or (text/= mode "build") (text/= mode "module"))
@@ -284,33 +348,34 @@
                   "\",\"sources\":[" (text/join paths ",") "]}"))))
             (_ (raise "expected a build artifact")))))
       ((:array "check")
-        (do
-          (try/result (batch entry none (variant _ Check) (array/literal text/T)))
-          (variant _ Ok "{\"ok\":true}")))
+        (inspect cache entry line (variant _ Check) ""
+          (lambda [prepared]
+            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
       ((:array "effects" name)
-        (match (try/result (batch entry none (variant _ Effects) (array/literal text/T name)))
-          ((Lines (:array answer)) (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}")))
-          (_ (raise "expected an effect report"))))
+        (inspect cache entry line (variant _ Effects) name
+          (lambda [prepared]
+            (let answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) name))
+              (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
       ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
-        (let/* [
-          (kind (if (text/= mode "type") (variant Query TypeAt) (variant Query DefinitionAt)))
-          (output (try/result (batch entry none kind (array/literal text/T row col))))
-          (value (match output
-            ((Lines lines) (array/get lines 0))
-            (_ (raise "expected a position result"))))]
-          (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
-            (if (text/= value "") "null" (json/quote value)) "}"))))
+        (let definition (text/= mode "definition")
+          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
+            (lambda [prepared]
+              (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
+                (option/value-or (text/parse-i32 col) 0) definition))
+                (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
+                  (if (text/= value "") "null" (json/quote value)) "}")))))))
       (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN")))))
 
-; Reloads the source graph for every request while keeping the compiler instance alive.
+; Keeps one validated graph per session and leaves builds independent.
 (fn/private session [(entry Input)] unit/T
-  (match (cli/fold-stdin-lines ()
-    (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
-      (variant _ Ok (cli/println (match (reply entry line)
-        ((Ok answer) answer)
-        ((Err message) (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))
-    ((Ok _) ())
-    ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1)))))
+  (let cache (new SessionCache (variant _ None))
+    (match (cli/fold-stdin-lines ()
+      (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
+        (variant _ Ok (cli/println (match (reply cache entry line)
+          ((Ok answer) answer)
+          ((Err message) (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))
+      ((Ok _) ())
+      ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query

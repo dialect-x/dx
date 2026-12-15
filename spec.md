@@ -29,7 +29,9 @@ Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
-Each request reloads the graph and checks the current sources.
+Checks and queries share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
+The session also checks whether a previously absent lockfile appeared.
+An edit or read failure discards the snapshot and builds always reload the graph.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
 It keeps `std/option/T` when another namespace owns `option`.
@@ -1802,14 +1804,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Speed up repeated queries in the self-hosted `./dx check --stdio` session.
-On `app/json-total.dx` a local run took 536 ms from launch to the first check.
-With the same process and unchanged files, ten subsequent requests per operation gave median times of 27 ms for checking, 27 ms for `type 11 14`, 26 ms for `definition 11 14` and 150 ms for `effects main`.
-Repeat these measurements on the same machine before and after a change.
-Compare responses with fresh sessions after editing the entry file or an import, adding a missing file and removing a dependency.
-Keep any cache bounded and verify that failed lookups recover.
+Reduce the cost of edits in the self-hosted checker.
+Measure `node bench/check-session.mjs --payments` and the default import chain against one-shot answers.
+Start by reusing parsed files whose source and identity are unchanged.
+Keep namespace resolution, trait expansion and checking fresh when dependencies change.
+Check valid edits, diagnostics and recovery against fresh sessions.
 
 ### Recent progress
+
+The self-hosted session now validates exact file bytes before reusing prepared declarations or replies.
+The [query benchmark](bench/query-session.mjs) measures first visits and repeated requests separately.
+Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed queries with fresh sessions across edits.
 
 The [payment benchmark](bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.

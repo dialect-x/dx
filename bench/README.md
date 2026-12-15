@@ -221,6 +221,13 @@ Treat these as illustrative timings under concurrent load.
 The cache helps revisits only.
 A first visit still requires type checking, and a changed entry or imported file invalidates the entire set.
 
+Run `node bench/query-session.mjs` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `app/json-total.dx`.
+The first check includes process startup.
+The benchmark verifies each answer during ten mixed rounds and reports first visits separately from revisit medians.
+In one local comparison, median check, type, definition and effects times fell from 26.1, 28.4, 28.6 and 156.9 ms to 1.38, 1.41, 1.42 and 1.45 ms respectively.
+The first effects request still checked the program and took 167 ms with reuse enabled.
+Every revisit verified file contents including standard library sources.
+
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.
 After three warmup edits, the initial medians across 15 edits were 11.7 ms for the session and 226.9 ms for the one-shot command.
