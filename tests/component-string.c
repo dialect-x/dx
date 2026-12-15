@@ -16,13 +16,28 @@ static void check(wasmtime_error_t *error) {
   exit(1);
 }
 
-static void expect(wasmtime_component_func_t *measure, wasmtime_context_t *context,
-    const char *text, size_t length, int expected) {
-  wasmtime_component_val_t input = {.kind = WASMTIME_COMPONENT_STRING};
-  wasm_name_new(&input.of.string, length, text);
+static wasmtime_component_func_t lookup(wasmtime_component_instance_t *instance,
+    wasmtime_context_t *context, const char *name) {
+  wasmtime_component_export_index_t *index =
+    wasmtime_component_instance_get_export_index(instance, context, NULL, name, strlen(name));
+  wasmtime_component_func_t function;
+  assert(index && wasmtime_component_instance_get_func(instance, context, index, &function));
+  wasmtime_component_export_index_delete(index);
+  return function;
+}
+
+static void expect(wasmtime_component_func_t *function, wasmtime_context_t *context,
+    const char *text, size_t length, const char *prefix, size_t size, int expected) {
+  wasmtime_component_val_t inputs[2] = {
+    {.kind = WASMTIME_COMPONENT_STRING},
+    {.kind = WASMTIME_COMPONENT_STRING}
+  };
+  wasm_name_new(&inputs[0].of.string, length, text);
+  if (prefix) wasm_name_new(&inputs[1].of.string, size, prefix);
   wasmtime_component_val_t output;
-  wasmtime_error_t *error = wasmtime_component_func_call(measure, context, &input, 1, &output, 1);
-  wasmtime_component_val_delete(&input);
+  size_t count = prefix ? 2 : 1;
+  wasmtime_error_t *error = wasmtime_component_func_call(function, context, inputs, count, &output, 1);
+  for (size_t i = 0; i < count; ++i) wasmtime_component_val_delete(&inputs[i]);
   if (expected < 0) {
     assert(error);
     wasm_name_t message;
@@ -33,7 +48,11 @@ static void expect(wasmtime_component_func_t *measure, wasmtime_context_t *conte
     return;
   }
   check(error);
-  assert(output.kind == WASMTIME_COMPONENT_U32 && output.of.u32 == (uint32_t)expected);
+  if (prefix) {
+    assert(output.kind == WASMTIME_COMPONENT_BOOL && output.of.boolean == expected);
+  } else {
+    assert(output.kind == WASMTIME_COMPONENT_U32 && output.of.u32 == (uint32_t)expected);
+  }
   wasmtime_component_val_delete(&output);
 }
 
@@ -54,23 +73,37 @@ int main(void) {
   wasmtime_component_linker_t *linker = wasmtime_component_linker_new(engine);
   wasmtime_component_instance_t instance;
   check(wasmtime_component_linker_instantiate(linker, context, component, &instance));
-  wasmtime_component_export_index_t *index =
-    wasmtime_component_instance_get_export_index(&instance, context, NULL, "measure", 7);
-  wasmtime_component_func_t measure;
-  assert(index && wasmtime_component_instance_get_func(&instance, context, index, &measure));
-  wasmtime_component_export_index_delete(index);
+  wasmtime_component_func_t measure = lookup(&instance, context, "measure");
+  wasmtime_component_func_t starts = lookup(&instance, context, "starts-with");
 
   char label[65537];
   memset(label, 'x', sizeof label);
   memcpy(label + 65532, "🙂", 4);
   const char mixed[] = "a\0é木🙂e\xcc\x81";
   for (int i = 0; i < 3; ++i) {
-    expect(&measure, context, label, 65536, 65533);
-    expect(&measure, context, "", 0, 0);
-    expect(&measure, context, mixed, sizeof mixed - 1, 7);
+    expect(&measure, context, label, 65536, NULL, 0, 65533);
+    expect(&starts, context, label, 65536, "", 0, 1);
+    expect(&starts, context, "", 0, label, 65536, 0);
+    expect(&measure, context, "", 0, NULL, 0, 0);
+    expect(&starts, context, "", 0, "", 0, 1);
+    expect(&starts, context, mixed, sizeof mixed - 1, "a\0é", 4, 1);
+    expect(&starts, context, mixed, sizeof mixed - 1, "a\0x", 3, 0);
+    expect(&starts, context, "é", 2, "e\xcc\x81", 3, 0);
+    expect(&starts, context, label, 65532, "🙂", 4, 0);
+    expect(&starts, context, label, 32768, label, 32768, 1);
+    expect(&measure, context, mixed, sizeof mixed - 1, NULL, 0, 7);
   }
+  // Both strings fit separately but their combined length exceeds the page by one byte.
   // A trap ends the usable lifetime of this instance.
-  expect(&measure, context, label, sizeof label, -1);
+  expect(&starts, context, label, 65532, "🙂x", 5, -1);
+  wasmtime_store_delete(store);
+
+  // Isolate the second trap so it must reach the guest allocator as well.
+  store = wasmtime_store_new(engine, NULL, NULL);
+  context = wasmtime_store_context(store);
+  check(wasmtime_component_linker_instantiate(linker, context, component, &instance));
+  measure = lookup(&instance, context, "measure");
+  expect(&measure, context, label, sizeof label, NULL, 0, -1);
   wasmtime_component_linker_delete(linker);
   wasmtime_store_delete(store);
   wasmtime_component_delete(component);

@@ -33,6 +33,7 @@ if (comparison) {
   delete process.env.DX_MOONBIT
   process.env.DX_COMPILER = resolve(values.compiler)
   groups.set('component', [process.execPath, 'tests/component.mjs'])
+  groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
   groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
@@ -56,7 +57,6 @@ if (!comparison) {
   if (values.native) {
     if (standalone) {
       groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
-      groups.set('component-string', [process.execPath, 'tests/component-string.mjs'])
     }
     groups.set('extension', [process.execPath, 'tests/extension.mjs'])
     groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])

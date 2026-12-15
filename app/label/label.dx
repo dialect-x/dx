@@ -1,32 +1,61 @@
 (import std/iter)
+(import std/text)
 (import std/utf8)
 
-; Reserves one page for the single string argument.
+; Reserves one page for all string arguments of one call.
 (memory input 1 1)
 ; Shares the input page with the canonical ABI adapter.
 (export "memory" (memory input))
 
-; Reuses offset zero for every call because no input survives its call.
-(fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
-  (if (and (= old 0) (= size 0) (= alignment 1) (i32/less-equal-unsigned length 65536))
-    0
-    (trap)))
+; Input buffers live until the current export has decoded them.
+(global (mut cursor) i32/T 0)
 
-; Accepts fresh byte allocations for one UTF-8 string.
+(fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
+  (let offset (global/get cursor)
+    (if (and (= old 0) (= size 0) (= alignment 1) (i32/less-equal-unsigned length (- 65536 offset)))
+      (do (global/set cursor (+ offset length)) offset)
+      (trap))))
+
+; Accepts fresh byte allocations for UTF-8 strings.
 (export "cabi_realloc" reserve)
 
-(fn/private read [(bytes byte-array/T) (i i32/T)] unit/T
+(fn/private read [(offset i32/T) (bytes byte-array/T) (i i32/T)] unit/T
   (if (= i (byte-array/length bytes)) ()
     (do
-      (byte-array/set bytes i (memory/load-byte input i))
-      (read bytes (+ i 1)))))
+      (byte-array/set bytes i (memory/load-byte input (+ offset i)))
+      (read offset bytes (+ i 1)))))
 
-; Counts Unicode scalar values in the input page.
+; Check the offset before subtracting so a wrapped end cannot pass the bounds check.
+(fn/private valid [(offset i32/T) (length i32/T)] bool/T
+  (let limit (global/get cursor)
+    (and (i32/less-equal-unsigned offset limit)
+      (i32/less-equal-unsigned length (- limit offset)))))
+
+(fn/private decode [(offset i32/T) (length i32/T)] text/T
+  (let bytes (byte-array/repeat 0 length)
+    (do
+      (read offset bytes 0)
+      (match (utf8/decode bytes)
+        ((Err _) (trap))
+        ((Ok value) value)))))
+
+; Counts Unicode scalar values in one UTF-8 input.
 (fn measure [(offset i32/T) (length i32/T)] i32/T
-  (if (or (!= offset 0) (i32/greater-unsigned length 65536)) (trap)
-    (let bytes (byte-array/repeat 0 length)
+  (if (or (!= offset 0) (! (valid offset length))) (trap)
+    (let value (decode offset length)
       (do
-        (read bytes 0)
-        (match (utf8/decode bytes)
-          ((Err _) (trap))
-          ((Ok text) (iter/fold (iter/of-text text) 0 (lambda [count _] (+ count 1)))))))))
+        (global/set cursor 0)
+        (iter/fold (iter/of-text value) 0 (lambda [count _] (+ count 1)))))))
+
+; Checks whether the first input starts with the second.
+; Returns the canonical ABI boolean as an unmarked i32/T.
+(fn starts-with [(offset i32/T) (length i32/T) (start i32/T) (size i32/T)] i32/T
+  (if (and (valid offset length) (valid start size)
+    (or (= length 0) (= size 0) (<= (+ offset length) start) (<= (+ start size) offset)))
+    (let/* [
+      (label (decode offset length))
+      (prefix (decode start size))]
+      (do
+        (global/set cursor 0)
+        (if (text/starts-with label prefix) 1 0)))
+    (trap)))

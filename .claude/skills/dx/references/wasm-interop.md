@@ -28,9 +28,11 @@ Use `"$root"` as the core import module and the WIT function name as the field.
 Check granted and denied calls with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-host`.
 When adding a host source directory, include it in the clean bootstrap copy and verify with `--commands-only component-host`.
 
-For a single UTF-8 string input and a scalar result, follow the [label component](../../../../wit/README.md#label).
-Its fixed allocation works only for a single live input per call.
-Exercise repeated calls, embedded zeros and the byte limit with `--native component-string`.
+For UTF-8 string inputs and a scalar result, follow the [label component](../../../../wit/README.md#label).
+Reserve separate byte ranges for live arguments and check each length against the remaining capacity before adding it to an offset.
+Use `component-string` for Wasmtime calls and core boundary checks.
+Add `--native` to exercise repeated calls on one instance and isolate each expected trap in a fresh store.
+Check the trap reason so a failed instance cannot satisfy a later input rejection test.
 
 ## Embedded text extension
 

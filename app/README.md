@@ -32,7 +32,7 @@ Follow the [host walkthrough](../host/README.md#viewport) to try the same compon
 
 ## Label
 
-The [label component](label/label.dx) counts Unicode scalars in a string supplied by a host.
+The [label component](label/label.dx) counts Unicode scalars and checks whether a label starts with a given prefix.
 The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 through a fixed input page.
 
 ## Replay

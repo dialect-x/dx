@@ -19,6 +19,10 @@ Exercise 127 and 128 parameters because the result also occupies a marker positi
 Check the type names as well as execution.
 Integer, boolean and unit results share storage but have distinct callback identities.
 
+When a WIT lift rejects two apparently identical core signatures, inspect their recursion groups with `wasm-tools print`.
+A dX boolean signature can have a marker sibling that makes it distinct from the canonical scalar signature.
+For WIT `bool`, expose an ordinary `i32/T` adapter returning zero or one and verify the lifted boolean with [the component host](../../../../tests/component-string.c).
+
 For direct command emission, compare `compile_command_fixture` bytes against `compile_command` piped through `wasm-tools strip -d '^name$' -`.
 Place a dead function before a live target and an unread binding before a live local.
 Check both a discarded pure call and a discarded trapping call.

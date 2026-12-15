@@ -1633,8 +1633,9 @@ Direct commands and plain modules remain independent of component tooling.
 The [viewport host](host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
 The motion component still runs without any grants.
 
-The [label component](wit/README.md#label) accepts one UTF-8 string through the canonical ABI.
-Repeated calls reuse the same 64 KiB linear memory page and reject larger inputs.
+The [label component](wit/README.md#label) accepts one or two UTF-8 strings through the canonical ABI.
+The `measure` and `starts-with` exports share a 64 KiB input page and reject calls exceeding that combined byte limit.
+The [host test](tests/component-string.c) alternates both exports on one instance and checks each allocation trap in a fresh store.
 
 The [enclosing selector](.claude/skills/dx/references/commands.md#structural-editing) returns the nearest matching group for each occurrence in source order.
 It works on declarations, manifest targets and other written forms without resolving symbol identity.
@@ -1688,12 +1689,12 @@ The same test checks 4,096 alternating pairs of enum and record constructors wit
 It observes named fields in written order, reads them back in declaration order and uses each omitted default to compute the result.
 The checker resolves the deepest field and case in one editor session.
 
-Next, extend the [label component](wit/README.md#label) to accept two independent UTF-8 inputs in one call.
-Keep the single-input example and add a two-string export whose result detects swapped or overlapping inputs.
-Use a bounded allocation cursor and reclaim the page after a successful call.
-Exercise both exports on one instance with empty inputs, embedded zeros, multibyte text and exact or excessive combined byte lengths.
-Check malformed offsets and lengths at the core boundary before reading memory.
-Keep string results and their post-return cleanup on the [component roadmap](#2-versioned-interfaces-and-components).
+Next, return a UTF-8 string from the [label component](wit/README.md#label).
+Start with an export that returns the first Unicode scalar or an empty string for an empty label.
+Keep the existing 64 KiB input capacity by reusing the page after decoding the input.
+Keep the result descriptor and bytes live until canonical post-return cleanup.
+Verify repeated calls interleaved with the scalar exports, including empty strings, embedded zeros and four-byte scalars.
+Check the lifetime of the result through both the core module and the component host.
 
 ## Design goals
 

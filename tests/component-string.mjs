@@ -12,29 +12,73 @@ const core = join(work, 'core.wasm')
 
 try {
   execFileSync(resolve('dx'), ['build', '--workspace', resolve('.'), '--target', 'label', '-o', guest], {cwd: 'app/label'})
-  execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
-    '-I' + join(sdk, 'include'), 'tests/component-string.c', join(sdk, 'lib/libwasmtime.so'),
-    '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
-  const run = spawnSync(host, [], {input: readFileSync(guest), encoding: 'utf8', timeout: 10000})
-  if (run.error) throw run.error
-  assert.equal(run.status, 0, run.stderr)
-  assert.match(run.stderr, /wasm trap: .*unreachable/)
+  const invoke = expression => execFileSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y',
+    '--invoke', expression, guest], {encoding: 'utf8'}).trim()
+  assert.equal(invoke('measure("a🙂b")'), '3')
+  assert.equal(invoke('starts-with("a🙂b", "a🙂")'), 'true')
+  assert.equal(invoke('starts-with("a🙂", "a🙂b")'), 'false')
+  if (process.argv.includes('--native')) {
+    execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
+      '-I' + join(sdk, 'include'), 'tests/component-string.c', join(sdk, 'lib/libwasmtime.so'),
+      '-Wl,-rpath,' + join(sdk, 'lib'), '-o', host])
+    const run = spawnSync(host, [], {input: readFileSync(guest), encoding: 'utf8', timeout: 10000})
+    if (run.error) throw run.error
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.stderr.match(/wasm trap: .*unreachable/g)?.length, 2, run.stderr)
+  }
 
   // Bypass string lowering to exercise malformed UTF-8 and unsupported allocation requests.
   execFileSync('./dx', ['build', '--module', 'app/label/label.dx', '-o', core])
-  const {memory, measure, cabi_realloc: reserve} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(core))).exports
+  const module = new WebAssembly.Module(readFileSync(core))
+  const instance = () => new WebAssembly.Instance(module).exports
+  const {memory, measure, 'starts-with': starts, cabi_realloc: reserve} = instance()
   assert.equal(memory.buffer.byteLength, 65536)
   assert.throws(() => memory.grow(1), RangeError)
-  assert.equal(reserve(0, 0, 1, 65536), 0)
   for (const args of [[1, 0, 1, 1], [0, 1, 1, 1], [0, 0, 2, 1], [0, 0, 1, -1], [0, 0, 1, 65537]]) {
-    assert.throws(() => reserve(...args), WebAssembly.RuntimeError)
+    assert.throws(() => instance().cabi_realloc(...args), WebAssembly.RuntimeError)
   }
-  for (const args of [[1, 0], [0, -1], [0, 65537]]) {
-    assert.throws(() => measure(...args), WebAssembly.RuntimeError)
+  const full = instance()
+  assert.equal(full.cabi_realloc(0, 0, 1, 65536), 0)
+  assert.equal(full.cabi_realloc(0, 0, 1, 0), 65536)
+  assert.throws(() => full.cabi_realloc(0, 0, 1, 1), WebAssembly.RuntimeError)
+  for (const args of [[1, 0], [0, -1], [0, 65537], [0, 5], [0, 3]]) {
+    const guest = instance()
+    guest.cabi_realloc(0, 0, 1, 4)
+    new Uint8Array(guest.memory.buffer).set(Buffer.from('🙂'))
+    assert.throws(() => guest.measure(...args), WebAssembly.RuntimeError)
   }
-  new Uint8Array(memory.buffer).set([0xf0, 0x9f, 0x99, 0x82])
-  assert.throws(() => measure(0, 3), WebAssembly.RuntimeError)
-  assert.equal(measure(0, 4), 1)
+  // Reject wraparound, overlap, unreserved bytes and broken UTF-8 in either slice.
+  for (const args of [
+    [-1, 2, 0, 4], [0, 4, -1, 2], [0, -1, 4, 4], [0, 4, 4, -1],
+    [0, 4, 0, 4], [0, 8, 4, 4], [4, 4, 0, 8], [0, 4, 4, 5], [9, 0, 0, 4],
+    [0, 3, 4, 4], [0, 4, 4, 3],
+  ]) {
+    const guest = instance()
+    guest.cabi_realloc(0, 0, 1, 8)
+    new Uint8Array(guest.memory.buffer).set(Buffer.from('🙂🙂'))
+    assert.throws(() => guest['starts-with'](...args), WebAssembly.RuntimeError)
+  }
+
+  // Reuse a single page across mixed calls and compare both allocation orders.
+  function lower(text) {
+    const bytes = Buffer.from(text)
+    const offset = reserve(0, 0, 1, bytes.length)
+    new Uint8Array(memory.buffer).set(bytes, offset)
+    return [offset, bytes.length]
+  }
+  const labels = ['', 'a', 'a\0', 'a\0é', 'e', 'é', 'e\u0301', '🙂', '🙂木', '木🙂']
+  for (const label of labels) {
+    for (const prefix of labels) {
+      for (const reverse of [false, true]) {
+        const [first, second] = reverse ? [lower(prefix), lower(label)] : [lower(label), lower(prefix)]
+        assert.equal(first[0], 0)
+        assert.equal(second[0], first[1])
+        const expected = Number(label.startsWith(prefix))
+        assert.equal(reverse ? starts(...second, ...first) : starts(...first, ...second), expected)
+      }
+    }
+    assert.equal(measure(...lower(label)), [...label].length)
+  }
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

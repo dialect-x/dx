@@ -59,7 +59,7 @@ The [viewport host](../host/README.md#viewport) demonstrates how to grant the im
 
 ## Label
 
-The [measurement world](label/0.1.0/label.wit) passes a string to a [dX function](../app/label/label.dx) that counts Unicode scalar values.
+The [measurement world](label/0.1.0/label.wit) exports [dX functions](../app/label/label.dx) for counting Unicode scalar values and checking a literal prefix.
 Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
 
 ```sh
@@ -69,17 +69,23 @@ Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtim
   trap 'rm -r -- "$work"' EXIT
   (cd app/label && ../../dx build --workspace ../.. --target label -o "$work/label.wasm")
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'measure("a🙂b")' "$work/label.wasm"
+  wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'starts-with("a🙂b", "a🙂")' "$work/label.wasm"
 )
 ```
 
-The result is `3`.
+The results are `3` and `true`.
 An embedded zero counts as one scalar and a combining mark counts separately from the preceding letter.
+The prefix comparison preserves case and does no Unicode normalization.
 
-The canonical ABI adapter requests one byte-aligned allocation through `cabi_realloc` and passes an offset and a UTF-8 byte length to the core export.
-The module reserves one fixed 65,536-byte page and returns offset zero for each fresh input.
-The function copies the bytes to private GC storage and retains no reference to the input page after the call.
-Reusing this page depends on having one string argument, a scalar result and no reentrant calls.
-The page limit applies to the encoded input only.
-Oversized requests trap and the host must discard the failed instance.
+The canonical ABI adapter requests byte-aligned storage through `cabi_realloc` and passes an offset and UTF-8 byte length for each string.
+The module advances an allocation cursor through one fixed 65,536-byte page.
+The limit applies to the combined encoded inputs of one call.
+For example, a 65,532-byte label leaves exactly four bytes for a prefix.
 
-Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-string` with the [Wasmtime C SDK](../host/README.md#viewport) to exercise repeated calls and the exact page boundary.
+The core exports validate the input ranges before reading memory and decode the strings into private GC storage.
+The page becomes available again once both inputs have been copied.
+This example has scalar results and no reentrant calls.
+Oversized requests trap and the host discards the failed store.
+
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component-string` to check both exports and the core memory boundary.
+Add `--native` with the [Wasmtime C SDK](../host/README.md#viewport) to exercise repeated calls on one instance and the exact page limit.
