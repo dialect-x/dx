@@ -438,7 +438,7 @@ Use [`:bytes`](.claude/skills/dx/references/types.md#byte-patterns) and [`:u16`]
 Mutable arrays accept `(:array first :rest tail)`, `(:bytes tag :rest payload)` and `(:u16 word :rest remaining)` according to their storage type.
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
 Bare `:rest` and `:rest _` ignore the same suffix without allocating.
-For computed bounds, `array/slice` and `byte-array/slice` return an optional copy of a half-open range.
+For computed bounds, `array/slice`, `byte-array/slice` and `u16-array/slice` return an optional copy of a half-open range.
 The [hello script](app/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments.
 The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards.
 The [copy command](app/copy.dx) handles zero, one and excess arguments this way.
@@ -1875,11 +1875,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add checked half-open slices and clones for mutable 16-bit buffers.
-Use the same bounds and independent copy semantics as byte arrays.
-Cover zero-length slices, unsigned values, inverted bounds and mutation of the original.
+Support UTF-16 byte streams with explicit little-endian and big-endian order.
+Handle odd byte counts, split surrogate pairs and byte offsets in diagnostics.
+Keep byte-order marks as data unless a caller explicitly requests detection.
 
 ### Recent progress
+
+The [UTF-16 library](.claude/skills/dx/references/standard-library.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
+It reports unpaired surrogates in original slot coordinates.
+
+The [16-bit array library](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
+One import alias covers the type, built-in operations and library functions.
 
 When checked patterns view the same erased reference as text and a mutable 16-bit buffer, coverage compares the literal’s UTF-16 units against slot patterns.
 A failed guard can change the contents seen by a later arm.

@@ -1,0 +1,45 @@
+(import std/result)
+(import std/u16-array :as units)
+
+; Validates a bounded field without looking outside it or allocating decoded text.
+(fn/private count [(data units/T) (at i32/T) (end i32/T) (total i32/T)] (result/T i32/T i32/T)
+  (if (= at end) (variant _ Ok total)
+    (match (units/get data at)
+      ((:range 55296 56319)
+        (if (= (+ at 1) end) (variant _ Err at)
+          (match (units/get data (+ at 1))
+            ((:range 56320 57343) (count data (+ at 2) end (+ total 1)))
+            (_ (variant _ Err at)))))
+      ((:range 56320 57343) (variant _ Err at))
+      (_ (count data (+ at 1) end (+ total 1))))))
+
+; Counts Unicode scalars without copying the buffer.
+; @returns the count or the index of the first unpaired surrogate.
+(fn scalar-count [(data units/T)] (result/T i32/T i32/T)
+  (count data 0 (units/length data) 0))
+
+; Copies text into a mutable buffer of UTF-16 code units.
+; @returns the buffer or the index of the first unpaired surrogate in foreign text.
+(fn encode [(value text/T)] (result/T units/T i32/T)
+  (let/* [
+    (view (ref/cast units/T value))
+    (_ (try/result (scalar-count view)))]
+    (variant _ Ok (units/clone view))))
+
+; Decodes a half-open range of UTF-16 slots into independent text.
+; Reports an invalid bound or the first unpaired surrogate index in the original buffer.
+; @returns the decoded text or the failing slot offset.
+(fn decode-range [(data units/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
+  (if (i32/greater-unsigned start (units/length data)) (variant _ Err start)
+    (if (or (< end start) (> end (units/length data))) (variant _ Err end)
+      (let/* [
+        (_ (try/result (count data start end 0)))
+        (size (- end start))
+        (copy (units/repeat 0 size))
+        (_ (units/copy copy 0 data start size))]
+        (variant _ Ok (ref/cast text/T copy))))))
+
+; Copies a complete buffer into text after validating its UTF-16 code units.
+; @returns text or the index of the first unpaired surrogate.
+(fn decode [(data units/T)] (result/T text/T i32/T)
+  (decode-range data 0 (units/length data)))

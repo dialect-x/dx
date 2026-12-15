@@ -1,0 +1,23 @@
+(import std/option)
+
+; Reads an unsigned 16-bit slot.
+; @returns `None` when the index falls outside the buffer.
+(fn maybe-get [(data u16-array/T) (index i32/T)] (option/T i32/T)
+  (if (i32/less-unsigned index (u16-array/length data))
+    (variant _ Some (u16-array/get data index))
+    (variant _ None)))
+
+(fn/private copy-range [(data u16-array/T) (start i32/T) (length i32/T)] u16-array/T
+  (let result (u16-array/repeat 0 length)
+    (do (u16-array/copy result 0 data start length) result)))
+
+; Copies every 16-bit slot into an independent mutable buffer.
+(fn clone [(data u16-array/T)] u16-array/T
+  (copy-range data 0 (u16-array/length data)))
+
+; Copies slots from `start` up to but excluding `end` into an independent buffer.
+; @returns `None` for reversed or out-of-bounds indices.
+(fn slice [(data u16-array/T) (start i32/T) (end i32/T)] (option/T u16-array/T)
+  (if (or (< start 0) (< end start) (> end (u16-array/length data)))
+    (variant _ None)
+    (variant _ Some (copy-range data start (- end start)))))

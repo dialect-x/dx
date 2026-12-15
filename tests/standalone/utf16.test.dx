@@ -1,0 +1,49 @@
+(import std/utf16)
+(import std/u16-array :as units)
+
+(test "UTF-16 preserves scalar boundaries, a leading BOM and embedded zeroes"
+  (let xs (units/literal 65279 0 55295 55296 56320 56319 57343 57344 65535)
+    (and
+      (match (utf16/scalar-count xs) ((Ok 7) true) (_ false))
+      (match (utf16/decode xs)
+        ((Ok value)
+          (match (utf16/encode value)
+            ((Ok (:u16 65279 0 55295 55296 56320 56319 57343 57344 65535)) true)
+            (_ false)))
+        (_ false))
+      (match (utf16/decode (units/literal)) ((Ok "") true) (_ false))
+      (match (utf16/encode "") ((Ok (:u16)) true) (_ false)))))
+
+(test "UTF-16 range errors use original slot indices and stay within the field"
+  (let xs (units/literal 56320 65 55357 56832 66 55296)
+    (and
+      (match (utf16/decode-range xs 1 5) ((Ok "A😀B") true) (_ false))
+      (match (utf16/decode-range xs 1 3) ((Err 2) true) (_ false))
+      (match (utf16/decode-range xs 3 5) ((Err 3) true) (_ false))
+      (match (utf16/decode-range xs 4 6) ((Err 5) true) (_ false))
+      (match (utf16/decode-range xs 3 3) ((Ok "") true) (_ false))
+      (match (utf16/decode-range xs -1 7) ((Err -1) true) (_ false))
+      (match (utf16/decode-range xs 5 2) ((Err 2) true) (_ false))
+      (match (utf16/decode-range xs 1 7) ((Err 7) true) (_ false)))))
+
+(test "UTF-16 rejects the first malformed pair in either direction"
+  (let xs (units/literal 65 55296 55296 56320)
+    (and
+      (match (utf16/scalar-count xs) ((Err 1) true) (_ false))
+      (match (utf16/decode xs) ((Err 1) true) (_ false))
+      (match (utf16/encode (ref/cast text/T xs)) ((Err 1) true) (_ false))
+      (match (utf16/encode (ref/cast text/T (units/literal 57343))) ((Err 0) true) (_ false)))))
+
+(test "UTF-16 snapshots do not expose mutable storage"
+  (let xs (units/literal 65 55357 56832)
+    (match (utf16/decode xs)
+      ((Ok s)
+        (do
+          (units/set xs 0 66)
+          (match (utf16/encode s)
+            ((Ok copy)
+              (do
+                (units/set copy 0 67)
+                (and (text/= s "A😀") (= (units/get xs 0) 66) (= (units/get copy 0) 67))))
+            (_ false))))
+      (_ false))))

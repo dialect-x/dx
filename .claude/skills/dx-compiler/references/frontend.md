@@ -34,7 +34,9 @@ Track existence checks even when resolution stops before reading the file.
 For import changes, redirect a binding between two already loaded providers while keeping source content and order fixed.
 Compare warm diagnostics with a fresh check.
 
-When adding a standard library module, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`.
+For a module shared with the reference compiler, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`.
+Keep modules that depend on standalone-only types in `std/` with executable tests in `tests/standalone/`.
+When adding library functions to an intrinsic namespace, remove its path from `source/intrinsic` so the loader reads the file and keep its built-in aliases in `symbol/scalar`.
 If a new module shares a prefix with instructions, check `symbol/scalar` in the compiler and `package_prefix` in the bootstrap.
 Test a type, a helper and an instruction through the same alias.
 Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.

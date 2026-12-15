@@ -18,3 +18,54 @@
       (ref/test units/T "A")
       (! (ref/test byte-array/T xs))
       (! (ref/test (array/T i32/T) xs)))))
+
+(fn/private invalid [(xs units/T) (start i32/T) (end i32/T)] bool/T
+  (match (units/slice xs start end)
+    ((None) true)
+    (_ false)))
+
+(test "checked 16-bit reads reject invalid indices and preserve high bits"
+  (let xs (units/literal -1 32768)
+    (and
+      (match (units/maybe-get xs 0) ((Some 65535) true) (_ false))
+      (match (units/maybe-get xs 1) ((Some 32768) true) (_ false))
+      (match (units/maybe-get xs -1) ((None) true) (_ false))
+      (match (units/maybe-get xs 2) ((None) true) (_ false)))))
+
+(test "16-bit slices check half-open slot bounds before subtracting"
+  (let xs (units/literal 1 2 3)
+    (and
+      (invalid xs -1 0)
+      (invalid xs 2 1)
+      (invalid xs 4 4)
+      (invalid xs 0 4)
+      (invalid xs -2147483648 2147483647)
+      (match (units/slice xs 3 3) ((Some (:u16)) true) (_ false))
+      (match (units/slice xs 0 3) ((Some (:u16 1 2 3)) true) (_ false))
+      (match (units/slice (units/literal) 0 0) ((Some (:u16)) true) (_ false)))))
+
+(test "16-bit clones and slices isolate writes in both directions"
+  (let/* [
+    (xs (units/literal 7 32768 65535 8))
+    (ys (units/clone xs))
+    (part (units/slice xs 1 3))
+    (_ (units/set xs 1 42))]
+    (match part
+      ((Some (:as (:u16 32768 65535) zs))
+        (do
+          (units/set zs 1 9)
+          (units/set ys 0 10)
+          (and
+            (match ys ((:u16 10 32768 65535 8) true) (_ false))
+            (match xs ((:u16 7 42 65535 8) true) (_ false)))))
+      (_ false))))
+
+(namespace u16-array
+  (type/alias T i32/T)
+  (fn length [(n T)] i32/T (+ n 1)))
+
+(test "the 16-bit import alias owns both instructions and source helpers"
+  (let/* [
+    ((n u16-array/T) 40)
+    ((xs units/T) (units/literal 1))]
+    (= (+ (units/length (units/clone xs)) (u16-array/length n)) 42)))

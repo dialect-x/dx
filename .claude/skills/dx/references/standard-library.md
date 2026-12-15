@@ -1524,7 +1524,9 @@ A clone has independent element slots and retains the original element reference
 ### Packed 16-bit arrays
 
 Use `u16-array/T` for mutable 16-bit slots in the self-hosted compiler.
-Import the intrinsic namespace with `(import std/u16-array :as units)` or use the full name directly.
+Import `std/u16-array` for the library helpers.
+An alias such as `(import std/u16-array :as units)` names both the library and its built-in operations.
+The built-in operations also work directly under `u16-array` without an import.
 Construct an array with `(units/literal 1 65535)` or `(units/repeat 0 count)`.
 Read with `units/get` for zero extension or `units/get-signed` for sign extension to `i32/T`.
 Both operations read the same bits.
@@ -1534,9 +1536,32 @@ Both operations read the same bits.
 For `(units/from-data segment offset count)` and `(units/init-data segment target start offset count)`, the segment offset counts bytes while the target index and count refer to 16-bit slots.
 Data is little-endian.
 
+For mutable buffers, `units/maybe-get` returns an unsigned value in `Some` or `None` for an invalid index.
+Use `(units/clone xs)` for an independent copy of the whole buffer.
+Use `(units/slice xs start end)` for an optional copy of the half-open range of slots from `start` to `end`.
+Equal bounds within the buffer or at its end give an empty buffer.
+Negative, reversed or past-end bounds give `None`.
+
 The checker distinguishes arrays from text.
 [Wasm casts](wasm-interop.md#packed-references-across-modules) see the same layout for both.
 See the [packed array tests](../../../../tests/standalone/u16-array.test.dx) for examples.
+
+### UTF-16 code units
+
+Import `std/utf16` to convert between text and mutable `u16-array/T` buffers.
+The [UTF-16 tests](../../../../tests/standalone/utf16.test.dx) cover valid pairs, isolated surrogates and independent copies.
+
+- `utf16/encode` returns a fresh buffer of code units.
+- `utf16/decode` returns a text snapshot of the whole buffer.
+- `utf16/decode-range` reads a half-open slot range.
+- `utf16/scalar-count` counts Unicode scalars without copying the buffer.
+
+Each operation returns a result with the first unpaired surrogate’s zero-based slot index on failure.
+For a range, invalid bounds take precedence and the first invalid bound is returned.
+Indices refer to the original buffer, even when a pair straddles a range boundary.
+An empty range succeeds anywhere within the bounds.
+A leading U+FEFF is a character like any other.
+Use [raw 16-bit arrays](#packed-16-bit-arrays) for data that may contain arbitrary bit patterns.
 
 ### Immutable packed arrays
 
