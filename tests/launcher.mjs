@@ -1,5 +1,6 @@
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
+import {evaluationSession} from '../tools/standalone-session.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
@@ -73,8 +74,10 @@ async function checkExecutionLimits() {
   assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
 }
 
-function checkArrayPreviews() {
+async function checkArrayPreviews() {
   const prefix = 'x'.repeat(127)
+  const nest = (value, depth) => '(array/literal _ '.repeat(depth) + value + ')'.repeat(depth)
+  const arrays = depth => '(array/T '.repeat(depth) + 'i32/T' + ')'.repeat(depth)
   const cases = [
     ['(array/literal i32/T)', 'i32/T', 0, '[]'],
     ['(array/literal _ true false)', 'bool/T', 2, '[true false]'],
@@ -85,6 +88,16 @@ function checkArrayPreviews() {
     ['(array/literal _ "π🌱" "a\\nb")', 'text/T', 2, '["π🌱" "a\\nb"]'],
     ['(array/literal _ "' + prefix + '!")', 'text/T', 1, '["' + prefix + '!"]'],
     ['(array/literal _ "' + prefix + '🌱")', 'text/T', 1, '["' + prefix + '"…]', true],
+    ['(array/literal (array/T text/T))', '(array/T text/T)', 0, '[]'],
+    ['(array/literal _ (array/literal _ 1 2) (array/literal i32/T))', arrays(1), 2, '[[1 2] []]'],
+    ['(array/repeat (array/literal i32/T) 17)', arrays(1), 17, '[' + '[] '.repeat(16) + '… 1 more]', true],
+    ['(array/repeat (array/repeat 1 7) 2)', arrays(1), 2, '[[1 1 1 1 1 1 1] [1 1 1 1 1 1 1]]'],
+    ['(array/repeat (array/repeat 1 8) 3)', arrays(1), 3, '[[1 1 1 1 1 1 1 1] [1 1 1 1 1 1 … 2 more] … 1 more]', true],
+    [nest('7', 16), arrays(15), 1, '['.repeat(16) + '7' + ']'.repeat(16)],
+    [nest('7', 28), arrays(27), 1, '['.repeat(17) + '… 1 more' + ']'.repeat(17), true],
+    [nest('(array/literal i32/T)', 16), arrays(16), 1, '['.repeat(17) + ']'.repeat(17)],
+    [nest('"' + prefix + '🌱"', 2), '(array/T text/T)', 1, '[["' + prefix + '"…]]', true],
+    [nest('true', 3), '(array/T (array/T bool/T))', 1, '[[[true]]]'],
     ['(array/repeat 7 16)', 'i32/T', 16, '[' + Array(16).fill(7).join(' ') + ']'],
     ['(array/repeat 7 123456)', 'i32/T', 123456, '[' + '7 '.repeat(16) + '… 123440 more]', true],
   ]
@@ -94,16 +107,49 @@ function checkArrayPreviews() {
     ({ok: true, type: '(array/T ' + element + ')', length, truncated, value})))
   assert.equal(invoke(['eval', '(let a (array/literal _ 1 2) (do (array/set a 1 42) a))']), '[1 42] : (array/T i32/T)\n')
 
+  assert.equal(invoke(['eval', nest('7', 2)]), '[[7]] : (array/T (array/T i32/T))\n')
+  assert.equal(invoke(['eval', nest('7', 28)]), '['.repeat(17) + '… 1 more' + ']'.repeat(17) + ' : ' + arrays(28) + '\n')
+
+  // Inspect the actual compiler reply so deeper types cannot silently grow the accessor set.
+  const session = evaluationSession(compiler)
+  try {
+    const pair = await session.compile(nest('true', 2))
+    assert.equal(pair.type, '(array/T (array/T bool/T))')
+    assert.equal(pair.leaf, 'bool/T')
+    assert.equal(pair.depth, 2)
+    const deep = await session.compile(nest('"x"', 28))
+    const module = new WebAssembly.Module(Buffer.from(deep.wasm, 'base64'))
+    assert.deepEqual(WebAssembly.Module.imports(module), [])
+    const names = WebAssembly.Module.exports(module).map(item => item.name)
+    assert.deepEqual(names.sort(), ['value', 'size16',
+      ...Array.from({length: 16}, (_, i) => ['size' + i, 'item' + i]).flat()].sort())
+    const invalid = await session.compile(nest('(lambda [(x i32/T)] x)', 2))
+    assert.equal(invalid.diagnostic, 'cannot display evaluation result of type (array/T (array/T (-> i32/T i32/T)))')
+  } finally {
+    session.close()
+  }
+
   // A second evaluation or a read beyond the preview would trap.
   const path = join(work, 'preview.dx')
   writeFileSync(path, `(global (mut evaluated) bool/T false)
 (fn value [] (array/T i32/T)
   (if (global/get evaluated) (trap)
     (do (global/set evaluated true) (array/repeat 7 16))))
-(fn size [(a (array/T i32/T))] i32/T 123456)
-(fn item [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
+(fn size0 [(a (array/T i32/T))] i32/T 123456)
+(fn item0 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')
-  assert.deepEqual(execute({wasm, type: '(array/T i32/T)', element: 'i32/T'}), results.at(-1))
+  assert.deepEqual(execute({wasm, type: '(array/T i32/T)', depth: 1, leaf: 'i32/T', limit: 16}), results.at(-1))
+
+  // Both lengths exceed the backing arrays so an overread at either level traps.
+  const nested = join(work, 'nested.dx')
+  writeFileSync(nested, `(fn value [] (array/T (array/T i32/T)) (array/repeat (array/repeat 7 15) 1))
+(fn size0 [(a (array/T (array/T i32/T)))] i32/T 4)
+(fn item0 [(a (array/T (array/T i32/T))) (i i32/T)] (array/T i32/T) (array/get a i))
+(fn size1 [(a (array/T i32/T))] i32/T 18)
+(fn item1 [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
+  const bytes = compileStandalone(compiler, nested, 'module').toString('base64')
+  assert.deepEqual(execute({wasm: bytes, type: arrays(2), depth: 2, leaf: 'i32/T', limit: 16}),
+    {ok: true, type: arrays(2), length: 4, truncated: true, value: '[[' + '7 '.repeat(15) + '… 3 more] … 3 more]'})
 }
 
 function checkEvaluation() {
@@ -138,7 +184,7 @@ function checkEvaluation() {
     {ok: true, type: 'i32/T', value: '42'},
   ])
   const input = [
-    '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal _ (array/literal _ 1))',
+    '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal _ (array/literal _ (lambda [(x i32/T)] x)))',
     '(dx-eval-value)', '(import std/cli)', '(let x 42 x)', 'x',
     '(i64/literal "9223372036854775807")', '(f64/literal -0.0)', '(f32/literal "3.5")',
     '"π🌱\\n"', '(let f (lambda [(n i32/T)] (+ n 1)) (apply f 41)) ; done',
@@ -470,7 +516,7 @@ try {
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
   await checkExecutionLimits()
   checkEvaluation()
-  checkArrayPreviews()
+  await checkArrayPreviews()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')

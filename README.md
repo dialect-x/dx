@@ -86,6 +86,8 @@ dx> (= 42 42)
 true : bool/T
 dx> (array/literal _ 3 5 8)
 [3 5 8] : (array/T i32/T)
+dx> (array/repeat (array/literal _ 1 2) 2)
+[[1 2] [1 2]] : (array/T (array/T i32/T))
 ```
 
 Use `./dx eval '(+ 20 22)'` for one expression or [`./dx eval --stdio`](.claude/skills/dx/references/commands.md#evaluating-expressions) for a stream of typed JSON replies.

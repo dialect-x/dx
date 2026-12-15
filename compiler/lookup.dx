@@ -428,9 +428,9 @@
       (variant _ Ok (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
-        ((Compiled type element bytes)
+        ((Compiled type leaf depth bytes)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
-            (match element ((Some item) (text/format ",\"element\":" (json/quote item))) ((None) ""))
+            (if (= depth 0) "" (text/format ",\"leaf\":" (json/quote leaf) ",\"depth\":" depth ",\"limit\":" (pipeline/preview-limit)))
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
       ((:as (:array "references" row col :rest) parts) :when (or (text/= row "--select")

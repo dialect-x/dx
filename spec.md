@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend `dx eval` to preview nested arrays under a shared output budget.
-Preserve existing scalar and flat array displays and report truncation for the whole value.
-Check empty children, wide arrays, deeply nested types and UTF-16 clipping through both one-shot and resident evaluation.
-Avoid reading elements beyond the preview budget and verify that the next request starts with a fresh budget.
+Expose checked local bindings and their resolved reads as an on-demand analysis snapshot.
+Keep file revisions and UTF-16 spans separate from binder identities.
+Exercise shadowing, nested closures, unused locals and destructuring in one checked function.
+Check that requesting no snapshot leaves the emitted module byte-identical.
 
 ### Recent progress
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays with a shared budget of 16 array slots per result.
+The reply reports the outer length and any truncation throughout the tree.
+The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 
 [`std/broadcast`](.claude/skills/dx/references/standard-library.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
 A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
@@ -2435,7 +2439,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Extend interactive evaluation with nested value previews and explicit output budgets.
+   Extend bounded interactive previews to additional value types.
 4. **Concurrency and services.**
    Exercise event subscriptions with real service workloads alongside bounded channels, circular selection, serial work and task groups.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.

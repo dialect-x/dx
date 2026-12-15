@@ -86,7 +86,11 @@ Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` a
 Infer the result type before generating accessors for text and array previews.
 Generate helpers only for supported concrete types and check them together with the expression before emission.
 Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
-The launcher test supplies a module that traps on a second evaluation or a read beyond the displayed prefix.
+Validate the leaf even when the array is too deep to display it.
+The compiler sends the leaf type, depth and shared slot limit only for arrays.
+Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.
+The launcher tests check exported accessors and supply modules that trap on a second evaluation or a read beyond either array boundary.
+Prefer testing evaluator emission through the existing standalone session to avoid pulling the entire emitter into an editor test binary.
 Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a compiler built from the current sources.
 
 ## Source maps and runtime diagnostics

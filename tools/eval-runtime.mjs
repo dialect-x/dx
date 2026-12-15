@@ -1,7 +1,6 @@
 import {createContext, Script} from 'node:vm'
 import {parentPort} from 'node:worker_threads'
 
-const maxItems = 16
 const maxTextUnits = 128
 
 function display(type, api, value, preview) {
@@ -24,16 +23,28 @@ function display(type, api, value, preview) {
 }
 
 function render(reply, api, value) {
-  const {type, element} = reply
-  if (!element) return {ok: true, type, value: display(type, api, value)}
-  const length = api.size(value)
-  const preview = {ok: true, type, length, truncated: length > maxItems}
-  const items = []
-  for (let i = 0; i < Math.min(length, maxItems); i++) {
-    items.push(display(element, api, api.item(value, i), preview))
+  const {type, depth, leaf, limit} = reply
+  if (depth === undefined) return {ok: true, type, value: display(type, api, value)}
+  const preview = {ok: true, type, length: api.size0(value), truncated: false}
+  let remaining = limit
+  function array(items, level, length) {
+    const parts = []
+    let i = 0
+    // Charge every slot before reading it, including empty child arrays.
+    while (i < length && remaining > 0) {
+      remaining--
+      const child = api['item' + level](items, i++)
+      parts.push(level + 1 === depth ? display(leaf, api, child, preview)
+        : array(child, level + 1, api['size' + (level + 1)](child)))
+    }
+    if (i < length) {
+      preview.truncated = true
+      parts.push('… ' + (length - i) + ' more')
+    }
+    return '[' + parts.join(' ') + ']'
   }
-  if (length > maxItems) items.push('… ' + (length - maxItems) + ' more')
-  return {...preview, value: '[' + items.join(' ') + ']'}
+  preview.value = array(value, 0, preview.length)
+  return preview
 }
 
 // The watchdog covers only the call into the compiled expression.
