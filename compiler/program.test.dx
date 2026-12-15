@@ -1143,6 +1143,39 @@
       ((Err {message "cannot verify :effects [read]: run -> m -> env.data"}) true)
       (_ false))))
 
+(test "host effects instantiate named callback rows independently across imports"
+  (let/* [
+    (dep (text/format
+      "(fn (invoke A) [(f (-> A :effects [(row E)]))] A :effects [(row E)] (let alias f (alias))) "
+      "(fn both [(f (-> i32/T :effects [(row E)])) (g (-> i32/T :effects [(row E)]))] "
+      "i32/T :effects [(row E)] (+ (invoke f) (invoke g)))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (fn local [] i32/T 7) "
+      "(fn pure [] i32/T :effects [] (dep/invoke local)) "
+      "(fn first [] i32/T :effects [read] (dep/invoke read)) "
+      "(fn all [] i32/T :effects [read tick] (dep/both read tick))"))]
+    (and
+      (result/is-ok (check code dep))
+      (match (check (text/replace code "[read tick]" "[read]") dep)
+        ((Err {message message}) (text/contains message "all -> dep/both -> dep/invoke -> tick -> env.tick"))
+        (_ false))
+      (! (result/is-ok (check (text/replace code "[read tick]" "[tick]") dep)))
+      (! (result/is-ok (check (text/replace code "(dep/invoke local)" "(dep/invoke tick)") dep))))))
+
+(test "host effects scope named rows to parameters and verify the body"
+  (let bad (lambda [(bound text/T) (reason text/T)] bool/T
+    (match (check (text/format
+      "(fn run [(f (-> i32/T :effects [(row E)])) (g (-> i32/T :effects [(row F)]))] "
+      "i32/T " bound " (g))") "")
+      ((Err {message message}) (text/contains message reason))
+      (_ false)))
+    (and
+      (bad "" "enclosing :effects")
+      (bad ":effects [(row G)]" "unknown callback row G")
+      (bad ":effects [(row E)]" "cannot verify :effects [(row E)]")
+      (bad ":effects [(row F) (row F)]" "duplicate callback row F")
+      (bad ":effects [(call g) (row F)]" "duplicate callback row F"))))
+
 (test "host effects instantiate callback bounds through aliases and generic forwarding"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [i32/T] i32/T) "

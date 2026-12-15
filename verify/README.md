@@ -410,6 +410,11 @@ The final caller independently chooses one of the eight possible bounds.
 For each of the eight subsets of calls, the checker must accept exactly when the final bound contains every used import.
 A rejection must identify a missing import and the path through the helper.
 
+Run `node verify/effect.mjs --model namedRows --mutate` to compare 36 pairs of explicit and inferred host rows.
+Two callback positions share a row name and receive arguments in reverse label order.
+Each pair must agree on the displayed type, caller permissions, Wasm bytes, result and host calls.
+The mutation checks that an abstract callback permission cannot authorize an unrelated concrete host call.
+
 The callback allowance model checks 144 programs.
 A helper declares two callback effects and invokes neither, either or both parameters.
 Its caller supplies the arguments in reverse label order and chooses each from a local function and two host imports.

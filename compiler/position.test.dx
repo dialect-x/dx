@@ -345,6 +345,13 @@
       (at code 2 11 "(-> i32/T :effects [read])" false))))
 
 
+(test "named and inferred host rows display the same callback dependency"
+  (let/* [
+    (explicit "(fn run [(f (-> i32/T :effects [(row E)]))] i32/T :effects [(row E)] (f))")
+    (inferred "(fn run [(f (-> i32/T))] i32/T (f))")
+    (expected "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])")]
+    (and (at explicit 1 5 expected false) (at inferred 1 5 expected false))))
+
 (test "host rows bind invoked callback positions once in parameter order"
   (let/* [
     (code (text/format

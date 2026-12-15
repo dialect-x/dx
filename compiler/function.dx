@@ -323,9 +323,45 @@
       (variant _ Ok (variant _ Some (with sig {parameters inputs})))
       (raise (signature/error ctx written "alias result type differs from the declaration")))))
 
+; Finds the named host row bound by a direct callback parameter.
+; Numeric rows inside a helper refer to that helper’s own inputs.
+(fn row-binder [(written reader/Form)] (option/T reader/Form)
+  (let end (signature/callback-bound written)
+    (if (= end 0) (variant _ None)
+      (match (get written value)
+        ((Group 40 parts)
+          (match (get (array/get parts (+ end 1)) value)
+            ((Group 91 (:array _ {value (Group 40 (:array {value (Symbol "row")} (:as {value (Symbol _)} name)))}))
+              (variant _ Some name))
+            (_ (variant _ None))))
+        (_ (variant _ None))))))
+
+; A named row binds an unrestricted input to a permission in the enclosing signature.
+; Keep its token for checking the body without changing the callback’s runtime type.
+(fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
+  (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
+  (match (row-binder written)
+    ((Some name)
+      (do
+        (if (and explicit required (! (text/= label "_"))) ()
+          (raise (signature/error ctx name "a named callback row requires a named required parameter and an enclosing :effects clause")))
+        (match (get name value)
+          ((Symbol "_") (raise (signature/error ctx name "expected a callback row name")))
+          (_ ()))
+        (match (get written value)
+          ((Group 40 parts)
+            (let/* [
+              (plain (with written {value (variant _ Group 40 (array/init (signature/callback-bound written)
+                (lambda [i] (array/get parts i))))}))
+              (type (try/result (parameter-type index ctx plain)))]
+              (variant _ Ok (with type {token written}))))
+          (_ (trap)))))
+    (_ (parameter-type index ctx written))))
+
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
-(fn parameter [(index symbol/T) (ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
+(fn parameter [(index symbol/T) (ctx signature/Context) (seen (set/T text/T)) (form reader/Form)
+  (explicit bool/T :default false)] (result/T Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Group _ _)} token) written)) :when (pattern/binding-form token)
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
@@ -333,7 +369,7 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (parameter-type index ctx written)))
+          (type (try/result (input-type index ctx written name (= (array/length parts) 2) explicit)))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))
           (_ (try/result (callback-presence ctx token type mode)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))
@@ -424,8 +460,11 @@
           (bounds ((vector/create signature/Bound)))
           (vars (try/result (signature/variables ctx header (variant _ Some bounds))))
           (seen ((set/create text/T)))
+          (explicit (match (get (get item form) value)
+            ((Group 40 (:array _ _ _ _ {value (Keyword "effects")} _ _)) true)
+            (_ false)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
-            (lambda [i] (parameter index ctx seen (array/get params (+ i 1)))))))
+            (lambda [i] (parameter index ctx seen (array/get params (+ i 1)) explicit)))))
           (_ (try/result (array/try-fold inputs false
             (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signature/Error)
               (match (get param presence)

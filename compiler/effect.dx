@@ -1223,6 +1223,25 @@
         (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
         (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
+; A shared row is the union of its callback slots, instantiated afresh at each call.
+(fn/private authorize-row [(sig function/T) (site reader/Form) (name text/T) (calls Callbacks)]
+  (result/T Callbacks signature/Error)
+  (let/* [
+    (file (get (get sig definition) source))
+    (params (get sig parameters))
+    (slots (array/init (array/length params) (lambda [i] i)))
+    (matching (array/filter slots (lambda [slot]
+      (match (function/row-binder (get (get (array/get params slot) type) token))
+        ((Some {value (Symbol label)}) (text/= name label))
+        (_ false)))))]
+    (if (= (array/length matching) 0)
+      (raise (signature/problem file site (text/format "unknown callback row " name)))
+      (array/try-fold matching calls (lambda [(acc Callbacks) (slot i32/T)] (result/T Callbacks signature/Error)
+        (let binder (get (array/get params slot) token)
+          (match (list/find acc (lambda [arg] (= (get arg slot) slot)))
+            ((Some _) (raise (signature/problem file site (text/format "duplicate callback row " name))))
+            (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) acc))))))))))
+
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
   (let/* [
@@ -1238,6 +1257,8 @@
               (if (set/insert seen (symbol/result-key item))
                 (do (vector/push imports item) (variant _ Ok calls))
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
+          ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} site)))
+            (authorize-row sig site name calls))
           ((Group 40 (:array {value (Symbol "call")} arg))
             (delegate index sig entry arg arg (list/empty) calls))
           (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
@@ -1262,7 +1283,7 @@
     (labels (array/map (get bound entries) (lambda [entry]
       (match (get entry value)
         ((Symbol name) name)
-        ((Group 40 (:array _ {value (Symbol name)})) (text/format "(call " name ")"))
+        ((Group 40 (:array {value (Symbol kind)} {value (Symbol name)})) (text/format "(" kind " " name ")"))
         ((Group 40 (:array _ arg))
           (text/format "(call " (text/slice (get (get root source) text) (get arg start) (get arg end)) ")"))
         (_ (trap))))))]

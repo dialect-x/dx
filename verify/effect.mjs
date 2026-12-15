@@ -1286,6 +1286,29 @@ function* delegation() {
   }
 }
 
+// Compare a shared named row with inference on the same helper and actual arguments.
+function* namedRows() {
+  const imports = ['read', 'tick']
+  const names = ['local', ...imports]
+  const queries = [['4 5', '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])']]
+  for (const f of names) for (const g of names) for (let mask = 0; mask < 4; mask++) {
+    const bound = imports.filter((_, i) => mask & (1 << i))
+    const denied = imports.filter(name => [f, g].includes(name) && !bound.includes(name))
+    const calls = [f, g].filter(name => name === 'read').length
+    const ticks = [f, g].filter(name => name === 'tick').length
+    const runs = [{calls, ticks, result: 7 * calls + 11 * ticks}]
+    for (const row of ['', ' :effects [(row E)]']) {
+      const replay = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn helper [(f (-> i32/T${row})) (g (-> i32/T${row}))] i32/T${row} (+ (g) (f)))
+(fn root [] i32/T (helper :g ${g} :f ${f}))`
+      const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
+      yield {text, replay, queries, runs, expected: denied.length > 0, denied, bound, sameAsPrevious: !!row}
+    }
+  }
+}
+
 // The two calls share a helper declaration but must receive fresh substitutions.
 function* substitutions() {
   const names = ['local', 'read', 'tick', 'wrapped']
@@ -2027,6 +2050,8 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
+  [namedRows, 72, '(same-target item target)',
+    '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [delegation, 144, '(same-target item target)',
     '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
@@ -2064,7 +2089,7 @@ async function replayValues(args, source, count, evidence) {
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
       let reads = 0, ticks = 0
       const bytes = readFileSync(output)
-      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Result annotation changed Wasm bytes\n' + text)
+      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Effect annotation changed Wasm bytes\n' + text)
       previous = bytes
       evidence?.modules.push(bytes)
       const module = new WebAssembly.Module(bytes)
@@ -2247,7 +2272,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([namedRows, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

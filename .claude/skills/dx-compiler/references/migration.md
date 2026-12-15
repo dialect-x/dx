@@ -118,6 +118,11 @@ At recursive re-entry keep the eager walk for fresh closures so changing scope i
 Run `inlineRelays` with both orders of the two receivers and check the case where the relay ignores the closure.
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
 
+For named host rows, follow `function/row-binder` on the written input token and `effect/authorize-row` on the enclosing bound.
+Keep a row parameter unrestricted so an unknown callback never gains a proof of host independence.
+Resolve the name to all matching callback slots within the declaration and substitute the actual arguments separately at each call.
+Run `node verify/effect.mjs --adapter ADAPTER.wasm --model namedRows --mutate` to check permissions, inferred types and byte identity with and without row substitution.
+
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.

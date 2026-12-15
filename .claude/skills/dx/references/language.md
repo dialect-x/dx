@@ -640,6 +640,26 @@ A caller supplying a host-independent callback only needs to allow `log`.
 A caller supplying `read` must also allow `read`.
 The checker verifies the declared bound against the body.
 
+In the self-hosted compiler, use a named row to group callback permissions in a signature.
+
+```lisp
+(fn combine [(left (-> i32/T :effects [(row E)])) (right (-> i32/T :effects [(row E)]))] i32/T
+  :effects [(row E)]
+  (+ (left) (right)))
+```
+
+Here `E` stands for the union of the host imports needed by the two callbacks.
+Each call supplies a fresh set of imports.
+Passing two local arithmetic functions needs no host access.
+Passing a clock reader as either argument adds the clock import.
+Calling the clock directly in `combine` would still need a separate permission.
+
+Bind each name on a required callback parameter with the row as its only effect entry.
+Write an explicit effect bound on the enclosing function.
+A row name belongs to that signature and can be reused independently in another function.
+Use different names to distinguish groups of callbacks.
+Type queries show the underlying parameter positions so the same helper has the same inferred display with or without names.
+
 For a helper that calls `log` and invokes its first parameter of type `(-> i32/T)`, `dx type` can infer the following relationship even without a written bound.
 
 ```text

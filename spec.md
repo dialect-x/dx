@@ -1823,12 +1823,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make one [host effect row](#row-polymorphic-host-effects) explicit in a higher-order helper signature.
-Check that the same variable connects the callback to the helper’s requirements across a library boundary.
-Call the helper with two different callbacks and reject a caller whose bound omits one required import.
-Compare the explicit signature with the inferred one in `dx type` and check that emitted code stays unchanged.
+Carry a named [host effect row](#row-polymorphic-host-effects) from a callback input into a returned closure.
+Check the effects of constructing and invoking the closure separately across a library boundary.
+Compare reported dependencies and emitted code with the equivalent `(call f)` contract.
 
 ### Recent progress
+
+A required callback can bind a named host row in a function signature.
+The [program tests](compiler/program.test.dx) check fresh substitutions through imported helpers and generic aliases.
+The [effect model](verify/README.md) compares named and inferred rows for the same calls, diagnostics, types and Wasm bytes.
 
 Static factories accept `_` in both `method/ref` and `method/static` when the expected result identifies `Self` even through nested constructors.
 For example, `json/read-with` can select the integer decoder from the expected read result.
@@ -2424,7 +2427,12 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 #### Row-polymorphic host effects
 
 dX supports row polymorphism for host imports tied to callback positions.
-It has no independently quantified effect variables or user-defined effect handlers.
+In a function with an explicit host bound, a named required callback can bind a row with `(-> i32/T :effects [(row E)])`.
+An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
+Multiple binders contribute their union and each call substitutes its own arguments.
+The name is local to the function and occupies a separate namespace from types and values.
+The checker rejects unknown names and duplicate permissions for the same callback.
+Rows cannot yet be quantified independently of callback parameters and there are no user-defined effect handlers.
 
 For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
 The [query notation](.claude/skills/dx/references/language.md#host-access-bounds) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
