@@ -1819,12 +1819,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend host effect inference to helpers that match an optional closure parameter and invoke its payload.
-Start with a direct `Some` binding and scalar return type.
-Show the relationship in `dx type` and check omitted, pure and host-calling arguments independently.
-Keep unknown uses conservative and verify that queries leave emitted Wasm unchanged.
+Infer optional callback rows at concrete scalar specializations of generic helpers.
+Use the resolved parameter and result types at the call site while retaining the declared callback shape.
+Check two different scalar instantiations in one caller and keep an unspecialized or callback-carrying payload conservative.
+Verify that a generic value specialized to a closure cannot acquire a callback contract solely from its instantiation.
 
 ### Recent progress
+
+[Host effect queries](.claude/skills/dx/references/language.md#host-access-bounds) now connect a closure inside a standard option to the helper that calls it.
+The row uses the position of the enclosing argument and follows option aliases across imports.
+[Query tests](compiler/position.test.dx) check optional, required and defaulted options.
+[Resident checks](tests/check-session.mjs) cover edits to a dependency, denied host calls and unchanged Wasm bytes across queries.
 
 [Rate-limited batches](app/README.md#pace-launches-and-retries) share one token bucket across fresh launches and retries.
 Only the first waiter arms a refill timer and an early wakeup checks the remaining delay without spending credit.
@@ -2337,6 +2342,9 @@ When checking a host bound, the compiler can prove a call by combining the helpe
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
 This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
+A standard option containing an unbounded closure with scalar inputs and a scalar result can also supply a row.
+Its parameter may be required, optional or defaulted to the absent case.
+An omitted callback contributes no invocation but host imports in the fallback still count.
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
 An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.

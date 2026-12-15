@@ -852,8 +852,26 @@ Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 
-Inference currently covers required closure parameters.
-An unresolved call or dependence on an optional callback, a native reference or a record field can leave the arrow unannotated.
+Type queries can also infer a host row for a closure wrapped in one standard option.
+The helper must return a scalar and the closure must have scalar inputs and a scalar result.
+The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(fn invoke [(n i32/T) (f (option/T (-> i32/T)) :optional)] i32/T
+  (match f ((Some callback) (+ n (callback))) ((None) n)))
+(fn local [] i32/T 2)
+(fn pure [] i32/T :effects [] (+ (invoke 20) (invoke 20 :f local)))
+(fn host [] i32/T :effects [read] (invoke 1 :f read))
+```
+
+Querying `invoke` shows `(-> i32/T (option/T (-> i32/T :effects [(row 1)])) i32/T :effects [(row 1)])`.
+The row marks the inner closure and retains the position of the outer parameter.
+The omitted argument contributes no host calls.
+Supplying `local` also keeps the call pure while supplying `read` requires permission for that import.
+
+An unresolved call or dependence on a native reference, an optional higher-order callback or a record field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.

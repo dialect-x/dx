@@ -1470,6 +1470,19 @@
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 
+; Only a standard option of a declared closure can delegate an optional host row.
+; An omitted argument must supply None and a supplied payload must have a scalar signature.
+(fn/private optional-row-input [(param function/Parameter)] bool/T
+  (match param
+    ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
+      (match (default/payload type)
+        ((Some inner)
+          (match (signature/underlying inner)
+            ({head (Builtin) name "->" permissions (None) :args} (array/all args signature/scalar))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
   (compose bool/T) (types (array/T signature/Type)) (invocation bool/T :default false)]
@@ -1487,6 +1500,7 @@
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
+            ((:as _ param) :when (and (! invocation) (signature/scalar (get sig result)) (optional-row-input param)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name "->"} true)
               ({head (Builtin) name "FnRef"} invocation)
@@ -1501,6 +1515,7 @@
       (and (signature/scalar (specialize bindings (get sig result)))
         (array/all (get sig parameters) (lambda [param]
           (match param
+            (_ :when (optional-row-input param) true)
             ({presence (Required) :type}
               (let input (specialize bindings type)
                 (match input

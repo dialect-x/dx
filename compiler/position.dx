@@ -156,9 +156,17 @@
     ({head (Builtin) name "->" permissions (None)} true)
     (_ false)))
 
+; An optional parameter delegates through its payload while keeping the outer option visible.
+(fn/private row-input [(input signature/Type)] signature/Type
+  (option/value-or (default/payload input) input))
+
 (fn/private with-row [(input signature/Type) (slot i32/T)] signature/Type
-  (let row (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _))
-    (with (signature/underlying input) {permissions (variant _ Some row)})))
+  (let/* [
+    (row (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _)))
+    (marked (with (signature/underlying (row-input input)) {permissions (variant _ Some row)}))]
+    (match (default/payload input)
+      ((Some _) (with (signature/underlying input) {args (array/literal _ marked)}))
+      (_ marked))))
 
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
@@ -172,7 +180,8 @@
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (_ (if (array/any inputs candidate) () (return (arrow q inputs result))))
+    (_ (if (array/any inputs (lambda [input] (apply candidate (row-input input)))) ()
+      (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
       (_ (new effect/Rows (variant _ None) (variant _ None)))))
@@ -189,7 +198,7 @@
     (call (option/filter (get rows call) (lambda [row]
       (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))
         (array/all (get row slots) (lambda [i]
-          (and (< i (array/length inputs)) (direct (array/get inputs i)))))))))
+          (and (< i (array/length inputs)) (direct (row-input (array/get inputs i))))))))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
         (if (or (array/any slots (lambda [slot] (= i slot)))
