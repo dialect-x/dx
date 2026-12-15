@@ -104,19 +104,25 @@
     ((Group 40 (:array {value (Symbol "row")} :rest)) true)
     (_ false)))
 
-(fn/private scalar-callback [(type signature/Type)] bool/T
+; A variable can stand for a value in a written row, never for the callback slot itself.
+(fn/private row-value [(type signature/Type) (generic bool/T)] bool/T
+  (or (signature/scalar type)
+    (and generic (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false)))))
+
+(fn/private row-callback [(type signature/Type) (generic bool/T)] bool/T
   (match (signature/underlying type)
-    ({head (Builtin) name "->" :args} (array/all args signature/scalar))
+    ({head (Builtin) name "->" :args} (array/all args (lambda [arg] (row-value arg generic))))
     (_ false)))
 
-; Recognizes helpers with scalar results and any mix of scalar and closure inputs.
-(fn row-helper [(type signature/Type)] bool/T
+; Recognizes a helper whose inputs include a callback and whose result is a value.
+; Only written contracts admit type variables before specialization.
+(fn row-helper [(type signature/Type) (generic bool/T :default false)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
       (and (> (array/length args) 1)
-        (signature/scalar (array/get args (- (array/length args) 1)))
-        (array/any args scalar-callback)
-        (array/all args (lambda [arg] (or (signature/scalar arg) (scalar-callback arg))))))
+        (row-value (array/get args (- (array/length args) 1)) generic)
+        (array/any args (lambda [arg] (row-callback arg generic)))
+        (array/all args (lambda [arg] (or (row-value arg generic) (row-callback arg generic))))))
     (_ false)))
 
 (fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)
@@ -131,9 +137,9 @@
   (result/T (array/T i32/T) signature/Error)
   (if (= (array/length rows) 0) (variant _ Ok (array/literal _))
     (let/* [
-      (_ (if (and direct (row-helper type)) ()
+      (_ (if (and direct (row-helper type true)) ()
         (raise (signature/error ctx (array/get rows 0)
-          "a callback row requires a helper parameter with scalar or closure inputs and a scalar result"))))
+          "a callback row requires a helper parameter with a closure input and scalar or generic value types"))))
       (args (get type args))
       (seen ((set/create i32/T)))
       (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)
@@ -141,7 +147,7 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (if (scalar-callback (array/get args slot)) ()
+            (if (row-callback (array/get args slot) true) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a closure"))))
             (if (set/insert seen slot) (variant _ Ok slot)
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]

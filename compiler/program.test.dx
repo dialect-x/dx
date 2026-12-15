@@ -3158,3 +3158,33 @@
         "root -> relay -> read -> env.read")
       (apply bad (text/format "(let g read (relay (if flag (let g local " captured ") " captured ")))")
         "root -> relay -> read -> env.read"))))
+
+(test "host rows specialize callback arguments and results across imports"
+  (let/* [
+    (dep (text/format
+      "(fn (use A B) [(k (-> A (-> A B) B :effects [(row 1)])) (f (-> A B)) (x A)] B "
+      ":effects [(call f)] (k x f))"))
+    (code (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn/private (invoke A B) [(x A) (f (-> A B))] B (f x)) "
+      "(fn local [(x i32/T)] bool/T (= x 3)) "
+      "(fn host [(x i32/T)] bool/T (= (read) x)) "
+      "(fn root [] bool/T :effects [read] (and (api/use invoke local 3) "
+      "((api/use i32/T bool/T) (lambda [x f] (f x)) host 7)))"))
+    (bad (lambda [(source text/T) (library text/T) (reason text/T)] bool/T
+      (match (check source library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and (result/is-ok (check code dep))
+      (bad (text/replace code "[read]" "[]") dep "root -> api/use -> host -> read -> env.read")
+      (bad code (text/replace dep "(row 1)" "(row 0)") "position 0 is not a closure"))))
+
+(test "host rows never grant a callback slot to an opaque type argument"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 3) "
+    "(fn/private (use A) [(k (-> A (-> i32/T) i32/T :effects [(row 1)])) (x A)] i32/T (k x local)) "
+    "(fn root [] i32/T ((use (-> i32/T)) (lambda [g f] (g)) read))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
+      (_ false))))

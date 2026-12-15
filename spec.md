@@ -2037,10 +2037,13 @@ Named relays now preserve forwarding lambdas selected by `if`, `select` and `mat
 The [relayChoices model](verify/README.md#host-access-through-callbacks) checks direct arguments and local bindings against both runtime branches.
 A local choice can take its parameter types from its first checked use.
 
-Next, allow a generic function to declare a helper input such as `(-> (-> A) A :effects [(row 0)])`.
-Start with explicit and inferred scalar instantiations of `A`.
-Compare the same generic declaration at distinct call sites with different callbacks.
-Keep unproven dependencies unresolved when a type argument can itself carry callbacks and test attempts to hide an effect in the returned value.
+Generic functions now accept helper contracts such as `(-> (-> A) A :effects [(row 0)])`.
+The [genericHelperRows model](verify/README.md#host-access-through-callbacks) checks explicit and inferred specializations and rejects unproven calls through generic results.
+
+A generic identity function already preserves the target of a callback passed through it.
+Next, resolve the result of a known factory in a generic function such as `(fn (produce A) [(make (-> A))] A (make))`.
+Compare returning a local function with returning a host import and check that merely returning either one incurs no host access.
+Keep unknown producers unresolved and check both direct and aliased calls before extending this to higher-order helpers.
 
 ## Design goals
 
@@ -2160,6 +2163,9 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 
 #### Row-polymorphic host effects
 
+dX supports row polymorphism for host imports tied to callback positions.
+It has no independently quantified effect variables or user-defined effect handlers.
+
 For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
 The [query notation](.claude/skills/dx/references/language.md#host-access-bounds) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
 Repeated invocations share a slot and each invoked closure parameter contributes its own slot.
@@ -2189,8 +2195,9 @@ The caller still accounts for effects incurred while evaluating its arguments.
 A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
-The checked helper can take several closures mixed with scalar inputs and must return a scalar.
-Each closure must have scalar inputs and a scalar result.
+A helper can mix closure and value inputs.
+Its result and the inputs and result of each closure can be scalars or type variables.
+A bare type variable never declares a callback position, even if a caller specializes it to a closure.
 Write one `(row i)` per permitted callback, counting all inputs from zero.
 The checker rejects duplicate positions, scalar positions and positions outside the input list.
 Type queries and diagnostics show the fixed imports followed by the positions in ascending order.

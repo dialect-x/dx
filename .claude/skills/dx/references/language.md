@@ -665,8 +665,26 @@ It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
-A required helper parameter can take scalar inputs and closures in any order and must return a scalar.
-Each closure’s inputs and result must also be scalar.
+A required helper parameter can take closures and values in any order.
+The value inputs, helper result and each closure’s inputs and result can use scalars or type variables.
+
+```dx
+(fn/private (invoke A) [(f (-> A))] A (f))
+(fn/private (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A
+  :effects [(call f)]
+  (k f))
+(fn yes [] bool/T true)
+(fn three [] i32/T 3)
+(fn run [] i32/T :effects []
+  (if (use invoke yes) ((use i32/T) invoke three) 0))
+```
+
+Here `(row 0)` refers to the first input of `k`.
+The bound `(call f)` lets `use` inherit the effects of its own second parameter.
+Each call specializes the value type and the host row independently.
+A bare type variable cannot be a row position.
+If a generic result contains a callback, invoking it still requires proof of its effects.
+
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.
 A call to a captured function still needs to fit the fixed imports on the helper.

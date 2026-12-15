@@ -151,6 +151,10 @@ Only `select` evaluates both operands, so the host counters distinguish it from 
 The verifier compares inferred types, bound diagnostics and emitted modules against concrete traversal.
 Dropping the alternatives’ rows must expose a call to `read` without permission.
 
+Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 programs with a generic helper contract.
+Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
+Replaying a returned callback without the enclosing bound demonstrates the host read behind the unresolved call.
+
 Run `node verify/effect.mjs --model genericRows --mutate` to check specialized trait dispatch in 256 programs.
 A generic helper invokes its callback and calls a static trait method selected by the second type argument.
 The method returns a constant for `i32/T` and calls `read` for `bool/T`.

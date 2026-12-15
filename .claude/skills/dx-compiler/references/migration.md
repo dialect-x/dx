@@ -89,6 +89,10 @@ A bound with no fixed imports can still depend on its callback.
 Run the `helperRows` model with `--mutate` to check that skipping the argument proof lets a forbidden import execute.
 Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
 
+Allow type variables in value positions when validating a written helper row in `function/row-slots`.
+Keep the scalar checks for deferring closures and substituting summaries because a type argument can carry a callback.
+Run `genericHelperRows` to compare specializations and replay an indirect host call through a generic result.
+
 When deferring a lambda body at a checked argument, keep the demand walk and both callback paths in sync.
 In `effect/add-argument` use the checked argument contract for deferred lambdas in ordinary calls and factory summaries.
 Falling back to the original declaration loses restrictions introduced by a local alias.
