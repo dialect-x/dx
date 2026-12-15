@@ -373,6 +373,11 @@
       (if (signature/exits prior) (return (variant _ Ok type)) ())
       (if (signature/accepts prior type) (return (variant _ Ok prior)) ())
       (if (signature/accepts type prior) (return (variant _ Ok type)) ())
+      ; Joining a native callback with the empty function heap preserves its signature.
+      (if (and (reference/null-only prior) (signature/bottom-fits type (reference/heap prior)) (signature/reference type))
+        (return (signature/nullable (get scope source) form type)) ())
+      (if (and (reference/null-only type) (signature/bottom-fits prior (reference/heap type)) (signature/reference prior))
+        (return (signature/nullable (get scope source) form prior)) ())
       (if (and (text/= (reference/kind prior) "funcref") (text/= (reference/kind type) "funcref"))
         (variant _ Ok (builtin scope form (if (or (reference/nullable prior) (reference/nullable type))
           "funcref" "non-null-funcref")))
@@ -2123,7 +2128,7 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "nofunc/T" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))
@@ -2298,7 +2303,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 
@@ -2429,7 +2434,7 @@
           (expected (if void (try/result (signature/native-parts parts)) native))]
           (if (signature/same-types actual expected) (variant _ Ok callback)
             (raise (error scope form "table call signature mismatch")))))
-      ({head (Builtin) name "non-null-funcref"}
+      ({head (Builtin) name (:or "non-null-funcref" "nofunc/T")}
         (let/* [
           (_ (try/result (iter/try-for-each (iter/range 0 last) (lambda [i]
             (let param (array/get parts i)

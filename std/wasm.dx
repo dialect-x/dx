@@ -3576,6 +3576,7 @@
       ((Gc dest _) (match source
         ((Gc src _) (abstract-heap-subtype (get src heap) (get dest heap)))
         (_ false)))
+      ((:or (Erased _) (Callback _)) :when (match source ((Gc {heap (NoFunc)} _) true) (_ false)) true)
       ((Erased _) (match source ((:or (Callback _) (Erased _)) true) (_ false)))
       ((Callback dest) (match source
         ((Callback src) (same-signature (get dest shape) (get src shape)))
@@ -4651,11 +4652,13 @@
       ((Some entry) :when (i32/less-unsigned seed i) entry)
       (_ (return (variant result/T Err failure)))))
     (ref (match entry
-      ((ImportedCallback imported ref) :when (! (mutable-import imported)) ref)
+      ((:or (ImportedCallback imported ref) (ImportedGc imported ref)) :when (! (mutable-import imported)) ref)
+      ((:or (GcNull ref false) (GcAlias ref false _ _)) ref)
       ((Callback ref false _) ref)
       (_ (return (variant result/T Err failure)))))]
     (if (and (or (get ty nullable) (! (get ref nullable)))
       (match slot
+        ((:or (Erased _) (Callback _)) :when (match (get ref heap) ((NoFunc) true) (_ false)) true)
         ((Erased _) (accepts-entry slot (try/result (function-slot types ref failure))))
         ((Callback cb) (match (get ref heap)
           ((TypeIndex from) (match (get ty heap)
@@ -4678,7 +4681,9 @@
       ((Callback _ _ (Seed seed))
         (let [entry ref] (try/result (callback-seed reader i seed types ty slot failure))
           (do (match (get ctx bindings) ((Some bindings) (do (map/put (get bindings needed) (text/of-i32 seed) true) ())) (_ ()))
-            (resolve-callback ctx reader seed position entry ref))))
+            (match (get ref heap)
+              ((NoFunc) (variant _ Ok (variant CallbackInitializer Seed seed)))
+              (_ (resolve-callback ctx reader seed position entry ref))))))
       ((Callback _ _ init)
         (do (try/result (global-callback ctx i position ty init))
           (match (get ctx bindings)
@@ -4970,6 +4975,11 @@
     (if (and tail (! (same-results results (get ctx result)))) (variant result/T Err (variant ExpressionError UnsupportedSignature))
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
+        ((Link (Reference (Dynamic {heap (NoFunc)} value)) args)
+          (let/* [
+            (annotation (variant Expression CallbackAnnotation (new RefType false (variant _ TypeIndex target)) shape))
+            (callee (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))]
+            (reconstruct-call (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant _ Some params))))
         ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
           ((TypeIndex ty) (function-subtype use types ty field-target shape)) (_ false))
           (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
@@ -5033,7 +5043,9 @@
                 (return (variant _ Err failure)))))
           (_ (if (internal-slot-type target) target (return (variant _ Err failure)))))
           (variant _ Ok (pair/make dest (variant Expression Fragment (gc-type-name dest))))))
-      ((Func)
+      ((:or (Func) (NoFunc)) :when (match (get target heap) ((NoFunc) true) (_ false))
+        (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target)))))
+      ((:or (Func) (NoFunc))
         (let/* [
           (types (try/result (recovery-types ctx failure)))
           (shape (try/result (callback-signature types target failure)))]
@@ -5044,13 +5056,14 @@
   (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array) (None)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Exn) (Extern) (NoExtern)) true) (_ (internal-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (Extern) (NoExtern) (NoFunc)) true) (_ (internal-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
     ((Extern) "extern/T")
     ((NoExtern) "noextern/T")
+    ((NoFunc) "nofunc/T")
     ((Any) "any/T")
     ((None) "none/T")
     ((Eq) "eq/T")
@@ -5646,7 +5659,10 @@
           (let/* [
             ([name entry] (try/result (use-table ctx table)))
             (failure (variant ExpressionError UnsupportedCall target))
-            (_ (if (data-table-slot entry) (return (variant _ Err failure)) ()))
+            (_ (match entry
+              ((Gc {heap (NoFunc)} _) ())
+              ((Gc _ _) (return (variant _ Err failure)))
+              (_ ())))
             (types (try/result (recovery-types ctx failure)))
             (sig (try/result (plain-function-type types target failure)))
             (scope (match (get ctx bindings)

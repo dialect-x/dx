@@ -1,0 +1,47 @@
+(import std/nofunc :as empty)
+
+(type/alias Missing (Nullable empty/T))
+(type/alias Handler (FnRef i32/T i32/T))
+(global missing Missing (ref/null empty/T))
+(global typed (Nullable Handler) (global/get missing))
+(global erased funcref (global/get missing))
+
+(fn/private identity [(x i32/T)] i32/T x)
+
+(fn/private absent [(x Missing)] bool/T
+  (match x (null true)))
+
+(test "null-only callbacks widen to both typed and erased function references"
+  (let/* [
+    (x (global/get missing))
+    (y (global/get erased))
+    (present (ref/func identity))]
+    (and
+      (absent x)
+      (ref/is-null (global/get typed))
+      (ref/test Missing y)
+      (! (ref/test empty/T y))
+      (absent (ref/cast Missing y))
+      (ref/test (Nullable Handler) x)
+      (! (ref/test Missing present)))))
+
+(test "a null-only callback array can clear a nullable typed slot"
+  (let/* [
+    (source (array/new-default Missing 1))
+    (target (array/repeat (ref/nullable (ref/func identity)) 2))
+    (_ (array/copy target 1 source 0 1))]
+    (and
+      (! (ref/is-null (array/get target 0)))
+      (ref/is-null (array/get target 1)))))
+
+(test "joining a native callback and a null-only value preserves the signature"
+  (let/* [
+    (x (global/get missing))
+    (y (ref/func identity))
+    (a (if (ref/is-null x) y x))
+    (b (select x y false))
+    (c (match (ref/is-null x) (true y) (false x)))]
+    (and
+      (= (apply (ref/require-non-null a) 7) 7)
+      (= (apply (ref/require-non-null b) 9) 9)
+      (= (apply (ref/require-non-null c) 11) 11))))

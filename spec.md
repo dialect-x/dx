@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend null-only references to the function heap.
-Preserve `nullfuncref` across signatures, globals and tables.
-Check widening to typed and erased function references and reject unrelated heaps.
+Extend null-only references to the exception heap.
+Preserve `nullexnref` across signatures, globals and tables.
+Check widening to nullable exception references, traps on null throws and rejection of unrelated heaps.
 
 ### Recent progress
+
+The self-hosted compiler and reader preserve [null-only function references](.claude/skills/dx/references/types.md#null-only-function-references) as `(Nullable nofunc/T)`.
+Choosing between a native function and its null-only counterpart preserves the callback signature.
+The same nullable inference applies to internal values and host handles in their respective hierarchies.
 
 The self-hosted compiler and reader support [null-only external references](.claude/skills/dx/references/types.md#null-only-external-references).
 Wasm `nullexternref` round trips through `(Nullable noextern/T)` and accepts only null at the host boundary.

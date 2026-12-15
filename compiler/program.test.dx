@@ -99,6 +99,23 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "null-only function references widen only within the native function heap"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn f [(x nofunc/T)] (FnRef i32/T) x)" ""))
+      (result/is-ok (check "(fn f [(x (Nullable nofunc/T))] funcref x)" ""))
+      (blocked "(fn f [(x (Nullable nofunc/T))] (FnRef i32/T) x)")
+      (blocked "(fn f [(x funcref)] (Nullable nofunc/T) x)")
+      (blocked "(fn f [(x (Nullable nofunc/T))] (Nullable (-> i32/T)) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable nofunc/T) x)")
+      (blocked "(fn f [(x (Nullable nofunc/T))] (Nullable noextern/T) x)")
+      (blocked "(fn f [(x (Nullable nofunc/T))] bool/T (ref/same x x))")
+      (blocked "(fn f [(x (Nullable nofunc/T))] bool/T (ref/test (Nullable none/T) x))")
+      (blocked "(fn f [(x (Nullable noextern/T))] bool/T (ref/test (Nullable nofunc/T) x))")
+      (blocked "(fn f [(x (Nullable nofunc/T))] bool/T (match x ((non-null _) false) (null true)))")
+      (blocked "(global g (Nullable nofunc/T) (ref/null-func))")
+      (blocked "(table t (Nullable nofunc/T) 1 :init (ref/null none/T))"))))
+
 (test "external null-only references stay separate from internal references"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

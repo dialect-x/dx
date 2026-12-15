@@ -626,6 +626,8 @@ This works for i32, i64, f32, f64 and funcref and for booleans in the standalone
 A mutable source produces `MutableGlobalInitializer` with the source name.
 
 A `funcref` global accepts `(ref/null-func)` or `(ref/func name)` as its initializer.
+For a [null-only callback](types.md#null-only-function-references), use `(global absent (Nullable nofunc/T) (ref/null nofunc/T))`.
+The wider `(ref/null-func)` has static type `funcref` and cannot initialize that narrower slot.
 For example, `(global (mut handler) funcref (ref/func handle))` stores the current instance’s function.
 Export it with `(export "handler" (global handler))`, then import it in a client with `(import/global (mut callback) "env" "handler" funcref)`.
 Writing `(global/set callback (ref/null-func))` clears the same cell in both instances.

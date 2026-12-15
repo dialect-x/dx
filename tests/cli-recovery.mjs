@@ -319,6 +319,73 @@ if (compiler) {
     }
   }
 }
+// Link each recovered half against the original module on the other side.
+if (compiler) {
+  const providers = recoveredModules(`(module
+    (global (export "seed") nullfuncref (ref.null nofunc))
+    (table (export "items") 1 nullfuncref)
+    (func (export "identity") (param i32) (result i32) local.get 0))`)
+  const consumers = recoveredModules(`(module
+    (type $f (func (param i32) (result i32)))
+    (import "env" "supply" (func $supply (result nullfuncref)))
+    (import "env" "tick" (func $tick (result i32)))
+    (import "env" "seed" (global $seed nullfuncref))
+    (import "env" "items" (table $items 1 nullfuncref))
+    (global (export "cell") (mut nullfuncref) (ref.null nofunc))
+    (global (export "wide") funcref (global.get $seed))
+    (global (export "typed") (ref null $f) (global.get $seed))
+    (table (export "slots") 2 nullfuncref)
+    (func (export "id") (param nullfuncref) (result nullfuncref) local.get 0)
+    (func (export "read") (result nullfuncref) call $supply)
+    (func (export "asTyped") (param nullfuncref) (result (ref null $f)) local.get 0)
+    (func (export "asWide") (param nullfuncref) (result funcref) local.get 0)
+    (func (export "cast") (param funcref) (result nullfuncref) local.get 0 ref.cast (ref null nofunc))
+    (func (export "test") (param funcref) (result i32) local.get 0 ref.test (ref null nofunc))
+    (table $callbacks (export "callbacks") 2 (ref null $f) (global.get $seed))
+    (func (export "copy") i32.const 0 i32.const 0 i32.const 1 table.copy $callbacks $items)
+    (func (export "fromTyped") (param (ref null $f)) (result nullfuncref) local.get 0 ref.cast (ref null nofunc))
+    (func (export "known") (param nullfuncref) (result (ref null $f)) local.get 0 ref.cast (ref null $f))
+    (func (export "local") (result nullfuncref) (local nullfuncref) local.get 0)
+    (func (export "empty") (param (ref nofunc)) (result (ref $f)) local.get 0)
+    (func (export "invoke") (param nullfuncref) (result i32) call $tick local.get 0 call_ref $f)
+    (func (export "indirect") (result i32) call $tick i32.const 0 call_indirect $items (type $f))
+    (func (export "get") (result nullfuncref) i32.const 0 table.get $items))`)
+  for (const [i, consumer] of consumers.entries()) {
+    const provider = new WebAssembly.Instance(providers[1 - i]).exports
+    let supplied = null
+    let ticks = 0
+    const env = {...provider, supply: () => supplied, tick: () => ++ticks}
+    const api = new WebAssembly.Instance(consumer, {env}).exports
+    assert.equal(api.get(), null)
+    assert.equal(api.read(), null)
+    assert.equal(api.id(null), null)
+    assert.equal(api.asTyped(null), null)
+    assert.equal(api.asWide(null), null)
+    assert.equal(api.wide.value, null)
+    assert.equal(api.typed.value, null)
+    assert.equal(api.cast(null), null)
+    assert.equal(api.test(null), 1)
+    assert.equal(api.fromTyped(null), null)
+    assert.equal(api.known(null), null)
+    assert.equal(api.local(), null)
+    assert.throws(() => api.empty(null), TypeError)
+    assert.throws(() => api.invoke(null), WebAssembly.RuntimeError)
+    assert.equal(ticks, 1)
+    assert.throws(api.indirect, WebAssembly.RuntimeError)
+    assert.equal(ticks, 2)
+    api.callbacks.set(0, provider.identity)
+    api.copy()
+    assert.equal(api.callbacks.get(0), null)
+    assert.throws(() => api.fromTyped(provider.identity), WebAssembly.RuntimeError)
+    supplied = provider.identity
+    assert.equal(api.test(supplied), 0)
+    assert.throws(() => api.cast(supplied), WebAssembly.RuntimeError)
+    assert.throws(api.read, TypeError)
+    assert.throws(() => api.id(supplied), TypeError)
+    assert.throws(() => { api.cell.value = supplied }, TypeError)
+    assert.throws(() => api.slots.set(0, supplied), TypeError)
+  }
+}
 // An external null is the only value shared across these host boundaries.
 if (compiler) {
   const providers = recoveredModules(`(module

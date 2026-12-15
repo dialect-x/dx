@@ -33,7 +33,7 @@
 ; Checks whether a nullable reference can only hold null.
 (fn null-only [(type signature/Type)] bool/T
   (and (nullable type) (match (heap type)
-    ({head (Builtin) name (:or "none/T" "noextern/T")} true)
+    ({head (Builtin) name (:or "none/T" "noextern/T" "nofunc/T")} true)
     (_ false))))
 
 ; Classifies a reference for type tests and copies.
@@ -44,7 +44,7 @@
     ({head (Builtin) name (:or "structref" "->")} "structref")
     ({head (Builtin) name (:or "arrayref" "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} "arrayref")
     ({head (Builtin) name (:as (:or "any/T" "eq/T" "i31/T" "none/T") name)} name)
-    ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref")} "funcref")
+    ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref" "nofunc/T")} "funcref")
     (_ "")))
 
 ; Validates an operand of an equality reference operation.

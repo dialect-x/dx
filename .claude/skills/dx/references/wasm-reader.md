@@ -1338,6 +1338,10 @@ Each data instruction in a recovered body needs an index within the declared cou
 
 ## References, elements and calls
 
+The self-hosted reader preserves [`nullfuncref`](types.md#null-only-function-references) as `(Nullable nofunc/T)` and `(ref nofunc)` as `nofunc/T`.
+An immutable null-only global can initialize a typed nullable callback or an erased nullable function reference.
+Calls through a null-only table or reference trap.
+
 Wasm `funcref` and `(ref func)` correspond to dX `funcref` and `non-null-funcref`.
 The reader preserves the declared type at assignment and selection.
 For example, `(as funcref p0)` can erase the signature of a typed function.

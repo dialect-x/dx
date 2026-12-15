@@ -1036,6 +1036,19 @@ Use `(ref/test (Nullable noextern/T) handle)` to check a nullable host handle be
 Cross into the internal heap explicitly with `any/of-extern`, which returns `(Nullable any/T)` for a nullable input.
 See the [external reference tests](../../../../tests/standalone/noextern.test.dx) for aliases, globals and array copies.
 
+### Null-only function references
+
+Use `(Nullable nofunc/T)` for Wasm `nullfuncref`.
+Construct its only value with `(ref/null nofunc/T)`.
+The non-null type `nofunc/T` has no values.
+A null-only function reference can widen to `funcref` or any nullable native `FnRef` signature.
+A dX closure of type `(-> i32/T i32/T)` belongs to the internal heap and uses a different null.
+
+Joining a null-only value with a non-null value from the same hierarchy infers the nullable type of the latter.
+For example, `(if enabled (ref/func identity) (ref/null nofunc/T))` preserves the signature of a concrete callback.
+Use `ref/require-non-null` before calling the result.
+See the [callback tests](../../../../tests/standalone/nofunc.test.dx) for choices, casts and array copies.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.
