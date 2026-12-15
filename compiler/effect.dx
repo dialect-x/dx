@@ -1295,27 +1295,31 @@
           (_ (variant _ None)))
           (do (map/put schemes key value) value))))))
 
+(struct/private Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
+
+(fn/private join [(out Join) (row Row)] unit/T
+  (do
+    (array/for-each (get row imports) (lambda [item]
+      (if (vector/any (get out imports) (lambda [known] (ref/same known item))) ()
+        (vector/push (get out imports) item))))
+    (array/for-each (get row slots) (lambda [i] (do (set/insert (get out slots) i) ())))))
+
+(fn/private joined [(out Join)] Row
+  (new Row (array/of-vector (get out imports)) (set/values (get out slots))))
+
 ; Substitutes callback rows by parameter position and preserves declaration identity.
 ; Argument slots already belong to the caller and must not be substituted a second time.
 ; An unknown argument prevents a proof even when another argument has no host effects.
 (fn instantiate [(row Row) (argument (-> i32/T (option/T Row)))] (option/T Row)
-  (let/* [
-    (imports ((vector/create symbol/Definition)))
-    (slots ((set/create i32/T)))
-    (include (lambda [(items Imports)] unit/T
-      (array/for-each items (lambda [item]
-        (if (vector/any imports (lambda [known] (ref/same known item))) () (vector/push imports item))))))
-    (_ (apply include (get row imports)))]
-    (if (array/all (get row slots) (lambda [slot]
-      (match (apply argument slot)
-        ((Some {slots incoming imports extra})
-          (do
-            (apply include extra)
-            (array/for-each incoming (lambda [i] (do (set/insert slots i) ())))
-            true))
-        (_ false))))
-      (variant _ Some (new Row (array/of-vector imports) (set/values slots)))
-      (variant _ None))))
+  (let out (new Join (vector/create) (set/create))
+    (do
+      (join out (new Row (get row imports) (array/literal i32/T)))
+      (if (array/all (get row slots) (lambda [slot]
+        (match (apply argument slot)
+          ((Some extra) (do (join out extra) true))
+          (_ false))))
+        (variant _ Some (joined out))
+        (variant _ None)))))
 
 ; Resolve only binders supplied by the root query or its explicit call permissions.
 (fn/private forwarded [(inputs Callbacks) (token reader/Form)] (option/T Row)
@@ -1326,14 +1330,30 @@
       (_ (variant _ None))))))
 
 ; A named argument supplies its own imports and cannot introduce free slots from another signature.
+(fn/private target-row [(index symbol/T) (cache Bodies) (search Search) (resolve Resolver) (target Target)]
+  (option/T Row)
+  (match target
+    ((Delegated token) (forwarded (get search inputs) token))
+    ((Named item (:array))
+      (match (scheme index cache (get search schemes) item resolve)
+        ((Some (:as {slots (:array)} row)) (variant _ Some row))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; The ordinary walk accounts for evaluating the choice even when the callee ignores it.
+; Every possible target must supply a row before the invocation can use their union.
 (fn/private argument-row [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)
   (slot i32/T)] (option/T Row)
   (match (list/find (get work callbacks) (lambda [arg] (= slot (get arg slot))))
-    ((Some {value (Direct (Link (Delegated token) (Empty)))}) (forwarded (get search inputs) token))
-    ((Some {value (Direct (Link (Named target (:array)) (Empty)))})
-      (match (scheme index cache (get search schemes) target resolve)
-        ((Some (:as {slots (:array)} row)) (variant _ Some row))
-        (_ (variant _ None))))
+    ((Some {value (Direct (Link target (Empty)))}) (target-row index cache search resolve target))
+    ((Some {value (Direct (:as (Link _ _) choices))})
+      (let out (new Join (vector/create) (set/create))
+        (if (list/all choices (lambda [item]
+          (match (target-row index cache search resolve item)
+            ((Some part) (do (join out part) true))
+            (_ false))))
+          (variant _ Some (joined out))
+          (variant _ None))))
     (_ (variant _ None))))
 
 ; Build callee schemes by traversal so recursive calls do not start nested inference.
@@ -1350,7 +1370,7 @@
       (_ (return false))))
     (_ (if (list/any (get work callbacks) (lambda [arg]
       (match (get arg value)
-        ((Direct (Link (:or (Named _ (:array)) (Delegated _)) (Empty))) true)
+        ((Direct (Link (:or (Named _ (:array)) (Delegated _)) _)) true)
         (_ false)))) () (return false)))
     (row (match (scheme index cache (get search schemes) item resolve)
       ((Some value) value)

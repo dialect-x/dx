@@ -79,6 +79,9 @@ For open rows, resolve a delegated binder against the root inputs and merge its 
 Build callee summaries with composition disabled so recursion stays inside the existing work queue.
 Check `--model openRows --mutate` for reversed labels, repeated binders and mixed fixed and forwarded arguments.
 Use labels on direct calls and positional arguments on local closure aliases.
+Join target rows only for invoked slots and fall back to traversal when any alternative is unknown.
+Return a single target’s row directly to avoid building a temporary union.
+Run `--model rowChoices --mutate` to check both branch orders and eager evaluation.
 Fall back to traversal for unknown dependencies, unsupported signatures and any failed subset check.
 When multiple forbidden calls are equally close, accept any shortest path in the independent model and compare the exact diagnostic against the concrete checker.
 Use explicit `runs` entries for replay cases with more than one host counter.

@@ -618,7 +618,13 @@ The outer list combines the callback’s imports with `log`.
 When a helper passes one callback to another helper twice, the inferred row contains that dependency once.
 Forwarding the second parameter into the first slot of another helper keeps `(row 1)` in the caller’s type.
 A separate host import still needs its own permission.
-This notation is query output only.
+
+If a helper invokes `(if flag f read)`, its bound needs both `(call f)` and `read`.
+Passing that choice to a helper that ignores it requires neither permission for invocation.
+The effects of computing `flag` still count.
+With `select`, both callback expressions are evaluated before selection, so effects from constructing either callback also count.
+
+The `(row 0)` notation appears only in query output.
 Use `(call f)` in a source annotation and `dx effects` to inspect concrete callers.
 Inference currently covers required closure parameters.
 An unresolved call or dependence on an optional callback, a native reference or a record field can leave the arrow unannotated.

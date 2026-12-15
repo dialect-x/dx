@@ -73,6 +73,15 @@ The model checks both the inferred type and the explicit bound and replays the p
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
 
+Run `node verify/effect.mjs --model rowChoices --mutate` for 192 programs that choose between two callbacks.
+Each side can be a forwarded parameter, a host import or a local function.
+The helper can invoke the selected callback or ignore it.
+In half the programs, the condition and the first operand each call `tick`.
+The verifier runs each program once with a true condition and once with a false condition.
+Only `select` evaluates both operands, so the host counters distinguish it from `if` and `match`.
+The verifier compares inferred types, bound diagnostics and emitted modules against concrete traversal.
+Dropping the alternatives’ rows must expose a call to `read` without permission.
+
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.

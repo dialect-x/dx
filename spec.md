@@ -1992,11 +1992,18 @@ Forwarded callback rows now compose by binder identity.
 The [openRows model](verify/README.md#host-access-through-callbacks) checks swapped slots, repeated slots and mixtures of fixed imports and forwarded callbacks.
 A missing permission still reports the concrete call chain.
 
-Next, handle an argument that selects between known callbacks at runtime.
-Join the alternatives’ fixed imports and caller slots and retain an unknown alternative as unresolved.
-Exercise a forwarded parameter selected against a named import, two differently ordered branches and a repeated callback.
-Compare the inferred row and the explicit bound with concrete traversal and run both branches.
-Keep eager effects of evaluating the selector separate from the effects of invoking its result.
+The checker now joins the host rows of possible callbacks selected by `if`, `select` and `match`.
+The [rowChoices model](verify/README.md#host-access-through-callbacks) compares the inferred signature and the explicit bound with concrete traversal and executes both branches.
+
+Next, specialize row proofs for generic helpers with scalar type arguments.
+Start with a helper that applies a callback of type `(-> A B)` to a value of type `A`.
+Check two specializations of the same declaration in a single caller and distinguish host imports chosen by type-directed dispatch.
+Key cached summaries by the resolved type arguments as well as the declaration.
+For a helper that invokes `f` and a static trait method, let the `i32/T` implementation return a constant and the `bool/T` implementation call `read`.
+Today `dx effects` sees the import on the concrete caller but `dx type` leaves both call-site arrows unrestricted.
+Show just the callback row at the first site and include `read` at the second.
+Keep the unspecialized declaration unrestricted when the method target is unknown.
+Retain concrete traversal whenever a type or target remains unresolved.
 
 ## Design goals
 
@@ -2127,7 +2134,10 @@ When checking a host bound, the compiler can prove a call by combining the helpe
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
 This proof currently covers non-generic helpers with required scalar or closure parameters and a scalar result.
-Each invoked callback must resolve to a named function or a forwarded parameter with scalar inputs and a scalar result.
+Each invoked callback can resolve to one or more named functions or forwarded parameters with scalar inputs and a scalar result.
+A choice joins all their imports and caller slots.
+An unresolved alternative prevents a proof from the remaining alternatives.
+An unused parameter contributes no invocation effects, even when its argument is a choice.
 A forwarded parameter contributes its slot in the caller’s signature.
 Substitution is simultaneous, so swapping two arguments swaps their dependencies and passing one argument twice contributes one slot.
 A checked `(call f)` permission covers only the corresponding binder.

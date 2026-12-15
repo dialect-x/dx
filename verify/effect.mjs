@@ -1348,10 +1348,55 @@ function* openRows() {
   }
 }
 
+// Account for evaluating a choice independently of the callback chosen at runtime.
+function* rowChoices() {
+  const names = ['x', 'y', 'read', 'local']
+  for (const left of names) for (const right of names) {
+    for (const invoke of [true, false]) for (const prepare of [false, true]) {
+      const flag = prepare ? '(do (tick) flag)' : 'flag'
+      const first = prepare ? `(do (tick) ${left})` : left
+      for (const [strict, choice] of [
+        [false, `(if ${flag} ${first} ${right})`],
+        [true, `(select ${first} ${right} ${flag})`],
+        [false, `(match ${flag} (true ${first}) (false ${right}))`],
+      ]) {
+        const clause = ' :effects [(call x) (call y) tick]'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn inner [(f (-> i32/T))] i32/T ${invoke ? '(f)' : '0'})
+(fn outer [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] i32/T${clause}
+  (inner ${choice}))
+(fn root [(flag bool/T)] i32/T (outer flag tick local))`
+        const runs = [right, left].map((name, input) => {
+          const calls = Number(invoke && name === 'read')
+          const invoked = Number(invoke && name === 'x')
+          const ticks = invoked + (prepare ? 1 + Number(strict || input) : 0)
+          return {input, calls, ticks, result: 7 * calls + 11 * invoked}
+        })
+        const expected = runs.some(run => run.calls > 0)
+        const slots = []
+        const params = ['x', 'y'].map((name, i) => {
+          if (!invoke || ![left, right].includes(name)) return '(-> i32/T)'
+          const variable = `(row ${i + 1})`
+          slots.push(variable)
+          return `(-> i32/T :effects [${variable}])`
+        })
+        const labels = [...(expected ? ['read'] : []), ...(prepare ? ['tick'] : []), ...slots]
+        const suffix = slots.length ? ` :effects [${labels.join(' ')}]` : ''
+        const type = `(-> bool/T ${params.join(' ')} i32/T${suffix})`
+        yield {text, expected, type, runs, input: Number(left === 'read'),
+          replay: expected ? text.replace(clause, '') : text}
+      }
+    }
+  }
+}
+
 const models = [
+  [rowChoices, 192, '(join out part)', '()'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
-  [substitutions, 64, '(apply include extra)', '()'],
+  [substitutions, 64, '(join out extra)', '()'],
   [optionalProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [nativeProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
@@ -1513,7 +1558,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           }
         }
       }
-      if (source === openRows && !mutation) {
+      if ((source === openRows || source === rowChoices) && !mutation) {
         writeFileSync(file, replay)
         proc.stdin.write('type 5 5\n')
         const reply = (await lines.next()).value
@@ -1563,8 +1608,9 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === openRows) {
-          assert.ok(diagnostic.endsWith('cannot verify :effects [(call x) (call y)]: outer -> inner -> read -> env.read'),
+        } else if (source === openRows || source === rowChoices) {
+          const fixed = source === rowChoices ? ' tick' : ''
+          assert.ok(diagnostic.endsWith(`cannot verify :effects [(call x) (call y)${fixed}]: outer -> inner -> read -> env.read`),
             text + '\n' + diagnostic)
         } else if (source === substitutions) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
@@ -1608,12 +1654,12 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const replay = new Set([openRows, substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([rowChoices, openRows, substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
-    if (mutate && (source === substitutions || source === openRows)) {
+    if (mutate && (source === substitutions || source === openRows || source === rowChoices)) {
       substituted.set(source, {modules: [], replies: []})
     }
     const evidence = substituted.get(source)

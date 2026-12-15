@@ -2780,3 +2780,32 @@
       (match (apply run "(dep/both y read)")
         ((Err {message message}) (text/contains message "pass -> dep/both -> read -> env.read"))
         (_ false)))))
+
+(test "host effects never discard an unapproved branch during row composition"
+  (let/* [
+    (source (text/format "(fn use [(f (-> i32/T))] i32/T (f)) "
+      "(fn choose [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] i32/T "
+      ":effects [(call x)] (use (if flag x y)))"))
+    (denied (lambda [(choice text/T)] bool/T
+      (match (check (text/replace source "(if flag x y)" choice) "")
+        ((Err {message message}) (text/contains message "choose -> use -> indirect call"))
+        (_ false))))]
+    (and (result/is-ok (check (text/replace source "(call x)" "(call x) (call y)") ""))
+      (apply denied "(if flag x y)")
+      (apply denied "(if flag y x)")
+      (apply denied "(select x y flag)")
+      (apply denied "(match flag (true y) (false x))"))))
+
+(test "host effects charge selector evaluation when the helper ignores the callback"
+  (let/* [
+    (source (text/format "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn skip [(f (-> i32/T))] i32/T 42) "
+      "(fn choose [(flag bool/T) (x (-> i32/T))] i32/T :effects [tick] "
+      "(skip (if (do (tick) flag) x read)))"))]
+    (and (result/is-ok (check source ""))
+      (text/= (report-effects source "choose")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"choose\" \"tick\")))")
+      (match (check (text/replace source "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "choose -> tick -> env.tick"))
+        (_ false)))))

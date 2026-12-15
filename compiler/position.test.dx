@@ -246,3 +246,12 @@
       (at code 4 28 expected false)
       (at code 4 41 expected false)
       (at code 4 41 "sample.dx:4:27"))))
+
+(test "host rows omit partial answers when a choice can call an unknown result"
+  (let/* [
+    (source (text/format "(fn use [(f (-> i32/T))] i32/T (f))\n"
+      "(fn choose [(flag bool/T) (x (-> i32/T)) (make (-> (-> i32/T)))] i32/T\n"
+      "  (use (if flag x (make))))"))
+    (plain "(-> bool/T (-> i32/T) (-> (-> i32/T)) i32/T)")]
+    (and (at source 2 5 plain false)
+      (at (text/replace source "x (make)" "(make) x") 2 5 plain false))))
