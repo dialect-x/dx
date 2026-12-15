@@ -1327,14 +1327,55 @@
             (with parent {op (variant _ Match subject updated)})) rest))))
     (_ (trap))))
 
+; A conditional return ends one arm while the other continues through the remaining steps.
+; Build the continuation once per guard without copying the suffix for each earlier guard.
+(fn/private returns-value [(expr body/Expr)] bool/T
+  (match (get expr op)
+    ((Return _) true)
+    ((Let _ value) (returns-value value))
+    ((Do steps) :when (> (array/length steps) 0)
+      (returns-value (array/get steps (- (array/length steps) 1))))
+    (_ false)))
+
+(fn/private sequence-result [(parent body/Expr) (steps (array/T body/Expr))
+  (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
+  (if (= start end) tail
+    (let prefix (array/init (+ (- end start) 1) (lambda [i]
+      (if (= (+ start i) end) tail (array/get steps (+ start i)))))
+      (with parent {op (variant _ Do prefix)}))))
+
+(fn/private guarded-result [(parent body/Expr) (steps (array/T body/Expr))
+  (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
+  (if (< i 0)
+    (if (= end (- (array/length steps) 1)) parent (sequence-result parent steps 0 end tail))
+    (let step (array/get steps i)
+      (match (get step op)
+        ((If condition yes no) :when (or (returns-value yes) (returns-value no))
+          (let/* [
+            (rest (sequence-result parent steps (+ i 1) end tail))
+            (resume (lambda [(arm body/Expr)] body/Expr
+              (with parent {op (variant _ Do (array/literal body/Expr arm rest))})))
+            (choice (if (returns-value yes)
+              (variant body/Op If condition yes (resume no))
+              (variant body/Op If condition (resume yes) no)))]
+            (guarded-result parent steps (- i 1) i
+              (with step {type (get parent type) op choice}))))
+        (_ (guarded-result parent steps (- i 1) end tail))))))
+
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 ; Verify slot order and binder identity before passing the caller's arguments through.
 (fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
+    ((Return value) (forwarding-result value parents))
     ((Let _ body) (forwarding-result body (list/prepend (variant _ Setup expr body) parents)))
     ((Do steps) :when (> (array/length steps) 0)
-      (let last (array/get steps (- (array/length steps) 1))
-        (forwarding-result last (list/prepend (variant _ Setup expr last) parents))))
+      (let/* [
+        (end (- (array/length steps) 1))
+        (last (array/get steps end))
+        (guarded (guarded-result expr steps (- end 1) end last))]
+        (if (ref/same guarded expr)
+          (forwarding-result last (list/prepend (variant _ Setup expr last) parents))
+          (forwarding-result guarded parents))))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
       (forwarding-result yes (list/prepend (variant _ First expr no) parents)))
     ((Match _ arms) :when (> (array/length arms) 0)
@@ -1362,7 +1403,11 @@
       (match (get checked body)
         ((Some expr)
           (let value (forwarding-result expr (list/empty))
-            (if (ref/same expr value) checked (with checked {body (variant _ Some value)}))))
+            (if (ref/same expr value) checked
+              ; When every arm returns, the original expression has the exit type.
+              (let result (if (signature/exits (get value type))
+                (with value {type (get (get checked signature) result)}) value)
+                (with checked {body (variant _ Some result)})))))
         (_ checked)))
     (_ checked)))
 

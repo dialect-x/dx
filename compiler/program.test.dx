@@ -3705,3 +3705,32 @@
     (and
       (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
       (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+
+(test "early callback returns preserve setup and independent aliases across successive guards"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(fn choose [(x bool/T) (y bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) "
+    "  (do () (if x (let saved f (return (lambda [] (saved)))) ()) "
+    "    (tick) (if y () (do () (return (lambda [] (g))))) () local)) "
+    "(fn run [] i32/T :effects [tick] "
+    "  (let/* [(via choose) (a (via true true local local)) (b (via false false local read))] (a)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "run -> choose -> tick -> env.tick"))
+        (_ false))
+      (match (check (text/replace input "] (a)))" "] (b)))") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
+(test "early callback returns retain unknown targets even with a known final lambda"
+  (let input (text/format
+    "(fn local [] i32/T 1) "
+    "(fn choose [(flag bool/T) (xs (array/T (-> i32/T)))] (-> i32/T) "
+    "  (do (if flag (return (array/get xs 0)) ()) (lambda [] (local)))) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (choose false xs)))")
+    (and
+      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
+      (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))

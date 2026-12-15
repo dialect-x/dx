@@ -1618,7 +1618,8 @@ For factories without a result bound the checker specializes each call separatel
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
 Other captured bodies can still contribute effects during construction.
-It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
+For callback results, the checker follows explicit returns in result positions and conditional returns in a `do` sequence.
+It conservatively skips target recovery for remaining early exits such as returns in binding initializers, propagation or an unsupported final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
@@ -1830,12 +1831,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track explicit early returns of forwarding lambdas in effect inference.
-Start with a single conditional return followed by a final callback.
-Keep setup on construction and require all exits to have known targets before inferring a result row.
-Test an unknown early exit and independent calls through aliases.
+Extend callback result inference to early returns inside a binding initializer.
+Start with a conditional that either returns a callback immediately or supplies a local used by the final lambda.
+Test setup on the continuing arm, shadowing and an unknown returned target.
+Keep nested lambda returns scoped to their own function.
 
 ### Recent progress
+
+The effect checker follows a conditional return in a `do` sequence through the remaining steps of its continuing arm.
+It combines the possible callback targets even when both final arms return explicitly.
+An unknown exit prevents inference of a complete result row.
 
 A factory can choose between forwarding lambdas with `if`, `match` or `select`.
 Its result row combines the possible invocation effects.
