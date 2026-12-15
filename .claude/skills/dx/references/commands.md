@@ -292,8 +292,10 @@ Close stdin to end the session.
 Use ordinary builds for native packaging and source maps.
 
 For Wasm or WAT output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]` or select the compiler with `DX_COMPILER`.
-The standalone session keeps Wasmtime running between requests and reads the current source graph for each build.
-It validates the module before publication and rejects symbolic links and outputs that alias the compiler or a loaded dX source.
+The standalone session keeps Wasmtime running and validates source bytes before each build.
+Unchanged files can retain their syntax trees across edits.
+Each build checks and emits the program afresh.
+The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
 Restart the session to use a different compiler binary.
 
 The MoonBit session rechecks Moon’s compiler selection on each request and replaces its Wasm instance when the bytes change.

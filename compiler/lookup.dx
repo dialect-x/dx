@@ -147,17 +147,20 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (Artifact byte-array/T source/Program))
+(enum/private Output (Lines (array/T text/T)) (Module byte-array/T))
 
-; Hash the exact source snapshots checked by the compiler before expanding views.
-; Inline namespaces share their enclosing file.
-(fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+; Collect physical inputs before expanding views and count each inline namespace's file once.
+(fn/private source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
   (let/* [
     (seen ((set/create text/T)))
     (_ (array/for-each (get graph units) (lambda [item]
       (let file (get item source)
-        (vector/push files (new InputFile (get file path) (variant _ Some (get file text))))))))
-    (unique (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path)))))
+        (vector/push files (new InputFile (get file path) (variant _ Some (get file text))))))))]
+    (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path))))))
+
+(fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+  (let/* [
+    (unique (source-files graph files))
     (rows (try/result (array/try-map unique (lambda [(file InputFile)] (result/T text/T text/T)
       (let digest (match (get file content)
         ((None) "null")
@@ -253,7 +256,7 @@
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
-      ((Plain) (variant _ Ok (variant _ Artifact (try/result (pipeline/plain-module input index)) input)))
+      ((Plain) (variant _ Ok (variant _ Module (try/result (pipeline/plain-module input index)))))
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
@@ -268,7 +271,7 @@
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Build)
-        (variant _ Ok (variant _ Artifact (try/result (pipeline/command input index)) input)))
+        (variant _ Ok (variant _ Module (try/result (pipeline/command input index)))))
       ((Emit)
         (variant _ Ok (variant _ Module (try/result (pipeline/emit-entry input index start names)))))
       (_ (variant _ Ok (variant _ Lines
@@ -285,13 +288,13 @@
     (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
       (new Watched 3 path bytes))))
 
-(struct/private Snapshot [(inputs (array/T Watched)) (prepared pipeline/Prepared)
+(struct/private Snapshot [(inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
   (mut answers (map/T text/T text/T))])
 
-(struct/private CachedFile [(content text/T) (watch Watched)])
+(struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache)
   (mut sources (map/T text/T CachedFile))])
-(struct/private Edit [(session SessionCache) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
+(struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
 ; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
@@ -305,13 +308,20 @@
       ((Err (Io 44)) true)
       (_ false)))))
 
-; Only direct source reads use this path.
+; The snapshot scan validated earlier files and stopped at the first change.
+; Use the previous position because an edit can reorder imports.
+(fn/private reusable [(old CachedFile) (changed i32/T)] bool/T
+  (if (< (get old position) changed) true
+    (and (!= (get old position) changed) (unchanged (get old watch)))))
+
 ; Resolve manifests and locked snapshots independently on each edit.
 (fn/private read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
-  (let file (match (map/get (get (get edit session) sources) path)
-    ((Some old) :when (unchanged (get old watch)) old)
-    (_ (let data (try/result (read (get entry separate) path))
-      (new CachedFile data (watch entry (new InputFile path (variant _ Some data)))))))
+  (let/* [
+    (position (vector/length (get edit inputs)))
+    (file (match (map/get (get (get edit session) sources) path)
+      ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
+      (_ (let data (try/result (read (get entry separate) path))
+        (new CachedFile data (watch entry (new InputFile path (variant _ Some data))) position)))))]
     (do
       (map/put (get edit sources) path file)
       (vector/push (get edit inputs) (get file watch))
@@ -319,20 +329,26 @@
 
 (fn/private snapshot [(cache SessionCache) (entry Input) (kind Query) (name text/T)]
   (result/T Snapshot text/T)
-  (match (get cache current)
-    ((Some previous) :when (array/all (get previous inputs) unchanged) (variant _ Ok previous))
-    (_
-      (let/* [
-        (_ (set cache current (variant _ None)))
-        (files ((vector/create InputFile)))
-        (edit (new Edit cache (map/create) (vector/create)))
-        (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
-        (_ (set cache sources (get edit sources)))
-        (prepared (try/result (pipeline/prepare original (label kind) name)))
-        (_ (array/for-each (array/of-vector files) (lambda [file]
-          (vector/push (get edit inputs) (watch entry file)))))
-        (next (new Snapshot (array/of-vector (get edit inputs)) prepared (map/create)))]
-        (do (set cache current (variant _ Some next)) (variant _ Ok next))))))
+  (let/* [
+    (changed (match (get cache current)
+      ((None) -1)
+      ((Some previous)
+        (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
+          ((Some i) i)
+          (_ (return (variant _ Ok previous)))))))
+    (_ (set cache current (variant _ None)))
+    (files ((vector/create InputFile)))
+    (edit (new Edit cache changed (map/create) (vector/create)))
+    (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
+    (_ (set cache sources (get edit sources)))
+    (prepared (try/result (pipeline/prepare original (label kind) name)))
+    (_ (array/for-each (array/of-vector files) (lambda [file]
+      (vector/push (get edit inputs) (watch entry file)))))
+    (present (array/filter (source-files original files) (lambda [file]
+      (match (get file content) ((Some _) true) (_ false)))))
+    (paths (array/map present (lambda [file] (get file path))))
+    (next (new Snapshot (array/of-vector (get edit inputs)) prepared paths (map/create)))]
+    (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
 (fn/private inspect [(cache SessionCache) (entry Input) (line text/T) (kind Query) (name text/T)
   (run (-> pipeline/Prepared (result/T text/T text/T)))] (result/T text/T text/T)
@@ -347,38 +363,43 @@
       (map/put (get state answers) line answer)
       (variant _ Ok answer))))
 
-(fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
-  (let none (variant (option/T text/T) None)
-    (match (text/split line " ")
-      ((:array mode) :when (or (text/= mode "build") (text/= mode "module"))
-        (let kind (if (text/= mode "module") (variant Query Plain) (variant Query Build))
-          (match (try/result (batch entry none kind (array/literal text/T)))
-            ((Artifact bytes graph)
-              (let paths (array/map (get graph units)
-                (lambda [item] (json/quote (get (get item source) path))))
-                (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
-                  "\",\"sources\":[" (text/join paths ",") "]}"))))
-            (_ (raise "expected a build artifact")))))
-      ((:array "check")
-        (inspect cache entry line (variant _ Check) ""
-          (lambda [prepared]
-            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
-      ((:array "effects" name)
-        (inspect cache entry line (variant _ Effects) name
-          (lambda [prepared]
-            (let answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) name))
-              (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
-      ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
-        (let definition (text/= mode "definition")
-          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
-            (lambda [prepared]
-              (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
-                (option/value-or (text/parse-i32 col) 0) definition))
-                (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
-                  (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN")))))
+; Share declarations with inspections and isolate all pass-local state during emission.
+(fn/private build-reply [(cache SessionCache) (entry Input) (plain bool/T)] (result/T text/T text/T)
+  (let/* [
+    (kind (if plain (variant Query Plain) (variant Query Build)))
+    (state (try/result (snapshot cache entry kind "")))
+    (prepared (get state prepared))
+    (graph (get prepared graph))
+    (index (symbol/for-pass (get prepared index) (variant _ None)))
+    (bytes (try/result (if plain (pipeline/plain-module graph index) (pipeline/command graph index))))
+    (paths (array/map (get state paths) json/quote))]
+    (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
+      "\",\"sources\":[" (text/join paths ",") "]}"))))
 
-; Keeps one validated graph per session and leaves builds independent.
+(fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
+  (match (text/split line " ")
+    ((:array "build") (build-reply cache entry false))
+    ((:array "module") (build-reply cache entry true))
+    ((:array "check")
+      (inspect cache entry line (variant _ Check) ""
+        (lambda [prepared]
+          (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+    ((:array "effects" name)
+      (inspect cache entry line (variant _ Effects) name
+        (lambda [prepared]
+          (let answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) name))
+            (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
+    ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
+      (let definition (text/= mode "definition")
+        (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
+          (lambda [prepared]
+            (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
+              (option/value-or (text/parse-i32 col) 0) definition))
+              (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
+                (if (text/= value "") "null" (json/quote value)) "}")))))))
+    (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN"))))
+
+; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
   (let cache (new SessionCache (variant _ None) (source/cache) (map/create))
     (match (cli/fold-stdin-lines ()
@@ -398,7 +419,7 @@
         (do (cli/eprintln "session requires --entry without --from, --test-block or names") (cli/exit 1))))
     (_ (match (batch entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
-      ((Ok (:or (Module data) (Artifact data _))) (cli/write-bytes data))
+      ((Ok (Module data)) (cli/write-bytes data))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
 ; Inspects a program during compiler migration.

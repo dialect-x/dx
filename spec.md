@@ -34,7 +34,9 @@ The session also checks whether a previously absent lockfile appeared.
 An edit or read failure discards prepared declarations and replies.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
 It resolves imports and checks declarations again.
-Builds always reload the graph.
+Resident builds use the same source validation and syntax reuse as checks.
+Each command or module emission has a fresh checking pass and produces new Wasm bytes.
+Successful builds report distinct input paths before namespace expansion, including manifests and present lockfiles.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
 It keeps `std/option/T` when another namespace owns `option`.
@@ -1807,13 +1809,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend syntax reuse to the self-hosted `dx build --stdio` command and module paths.
-Measure dependency edits with `bench/build-session.mjs` and check that it exercises the standalone compiler.
-Compare every successful build with one-shot bytes and source paths.
-Verify that failed edits leave the destination untouched and a subsequent repair builds the right revision.
-Keep emission state local to each build.
+Rehearse the first standalone compiler release from a clean checkout.
+Verify the archive and its checksums, exercise the installed toolchain outside the source tree and compare the seed with a rebuild.
+Audit the [organization transition](#organization-and-website) and record any remaining release prerequisites before moving the authoritative remote or tagging a release.
 
 ### Recent progress
+
+Resident command and module builds reuse validated syntax and prepared declarations.
+The [build session checks](tests/build-session.mjs) compare bytes and source paths with one-shot builds, reorder imports and verify publication after errors.
+The [build benchmark](bench/build-session.mjs) measures both modes with a standalone compiler and an optional baseline.
 
 The resident checker reuses decoded text and parsed documents for unchanged files across edits.
 The [source tests](compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.

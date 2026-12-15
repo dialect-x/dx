@@ -1154,10 +1154,24 @@ These are local observations and carry no timing threshold.
 ## Build sessions
 
 Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands.md#build-sessions).
-Each pair sees the same changed dependency.
-The benchmark alternates order, excludes one warmup per workload, checks the selected emission path and compares output bytes after every edit.
-A session measurement includes sending the request, reselecting the compiler with Moon, compiling, assembling when needed, publishing the file and reading the JSON reply.
-It excludes starting the session.
+Select the standalone compiler with `DX_COMPILER` or use the local compiler from a seeded checkout.
+Set `DX_BASELINE` to another compatible standalone command for a second resident session.
+Each workload alternates invocation order, excludes one warmup and compares the published Wasm bytes against a fresh launcher after every dependency edit.
+Session times include the request, compilation, publication and the JSON reply.
+They exclude startup.
+
+A nine-round comparison against `61e7b44` measured the following local medians.
+The tiny arithmetic workload paid a small validation overhead while edits importing `std/cli` benefited from syntax reuse.
+
+| Workload | Previous session | New session | Fresh launcher |
+|---|---:|---:|---:|
+| Arithmetic command | 4.57 ms | 5.37 ms | 337 ms |
+| Arithmetic module | 4.35 ms | 4.99 ms | 319 ms |
+| CLI command | 76.75 ms | 14.23 ms | 510 ms |
+| CLI module | 72.31 ms | 21.85 ms | 482 ms |
+
+With `DX_MOONBIT=1` and neither compiler variable set, the reference benchmark checks command builds and verifies direct Wasm and fallback cache records.
+The following earlier reference measurements include compiler selection and assembly when needed.
 
 | Median per edit | One-shot build | Build session |
 |---|---:|---:|

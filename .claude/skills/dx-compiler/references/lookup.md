@@ -34,7 +34,10 @@ Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effect
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
-A successful internal build reply carries Base64 Wasm and the loaded source paths.
+A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
+Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of the inspection reply cache.
+When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
+Exercise reordered imports followed by a leaf edit and compare both bytes and paths with a fresh build.
 Only the host publishes the module and returns the public status reply.
 Run `node tests/build-session.mjs --compiler FILE.wasm` to compare repeated builds with one-shot output and exercise publication failures.
 Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.

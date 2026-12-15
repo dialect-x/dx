@@ -1,4 +1,6 @@
 import './reference.mjs'
+import {standaloneSession} from '../tools/standalone-session.mjs'
+import {compileStandalone, definitionPath, sourceLayout} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -24,6 +26,60 @@ const fresh = (format, ...flags) => {
   const file = join(cwd, 'fresh.' + format)
   execFileSync(dx, ['build', ...flags, entry, '-o', file, '--format', format], {cwd})
   return readFileSync(file)
+}
+
+// Alternate command and module emission on one prepared graph, including after a failed build.
+async function mixedBuilds() {
+  const session = standaloneSession(standalone, entry)
+  const manifest = join(cwd, 'dx.lib')
+  async function verify(plain) {
+    const query = plain ? 'module-inputs' : 'build-inputs'
+    const {wasm, inputs} = JSON.parse(compileStandalone(standalone, entry, query))
+    const layout = sourceLayout(entry)
+    const sources = inputs.filter(([, digest]) => digest !== null).map(([path]) => definitionPath(path, layout))
+    assert.deepEqual(await session.build(plain), {ok: true, wasm, sources})
+  }
+  try {
+    writeFileSync(manifest, '(library "example")', {flag: 'wx'})
+    writeFileSync(entry, '(import leaf) (namespace local (fn value [] i32/T 1)) (fn main [] unit/T (leaf/go))')
+    writeFileSync(leaf, '(fn go [] unit/T ())')
+    assert.deepEqual(await session.check(), {ok: true})
+    await verify(false)
+    await verify(true)
+    await verify(false)
+    writeFileSync(leaf, '(fn go [] unit/T false)')
+    assert.equal((await session.build(false)).ok, false)
+    writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "fixed"))')
+    await verify(true)
+    await verify(false)
+    // Moving a dependency later must also move its position in the next validation pass.
+    const extra = join(cwd, 'extra.dx')
+    writeFileSync(extra, '(fn value [] i32/T 1)', {flag: 'wx'})
+    const body = '(fn answer [] i32/T (extra/value)) (fn main [] unit/T (leaf/go))'
+    writeFileSync(entry, '(import extra) (import leaf) ' + body)
+    await verify(true)
+    writeFileSync(entry, '(import leaf) (import extra) ' + body)
+    await verify(true)
+    writeFileSync(extra, '(fn value [] i32/T 2)')
+    await verify(true)
+    writeFileSync(leaf, '(fn go [] unit/T ())')
+    writeFileSync(extra, '(fn value [] i32/T 3)')
+    await verify(true)
+    writeFileSync(entry, '(fn answer [] i32/T 42)')
+    assert.equal((await session.build(false)).ok, false)
+    await verify(true)
+    writeFileSync(entry, '(fn main [] unit/T ())')
+    await verify(false)
+    assert.deepEqual(await session.check(), {ok: true})
+    const alias = join(cwd, 'alias.wasm')
+    linkSync(manifest, alias)
+    const denied = execFileSync(dx, ['build', '--stdio', entry, '-o', alias], {cwd, input: 'build\n'})
+    assert.match(JSON.parse(denied).diagnostic, /Invalid output path/)
+    assert.equal(readFileSync(alias, 'utf8'), '(library "example")')
+  } finally {
+    session.close()
+    unlinkSync(manifest)
+  }
 }
 
 try {
@@ -172,6 +228,7 @@ try {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
+  if (standalone) await mixedBuilds()
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }
