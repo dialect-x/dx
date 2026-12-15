@@ -4117,6 +4117,24 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "nested lambda results keep immutable siblings at recursive edges across imports"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
+    (code (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Hook [(run (-> i32/T))]) (enum Node (End) (Link Node Hook)) "
+      "(fn root [] i32/T :effects [] (let box (api/visit local (lambda [f] "
+      "(variant Node Link (variant Node Link (variant Node End) (new Hook read)) (new Hook f)))) "
+      "(match box ((Link _ h) (apply (get h run))) (_ 0))))"))
+    (denied (lambda [(source text/T) (reason text/T)]
+      (match (check source dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (denied (text/replace code "api/visit local" "api/visit read") "root -> read -> env.read")
+      (denied (text/replace code "(Link _ h)" "(Link (Link _ h) _)") "root -> indirect call"))))
+
 (test "record results of different lambdas keep field identity across imported calls"
   (let/* [
     (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")

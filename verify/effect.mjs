@@ -2182,6 +2182,66 @@ function* mapperCases(library, binding) {
   }
 }
 
+// The two cases can contain different instances of the same record type.
+function* nestedResults() {
+  for (const native of [false, true]) for (const mutable of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    for (const source of ['local', 'read']) for (const saved of ['read', 'local']) {
+      for (const shared of [false, true]) for (const use of ['second', 'first', 'fallback']) {
+        const useField = use === 'fallback' ? '(apply (get box fallback))'
+          : `(match (get box ${use}) ((Some pair) (apply (get pair run))) ((Skip) 0))`
+        const second = shared ? 'first' : '(variant Action Some (new Hook saved))'
+        const update = mutable ? `(set alias second (variant Action Some (new Hook ${ref('read')})))` : '()'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(struct Hook [(run ${type})])
+(enum Action (Some Hook) (Skip))
+(struct Box [(first Action) (${mutable ? 'mut ' : ''}second Action) (fallback ${type})])
+(fn (visit A B) [(item A) (k (-> A B))] B (k item))
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    (saved ${ref(saved)})
+    (box (visit ${ref(source)} (lambda [f]
+      (let first (variant Action Some (new Hook f))
+        (new Box first (if flag ${second} (variant Action Skip)) saved)))))
+    (alias box)]
+    (do ${update} ${useField})))`
+        const unresolved = mutable && use === 'second'
+        const target = use === 'first' || (shared && use === 'second') ? source : saved
+        const expected = unresolved || target === 'read'
+        const path = unresolved ? ['root'] : expected ? ['root', 'read'] : null
+        const runs = [0, 1].map(input => {
+          const skip = !input && !mutable && use === 'second'
+          return {input, calls: Number(!skip && expected), result: skip ? 0 : expected ? 7 : 3}
+        })
+        yield {text, expected, unresolved, path, runs, input: 1}
+      }
+    }
+  }
+  // Each layer doubles the path count without doubling the number of records.
+  const layers = Array.from({length: 26}, (_, i) => i + 1)
+  const types = layers.map(i => `(struct Layer${i} [(left Layer${i-1}) (right Layer${i-1})])`)
+  const bindings = layers.map(i => `      (x${i} (new Layer${i} x${i-1} x${i-1}))`)
+  const leaf = layers.reduce(value => `(get ${value} left)`, 'box')
+  for (const target of ['read', 'local']) {
+    const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(struct Layer0 [(run (-> i32/T))])
+${types.join('\n')}
+(fn (visit A B) [(x A) (k (-> A B))] B (k x))
+(fn root [] i32/T :effects []
+  (let box (visit ${target} (lambda [f]
+    (let/* [
+      (x0 (new Layer0 f))
+${bindings.join('\n')}]
+      x${layers.length})))
+    (apply (get ${leaf} run))))`
+    const expected = target === 'read'
+    yield {text, expected, path: expected ? ['root', 'read'] : null, calls: Number(expected), result: expected ? 7 : 3}
+  }
+}
+
 // A write through an alias invalidates the initializer of the mutable field only.
 function* recordUpdates() {
   for (const native of [false, true]) for (const fixed of ['local', 'read']) {
@@ -2737,6 +2797,8 @@ ${wrap}
 }
 
 const models = [
+  [nestedResults, 98, '(ref/same (get entry source) shape)',
+    '(signature/same (get (get entry source) type) (get shape type))'],
   [recordUpdates, 32, '(if (get (get item field) mutable)', '(if false'],
   [recordResults, 256, '(new Field (get (array/get items i) field) child)',
     '(new Field (get (array/get items (- 1 i)) field) child)'],
@@ -3080,7 +3142,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

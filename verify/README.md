@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model nestedResults --mutate` for 98 programs returning nested callbacks through a generic helper.
+The model checks mixed enum and record paths, alias writes to mutable fields and shared children.
+Two programs use 27 records to represent over 67 million paths to one callback.
+The mutation treats distinct children of the same type as identical and allows a reachable host call.
+
 Run `node verify/effect.mjs --model recordResults --mutate` for 256 programs returning records through a generic helper.
 Exercise closures and native references in fixed and generic records with positional and reordered named initializers.
 Reversing the field identities must expose an unpermitted call.

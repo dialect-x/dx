@@ -1634,7 +1634,7 @@ The checker retains eager inspection for helpers containing nested lambdas, unus
 A mapper returning its callback input preserves the supplied target without invoking it.
 When all uses permit deferral, a locally bound mapper and its immutable aliases retain these properties.
 The checker supplies each invocation with its own callback argument and keeps setup effects at the binding site.
-A lambda with a single analyzable exit can return callbacks directly in immutable record fields or enum payload slots.
+A lambda with a single analyzable exit can return callbacks nested in immutable record fields and enum payload slots.
 Keep the original field identity even when named initializers appear in reverse order.
 Do not infer a mutable field’s current target from its initializer.
 Substitute symbolic inputs separately at each call and retain the declaring case and slot index through a match.
@@ -1864,12 +1864,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow callbacks through nested immutable records and enum payloads returned by lambdas.
-For `(visit read (lambda [f] (new Box (new Pair f local) local)))` the outer callback is known but reading the first field of the inner pair is unresolved.
-Preserve sharing when several fields refer to one child and bound recursion without discarding independent siblings.
-Test a mixed record and enum path, a mutable intermediate field and a shared subtree.
+Preserve callback targets when a lambda wraps a record argument supplied by a generic helper.
+For `(visit (new Pair read local) (lambda [p] (new Box p local)))` the checker reports an indirect call through the first field of the pair.
+Resolve that call to `read` and keep the second field pure.
+Test separate calls with reversed targets and a mutable field written through an alias.
 
 ### Recent progress
+
+The checker follows callbacks through nested records and enum payloads constructed inside a lambda.
+Each transformation visits shared children once and distinguishes separate values of the same type.
+A recursive edge can remain unresolved while an immutable sibling retains its target.
 
 The checker uses one representation for callbacks in immutable record fields and enum payloads returned by lambdas.
 Field identity survives reordered initializers and separate calls to a generic helper.

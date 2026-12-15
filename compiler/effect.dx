@@ -367,8 +367,64 @@
           (aggregate type (variant _ Choices entries))))
       ((Inputs _ _ _ _) (variant _ None)))))
 
+; One entry per source object in this transformation, including unsupported children.
+; Until a child is complete its value is unknown, which also cuts a recursive edge.
+(struct/private MappedShape [(source Shape) (mut value (option/T Known))])
+(enum/private ShapeStep (Enter Shape) (Finish MappedShape))
+
+(fn/private queue-child [(steps (list/T ShapeStep)) (child Known)] (list/T ShapeStep)
+  (match child
+    ((Aggregate shape) (list/prepend (variant _ Enter shape) steps))
+    (_ steps)))
+
+(fn/private queue-children [(shape Shape) (rest (list/T ShapeStep))] (list/T ShapeStep)
+  (match (get shape content)
+    ((Record fields) (list/fold fields rest (lambda [steps field] (queue-child steps (get field value)))))
+    ((Choices cases) (list/fold cases rest (lambda [steps entry]
+      (list/fold (get entry slots) steps (lambda [pending slot] (queue-child pending (get slot value)))))))
+    ((Inputs _ _ _ _) rest)))
+
+(fn/private mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
+  (vector/find seen (lambda [entry] (ref/same (get entry source) shape))))
+
+; Visit children before their parents without using the Wasm call stack for record depth.
+(fn/private map-steps [(steps (list/T ShapeStep)) (seen (vector/T MappedShape))
+  (transform (-> Known (option/T Known)))] unit/T
+  (match steps
+    ((Empty) ())
+    ((Link (Enter shape) rest)
+      (match (mapped-child seen shape)
+        ((Some _) (map-steps rest seen transform))
+        (_ (let entry (new MappedShape shape (variant _ None))
+          (do
+            (vector/push seen entry)
+            (map-steps (queue-children shape (list/prepend (variant _ Finish entry) rest)) seen transform))))))
+    ((Link (Finish entry) rest)
+      (let/* [
+        (shape (get entry source))
+        (result (map-children shape (lambda [child]
+          (match child
+            ((Aggregate nested) (option/and-then (mapped-child seen nested) (lambda [item] (get item value))))
+            (_ (apply transform child))))))]
+        (do
+          (set entry value (option/map result (lambda [value] (with-unknown value (get shape partial)))))
+          (map-steps rest seen transform))))))
+
+(fn/private map-shape [(shape Shape) (transform (-> Known (option/T Known)))] (option/T Known)
+  (match (get shape nested)
+    ((Empty) (map-children shape transform))
+    (_
+      (let/* [
+        (root (new MappedShape shape (variant _ None)))
+        (seen ((vector/create MappedShape)))
+        (steps (queue-children shape (list/prepend (variant _ Finish root) (list/empty))))]
+        (do
+          (vector/push seen root)
+          (map-steps steps seen transform)
+          (get root value))))))
+
 (fn/private produced-shape [(shape Shape) (actual Callbacks)] (option/T Known)
-  (map-children shape (lambda [child]
+  (map-shape shape (lambda [child]
     (match child
       ((Direct items) (variant _ Some (variant _ Direct (mapped-targets items actual))))
       (_ (variant _ None))))))
@@ -835,7 +891,7 @@
         (match (known-value bindings inner body)
           ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
           ((Some (Aggregate (:as {partial false} shape)))
-            (match (map-children shape (lambda [child]
+            (match (map-shape shape (lambda [child]
               (match child
                 ((Direct items) :when (stable-targets params items) (variant _ Some child))
                 (_ (variant _ None)))))

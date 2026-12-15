@@ -1356,7 +1356,7 @@ For example, `(result/or-else value (lambda [f] (do (f) (variant _ Err saved))))
 The caller needs permission for `saved` when it invokes the error callback.
 The same analysis works with `result/and-then` and with a user-defined generic helper.
 Matching a case selects the callbacks at the corresponding payload positions.
-The checker can lose precision for early returns and nested callback containers.
+The checker can lose precision for early returns and paths that revisit a recursive type.
 
 A parameterized helper can choose which factory to call.
 The checker follows a zero-argument factory through the helper’s parameters and aliases.
@@ -1380,6 +1380,9 @@ Only `online` invokes the returned host function.
 If a factory itself calls `read`, its invocation needs permission even when the caller discards the result.
 
 A lambda passed to a generic helper can return a record with callbacks in immutable fields.
+The checker follows nested records and enum payloads constructed inside the lambda.
+For example, matching the field of a returned box containing `(variant Action Some (new Hook f))` preserves the target of `f` in the hook.
+A mutable field anywhere along the selected path can make the call unresolved.
 For example, if `visit` applies its second argument to its first, `(visit read (lambda [f] (new Pair f local)))` stores `read` in the first field and `local` in the second.
 Named initializers preserve the same targets when written in a different order.
 A mutable field can change through an alias, so the checker keeps an unbounded call through it unresolved.
