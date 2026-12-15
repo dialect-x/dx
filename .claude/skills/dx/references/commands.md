@@ -968,6 +968,8 @@ Use `call/origins` to group producers by receiving argument.
 Check `unknown` and `exhausted` even when the group contains a known producer.
 One branch can yield a complete explanation while another remains unresolved.
 Test the exact visit limit and one visit below it when changing traversal order.
+For `match`, use the `Arm` span to display the selected path and trace only the body.
+Use a fixture with distinct calls in the scrutinee, guard and result to catch accidental edges.
 
 - `(file ID PATH REVISION)` identifies the entry as file zero and lists each additional file that defines a direct target.
   Paths are relative to the compiler input roots and revisions are `sha256:` followed by the digest of the UTF-8 source text.

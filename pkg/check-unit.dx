@@ -23,6 +23,7 @@
     ((Read use) (via "" (get use span)))
     ((Then span) (via "then " span))
     ((Else span) (via "else " span))
+    ((Arm span) (via "arm " span))
     ((Last span) (via "do " span))
     ((Body span) (via "body " span))))
 

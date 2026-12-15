@@ -35,7 +35,7 @@
 (struct T [(entry File) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Describes how a source expression forwards a value toward an argument.
-(enum Step (Read binding/Read) (Then binding/Span) (Else binding/Span) (Last binding/Span) (Body binding/Span))
+(enum Step (Read binding/Read) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
 (struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
@@ -234,10 +234,21 @@
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
     (match (get value value)
-      ((Group 40 (:array {value (Symbol "if")} _ yes no))
+      ((:or (Group 40 (:array {value (Symbol "if")} _ yes no))
+        (Group 40 (:array {value (Symbol "if/let")} _ _ yes no))
+        (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
         (do
           (enqueue work yes (list/prepend (variant Step Then span) steps))
           (enqueue work no (list/prepend (variant Step Else span) steps))))
+      ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
+        (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
+          (let arm (array/get parts i)
+            (match (get arm value)
+              ((:or (Group 40 (:array _ body))
+                (Group 40 (:array _ {value (Keyword "when")} _ body)))
+                (enqueue work body (list/prepend (variant Step Arm
+                  (new binding/Span (get arm start) (get arm end))) steps)))
+              (_ (set work unknown true)))))))
       ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
         (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
       ((Group 40 (:array {value (Symbol "let")} _ _ body))
@@ -269,7 +280,7 @@
 ; Limits the total number of expression visits across selected arguments.
 (fn default-budget [] i32/T 65536)
 
-; Explores both conditional arms, sequence tails, let bodies and checked local aliases.
+; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
 (fn origins [(facts T) (budget i32/T)

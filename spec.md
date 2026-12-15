@@ -1824,11 +1824,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend result tracing to the bodies of `match` arms.
-Keep scrutinees and guards out of the set of possible results.
-Test nested branches, shadowing, unknown arms and the traversal budget.
+Check the self-hosted compiler against the scalar and control coverage milestone.
+Map executable cases for multiple results, direct and indirect tail calls and branch values to their dX spellings.
+Close the first uncovered case with a runnable example, a diagnostic test and independent Wasm validation.
 
 ### Recent progress
+
+The [unit checker](pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
+The [tests](pkg/unit-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.
 
 The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
