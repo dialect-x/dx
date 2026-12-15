@@ -402,7 +402,10 @@ When a function returns a callback parameter directly or through a local alias, 
 It combines the rows of known alternatives and omits the result row when any exit is unresolved.
 A final lambda that calls a captured callback with all its own parameters unchanged and in order inherits the callback’s row.
 This works through local aliases and the final expression of `do`.
-Earlier expressions still run during construction.
+A choice between forwarding lambdas combines their possible invocation effects.
+The condition and any setup still run during construction.
+For example, `(select (do (tick) (lambda [] (f))) (lambda [] (g)) flag)` always calls `tick` because `select` evaluates both operands.
+Invoking the result calls only the selected callback.
 Use an explicit result bound for more complex wrappers, including ones that reorder or replace arguments.
 Otherwise the checker can conservatively count calls in those wrappers during construction too.
 

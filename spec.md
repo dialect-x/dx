@@ -1616,6 +1616,7 @@ A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 For factories without a result bound the checker specializes each call separately and inspects factory initializers.
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
+The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
 Other captured bodies can still contribute effects during construction.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
@@ -1829,12 +1830,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend effect inference to a choice between returned forwarding lambdas.
-Start with an `if` whose two arms forward distinct callback parameters.
-Join the possible invocation rows and keep the condition’s effects on construction.
-Test eager work in either arm, an unresolved alternative and separate invocations through aliases.
+Track explicit early returns of forwarding lambdas in effect inference.
+Start with a single conditional return followed by a final callback.
+Keep setup on construction and require all exits to have known targets before inferring a result row.
+Test an unknown early exit and independent calls through aliases.
 
 ### Recent progress
+
+A factory can choose between forwarding lambdas with `if`, `match` or `select`.
+Its result row combines the possible invocation effects.
+The checker retains effects of conditions, guards and setup even when the result is discarded.
 
 The self-hosted checker infers an empty construction row for `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
 It places the callback row on the result and checks invocation at the use site.

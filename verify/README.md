@@ -159,6 +159,11 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
+Run `node verify/effect.mjs --model resultChoices --mutate` for 48 factories choosing between forwarding lambdas.
+Compare inferred construction and invocation rows with host calls for both values of the condition.
+Discarding the callback preserves setup, including both operands of a strict `select`.
+The mutation drops the second target and misses a possible host call.
+
 Run `node verify/effect.mjs --model resultRows --mutate` for 448 programs with declared and inferred callback dependencies.
 Compare 160 pairs using `(call f)` and a named `(row E)` on the returned callback.
 Check that removing the result and construction annotations produces identical Wasm in 128 pairs.

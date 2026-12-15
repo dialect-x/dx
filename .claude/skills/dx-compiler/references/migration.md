@@ -148,7 +148,9 @@ Run `node verify/effect.mjs --adapter ADAPTER.wasm --model namedRows --mutate` t
 
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
 For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
+Follow only result positions when rewriting the effect view.
 Keep all setup expressions in the effect pass and leave the emitted lambda intact.
+Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.
 Test the same consumer with a substituted argument and with two swapped callbacks.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.

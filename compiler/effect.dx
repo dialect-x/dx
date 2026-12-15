@@ -1284,23 +1284,62 @@
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots)) "]: " (text/join chain " -> ") " -> " reason))))
 
-; Preserve every initializer and earlier expression in the construction walk.
-(fn/private restore-result [(value body/Expr) (parent body/Expr)] body/Expr
-  (match (get parent op)
-    ((Let entries _) (with parent {op (variant _ Let entries value)}))
-    ((Do steps)
-      (let copy (array/clone steps)
-        (do (array/set copy (- (array/length copy) 1) value)
-          (with parent {op (variant _ Do copy)}))))
+(enum/private ResultFrame
+  (Setup body/Expr body/Expr)
+  (First body/Expr body/Expr)
+  (Second body/Expr body/Expr)
+  (CaseBody body/Expr i32/T (array/T body/Arm)))
+
+; Only rebuild changed result paths, keeping conditions, guards and setup intact.
+(fn/private restore-result [(value body/Expr) (parents (list/T ResultFrame))] body/Expr
+  (match parents
+    ((Empty) value)
+    ((Link (Setup parent old) rest)
+      (restore-result (if (ref/same old value) parent
+        (match (get parent op)
+          ((Let entries _) (with parent {op (variant _ Let entries value)}))
+          ((Do steps)
+            (let copy (array/clone steps)
+              (do (array/set copy (- (array/length copy) 1) value)
+                (with parent {op (variant _ Do copy)}))))
+          (_ (trap)))) rest))
+    ((Link (First parent no) rest)
+      (forwarding-result no (list/prepend (variant _ Second parent value) rest)))
+    ((Link (Second parent first) rest)
+      (restore-result (match (get parent op)
+        ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+          :when (and (ref/same first yes) (ref/same value no)) parent)
+        ((If condition _ _) (with parent {op (variant _ If condition first value)}))
+        ((Primitive "select" (:array _ _ condition))
+          (with parent {op (variant _ Primitive "select" (array/literal body/Expr first value condition))}))
+        (_ (trap))) rest))
+    ((Link (CaseBody (:as {op (Match subject original)} parent) i arms) rest)
+      (let/* [
+        (arm (array/get arms i))
+        (updated (if (ref/same value (get arm body)) arms
+          (let copy (if (ref/same arms original) (array/clone arms) arms)
+            (do (array/set copy i (with arm {body value})) copy))))
+        (next (+ i 1))]
+        (if (< next (array/length arms))
+          (forwarding-result (get (array/get arms next) body)
+            (list/prepend (variant _ CaseBody parent next updated) rest))
+          (restore-result (if (ref/same updated original) parent
+            (with parent {op (variant _ Match subject updated)})) rest))))
     (_ (trap))))
 
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 ; Verify slot order and binder identity before passing the caller's arguments through.
-(fn/private forwarding-result [(expr body/Expr) (parents (list/T body/Expr))] (option/T body/Expr)
+(fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
-    ((Let _ body) (forwarding-result body (list/prepend expr parents)))
+    ((Let _ body) (forwarding-result body (list/prepend (variant _ Setup expr body) parents)))
     ((Do steps) :when (> (array/length steps) 0)
-      (forwarding-result (array/get steps (- (array/length steps) 1)) (list/prepend expr parents)))
+      (let last (array/get steps (- (array/length steps) 1))
+        (forwarding-result last (list/prepend (variant _ Setup expr last) parents))))
+    ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+      (forwarding-result yes (list/prepend (variant _ First expr no) parents)))
+    ((Match _ arms) :when (> (array/length arms) 0)
+      (forwarding-result (get (array/get arms 0) body)
+        (list/prepend (variant _ CaseBody expr 0 arms) parents)))
     ((Lambda params {op (Call target args)})
       :when (and (= (array/length params) (array/length args))
         (match (get target op)
@@ -1312,8 +1351,8 @@
             ({slot slot omitted false value {op (Local input)}}
               (and (= slot i) (ref/same input (get (array/get params i) token))))
             (_ false)))))
-      (variant _ Some (list/fold parents target restore-result)))
-    (_ (variant _ None))))
+      (restore-result target parents))
+    (_ (restore-result expr parents))))
 
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
@@ -1322,9 +1361,8 @@
     ({head (Builtin) name "->" permissions (None)}
       (match (get checked body)
         ((Some expr)
-          (match (forwarding-result expr (list/empty))
-            ((Some value) (with checked {body (variant _ Some value)}))
-            (_ checked)))
+          (let value (forwarding-result expr (list/empty))
+            (if (ref/same expr value) checked (with checked {body (variant _ Some value)}))))
         (_ checked)))
     (_ checked)))
 

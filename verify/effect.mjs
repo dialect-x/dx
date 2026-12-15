@@ -2064,6 +2064,38 @@ function* resultRows() {
   }
 }
 
+// Constructing a choice runs setup but only invoking its result calls a callback.
+function* resultChoices() {
+  for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
+    for (const invoke of [false, true]) for (const setup of [false, true]) {
+      const flag = setup ? '(do (tick) flag)' : 'flag'
+      const yes = setup ? '(do (tick) (lambda [] (f)))' : '(lambda [] (f))'
+      const no = setup ? '(let _ (tick) (lambda [] (g)))' : '(lambda [] (g))'
+      for (const [strict, choice] of [
+        [false, `(if ${flag} ${yes} ${no})`],
+        [true, `(select ${yes} ${no} ${flag})`],
+        [false, `(match ${flag} (true ${yes}) (false ${no}))`],
+      ]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn choose [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${choice})
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let h (choose flag ${left} ${right}) ${invoke ? '(h)' : '0'}))`
+        const runs = [right, left].map((name, input) => {
+          const calls = Number(invoke && name === 'read')
+          return {input, calls, ticks: setup ? (strict ? 3 : 2) : 0, result: invoke ? 3 + 4 * calls : 0}
+        })
+        const expected = runs.some(run => run.calls > 0)
+        const type = '(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) ' +
+          `(-> i32/T :effects [(row 1) (row 2)]) :effects [${setup ? 'tick' : ''}])`
+        yield {text, expected, runs, input: Number(left === 'read'), queries: [['4 5', type]],
+          replay: expected ? text.replace(' :effects [tick]', '') : text}
+      }
+    }
+  }
+}
+
 // Equal permissions do not imply identical results or identical arguments.
 function* resultIdentity() {
   const prefix = `(import/fn read "env" "read" [] i32/T)
@@ -2084,6 +2116,7 @@ ${wrap}
 }
 
 const models = [
+  [resultChoices, 48, '(union (targets bindings scope yes) (targets bindings scope no))', '(targets bindings scope yes)'],
   [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
@@ -2350,6 +2383,8 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
+        } else if (source === resultChoices) {
+          assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [(call x) (call y)${fixed}]: outer -> inner -> read -> env.read`),
@@ -2397,7 +2432,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, namedRows, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, namedRows, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
