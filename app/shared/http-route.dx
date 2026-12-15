@@ -15,7 +15,7 @@
   (encoded (http/write-response (get request method) 200 (get request body)
     :headers (array/literal http/Header (new http/Header "Content-Type" "application/octet-stream")))))
 
-(fn/private encoded [(response (result/T byte-array/T http/ResponseError))] (result/T byte-array/T text/T)
+(fn/private encoded [(response (result/T byte-array/T http/WriteError))] (result/T byte-array/T text/T)
   (result/map-error response (lambda [_] "cannot encode response")))
 
 ; Encodes an empty error response for a rejected request.

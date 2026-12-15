@@ -4162,6 +4162,25 @@ A single decimal Content-Length bounds the binary body to 1 MiB.
 An absent length means zero.
 The reader rejects all Transfer-Encoding fields, duplicate lengths and comma-separated lengths.
 
+Use `http/write-request` to encode a typed request for a single exchange.
+Supply exactly one Host field and omit framing fields.
+The writer preserves the supplied header order, adds Connection and Content-Length and copies the binary body.
+It accepts up to 126 supplied fields and rejects Expect, reserved framing fields and malformed methods, targets or authorities with `http/WriteError`.
+
+```dx
+(import std/http)
+
+(test "write and read one HTTP request"
+  (let fields (array/literal http/Header (new http/Header "Host" "localhost:9000"))
+    (match (http/write-request (new http/Request "POST" "/echo" fields (byte-array/literal 0 255)))
+      ((Ok data)
+        (match (http/feed (http/reader) data)
+          ((Ok (Complete {method "POST" target "/echo" body (:bytes 0 255)} used))
+            (= used (byte-array/length data)))
+          (_ false)))
+      (_ false))))
+```
+
 Try the [first-request inspector](../../../../app/http.dx) with a binary-safe input pipe.
 
 ```sh
@@ -4174,7 +4193,7 @@ The [loopback HTTP server](../../../../app/http-server.dx) feeds the same reader
 ## HTTP responses
 
 Call `(http/write-response method status body :headers fields)` for one final HTTP/1.1 reply.
-The result is `(result/T byte-array/T http/ResponseError)`.
+The result is `(result/T byte-array/T http/WriteError)`.
 The writer copies the body, preserves header order and adds `Connection: close`.
 The caller must close the transport after sending the reply.
 
@@ -4198,11 +4217,37 @@ The [content length](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.6) co
 Pass an empty body for 204, 205 and 304.
 The writer omits Content-Length for 204 and 304 and sends zero for 205.
 The complete head can occupy up to 16 KiB and the representation up to 1 MiB.
+The 128-field limit includes Connection and any generated Content-Length field.
 
 Omit `:headers` for no extra fields.
 Field names must be nonempty HTTP tokens and values can contain printable ASCII and horizontal tabs.
 `InvalidField` identifies the first malformed field by zero-based index.
 `ReservedField` identifies a caller-supplied Content-Length, Transfer-Encoding, Connection, Keep-Alive, Proxy-Connection, Trailer or Upgrade field regardless of case.
+
+Call `(http/read-response method bytes)` on one complete HTTP/1.1 reply.
+The result is `(result/T http/Response http/Error)`.
+The response contains the numeric status, ordered headers and a copy of the binary body.
+Pass the original method because HEAD can advertise a length without transmitting a body.
+
+```dx
+(import std/http)
+
+(test "read a complete binary response"
+  (match (http/write-response "POST" 200 (byte-array/literal 0 255))
+    ((Ok data)
+      (match (http/read-response "POST" data)
+        ((Ok {status 200 body (:bytes 0 255)}) true)
+        (_ false)))
+    (_ false)))
+```
+
+The reader accepts one final status from 200 through 599 and applies the writer’s head, field and length limits.
+It rejects CONNECT, transfer coding and repeated Content-Length fields.
+Ordinary replies need one decimal Content-Length.
+HEAD and 304 can omit it or advertise a length without sending bytes.
+A 204 must omit the field and a 205 must declare zero.
+A short reply yields `Incomplete` and any bytes after the expected body yield `TrailingBytes`.
+The [JSON-RPC client](../../../../app/request.dx) uses `--http` to check framing and status before decoding the reply.
 
 Run the [stream example](../../../../app/http.dx) with `--mode echo` to send the first request body back as binary data.
 

@@ -33,6 +33,24 @@ function accept(socket) {
       assert.deepEqual(data, Buffer.alloc(65536, 255))
       return socket.end(data)
     }
+    if (mode.startsWith('http-')) {
+      const split = data.indexOf('\r\n\r\n')
+      assert.ok(split > 0)
+      const body = data.subarray(split + 4)
+      const head = data.subarray(0, split).toString()
+      assert.ok(head.startsWith(`POST /rpc HTTP/1.1\r\nHost: 127.0.0.1:${server.address().port}\r\n`))
+      assert.ok(head.includes('\r\nContent-Type: application/json\r\n'))
+      assert.ok(head.endsWith('Content-Length: ' + body.length))
+      assert.deepEqual(JSON.parse(body), {jsonrpc: '2.0', method: 'echo', params: ['hi 🙂'], id: 1})
+      const json = JSON.stringify({jsonrpc: '2.0', id: 1, result: ['hi 🙂']})
+      const length = Buffer.byteLength(json)
+      const response = `HTTP/1.1 200 OK\r\nContent-Length: ${length}\r\n`
+      if (mode === 'http-status') return socket.end('HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n')
+      if (mode === 'http-duplicate') return socket.end(response + 'Content-Length: ' + length + '\r\n\r\n' + json)
+      if (mode === 'http-short') return socket.end(response + '\r\n' + json.slice(0, -1))
+      if (mode === 'http-extra') return socket.end(response + '\r\n' + json + ' ')
+      return socket.end(response + '\r\n' + json)
+    }
     const request = JSON.parse(data)
     assert.deepEqual(request, {jsonrpc: '2.0', method: 'echo', params: ['hi 🙂'], id: 1})
     requests.push(request)
@@ -135,6 +153,20 @@ try {
   }
   assert.equal(requests.length, 6)
 
+  assert.equal(connections, 6)
+  const beforeHttp = connections
+  mode = 'http-ok'
+  await check('./dx', ['run', ...grant, ...call, '--http'], 0, success)
+  await check('./dx', ['run', ...call, '--http'], 1, '', denied(port))
+  assert.equal(connections - beforeHttp, 1)
+  for (const scenario of ['http-status', 'http-duplicate', 'http-short', 'http-extra']) {
+    mode = scenario
+    const error = scenario === 'http-status' ? 'HTTP status 503' : 'invalid HTTP reply'
+    await check(client, [port, 'hi 🙂', '--http'], 1, '', error + '\n')
+  }
+
+  assert.equal(connections - beforeHttp, 5)
+  const beforeBinary = connections
   // Repeated successes and failures must close the descriptor before returning to dX.
   mode = 'binary'
   const fixture = join(work, 'binary.dx')
@@ -162,7 +194,7 @@ try {
     (repeat 96)))`, {flag: 'wx'})
   await check('./dx', ['build', ...grant, fixture, '--format', 'native', '-o', binary])
   await check('bash', ['-c', 'ulimit -n 32 && exec "$1"', 'tcp', binary])
-  assert.equal(connections, 103)
+  assert.equal(connections - beforeBinary, 97)
 } finally {
   for (const socket of sockets) socket.destroy()
   server.close()

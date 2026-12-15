@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/http)
 (import std/json)
 (import std/jsonrpc :as rpc)
 (import std/result)
@@ -33,18 +34,35 @@
     ((Timeout) "exchange timed out")
     ((Host n) (text/format "TCP error " n))))
 
-(fn/private request [(port i32/T) (message text/T) (timeout i32/T)] (result/T text/T text/T)
-  (let data (try/result (encode message))
-    (decode (try/result (tcp/exchange-loopback port data timeout)
-      :map-error (lambda [error] (describe port error))))))
+(fn/private post [(port i32/T) (body byte-array/T)] (result/T byte-array/T text/T)
+  (let fields (array/literal http/Header
+    (new http/Header "Host" (text/format "127.0.0.1:" port))
+    (new http/Header "Content-Type" "application/json"))
+    (result/map-error (http/write-request (new http/Request "POST" "/rpc" fields body))
+      (lambda [_] "cannot encode HTTP request"))))
+
+(fn/private response [(data byte-array/T)] (result/T text/T text/T)
+  (match (http/read-response "POST" data)
+    ((Err _) (raise "invalid HTTP reply"))
+    ((Ok {status 200 :body}) (decode body))
+    ((Ok {:status}) (raise (text/format "HTTP status " status)))))
+
+(fn/private request [(port i32/T) (message text/T) (timeout i32/T) (over-http bool/T)] (result/T text/T text/T)
+  (let/* [
+    (body (try/result (encode message)))
+    (data (if over-http (try/result (post port body)) body))
+    (reply (try/result (tcp/exchange-loopback port data timeout)
+      :map-error (lambda [error] (describe port error))))]
+    (if over-http (response reply) (decode reply))))
 
 ; Calls the echo method once on a loopback JSON-RPC server.
 (fn main [] unit/T
   (match (cli/parse-as "request" "Send one JSON-RPC echo request to 127.0.0.1."
-    (cli/combine3
+    (cli/combine4
       (cli/required-integer "port" "Server port." :min 1 :max 65535)
       (cli/required "message" "Text to echo.")
       (cli/integer-or "timeout" 1000 "t" "MS" :min 1 :max 30000 :help "Total exchange deadline in milliseconds.")
+      (cli/flag "http" :help "Send POST /rpc over HTTP/1.1 instead of raw TCP.")
       request))
     ((Ok message) (cli/println message))
     ((Err problem) (do (cli/eprintln problem) (cli/exit 1)))))

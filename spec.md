@@ -1819,12 +1819,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add a pure response reader to `std/http` for the fixed-length replies emitted by the HTTP server.
-Exercise a typed client over the existing bounded TCP exchange.
-Use the request method to distinguish HEAD metadata from transmitted bytes and check empty 204 replies.
-Reject ambiguous framing and truncated or excess bodies before decoding JSON-RPC.
+Let callers query repeated fields on both HTTP requests and responses through the same typed interface.
+Exercise trait dispatch across library boundaries and use the API to validate the JSON media type in the HTTP client.
+Test missing, mixed-case and duplicate Content-Type fields separately from status, framing and JSON failures.
 
 ### Recent progress
+
+The [request writer](.claude/skills/dx/references/standard-library.md#http-requests) validates typed requests and calculates framing before sending any bytes.
+Both writers use `http/WriteError`.
+The JSON-RPC client supplies Host and Content-Type while the loopback adapter enforces the separate 65,536-byte transport budget.
+
+The [response reader](.claude/skills/dx/references/standard-library.md#http-responses) accepts one complete fixed-length HTTP/1.1 reply.
+The reader and writer count generated fields toward the same 128-field limit.
+The [typed client](app/request.dx) now accepts `--http` for a JSON-RPC call over the bounded loopback exchange.
+[Transport checks](tests/tcp.mjs) verify the byte count of a Unicode request and reject malformed replies before JSON decoding.
 
 The [HTTP server](app/http-server.dx) now exposes `POST /rpc` using the [same handler](app/shared/rpc.dx) as the line command and TCP service.
 The [router tests](app/http-server.test.dx) preserve numeric IDs, notification semantics and UTF-8 byte lengths.

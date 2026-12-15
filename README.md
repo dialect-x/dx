@@ -596,6 +596,17 @@ Repeated keys keep their input order.
 # tag=dX&tag=a%2Bb&title=one+two&empty=
 ```
 
+The [typed client](app/request.dx) can also call the HTTP server.
+Start the server again and run this command from a second terminal.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 app/request.dx 9000 'hello 🙂' --http
+# hello 🙂
+```
+
+The client checks HTTP framing and status before decoding the JSON-RPC reply.
+The loopback exchange allows 65,536 bytes in each direction including headers.
+
 To call the same [JSON-RPC handler](app/shared/rpc.dx) over HTTP, start the server again and send a request.
 
 ```sh

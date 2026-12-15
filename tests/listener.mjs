@@ -181,8 +181,9 @@ try {
     }
     return replay.stdout
   })
-  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', String(10 + samples.length)])
+  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', String(11 + samples.length)])
   await web.ready(ready)
+  await check(request, [port, 'HTTP 🙂', '--http'], 0, 'HTTP 🙂\n')
   for (const [i, input] of samples.entries()) assert.deepEqual(await exchange(port, input), replies[i])
   // The host must read and write several pages even when TCP coalesces the writes.
   const body = Buffer.alloc(1048576)

@@ -139,7 +139,15 @@
 
 (fn/private response [(method text/T) (status i32/T) (body text/T) (expected text/T)] bool/T
   (match (wire/write-response method status (bytes body))
-    ((Ok data) (match (utf8/decode data) ((Ok s) (text/= s expected)) (_ false)))
+    ((Ok data)
+      (and (match (utf8/decode data) ((Ok s) (text/= s expected)) (_ false))
+        (match (wire/read-response method data)
+          ((Ok reply)
+            (and (= (get reply status) status)
+              (match (utf8/decode (get reply body))
+                ((Ok payload) (text/= payload (if (text/= method "HEAD") "" body)))
+                (_ false))))
+          (_ false))))
     (_ false)))
 
 (test "HTTP measures payload bytes and omits the corresponding payload for HEAD"
@@ -215,12 +223,22 @@
     (fields (array/literal wire/Header (new wire/Header "X" value)))]
     (and
       (match (wire/write-response "GET" 200 (bytes "") fields)
-        ((Ok data) (= (byte-array/length data) 16384)) (_ false))
+        ((Ok data)
+          (and (= (byte-array/length data) 16384)
+            (match (wire/read-response "GET" data) ((Ok _) true) (_ false))
+            (do
+              (byte-array/set data 16380 97)
+              (byte-array/set data 16381 97)
+              (match (wire/read-response "GET" data) ((Err (HeaderLimit)) true) (_ false)))))
+        (_ false))
       (match (wire/write-response "GET" 200 (bytes "")
         (array/literal wire/Header (new wire/Header "XX" value)))
         ((Err (HeaderLimit)) true) (_ false))
       (match (wire/write-response "GET" 200 (byte-array/repeat 1 1048576))
-        ((Ok data) (> (byte-array/length data) 1048576)) (_ false))
+        ((Ok data)
+          (match (wire/read-response "GET" data)
+            ((Ok {:body}) (= (byte-array/length body) 1048576)) (_ false)))
+        (_ false))
       (match (wire/write-response "HEAD" 200 (byte-array/repeat 1 1048577))
         ((Err (BodyLimit)) true) (_ false)))))
 
@@ -314,3 +332,122 @@
         (= (array/length (wire/header-values req "X")) 0)
         (response (get req method) 200 "x" "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx")))
     (_ false)))
+
+(fn/private rejects-reply [(head text/T) (method text/T :default "GET")] bool/T
+  (match (wire/read-response method (bytes head)) ((Err _) true) (_ false)))
+
+(test "HTTP response fields preserve duplicates and the binary body owns its bytes"
+  (let/* [
+    (data (bytes "HTTP/1.1 201 Created\r\nX: a \t\r\nx: b\r\ncOnTeNt-LeNgTh: 002\r\n\r\nxx"))
+    (last (- (byte-array/length data) 1))]
+    (do
+      (byte-array/set data (- last 1) 0)
+      (byte-array/set data last 255)
+      (match (wire/read-response "GET" data)
+        ((Ok {status 201 headers (:array {name "X" value "a"} {name "x" value "b"} _) :body})
+          (do
+            (byte-array/set data last 1)
+            (and (= (byte-array/length body) 2) (= (byte-array/get body 0) 0) (= (byte-array/get body 1) 255))))
+        (_ false)))))
+
+(test "HTTP responses reject ambiguous lengths before inspecting the body"
+  (and
+    (rejects-reply "HTTP/1.1 200 OK\r\n\r\n")
+    (rejects-reply "HTTP/1.1 200 OK\r\nContent-Length: 0\r\ncontent-length: 0\r\n\r\n")
+    (rejects-reply "HTTP/1.1 200 OK\r\nContent-Length: 1, 1\r\n\r\nx")
+    (rejects-reply "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\nx")
+    (rejects-reply "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" "HEAD")
+    (match (wire/read-response "GET" (bytes "HTTP/1.1 200 OK\r\nContent-Length: 1048577\r\n\r\n"))
+      ((Err (BodyLimit)) true) (_ false))
+    (match (wire/read-response "GET" (bytes "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nx"))
+      ((Err (Incomplete)) true) (_ false))
+    (match (wire/read-response "GET" (bytes "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nxy"))
+      ((Err (TrailingBytes)) true) (_ false))))
+
+(test "HTTP responses enforce bodyless status and method rules"
+  (and
+    (rejects-reply "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx" "HEAD")
+    (rejects-reply "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+    (rejects-reply "HTTP/1.1 204 No Content\r\n\r\nx")
+    (rejects-reply "HTTP/1.1 205 Reset Content\r\nContent-Length: 1\r\n\r\nx")
+    (rejects-reply "HTTP/1.1 304 Not Modified\r\nContent-Length: 1\r\n\r\nx")
+    (match (wire/read-response "GET" (bytes "HTTP/1.1 304 Not Modified\r\nContent-Length: 42\r\n\r\n"))
+      ((Ok {status 304 :body}) (= (byte-array/length body) 0)) (_ false))))
+
+(test "HTTP responses require one final status line and strict CRLF"
+  (and
+    (rejects-reply "HTTP/1.1 204 OK\r\n\r\n" "CONNECT")
+    (rejects-reply "HTTP/1.1 204 OK\r\n\r\n" "G ET")
+    (rejects-reply "HTTP/1.0 204 OK\r\n\r\n")
+    (rejects-reply "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 OK\r\n\r\n")
+    (rejects-reply "HTTP/1.1 600 Bad\r\nContent-Length: 0\r\n\r\n")
+    (rejects-reply "HTTP/1.1 2040 OK\r\n\r\n")
+    (rejects-reply "HTTP/1.1 204\r\n\r\n")
+    (rejects-reply "HTTP/1.1 204 OK\n\n")
+    (rejects-reply "HTTP/1.1 204 OK\r\nField : bad\r\n\r\n")
+    (rejects-reply "HTTP/1.1 204 OK\r\n\r")))
+
+(fn/private max-fields [(status i32/T) (count i32/T)] bool/T
+  (let h (new wire/Header "X" "v")
+    (and
+      (match (wire/write-response "GET" status (bytes "") (array/repeat h count))
+        ((Ok data)
+          (match (wire/read-response "GET" data)
+            ((Ok {:headers}) (= (array/length headers) 128)) (_ false)))
+        (_ false))
+      (match (wire/write-response "GET" status (bytes "") (array/repeat h (+ count 1)))
+        ((Err (HeaderLimit)) true) (_ false)))))
+
+(test "HTTP response field limits include automatically generated fields"
+  (and (max-fields 200 126) (max-fields 204 127) (max-fields 304 127)))
+
+(fn/private host [] wire/Header
+  (new wire/Header "hOsT" "localhost:9000"))
+
+(fn/private invalid-request [(fields (array/T wire/Header)) (target text/T :default "/") (method text/T :default "POST")] bool/T
+  (match (wire/write-request (new wire/Request method target fields (bytes "")))
+    ((Err _) true) (_ false)))
+
+(test "HTTP request writer preserves escapes, duplicate fields and an owned binary payload"
+  (let/* [
+    (fields (array/literal _ (host) (new wire/Header "X" "one") (new wire/Header "X" "two")))
+    (payload (byte-array/literal 0 255 13 10))
+    (req (new wire/Request "POST" "/x%2Fy?q=1" fields payload))]
+    (match (wire/write-request req)
+      ((Ok data)
+        (do
+          (byte-array/set payload 1 42)
+          (match (wire/feed (wire/reader) data)
+            ((Ok (Complete reply used))
+              (and (= used (byte-array/length data))
+                (text/= (get reply method) "POST")
+                (text/= (get reply target) "/x%2Fy?q=1")
+                (match (wire/header-values reply "x") ((:array "one" "two") true) (_ false))
+                (match (wire/header-values reply "Content-Length") ((:array "4") true) (_ false))
+                (match (wire/header-values reply "Connection") ((:array "close") true) (_ false))
+                (match (get reply body) ((:bytes 0 255 13 10) true) (_ false))))
+            (_ false))))
+      (_ false))))
+
+(test "HTTP request writer rejects invalid authorities, targets and methods"
+  (let fields (array/literal _ (host))
+    (and
+      (invalid-request (array/literal _))
+      (invalid-request (array/literal _ (host) (new wire/Header "HOST" "other")))
+      (invalid-request (array/literal _ (new wire/Header "Host" "localhost:65536")))
+      (invalid-request fields :target "http://localhost/")
+      (invalid-request fields :target "/bad%2")
+      (invalid-request fields :target "/a#b")
+      (invalid-request fields :target "/a\r\nX: b")
+      (invalid-request fields :method "CONNECT")
+      (invalid-request fields :method "GET /"))))
+
+(test "HTTP request writer owns framing and rejects unsupported expectations"
+  (and
+    (invalid-request (array/literal _ (host) (new wire/Header "cONTENT-lENGTH" "0")))
+    (invalid-request (array/literal _ (host) (new wire/Header "Transfer-Encoding" "chunked")))
+    (invalid-request (array/literal _ (host) (new wire/Header "Connection" "keep-alive")))
+    (invalid-request (array/literal _ (host) (new wire/Header "Expect" "100-continue")))
+    (invalid-request (array/literal _ (host) (new wire/Header "X" "x\r\nY: z")))
+    (match (wire/write-request (new wire/Request "POST" "/" (array/literal _ (host)) (byte-array/repeat 0 1048577)))
+      ((Err (BodyLimit)) true) (_ false))))

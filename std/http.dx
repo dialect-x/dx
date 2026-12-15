@@ -22,8 +22,8 @@
 ; Reports whether another chunk is needed or where the request ends in the current chunk.
 (enum Step (More) (Complete Request i32/T))
 
-; Describes a malformed, unsupported, oversized or unfinished request.
-(enum Error (RequestLine) (InvalidHeader) (InvalidHost) (InvalidLength)
+; Describes malformed, unsupported, oversized or unfinished HTTP input.
+(enum Error (RequestLine) (StatusLine) (InvalidMethod) (TrailingBytes) (InvalidHeader) (InvalidHost) (InvalidLength)
   (TransferEncoding) (UnsupportedExpectation) (HeaderLimit) (BodyLimit) (Incomplete) (Closed))
 
 (enum/private State (Reading) (Done) (Failed))
@@ -101,7 +101,7 @@
     ((:or 45 46 (:range 48 57) (:range 65 90) (:range 97 122)) (authority s (+ i 1)))
     (_ false)))
 
-(fn/private field [(r Reader) (s text/T)] (result/T unit/T Error)
+(fn/private field [(r Reader) (s text/T) (request bool/T)] (result/T unit/T Error)
   (let end (token-end s 0)
     (do
       (if (>= (vector/length (get r headers)) 128) (raise (variant Error HeaderLimit)) ())
@@ -112,7 +112,7 @@
         (value (if (= last end) "" (text/slice s (skip s (+ end 1) 1) (+ last 1))))]
         (do
           (if (ascii/equal-ignore-case name "transfer-encoding") (raise (variant Error TransferEncoding)) ())
-          (if (ascii/equal-ignore-case name "host")
+          (if (and request (ascii/equal-ignore-case name "host"))
             (if (or (get r host) (! (authority value 0)))
               (raise (variant Error InvalidHost)) (set r host true)) ())
           (if (ascii/equal-ignore-case name "content-length")
@@ -135,26 +135,31 @@
         (set r request (variant _ Some req))
         (variant _ Ok ())))))
 
-(fn/private line-end [(r Reader)] (result/T unit/T Error)
+(fn/private take-line [(r Reader)] text/T
   (let s (text/from-code-units (get r line) 0 (get r used))
     (do
       (set r used 0)
       (set r cr false)
-      (if (text/= (get r method) "") (request-line r s)
-        (if (text/= s "") (begin-body r) (field r s))))))
+      s)))
 
-(fn/private consume [(r Reader) (c i32/T)] (result/T unit/T Error)
+(fn/private request-part [(r Reader)] (result/T unit/T Error)
+  (let s (take-line r)
+    (if (text/= (get r method) "") (request-line r s)
+      (if (text/= s "") (begin-body r) (field r s true)))))
+
+; Both readers count every byte up to and including the final CRLF.
+(fn/private consume [(r Reader) (c i32/T)] (result/T bool/T Error)
   (do
     (set r total (+ (get r total) 1))
     (if (get r cr)
-      (if (= c 10) (line-end r) (raise (variant Error InvalidHeader)))
+      (if (= c 10) (variant _ Ok true) (raise (variant Error InvalidHeader)))
       (match c
-        (13 (do (set r cr true) (variant _ Ok ())))
+        (13 (do (set r cr true) (variant _ Ok false)))
         ((:or 9 (:range 32 126))
           (do
             (array/set (get r line) (get r used) c)
             (set r used (+ (get r used) 1))
-            (variant _ Ok ())))
+            (variant _ Ok false)))
         (_ (raise (variant Error InvalidHeader)))))))
 
 (fn/private read [(r Reader) (chunk byte-array/T) (at i32/T)] (result/T Step Error)
@@ -174,7 +179,7 @@
       (if (= (get r total) 16384) (raise (variant Error HeaderLimit))
         (if (= at (byte-array/length chunk)) (variant _ Ok (variant Step More))
           (do
-            (try/result (consume r (byte-array/get chunk at)))
+            (if (try/result (consume r (byte-array/get chunk at))) (try/result (request-part r)) ())
             (read r chunk (+ at 1))))))))
 
 ; Consumes bytes through one request and leaves any suffix in the caller’s chunk.
@@ -198,9 +203,68 @@
     ((Failed) (raise (variant Error Closed)))
     ((Reading) (do (set r state (variant State Failed)) (raise (variant Error Incomplete))))))
 
-; Identifies invalid response metadata, conflicting framing or a size violation.
+(fn/private valid-method [(method text/T)] bool/T
+  (and (! (text/= method "")) (! (text/= method "CONNECT"))
+    (= (token-end method 0) (text/code-unit-length method))))
+
+; Holds a final HTTP/1.1 response with ordered fields and an owned body.
+(struct Response [(status i32/T) (headers (array/T Header)) (body byte-array/T)])
+
+(fn/private response-line [(r Reader) (data byte-array/T)] (result/T text/T Error)
+  (let i (get r total)
+    (if (= i 16384) (raise (variant Error HeaderLimit))
+      (if (= i (byte-array/length data)) (raise (variant Error Incomplete))
+        (if (try/result (consume r (byte-array/get data i)))
+          (variant _ Ok (take-line r))
+          (response-line r data))))))
+
+(fn/private status-code [(s text/T)] (result/T i32/T Error)
+  (let/* [
+    (a (code s 9))
+    (b (code s 10))
+    (c (code s 11))]
+    (if (and (text/starts-with s "HTTP/1.1 ") (>= a 50) (<= a 53)
+      (ascii/is-digit b) (ascii/is-digit c) (= (code s 12) 32))
+      (variant _ Ok (+ (* (- a 48) 100) (+ (* (- b 48) 10) (- c 48))))
+      (raise (variant Error StatusLine)))))
+
+(fn/private response-fields [(r Reader) (data byte-array/T)] (result/T unit/T Error)
+  (let s (try/result (response-line r data))
+    (if (text/= s "") (variant _ Ok ())
+      (do
+        (try/result (field r s false))
+        (response-fields r data)))))
+
+(fn/private payload-length [(method text/T) (status i32/T) (length i32/T)] (result/T i32/T Error)
+  (match status
+    (204 (if (= length -1) (variant _ Ok 0) (raise (variant Error InvalidLength))))
+    (205 (if (= length 0) (variant _ Ok 0) (raise (variant Error InvalidLength))))
+    (304 (variant _ Ok 0))
+    (_ :when (text/= method "HEAD") (variant _ Ok 0))
+    (_ (if (< length 0) (raise (variant Error InvalidLength)) (variant _ Ok length)))))
+
+; Reads exactly one complete fixed-length HTTP/1.1 reply after the transport finishes.
+; @param method Original request method so HEAD can advertise a length without transmitting bytes.
+; @returns An error for transfer coding, ambiguous framing, missing bytes or extra input.
+(fn read-response [(method text/T) (data byte-array/T)] (result/T Response Error)
+  (let/* [
+    (_ (if (valid-method method) () (raise (variant Error InvalidMethod))))
+    (r (reader))
+    (status (try/result (status-code (try/result (response-line r data)))))
+    (_ (try/result (response-fields r data)))
+    (size (try/result (payload-length method status (get r length))))
+    (start (get r total))
+    (end (+ start size))]
+    (if (< (byte-array/length data) end) (raise (variant Error Incomplete))
+      (if (> (byte-array/length data) end) (raise (variant Error TrailingBytes))
+        (let body (byte-array/repeat 0 size)
+          (do
+            (byte-array/copy body 0 data start size)
+            (variant _ Ok (new Response status (array/of-vector (get r headers)) body))))))))
+
+; Identifies invalid request or response metadata, conflicting framing or a size violation.
 ; Field errors carry the zero-based index in the supplied header array.
-(enum ResponseError (InvalidMethod) (InvalidStatus) (BodyForbidden)
+(enum WriteError (InvalidMethod) (InvalidTarget) (InvalidHost) (InvalidStatus) (BodyForbidden)
   (InvalidField i32/T) (ReservedField i32/T) (HeaderLimit) (BodyLimit))
 
 (fn/private reserved [(name text/T)] bool/T
@@ -215,8 +279,8 @@
     ((:or 9 (:range 32 126)) (valid-value s (+ i 1)))
     (_ false)))
 
-(fn/private append-fields [(out text/Builder) (headers (array/T Header)) (i i32/T)]
-  (result/T unit/T ResponseError)
+(fn/private append-fields [(out text/Builder) (headers (array/T Header)) (i i32/T) (request bool/T)]
+  (result/T unit/T WriteError)
   (if (= i (array/length headers)) (variant _ Ok ())
     (let/* [
       (header (array/get headers i))
@@ -226,15 +290,16 @@
       (room (- 16384 (text/builder-length out)))]
       (do
         (if (or (> size room) (> (text/code-unit-length value) (- (- room size) 4)))
-          (raise (variant ResponseError HeaderLimit)) ())
+          (raise (variant WriteError HeaderLimit)) ())
         (if (or (= size 0) (!= size (token-end name 0)) (! (valid-value value 0)))
-          (raise (variant ResponseError InvalidField i)) ())
-        (if (reserved name) (raise (variant ResponseError ReservedField i)) ())
+          (raise (variant WriteError InvalidField i)) ())
+        (if (or (reserved name) (and request (ascii/equal-ignore-case name "expect")))
+          (raise (variant WriteError ReservedField i)) ())
         (text/append out name)
         (text/append out ": ")
         (text/append out value)
         (text/append out "\r\n")
-        (append-fields out headers (+ i 1))))))
+        (append-fields out headers (+ i 1) request)))))
 
 (fn/private reason [(status i32/T)] text/T
   (match status
@@ -259,34 +324,63 @@
       (byte-array/set out i (text/code-unit-at head i))
       (copy-head head out (+ i 1)))))
 
+(fn/private finish-write [(out text/Builder) (body byte-array/T) (sent i32/T)] (result/T byte-array/T WriteError)
+  (do
+    (if (> (text/builder-length out) 16382) (raise (variant WriteError HeaderLimit)) ())
+    (text/append out "\r\n")
+    (let/* [
+      (n (text/builder-length out))
+      (data (byte-array/repeat 0 (+ n sent)))]
+      (do
+        (copy-head (text/of-builder out) data 0)
+        (byte-array/copy data n body 0 sent)
+        (variant _ Ok data)))))
+
+; Encodes one HTTP/1.1 request with a calculated Content-Length and Connection: close.
+; Supply exactly one Host field and an origin-form target including its leading slash.
+(fn write-request [(request Request)] (result/T byte-array/T WriteError)
+  (let/* [
+    (method (get request method))
+    (target (get request target))
+    (headers (get request headers))
+    (body (get request body))
+    (size (byte-array/length body))
+    (out (text/builder))]
+    (do
+      (if (or (> (array/length headers) 126) (> (text/code-unit-length method) 16384)
+        (> (text/code-unit-length target) 16384)) (raise (variant WriteError HeaderLimit)) ())
+      (if (! (valid-method method)) (raise (variant WriteError InvalidMethod)) ())
+      (if (or (!= (code target 0) 47) (!= (target-end target 1) (text/code-unit-length target)))
+        (raise (variant WriteError InvalidTarget)) ())
+      (if (> size 1048576) (raise (variant WriteError BodyLimit)) ())
+      (text/append out (text/format method " " target " HTTP/1.1\r\n"))
+      (try/result (append-fields out headers 0 true))
+      (match (header-values request "Host")
+        ((:array host) :when (authority host 0) ())
+        (_ (raise (variant WriteError InvalidHost))))
+      (text/append out (text/format "Connection: close\r\nContent-Length: " size "\r\n"))
+      (finish-write out body size))))
+
 ; Encodes one final HTTP/1.1 response with Connection: close and calculated framing.
 ; For HEAD, pass the corresponding GET payload to supply its length without sending it.
 ; Statuses 204, 205 and 304 require an empty payload.
 (fn write-response [(method text/T) (status i32/T) (body byte-array/T)
-  (headers (array/T Header) :default (array/literal _))] (result/T byte-array/T ResponseError)
+  (headers (array/T Header) :default (array/literal _))] (result/T byte-array/T WriteError)
   (let/* [
     (size (byte-array/length body))
     (omit-length (or (= status 204) (= status 304)))
     (out (text/builder))]
     (do
-      (if (or (text/= method "") (text/= method "CONNECT")
-        (!= (token-end method 0) (text/code-unit-length method)))
-        (raise (variant ResponseError InvalidMethod)) ())
-      (if (or (< status 200) (> status 599)) (raise (variant ResponseError InvalidStatus)) ())
+      (if (! (valid-method method))
+        (raise (variant WriteError InvalidMethod)) ())
+      (if (or (< status 200) (> status 599)) (raise (variant WriteError InvalidStatus)) ())
       (if (and (> size 0) (or omit-length (= status 205)))
-        (raise (variant ResponseError BodyForbidden)) ())
-      (if (> size 1048576) (raise (variant ResponseError BodyLimit)) ())
+        (raise (variant WriteError BodyForbidden)) ())
+      (if (> size 1048576) (raise (variant WriteError BodyLimit)) ())
+      ; Reserve space for Connection and the generated length when present.
+      (if (> (array/length headers) (if omit-length 127 126)) (raise (variant WriteError HeaderLimit)) ())
       (text/append out (text/format "HTTP/1.1 " status " " (reason status) "\r\n"))
       (if omit-length () (text/append out (text/format "Content-Length: " size "\r\n")))
       (text/append out "Connection: close\r\n")
-      (try/result (append-fields out headers 0))
-      (if (> (text/builder-length out) 16382) (raise (variant ResponseError HeaderLimit)) ())
-      (text/append out "\r\n")
-      (let/* [
-        (n (text/builder-length out))
-        (sent (if (text/= method "HEAD") 0 size))
-        (data (byte-array/repeat 0 (+ n sent)))]
-        (do
-          (copy-head (text/of-builder out) data 0)
-          (byte-array/copy data n body 0 sent)
-          (variant _ Ok data))))))
+      (try/result (append-fields out headers 0 false))
+      (finish-write out body (if (text/= method "HEAD") 0 size)))))
