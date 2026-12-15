@@ -2415,6 +2415,20 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Changing a nested requirement changes which helpers the caller can pass.
+    writeFileSync(file, `(import dep)
+(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
+(fn run [] i32/T (dep/pass invoke))`)
+    for (const required of [true, false, true]) {
+      const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
+      writeFileSync(dep, `(fn pass [(k (-> ${type} i32/T))] i32/T (k (lambda [] 42)))`)
+      if (required) {
+        assert.deepEqual(await request('type 3 19'), {ok: true, type: `(-> (-> ${type} i32/T) i32/T)`})
+      } else {
+        assert.match((await request()).diagnostic, /must be called directly/)
+      }
+    }
+
     // Changing only a dependency's callback guarantee must invalidate the caller.
     for (const [required, target] of [[false, 'read'], [true, 'read'], [true, 'local'], [false, 'read']]) {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'

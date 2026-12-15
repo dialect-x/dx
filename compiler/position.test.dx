@@ -207,3 +207,9 @@
       (at code 5 9 strict false)
       (at code 5 9 "sample.dx:4:9")
       (at code 5 22 plain false))))
+
+(test "helper calls retain nested callback requirements in type and definition queries"
+  (let/* [
+    (type "(-> (-> i32/T :effects []) i32/T)")
+    (code (text/format "(fn local [] i32/T 42)\n(fn/private pass [(k " type ")] i32/T\n  (apply k local))"))]
+    (and (at code 3 10 type false) (at code 3 10 "sample.dx:2:20"))))

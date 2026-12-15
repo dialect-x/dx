@@ -157,6 +157,20 @@ function checkScripts(command, cwd) {
   }
   const constrainedModule = new WebAssembly.Module(constrainedBytes)
   assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
+  const higher = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T)) (n i32/T)] i32/T
+  (apply k (lambda [] (+ n 1))))
+(fn run [(n i32/T)] i32/T (pass invoke n))`
+  write('higher.dx', higher)
+  write('plain-higher.dx', higher.replaceAll(' :effects []', ''))
+  for (const name of ['higher', 'plain-higher']) {
+    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  }
+  const helperBytes = readFileSync(join(script, 'higher.wasm'))
+  assert.deepEqual(helperBytes, readFileSync(join(script, 'plain-higher.wasm')))
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(helperBytes)).exports.run(41), 42)
+  write('export-helper.dx', higher + '\n(export "pass" pass)')
+  assert.match(invoke('check', ['export-helper.dx'], 1).stderr, /cannot export a function requiring a host-independent callback/)
   write('public.dx', constrained.replace('fn/private', 'fn'))
   assert.match(invoke('build', ['--module', 'public.dx', '-o', 'public.wasm'], 1).stderr,
     /cannot export a function requiring a host-independent callback/)

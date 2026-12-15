@@ -83,6 +83,11 @@ Use `node verify/effect.mjs --model aliases --mutate` to exercise both call orde
 Record links and types for declaration aliases before lowering since these bindings need no runtime value.
 Use the 4,000-link import edit in the annotation session to check stack depth and invalidation.
 
+Only grant permission to pass a constrained helper at a checked argument position.
+A type hint can flow through inference or a cast and does not identify the eventual caller.
+Compare requirements slot by slot before ordinary type equality erases them.
+Use `node verify/effect.mjs --model higher --mutate` to check indirect calls and captured helpers.
+
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.

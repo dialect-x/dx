@@ -622,6 +622,8 @@
       ((Symbol name)
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
+          ((Some {type (Known type)}) :when (and (function/helper type) (match (get binder value) ((Symbol _) true) (_ false)))
+            (variant _ Ok (new Binding binder (try/result (infer scope init :recipient (variant _ Some type))))))
           (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
       (_ (variant _ Ok (new Binding binder (try/result (infer scope init))))))))
 
@@ -1124,13 +1126,26 @@
           (variant _ Ok (with target {args args})))))
     (_ (variant _ Ok type))))
 
+; An ordinary helper accepts every checked callback.
+; A constrained helper needs the same promise at each slot it relies on.
+(fn/private accepts-helper [(types (array/T signature/Type)) (recipient (option/T signature/Type)) (i i32/T :default 0)] bool/T
+  (match recipient
+    ((Some type) :when (and (function/helper type) (= (array/length types) (array/length (get type args))))
+      (or (= (+ i 1) (array/length types))
+        (let input (array/get types i)
+          (and (! (function/helper input))
+            (or (! (signature/independent input)) (signature/independent (array/get (get type args) i)))
+            (accepts-helper types recipient (+ i 1))))))
+    (_ false)))
+
 (fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig function/T)
-  (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)]
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)
+  (recipient (option/T signature/Type) :default (variant _ None))]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (if (function/restricted sig)
-      (raise (error scope form "a function requiring a host-independent callback must be called directly")) ()))
     (types (arrow sig))
+    (_ (if (and (function/restricted sig) (! (accepts-helper types recipient)))
+      (raise (error scope form "a function requiring a host-independent callback must be called directly or passed to a matching helper parameter")) ()))
     (value (if (= (array/length (get sig variables)) 0)
       (function scope form sig types (array/literal signature/Type))
       (let/* [
@@ -1265,7 +1280,7 @@
         (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
 
 (fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)
-  (receiver bool/T :default false)]
+  (receiver bool/T :default false) (named bool/T :default false)]
   (result/T Expr signature/Error)
   (let callback-input (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "lambda" "variant/fn"))} :rest)) true)
@@ -1275,7 +1290,8 @@
       ({head (Builtin) name "->" args types} :when callback-input
         (let output (array/get types (- (array/length types) 1))
           (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output) receiver)))
-      (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern))))))
+      (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)
+        :recipient (if named (variant _ Some pattern) (variant _ None)))))))
 
 ; A later sibling can determine a callback input or an empty array element.
 ; Defer only its checking and keep the resulting expressions in written order.
@@ -1379,7 +1395,7 @@
   (expected (option/T signature/Type)) (count i32/T)
   (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
   (learn (option/T (-> inference/T bool/T (result/T unit/T signature/Error))) :default (variant _ None))
-  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)]
+  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false) (named bool/T :default false)]
   (result/T (array/T Expr) signature/Error)
   (let/* [
     (check-one (lambda [(i i32/T)] (result/T Expr signature/Error)
@@ -1388,7 +1404,7 @@
         (context (inference/with-result state result expected guide))
         (_ (match learn ((Some update) (try/result (apply update context true))) (_ ())))
         (site (form-at i))]
-        (collect-input state pattern site (generic-argument scope site context pattern receiver)))))
+        (collect-input state pattern site (generic-argument scope site context pattern receiver named)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
       (if (needs-input scope state (form-at i) (type-at i))
         (variant _ Ok (variant Operand Deferred))
@@ -1488,14 +1504,14 @@
         (let/* [
           (input (array/get supplied i))
           (type (type-at i))
-          (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true)))]
+          (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
           (do (try/result (check-input scope label input type value))
             (variant _ Ok value))))))
       (try/result (infer-inputs scope state result expected (array/length supplied)
         (lambda [i] (get (array/get supplied i) value)) type-at
         (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
           (variant _ Some (lambda [context speculative] (trait/learn (get scope index) (get scope caller) token signature context application speculative)))
-          (variant _ None)) guide true)
+          (variant _ None)) guide true :named true)
         :map-error (lambda [problem] (pending-input state result form problem)))))
     (_ (match application
       ((Some app) :when (> (array/length (get app holes)) 0)
@@ -1538,12 +1554,17 @@
         (variant _ Ok (if (and values (! (signature/exits (get result type))))
           (with result {type (array/get (get (get callee type) args) count)}) result))))))
 
-(fn/private invocation [(form reader/Form) (target Expr) (args (array/T Expr))] Expr
+(fn/private invocation [(scope Scope) (form reader/Form) (target Expr) (args (array/T Expr))] Expr
   (let/* [
     (types (get (signature/underlying (get target type)) args))
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
-      (array/init count (lambda [i] (new Argument i (variant _ None) (array/get args i) (variant _ None))))))))
+      (array/init count (lambda [i]
+        (new Argument i (variant _ None) (array/get args i)
+          (if (signature/independent (array/get types i))
+            (do (set (get scope caller) contracts true)
+              (variant _ Some (new function/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
+            (variant _ None)))))))))
 
 ; Arguments are checked in the caller before the lambda parameters enter scope.
 ; A written parameter can guide an argument that would have no type on its own.
@@ -1746,7 +1767,7 @@
       (_ (let/* [
         (slot (try/result (specialize-local pending token value true false)))
         (target (new Expr (array/get items (- start 1)) (get value type) (variant Op Local slot)))]
-        (variant _ Ok (invocation form target args)))))))
+        (variant _ Ok (invocation scope form target args)))))))
 
 (fn/private delayed-reference [(site reader/Form) (token reader/Form) (pending Delayed) (receiver bool/T)
   (expected (option/T signature/Type)) (context (option/T inference/T)) (guide (option/T signature/Constructor))]
@@ -1792,7 +1813,7 @@
         (list/try-fold pending value (lambda [(previous Expr) (item Application)] (result/T Expr signature/Error)
           (let target (with callee {form (get item callee)})
             (do (try/result (check-argument scope (get item name) 0 input previous))
-              (variant _ Ok (invocation (get item form) target (array/literal Expr previous)))))))))))
+              (variant _ Ok (invocation scope (get item form) target (array/literal Expr previous)))))))))))
 
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (target Expr)] (result/T Expr signature/Error)
@@ -1810,7 +1831,7 @@
           (args (try/result (arguments scope items start name count (lambda [i] (array/get types i)) true)))]
           (let result (try/result (signature/packed (get scope index) (array/get types count)))
             (variant _ Ok (if (signature/exits (get target type)) (ascribed target result)
-              (with (invocation form target args) {type result}))))))
+              (with (invocation scope form target args) {type result}))))))
       (_ (raise (error scope (get target form) (text/format "expected a function, got " (signature/render-type type))))))))
 
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
@@ -3765,7 +3786,7 @@
         (match (get value op)
           ((Call target _)
             (variant _ Ok (list/fold stack value (lambda [previous site]
-              (invocation (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
+              (invocation scope (get site form) (with target {form (get site callee)}) (array/literal Expr previous))))))
           ((Interrupted result _)
             (variant _ Ok (list/fold stack value (lambda [previous site]
               (new Expr (get site form) (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))))
@@ -4047,7 +4068,7 @@
               (match (lambda-type/parse input)
                 ((Some shape)
                   (let result (try/result (applied-lambda scope scope items name 2 shape annotation expected guide))
-                    (variant _ Ok (invocation form (get result target) (get result args)))))
+                    (variant _ Ok (invocation scope form (get result target) (get result args)))))
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected guide))
@@ -4447,7 +4468,8 @@
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))
-  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (match (get form value)
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
@@ -4459,8 +4481,12 @@
     ((Symbol name)
       (match (try/result (target scope form name))
         ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide))
-        ((Bound expr) (variant _ Ok expr))
-        ((Declared sig) (reference scope form name sig expected guide))
+        ((Bound expr)
+          (let type (get expr type)
+            (if (and (function/helper type) (! (accepts-helper (get type args) recipient)))
+              (raise (error scope form "a helper requiring a host-independent callback must be called directly or passed to a matching helper parameter"))
+              (variant _ Ok expr))))
+        ((Declared sig) (reference scope form name sig expected guide :recipient recipient))
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))

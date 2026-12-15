@@ -563,6 +563,27 @@ function* contracts() {
   }
 }
 
+// A helper parameter limits which arguments the receiving function may supply.
+function* higher() {
+  for (const strict of [true, false]) for (const apply of [false, true]) {
+    for (const capture of [false, true]) for (const name of targets) {
+      for (const value of [name, `(keep ${name})`, `(lambda [] (${name}))`]) {
+        const call = `(${apply ? 'apply ' : ''}k ${value})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn (keep A) [(x A)] A x)
+(fn/private invoke [(f (-> i32/T${strict ? ' :effects []' : ''}))] i32/T (f))
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T
+  ${capture ? `(let run (lambda [] ${call}) (run))` : call})
+(fn root [] i32/T (pass invoke))`
+        const expected = name === 'read'
+        yield {text, replay: expected ? text.replaceAll(' :effects []', '') : text, expected, slot: 'k',
+          calls: Number(expected), result: expected ? 7 : 42}
+      }
+    }
+  }
+}
+
 // The aliases name one declaration but impose requirements on opposite slots.
 function* aliases() {
   const strict = '(-> i32/T :effects [])'
@@ -889,6 +910,8 @@ function* delegation() {
 }
 
 const models = [
+  [higher, 48, '(vector/push pending (new Obligation (get arg value) param))',
+    '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
   [aliases, 64, '(match (get arg contract)', '(match (if (= (get arg slot) 0) (get arg contract) (variant _ None))'],
   [contracts, 48, '(vector/push pending (new Obligation (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _))',
@@ -1039,9 +1062,9 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (source === contracts || source === aliases) {
+        if (source === contracts || source === aliases || source === higher) {
           assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
-          assert.ok(diagnostic.endsWith('root -> read -> env.read'), text + '\n' + diagnostic)
+          assert.ok(diagnostic.endsWith(source === higher ? 'pass -> read -> env.read' : 'root -> read -> env.read'), text + '\n' + diagnostic)
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
@@ -1069,7 +1092,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

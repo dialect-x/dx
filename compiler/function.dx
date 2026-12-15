@@ -38,9 +38,22 @@
     (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
+(fn/private constrained [(parts (array/T reader/Form))] bool/T
+  (array/any parts (lambda [part] (> (signature/callback-bound part) 0))))
+
+; Recognizes a helper parameter whose callers must supply checked callbacks.
+(fn helper [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" token {value (Group 40 (:as (:array {value (Symbol "->")} :rest) parts))}}
+      (constrained parts))
+    (_ false)))
+
+(fn/private restricted-input [(type signature/Type)] bool/T
+  (or (signature/independent type) (helper type)))
+
 ; Identifies declarations whose callback requirements must survive at each call site.
 (fn restricted [(sig T)] bool/T
-  (array/any (get sig parameters) (lambda [param] (signature/independent (get param type)))))
+  (array/any (get sig parameters) (lambda [param] (restricted-input (get param type)))))
 
 ; Resolve the ordinary arrow first and retain the guarantee on its outermost annotation.
 (fn/private input-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
@@ -58,6 +71,18 @@
           (signature/annotation ctx written))))
     (_ (signature/annotation ctx written))))
 
+; Only direct inputs of a required helper can carry a guarantee.
+(fn/private parameter-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (match (get written value)
+    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
+      (let/* [
+        (count (- (array/length parts) 1))
+        (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
+          (let site (array/get parts (+ i 1))
+            (if (= (+ i 1) count) (signature/annotation ctx site) (input-type ctx site)))))))]
+        (variant _ Ok (new signature/Type (signature/source ctx) written "->" (variant _ Builtin) types))))
+    (_ (input-type ctx written))))
+
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
 (fn alias [(ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
@@ -65,7 +90,7 @@
     (parts (match (get written value)
       ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
       (_ (return (variant _ Ok (variant _ None))))))
-    (constrained (array/any parts (lambda [part] (> (signature/callback-bound part) 0))))
+    (constrained (constrained parts))
     (_ (if constrained () (return (variant _ Ok (variant _ None)))))
     (params (get sig parameters))
     (count (array/length params))
@@ -81,7 +106,7 @@
         (actual (get param type))]
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
-          (if (and (signature/independent actual) (! (signature/independent type)))
+          (if (or (helper actual) (and (signature/independent actual) (! (signature/independent type))))
             (raise (signature/error ctx site "alias drops a host-independent callback requirement")) ())
           (if (and (signature/independent type) (match (get param presence) ((Required) false) (_ true)))
             (raise (signature/error ctx site "a host-independent callback must be a required parameter")) ())
@@ -101,8 +126,8 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (input-type ctx written)))
-          (_ (if (and (signature/independent type) (> (array/length parts) 2))
+          (type (try/result (parameter-type ctx written)))
+          (_ (if (and (restricted-input type) (> (array/length parts) 2))
             (raise (signature/error ctx token "a host-independent callback must be a required parameter")) ()))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))

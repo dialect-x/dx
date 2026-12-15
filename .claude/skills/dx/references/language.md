@@ -277,7 +277,26 @@ Here `checked` accepts only host-independent callbacks while `invoke` can still 
 Changing `(apply again local)` to `(apply again read)` fails at `read`.
 An explicit alias must keep every existing requirement and match the parameter and result types.
 For generic helpers use an unannotated alias.
-Keep constrained helpers out of Wasm exports and avoid passing the helper itself as a function value because those interfaces cannot express the requirement yet.
+To pass the helper itself, repeat its callback requirements in the receiving parameter.
+
+```dx
+(fn local [] i32/T 42)
+
+(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects []
+  (f))
+
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
+  (apply k local))
+
+(fn run [] i32/T :effects []
+  (pass invoke))
+```
+
+Here `pass` promises to supply a host-independent callback to `k`.
+It still declares `(call k)` because the helper can access the host independently of its callback.
+An ordinary helper accepting any callback also fits.
+Pass the helper by name and keep both constrained declarations out of Wasm exports.
+An unrestricted function type would let an unchecked caller bypass the promise.
 
 For a helper that can run callbacks with arbitrary host access, leave the callback arrow unrestricted.
 Use `:effects [(call f)]` to declare that the helper can invoke its parameter `f` and depends on the effects of that callback.

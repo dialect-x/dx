@@ -154,6 +154,11 @@ Require the first failing argument in source order to name the correct parameter
 Run accepted modules with both requirements intact and remove them for the rejected cases.
 Check the weighted result and exact number of host invocations.
 
+Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
+Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.
+Check accepted modules unchanged and remove the requirements from denied modules before replay.
+Skipping the indirect check lets a constrained helper call a host import.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.

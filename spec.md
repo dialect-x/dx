@@ -1422,6 +1422,16 @@ Each slot must retain the declared type and each existing requirement must be pr
 The checker uses the alias selected at that call, so a stricter alias has no effect on other uses of the same helper.
 It reports the first failing callback argument in source order.
 
+A required parameter such as `(k (-> (-> i32/T :effects []) i32/T))` accepts a helper that takes a host-independent callback.
+The receiving function must prove that every callback it supplies to `k` meets the requirement, including through `apply`, local aliases and captured calls.
+The inner guarantee says nothing about host access by `k` itself.
+Use `:effects [(call k)]` when the receiving function delegates host access to that helper.
+
+A named helper can be passed directly if each slot it restricts is also restricted by the receiving parameter.
+An ordinary helper can accept the same checked arguments.
+Forwarding a helper parameter uses the same rule.
+Only one level of helper inputs is supported and a result cannot carry a guarantee.
+
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
 These checks prevent the requirement from being erased where callers cannot be checked.
@@ -1581,6 +1591,7 @@ The checker must revisit the helper even when the known part of the argument sta
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
+The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1780,14 +1791,15 @@ Local aliases now preserve callback requirements at direct calls and explicit `a
 The [aliases model](verify/README.md#host-access-through-callbacks) checks both call orders when aliases impose different requirements on one declaration.
 The editor follows each alias to its immediate binding and rechecks 4,000 links after an imported declaration changes.
 
-Next, let a helper with a callback requirement travel as a checked function argument.
-Start with `(invoke (-> (-> i32/T :effects []) i32/T))` as a required parameter.
-Check every indirect call through that binder and allow an ordinary helper to satisfy this narrower use.
-Reject an unrestricted caller of a constrained helper even through a generic identity, a branch or a type ascription.
-Test closure captures and keep nested guarantees visible in editor queries.
-Use the `offer` and `invoke` exports in the returns model as a control.
-A host can pass an ordinary closure back into the module, so an exported parameter cannot rely on a guarantee erased from its Wasm type.
-Keep the Wasm calling convention unchanged.
+Required helper parameters now check callback slots on indirect calls.
+The [higher model](verify/README.md#host-access-through-callbacks) exercises ordinary and constrained helpers with direct and captured calls.
+An exported parameter cannot rely on a guarantee erased from its Wasm type.
+
+Next, allow a checked helper argument to select its target with `if` or `match`.
+Check each arm against the receiving parameter before joining the branch types.
+Keep both targets in the effect report and reject a mismatch even if the branch is never taken.
+Keep ordinary results, generic identities, native references and exports closed to constrained helpers.
+Compare both branch outcomes with emitted Wasm and check invalidation when an imported arm changes its requirements.
 
 ## Design goals
 

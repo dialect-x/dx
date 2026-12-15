@@ -13,6 +13,14 @@ An array takes one element type, as in `(array/T text/T)`.
 In a file with `(import std/i64 :as n)`, `n/T` names the type and `n/*` multiplies two values of that type.
 Generated WAT uses WebAssembly’s native type names.
 
+## Callback requirements
+
+In a required parameter, `(-> i32/T :effects [])` promises a callback can run without host access.
+In `(-> (-> i32/T :effects []) i32/T)` the promise applies to the argument supplied to the helper.
+A helper that accepts any callback can fill this slot.
+A helper requiring a checked callback cannot fill the unrestricted slot `(-> (-> i32/T) i32/T)`.
+See the [language guide](language.md) for direct calls and forwarding.
+
 ## Records
 
 In a named `new`, a missing required field points to the opening brace.

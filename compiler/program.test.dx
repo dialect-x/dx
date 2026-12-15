@@ -2006,3 +2006,41 @@
       (rejected "(let (other (-> (-> bool/T :effects []) (-> i32/T) i32/T)) alias ())" "alias parameter type")
       (rejected "(let (other (-> (-> i32/T :effects []) (-> i32/T) bool/T)) alias ())" "alias result type")
       (rejected "(let (other (-> (-> i32/T :effects []) i32/T)) alias ())" "alias parameter count"))))
+
+(test "host effects check helpers passed through required parameters and captured aliases"
+  (let/* [
+    (program (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f)) "
+      "(fn/private loose [(f (-> i32/T))] i32/T (f)) "
+      "(fn/private (pass A) [(k (-> (-> i32/T :effects []) i32/T)) (f (-> i32/T :effects [])) (x A)] i32/T :effects [(call k)] "
+      "(let alias k (let run (lambda [] (apply alias f)) (run)))) "
+      "(fn/private relay [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)] (pass k local 0)) "
+      "(fn root [] i32/T :effects [] (+ (relay invoke) (relay loose)))"))]
+    (and
+      (result/is-ok (check program ""))
+      (match (check (text/replace program "apply alias f" "apply alias read") "")
+        ((Err {message message}) (text/contains message "callback argument 'alias' must be host-independent"))
+        (_ false)))))
+
+(test "host effects reject helper escapes and requirements on the wrong callback slot"
+  (let/* [
+    (prefix (text/format
+      "(fn (keep A) [(x A)] A x) "
+      "(fn/private strict [(f (-> i32/T :effects []))] i32/T (f)) "
+      "(fn/private loose [(f (-> i32/T))] i32/T (f)) "
+      "(fn/private drop [(k (-> (-> i32/T) i32/T))] i32/T 0) "))
+    (bad (lambda [(value text/T)] bool/T
+      (match (check (text/format prefix "(fn/private run [(k (-> (-> i32/T :effects []) i32/T))] i32/T (drop " value "))") "")
+        ((Err {message message}) (text/contains message "must be called directly"))
+        (_ false))))]
+    (and
+      (bad "strict") (bad "k") (bad "(keep strict)") (bad "(if true strict loose)")
+      (bad "(as (-> (-> i32/T) i32/T) k)") (bad "(let alias k alias)")
+      (match (check (text/format
+        "(fn/private first [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f)) "
+        "(fn/private second [(k (-> (-> i32/T) (-> i32/T :effects []) i32/T))] i32/T 0) "
+        "(fn run [] i32/T (second first))") "")
+        ((Err {message message}) (text/contains message "must be called directly"))
+        (_ false)))))
