@@ -3972,15 +3972,17 @@
     (scalar-operator (text/slice resolved 0 3) resolved)
     resolved))
 
-; A partial callback can fix the receiver even when later inputs or the result are still open.
-(fn/private reference-receiver [(expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+; Instance methods take Self first while a static factory returns Self.
+(fn/private reference-receiver [(factory bool/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (option/T signature/Type)
   (let hints (match expected
     ((Some _) (callback-hints expected (variant _ None)))
     (_ (match guide
       ((Some plan) (callback-hints (variant _ Some (get plan type)) (variant _ Some (inference/of-binders (get plan variables)))))
       (_ (return (variant _ None))))))
-    (if (> (array/length hints) 1) (array/get hints 0) (variant _ None))))
+    (if factory
+      (if (> (array/length hints) 0) (array/get hints (- (array/length hints) 1)) (variant _ None))
+      (if (> (array/length hints) 1) (array/get hints 0) (variant _ None)))))
 
 ; Immediate application keeps the original call span and supplies arguments from the outer form.
 (fn/private method-call [(scope Scope) (form reader/Form) (header (array/T reader/Form)) (items (array/T reader/Form))
@@ -3996,16 +3998,18 @@
         (_ (if callback (try/result (check-count scope items 1 name 3)) ()))
         (typed (or (text/= kind "method/static") (text/= kind "method/ref")))
         (hole (and (text/= kind "method/ref") (match (get first value) ((Symbol "_") true) (_ false))))
-        (_ (if hole
-          (let arity (try/result (trait/instance-arity (get scope index) (get scope caller) site decl method first))
-            (if applied (try/result (check-count scope items call-start name arity)) ())) ()))
-        (take-first (and applied hole))
+        (factory (if hole
+          (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method first))
+            (do
+              (if applied (try/result (check-count scope items call-start name (get shape arity))) ())
+              (get shape factory))) false))
+        (take-first (and applied hole (! factory)))
         (arg (if take-first (variant option/T Some (try/result (infer scope (array/get items call-start))))
           (if typed (variant _ None) (variant _ Some (try/result (infer scope first))))))
         (receiver (match arg
           ((Some value) (get value type))
           ((None) :when hole
-            (match (reference-receiver expected guide)
+            (match (if applied expected (reference-receiver factory expected guide))
               ((Some type) type)
               (_ (raise (unresolved scope (variant _ Sibling) first "cannot infer method receiver type")))))
           ((None) (try/result (signature/annotation (get scope context) first)))))

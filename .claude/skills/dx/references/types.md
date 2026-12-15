@@ -3105,7 +3105,8 @@ With the self-hosted compiler, use `(method/ref Trait label Type)` to select an 
 For an instance method the callback takes the receiver first.
 Write `_` for the implementation type when the first callback input is known.
 For a static method it takes only the declared arguments, which can be empty.
-Always write the implementation type for static methods.
+If a static method returns `Self`, write `_` when the expected callback result or the result of an immediate application determines the implementation type.
+Otherwise supply that type explicitly.
 
 ```lisp
 (import std/array)
@@ -3128,6 +3129,21 @@ The compiler resolves inherited methods, defaults and associated types as it doe
 A generic method can specialize from an expected callback signature, from a later use of a local binding or from immediate `apply` arguments.
 Each binding and its aliases share one specialization.
 See the [method reference tests](../../../../tests/fixtures/method-reference.dx) for static factories and cursors.
+
+For example, `option/value-or-else` needs a fallback of type `(-> i32/T)` when the option contains integers.
+That result selects the integer implementation of `default/T` even though the factory has no inputs.
+
+```lisp
+(import std/default)
+(import std/option)
+
+(test "an option supplies the expected result of a default factory"
+  (let missing (variant (option/T i32/T) None)
+    (= (option/value-or-else missing (method/ref default/T value _)) 0)))
+```
+
+A static factory never takes its implementation type from the first argument.
+Even if only one implementation is visible, a reference without a result hint needs a written type such as `(method/ref default/T value i32/T)`.
 
 ### Binding an instance method
 

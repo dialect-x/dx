@@ -639,6 +639,10 @@ For methods, inspect `trait/method-signature` for the specialized inputs and res
 For `method`, the first parameter is `Self`.
 For `method/static`, a written type selects the implementation and all declared parameters are ordinary arguments.
 Both forms store the receiver type separately in the typed call.
+For `method/ref` with an inferred receiver, follow `trait/reference-shape` and `body.dx`’s `method-call`.
+An instance method takes its receiver from the first input while a static factory returning `Self` takes it from the result.
+Test zero arguments and an input whose type has its own implementation so accidentally consuming the input as a receiver is observable.
+Run `node tests/packed-view.mjs --compiler FILE.wasm` to check executable references, diagnostics and imported source positions.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body decode` to check a generic static call.
 Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.

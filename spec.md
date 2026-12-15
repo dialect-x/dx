@@ -555,7 +555,9 @@ Immediate application emits a direct call and generic references share the infer
 An [instance reference](tests/fixtures/method-reference.dx) such as `(method/ref order/Ord compare _)` infers its receiver from the first callback input or the first argument of an application.
 A local reference can wait for a later call and shares the resulting signature with its aliases.
 The compiler checks fixed annotation slots after specialization and reports the inferred receiver at the underscore.
-Static references still require an explicit type.
+A static method returning `Self` can infer its implementation type from the expected callback result or the expected result of an immediate application.
+The first argument of a static method is always an ordinary argument.
+Write the type explicitly for other static results or when the result context is unknown.
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
@@ -1821,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer the receiver of a static method reference from an expected callback result when the method returns `Self`.
-Start with a direct factory and an inherited default in [the method reference fixture](tests/fixtures/method-reference.dx).
-Keep the explicit receiver available and reject an unresolved receiver without guessing from the visible implementations.
-Check the inferred type at the written underscore and run the specialized calls.
+Infer the implementation type of a static factory returning `(option/T Self)` from a known option result.
+Match the declared constructor by identity in the defining namespace.
+Test imported aliases, a mismatched constructor and a missing result hint.
+Keep unrelated static results explicit.
 
 ### Recent progress
+
+Static factories returning `Self` accept an inferred receiver in `method/ref`.
+The [method reference fixture](tests/fixtures/method-reference.dx) covers inherited defaults, immediate calls, delayed aliases and two implementations sharing an input type.
+The [position tests](compiler/position.test.dx) check the inferred type at the underscore and the declaring trait at the method name.
 
 Successful editor checks and position queries share checked bodies on the same snapshot.
 The [pipeline tests](compiler/pipeline.test.dx) cover both request orders, failed checks and invalid exports that still permit symbol lookup.

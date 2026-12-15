@@ -684,20 +684,26 @@
           (_ (raise (signature/problem source site
             (text/format "method '" name "' is ambiguous in trait '" (symbol/display-name index owner trait) "'")))))))))))
 
-; Checks that an inferred reference has an instance receiver before using its first argument as evidence.
-; @returns the declared arity including Self.
-(fn instance-arity [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
-  (name text/T) (hole reader/Form)] (result/T i32/T signature/Error)
+; Describes the callback arity and whether its result determines the receiver.
+(struct ReferenceShape [(arity i32/T) (factory bool/T)])
+
+; Finds the source of receiver evidence before specializing a method reference.
+(fn reference-shape [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
+  (name text/T) (hole reader/Form)] (result/T ReferenceShape signature/Error)
   (let/* [
     (source (get (get caller definition) source))
     (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))]
     (match (member (get trait form) name)
-      ((Some {value (Group 40 (:as (:array _ {value (Group 91 params)} _ :rest) parts))})
-        (let options (try/result (modifiers source site parts))
+      ((Some {value (Group 40 (:as (:array _ {value (Group 91 params)} output :rest) parts))})
+        (let/* [
+          (options (try/result (modifiers source site parts)))
+          (arity (- (array/length params) 1))]
           (if (get options static)
-            (raise (signature/problem source hole "a static method reference requires an explicit type"))
+            (match (get output value)
+              ((Symbol "Self") (variant _ Ok (new ReferenceShape arity true)))
+              (_ (raise (signature/problem source hole "a static method reference without a Self result requires an explicit type"))))
             (match params
-              ((:array _ {value (Symbol "Self")} :rest) (variant _ Ok (- (array/length params) 1)))
+              ((:array _ {value (Symbol "Self")} :rest) (variant _ Ok (new ReferenceShape arity false)))
               (_ (raise (signature/problem source site "expected a Self receiver")))))))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
 

@@ -205,6 +205,15 @@
       (at code 2 45 "sample.dx:2:34")
       (at code 2 45 "i32/T" false))))
 
+(test "a static factory reports the inferred type at the hole and resolves its parent declaration"
+  (let code (text/format
+    "(trait Factory (make [i32/T] Self :static))\n"
+    "(trait Child :extends Factory)\n"
+    "(fn (factory (A Child)) [] (-> i32/T A) (method/ref Child make _))")
+    (and (at code 3 64 "A" false)
+      (at code 3 59 "(-> i32/T A)" false)
+      (at code 3 59 "sample.dx:1:17"))))
+
 (test "an inherited call names the child trait and the parent method"
   (let code "(trait Read (read [Self] i32/T))\n(trait Child :extends Read)\n(fn (run (T Child)) [(x T)] i32/T (method Child read x))"
     (and (at code 1 20 "sample.dx:1:8")

@@ -12,7 +12,7 @@ const fixtures = ['packed-view', 'bound-method', 'method-reference', 'persistent
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /33 passed, 0 failed/)
+assert.match(suite.stdout, /36 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
@@ -62,7 +62,7 @@ try {
 (fn answer [] i32/T 42)
 (impl c/Make i32/T (make answer))
 (test "static reference"
-  (let make (method/ref c/Make make i32/T)
+  (let (make (-> i32/T)) (method/ref c/Make make _)
     (= (make) 42)))
 (test "packed method reference"
   (let step (method/ref c/Step step (c/Cursor i32/T))
@@ -128,8 +128,9 @@ try {
   assert.equal(query('type', '24', '37'), 'i32/T')
   assert.equal(query('type', '24', '32'), '(-> i32/T i32/T i32/T)')
   assert.equal(query('definition', '24', '32'), join(cwd, 'api.dx') + ':4:15')
-  assert.equal(query('type', '28', '32'), '(-> i32/T)')
-  assert.equal(query('definition', '28', '32'), join(cwd, 'api.dx') + ':5:14')
+  assert.equal(query('type', '28', '45'), '(-> i32/T)')
+  assert.equal(query('type', '28', '50'), 'i32/T')
+  assert.equal(query('definition', '28', '45'), join(cwd, 'api.dx') + ':5:14')
 
   function reject(name, source, diagnostic) {
     const file = join(cwd, name + '.dx')
@@ -144,7 +145,23 @@ try {
     (f 42 17)))`, /:3:17: expected bool\/T in type argument, got i32\/T/)
   reject('receiver-static', `(trait Make (make [i32/T] Self :static))
 (fn bad [] i32/T (apply (method/ref Make make _) 42))`,
-    /a static method reference requires an explicit type/)
+    /method make requires i32\/T to implement Make/)
+  reject('factory-no-context', `(trait Make (make [i32/T] Self :static))
+(fn wrap [(n i32/T)] i32/T n)
+(impl Make i32/T (make wrap))
+(fn bad [] unit/T (let value (apply (method/ref Make make _) 42) ()))`,
+    /cannot infer method receiver type/)
+  reject('factory-fixed-result', `(trait Make (make [i32/T] i32/T :static))
+(fn bad [] (-> i32/T i32/T) (method/ref Make make _))`,
+    /static method reference without a Self result requires an explicit type/)
+  reject('factory-arity', `(trait Make (make [i32/T] Self :static))
+(fn bad [] i32/T (apply (method/ref Make make _)))`,
+    /'apply' expects 1 argument, got 0/)
+  reject('factory-argument', `(trait Make (make [i32/T] Self :static))
+(fn wrap [(n i32/T)] i32/T n)
+(impl Make i32/T (make wrap))
+(fn bad [] i32/T (apply (method/ref Make make _) true))`,
+    /argument 1 of 'apply' expects i32\/T, got bool\/T/)
   reject('receiver-unused', `(trait Step (step [Self] Self))
 (fn bad [] unit/T (let advance (method/ref Step step _) ()))`,
     /cannot infer method receiver type/)

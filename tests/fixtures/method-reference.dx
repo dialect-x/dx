@@ -1,4 +1,5 @@
 (import std/array)
+(import std/default)
 (import std/order)
 (import std/option)
 (import std/iter)
@@ -10,6 +11,10 @@
     ([start end] (array/equal-range-with items 5 compare))]
     (and (= start 1) (= end 3)
       (= (apply (method/ref order/Ord min i32/T) 17 42) 17))))
+
+(test "an option supplies the expected result of a default factory"
+  (let missing (variant (option/T i32/T) None)
+    (= (option/value-or-else missing (method/ref default/T value _)) 0)))
 
 (trait Factory
   (make [i32/T] Self :static)
@@ -25,7 +30,7 @@
 (impl Child Box)
 
 (fn/private (factory (A Child)) [] (-> i32/T A)
-  (method/ref Child make A))
+  (method/ref Child make _))
 
 (test "inherited static factories and defaults have no receiver parameter"
   (let/* [
@@ -35,6 +40,40 @@
     (and (= (get-value (make 42)) 42)
       (= (get-value (empty)) 0)
       (= (read (apply (method/ref Child zero Box))) 0))))
+
+(fn/private increment [(n i32/T)] i32/T (+ n 1))
+(fn/private identity [(n i32/T)] i32/T n)
+(impl Factory i32/T (make increment) (read identity))
+
+(fn/private number-ref [] (-> i32/T i32/T) (method/ref Factory make _))
+
+(fn/private factory-ref [] (-> i32/T Box) (method/ref Factory make _))
+
+(fn/private default-ref [] (-> Box) (method/ref Child zero _))
+
+(fn/private build [(n i32/T)] Box (apply (method/ref Child make _) n))
+
+(fn/private delayed [(n i32/T)] Box
+  (let/* [
+    (create (method/ref Child make _))
+    (alias create)]
+    (alias n)))
+
+(test "a factory takes Self from its callback result and keeps every declared input"
+  (let/* [
+    (create (factory-ref))
+    (next (number-ref))
+    ((partial (-> _ Box)) (method/ref Child make _))]
+    (and (= (next 17) 18)
+      (= (read (create 17)) 17)
+      (= (read (partial 25)) 25)
+      (= (read (build 42)) 42)
+      (= (read (delayed 33)) 33))))
+
+(test "a zero-argument inherited default takes Self from the expected result"
+  (let empty (default-ref)
+    (and (= (read (empty)) 0)
+      (= (read (apply (method/ref Child zero _))) 0))))
 
 (trait Choose ((choose A) [Self A A] A))
 (fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
