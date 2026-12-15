@@ -382,8 +382,12 @@
       (expression (try/result (json/read-string (text/slice line 5 (text/code-unit-length line)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
       (value (try/result (pipeline/evaluate expression)))]
-      (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote (get value type))
-        ",\"wasm\":\"" (base64/encode (get value bytes)) "\"}")))
+      (variant _ Ok (match value
+        ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
+        ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
+        ((Compiled type bytes)
+          (text/format "{\"ok\":true,\"type\":" (json/quote type)
+            ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
       ((:array "build") (build-reply cache entry false))
       ((:array "module") (build-reply cache entry true))

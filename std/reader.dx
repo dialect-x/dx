@@ -20,7 +20,7 @@
 (struct Form [(start i32/T) (end i32/T) (value Value)])
 ; Reports malformed input.
 ; Identifies a delimiter, keyword or string failure at its source offset.
-(enum Error (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
+(enum Error (ExtraForm i32/T) (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
   (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
 ; Inspects parsed source at two levels.
 ; Keeps the root forms and the written occurrences in closing order.
@@ -213,7 +213,7 @@
           (variant _ Ok (vector/push items item))))
       (_ (variant _ Ok (vector/push items item))))))
 
-(fn/private scan [(s text/T) (at i32/T) (frame Frame) (parents (list/T Frame)) (out (vector/T Form))]
+(fn/private scan [(s text/T) (at i32/T) (frame Frame) (parents (list/T Frame)) (out (vector/T Form)) (single bool/T)]
   (result/T Document Error)
   (if (= at (text/code-unit-length s))
     (match parents
@@ -221,9 +221,12 @@
       ((Link _ _) (raise (variant Error Unclosed (get frame start) (get frame close)))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (comment-end s (+ at 1)) frame parents out))
+        (59 (scan s (comment-end s (+ at 1)) frame parents out single))
+        (_ :when (separator c) (scan s (+ at 1) frame parents out single))
+        (_ :when (and single (= (get frame close) 0) (> (vector/length (get frame items)) 0))
+          (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
-          (scan s (+ at 1) (open-group frame at c) (list/prepend frame parents) out))
+          (scan s (+ at 1) (open-group frame at c) (list/prepend frame parents) out single))
         ((:or 41 93 125)
           (match parents
             ((Link parent rest)
@@ -234,19 +237,25 @@
                   (item (new Form start (+ at 1) group))]
                   (do (vector/push out item)
                     (vector/push (get parent items) item)
-                    (scan s (+ at 1) parent rest out)))
+                    (scan s (+ at 1) parent rest out single)))
                 (raise (variant Error UnexpectedClose at c))))
             ((Empty) (raise (variant Error UnexpectedClose at c)))))
-        (_ (if (separator c) (scan s (+ at 1) frame parents out)
-          (let item (try/result (leaf s at c))
-            (do (try/result (add-leaf frame item))
-              (vector/push out item)
-              (scan s (get item end) frame parents out)))))))))
+        (_ (let item (try/result (leaf s at c))
+          (do (try/result (add-leaf frame item))
+            (vector/push out item)
+            (scan s (get item end) frame parents out single))))))))
 
 ; Parses dX source.
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
-  (scan source 0 (new Frame 0 0 false ((vector/create Form))) ((list/empty Frame)) ((vector/create Form))))
+  (scan source 0 (new Frame 0 0 false ((vector/create Form))) ((list/empty Frame)) ((vector/create Form)) false))
+
+; Reads at most one root and rejects a second form even when it is unfinished.
+; @returns None for separators and comments alone.
+(fn read-one [(source text/T)] (result/T (option/T Form) Error)
+  (let doc (try/result (scan source 0 (new Frame 0 0 false ((vector/create Form)))
+    ((list/empty Frame)) ((vector/create Form)) true))
+    (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.
 ; Human-facing columns count Unicode scalars.
@@ -280,9 +289,10 @@
 (fn format-error [(label text/T) (source text/T) (error Error)] text/T
   (let/* [
     (at (match error
-      ((:or (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
+      ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
         (UnterminatedString offset) (InvalidString offset)) offset)))
     (message (match error
+      ((ExtraForm _) "expected one expression")
       ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
       ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
       ((InvalidKeyword _) "expected a name after ':'")

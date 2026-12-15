@@ -1,0 +1,21 @@
+(import std/reader)
+(import std/option)
+(import std/result)
+
+(test "one expression ignores separators and comments at either end"
+  (and
+    (match (reader/read-one " , ; discarded\n") ((Ok (None)) true) (_ false))
+    (match (reader/read-one "; ]\n [1 ; ]\n  2] , ; (")
+      ((Ok (Some {start 5 value (Group 91 (:array _ _ _))})) true)
+      (_ false))))
+
+(test "the second root fails at its first token even before its closing delimiter"
+  (and
+    (match (reader/read-one "\"🌱\"  (") ((Err (ExtraForm 6)) true) (_ false))
+    (match (reader/read "1 2") ((Ok {roots (:array _ _)}) true) (_ false))))
+
+(test "only open groups can continue on another line"
+  (and
+    (match (reader/read-one "(f [1 {") ((Err (Unclosed 6 125)) true) (_ false))
+    (match (reader/read-one "(f [1 )") ((Err (UnexpectedClose 6 41)) true) (_ false))
+    (match (reader/read-one "(f \"") ((Err (UnterminatedString 3)) true) (_ false))))

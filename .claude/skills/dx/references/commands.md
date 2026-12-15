@@ -234,8 +234,17 @@ The tool does not open the source files or check which binary produced the offse
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
 Quote the whole expression for the shell.
 A failed evaluation writes its diagnostic to stderr and exits with status 1.
-Omit the argument for a prompt on a terminal or one expression per line on a pipe.
+Omit the argument to read successive expressions from the terminal or a pipe.
+Open groups continue across lines and change the terminal prompt to `...`.
+The reader skips comments and separators and ignores delimiters inside strings.
+Write a newline inside a string as `\n`.
+A mismatched closer or an unterminated string reports an error immediately.
+Diagnostics count lines from the start of the current expression.
+
+Enter `:cancel` on its own line or press Ctrl+C at the prompt to discard unfinished input.
 Send EOF to finish.
+EOF with an open group reports the innermost unclosed delimiter and exits with status 1.
+Use `--stdio` for a separate JSON reply to every line, including incomplete input.
 
 ```sh
 printf '%s\n' '(+ 40 2)' 'x' '(let x 2 (= x 2))' | ./dx eval --stdio
@@ -1936,6 +1945,8 @@ Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `sta
 
 For lower-level syntax access, [`reader/read`](../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
 Use the written forms for source tools so bracket sugar introduces no extra tokens.
+Use `reader/read-one` to accept at most one root.
+It returns `None` for comments and separators alone and reports `ExtraForm` at the start of a second root, even if that form is incomplete.
 
 ### Selector sessions
 

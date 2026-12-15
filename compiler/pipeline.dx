@@ -160,8 +160,8 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Plain) (get declared externals))
         signature/format-error))))
 
-; Holds the inferred result type and an import-free module for one evaluation.
-(struct Evaluation [(type text/T) (bytes byte-array/T)])
+; Distinguishes empty input and open groups from a complete expression ready to run.
+(enum Evaluation (Empty) (Incomplete text/T) (Compiled text/T byte-array/T))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
@@ -169,10 +169,15 @@
 
 ; Checks one complete expression in isolation and exports its inferred value.
 (fn evaluate [(expression text/T)] (result/T Evaluation text/T)
+  (match (reader/read-one expression)
+    ((Ok (None)) (variant _ Ok (variant _ Empty)))
+    ((Ok (Some _)) (compile-expression expression))
+    ((Err (:as (Unclosed _ _) error))
+      (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
+    ((Err error) (raise (reader/format-error "<eval>" expression error)))))
+
+(fn/private compile-expression [(expression text/T)] (result/T Evaluation text/T)
   (let/* [
-    (doc (try/result (reader/read expression)
-      :map-error (lambda [error] (reader/format-error "<eval>" expression error))))
-    (_ (if (= (array/length (get doc roots)) 1) () (raise "expected one expression")))
     (prefix (fresh-prefix expression "dx-eval-"))
     (name (text/format prefix "value"))
     (length (text/format prefix "length"))
@@ -200,7 +205,7 @@
       ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T") (array/literal _ main))
       (_ (raise (text/format "cannot display evaluation result of type " type)))))
     (bytes (try/result (emit/module "" index checked exports) :map-error report))]
-    (variant _ Ok (new Evaluation type bytes))))
+    (variant _ Ok (variant _ Compiled type bytes))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 (fn command [(input source/Program) (index symbol/T)

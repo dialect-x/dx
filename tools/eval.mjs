@@ -31,6 +31,49 @@ async function evaluate(session, expression) {
   }
 }
 
+async function interact(session, lines, terminal) {
+  let pending, submitted = 0, consumed = 0, cancelled = 0
+  function prompt() {
+    if (!terminal || lines.closed || submitted !== consumed) return
+    lines.setPrompt(pending ? '... ' : 'dx> ')
+    lines.prompt(true)
+  }
+  lines.on('line', () => { submitted++ })
+  if (terminal) {
+    lines.on('SIGINT', () => {
+      // Discard lines already pasted, including a reply still in flight.
+      cancelled = submitted
+      pending = undefined
+      lines.line = ''
+      lines.cursor = 0
+      process.stdout.write('^C\n')
+      prompt()
+    })
+  }
+  prompt()
+  for await (const line of lines) {
+    consumed++
+    if (consumed <= cancelled || line.trim() === ':cancel') {
+      pending = undefined
+    } else {
+      const source = pending ? pending.source + '\n' + line : line
+      const reply = await evaluate(session, source)
+      pending = undefined
+      if (consumed > cancelled && !reply.empty) {
+        if (reply.incomplete) pending = {source, diagnostic: reply.diagnostic}
+        else if (reply.ok) console.log(reply.value + ' : ' + reply.type)
+        else console.error(reply.diagnostic)
+      }
+    }
+    prompt()
+  }
+  if (pending) {
+    console.error(pending.diagnostic)
+    return 1
+  }
+  return 0
+}
+
 async function main(args) {
   const compiler = takeCompiler(args)
   if (args.length > 1 || ['--help', '-h'].includes(args[0])) {
@@ -53,14 +96,11 @@ async function main(args) {
     const terminal = !machine && process.stdin.isTTY && process.stdout.isTTY
     const lines = createInterface({input: process.stdin, output: process.stdout, terminal: !!terminal, prompt: 'dx> ', crlfDelay: Infinity})
     try {
-      if (terminal) lines.prompt()
+      if (!machine) return await interact(session, lines, terminal)
       for await (const line of lines) {
         const reply = await evaluate(session, line)
-        if (machine) {
-          if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
-        } else if (reply.ok) console.log(reply.value + ' : ' + reply.type)
-        else console.error(reply.diagnostic)
-        if (terminal) lines.prompt()
+        const result = reply.ok ? reply : {ok: false, diagnostic: reply.diagnostic}
+        if (!process.stdout.write(JSON.stringify(result) + '\n')) await once(process.stdout, 'drain')
       }
     } finally {
       lines.close()

@@ -28,7 +28,9 @@ The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a truste
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 [`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants.
-The launcher sends `eval` followed by a JSON string to the compiler for each expression.
+The launcher sends `eval` followed by a JSON string containing the accumulated input.
+Only `reader/Unclosed` requests another line in an interactive or plain piped session.
+The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
 The compiler checks one form under `:effects []` with an inferred private result and returns its type and Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.
 
@@ -1815,11 +1817,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support multiline expressions at the interactive prompt.
-Use the dX reader to distinguish incomplete input from an invalid expression and preserve positions in diagnostics.
-Keep one request per line for `--stdio` and test recovery after an abandoned expression.
+Make running expressions interruptible without restarting the compiler.
+Provide an optional execution deadline and a way to stop a running expression from the prompt.
+Verify recovery after a nonterminating expression and measure the cost on short resident requests.
+Keep compilation, execution and output limits distinct.
 
 ### Recent progress
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
+The [reader tests](tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.
+The launcher tests exercise pasted input, cancellation, EOF and strict JSON request boundaries.
 
 The standalone [evaluator](tools/eval.mjs) displays typed scalar and text results in single requests and resident sessions.
 The [launcher checks](tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.

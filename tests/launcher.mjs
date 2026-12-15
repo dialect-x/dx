@@ -36,6 +36,33 @@ function checkEvaluation() {
   assert.equal(invoke(['eval', '(+ 20 22)'], {selected: ''}), '42 : i32/T\n')
   assert.equal(invoke(['eval', '--compiler', compiler], {input: 'true\n()\n'}), 'true : bool/T\n() : unit/T\n')
   assert.match(invoke(['eval', '(+ 1\n false)'], {status: 1}), /^<eval>:2:2:/)
+  const multiline = [
+    '; ignored', '', '(let/* [', '  (n 40) ; )]', '  (m 2)]', '  (+ n m))',
+    '(text/code-unit-length', '  "]);")', '(+ 1', '  :cancel', 'true',
+  ].join('\r\n')
+  assert.equal(invoke(['eval'], {input: multiline}), '42 : i32/T\n3 : i32/T\ntrue : bool/T\n')
+  assert.match(invoke(['eval'], {input: '(+ 1\n  (*', status: 1}), /^<eval>:2:3: unclosed delimiter/)
+  const recovered = spawnSync(dx, ['eval'], {cwd: app, env, encoding: 'utf8',
+    input: '(+ 1\n  true)\n[)\n"oops\n1 (\n42\n'})
+  assert.equal(recovered.status, 0)
+  assert.equal(recovered.stdout, '42 : i32/T\n')
+  assert.match(recovered.stderr, /<eval>:2:3: .*expects i32\/T/)
+  assert.match(recovered.stderr, /<eval>:1:2: unexpected closing/)
+  assert.match(recovered.stderr, /<eval>:1:1: invalid string/)
+  assert.match(recovered.stderr, /<eval>:1:3: expected one expression/)
+  // Exercise readline's terminal key handling on a pipe without requiring a pseudo-terminal.
+  const terminal = execFileSync(process.execPath, ['--input-type=module', '-e',
+    "process.stdin.isTTY = process.stdout.isTTY = true; await import('./tools/eval.mjs')",
+    '--', 'eval', '--compiler', compiler], {
+    cwd: checkout, env: {...env, TERM: 'dumb'}, encoding: 'utf8', input: '(* 3\n  (+ 4\x0342\n',
+  })
+  assert.match(terminal, /42 : i32\/T\n$/)
+  const strict = invoke(['eval', '--stdio'], {input: '(\n\n42\n'}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(strict, [
+    {ok: false, diagnostic: '<eval>:1:1: unclosed delimiter, expected )'},
+    {ok: false, diagnostic: 'expected one expression'},
+    {ok: true, type: 'i32/T', value: '42'},
+  ])
   const input = [
     '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal i32/T 1)',
     '(dx-eval-value)', '(import std/cli)', '(let x 42 x)', 'x',

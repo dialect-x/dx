@@ -8,8 +8,8 @@ The report includes raw wall-clock samples in milliseconds, their median, tool v
 
 Run `node bench/eval.mjs` with a current standalone compiler.
 Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
-The benchmark checks 12 different expressions in separate launcher processes and repeats them in order through one resident session.
-It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean of the remaining sequential round trips.
+The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.
+It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean and 95th percentile of the 250 subsequent round trips.
 The engine may cache compiler code between processes.
 
 ## Stored prefix lookup

@@ -72,12 +72,14 @@ moon check
 The [hello script](app/hello.dx) prints its first argument.
 Try [building a command](#running-scripts), [writing tests](#writing-tests) or [exploring the compiler](#compiler-usage).
 
-With a current standalone compiler, run `./dx eval` to try expressions one line at a time.
-Each line starts with a clean scope.
+With a current standalone compiler, run `./dx eval` to try expressions in a fresh scope each time.
+The `...` prompt waits for a closing delimiter.
+Press Ctrl+C to discard unfinished input.
 
 ```console
 $ ./dx eval
-dx> (let x 6 (* x 7))
+dx> (let x 6
+...   (* x 7))
 42 : i32/T
 dx> (= 42 42)
 true : bool/T
