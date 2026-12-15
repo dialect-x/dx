@@ -2071,11 +2071,14 @@ function* optionalResults() {
     const type = `(${kind} i32/T)`
     const marked = `(${kind} i32/T :effects [(row 1)])`
     const argument = name => kind === '->' ? name : `(ref/func ${name})`
-    const choices = kind === '->' ? ['(variant _ Some (lambda [] (f)))',
-      '(let h (lambda [] (f)) (variant _ Some h))'] : ['(variant _ Some f)']
+    const choices = kind === '->' ? [
+      ['(variant _ Some (lambda [] (f)))', false],
+      ['(let h (lambda [] (f)) (variant _ Some h))', false],
+      ['(let h (do (tick) (lambda [] (f))) (variant _ Some h))', true],
+    ] : [['(variant _ Some f)', false]]
     const none = '(variant _ None)'
     const match = value => `(match ${value} ((Some h) (apply h)) ((None) 0))`
-    for (const some of choices) for (const present of [false, true]) for (const setup of [false, true]) {
+    for (const [some, initialized] of choices) for (const present of [false, true]) for (const setup of [false, true]) {
       const yes = present ? some : none
       const choice = `(if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})`
       const body = setup ? `(do (tick) ${choice})` : choice
@@ -2094,12 +2097,14 @@ function* optionalResults() {
     (value (via flag ${argument(target)}))]
     ${use}))`
         const runs = [0, 1].map(input => {
-          const called = mode !== 'discard' && Boolean(input) === present
+          const selected = Boolean(input) === present
+          const called = mode !== 'discard' && selected
           const calls = Number(called && target === 'read')
-          return {input, calls, ticks: setup ? 2 : 0, result: called ? 3 + 4 * calls : 0}
+          const ticks = (setup ? 2 : 0) + (initialized && selected ? 2 : 0)
+          return {input, calls, ticks, result: called ? 3 + 4 * calls : 0}
         })
         const expected = runs.some(run => run.calls > 0)
-        const queries = [['5 5', `(-> bool/T ${marked} (option/T ${marked}) :effects [${setup ? 'tick' : ''}])`]]
+        const queries = [['5 5', `(-> bool/T ${marked} (option/T ${marked}) :effects [${setup || initialized ? 'tick' : ''}])`]]
         const example = {text, replay: text.replace(' :effects [tick]', ''), expected, runs, queries,
           input: Number(present), slot: mode}
         yield example
@@ -2173,8 +2178,9 @@ function* resultSequences() {
   for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
     for (const setup of [false, true]) for (const repeat of [false, true]) {
       const body = `(lambda [] (do (f) ${repeat ? '(f) ' : ''}(g)))`
-      const make = setup ? `(do (tick) ${body})` : body
-      for (const [use, times] of [['0', 0], ['(h)', 1], ['(+ (h) (h))', 2], ['(invoke h)', 1]]) {
+      const init = setup ? `(do (tick) ${body})` : body
+      const variants = [init, `(let/* [(saved ${init}) (alias saved)] alias)`]
+      for (const make of variants) for (const [use, times] of [['0', 0], ['(h)', 1], ['(+ (h) (h))', 2], ['(invoke h)', 1]]) {
         const text = `(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 3)
@@ -2226,6 +2232,8 @@ function* resultChoices() {
           (h (if ${flag} (return ${yes.replace('(f)', '(saved)')}) g))
           (f ${bind('h')})]
           (lambda [] (f)))`],
+        [false, `(let h (do (if ${flag} (return ${yes}) ()) ${no}) h)`],
+        [false, `(let h (let _ (if ${flag} () (return ${no})) ${yes}) h)`],
         [false, `(do (if ${flag} (return ${yes}) ()) ${no})`],
         [false, `(do (if ${flag} () (return ${no})) ${yes})`],
         [false, `(if ${flag} (return ${yes}) (return ${no}))`],
@@ -2274,12 +2282,12 @@ ${wrap}
 }
 
 const models = [
-  [optionalResults, 288, '(optional-callback (get expr type)) (targets bindings scope value)',
+  [optionalResults, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
-  [resultSequences, 64, '(with expr {op (variant _ Match subject arms)})',
+  [resultSequences, 128, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
-  [resultChoices, 208, '(array/of-vector continuing)',
+  [resultChoices, 240, '(array/of-vector continuing)',
     '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
   [resultRows, 640, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],

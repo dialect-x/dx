@@ -166,6 +166,8 @@ Use declaration token identity to distinguish shadowing and visit each shared al
 Test an unused callback alias separately from an unread initializer that invokes the callback.
 Before substituting a saved closure in the effect view, check all uses of its aliases in reverse binding order.
 Test a direct call during setup separately from an escape through another alias.
+When lifting an initializer’s setup into the enclosing sequence, compute the guard scan bounds from the rewritten sequence.
+Exercise an early return before the saved lambda with both branches selected.
 For optional callback results, keep the wrapper in the checked effect view and attach the displayed row to the payload.
 Test a known, unknown and absent payload separately.
 Compare inferred and explicitly bounded versions for identical emitted bytes.

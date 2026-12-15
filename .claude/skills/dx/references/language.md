@@ -433,6 +433,8 @@ Otherwise the checker can conservatively count calls in those wrappers during co
 A factory can save a forwarding closure before returning it directly or inside an option.
 For example, `(let h (lambda [] (f)) (variant _ Some h))` delays the call to `f` until the caller invokes the payload.
 Immutable aliases preserve this behavior.
+In `(let h (do (tick) (lambda [] (f))) h)`, the factory calls `tick` once even if the caller discards the result.
+Invoking the saved closure repeatedly calls `f` each time without repeating setup.
 Calling an alias before returning also requires permission in the factory.
 Passing the saved closure to another function or storing it in a record can make the checker require that permission conservatively.
 

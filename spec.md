@@ -1841,12 +1841,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a forwarding closure at the end of a binding initializer that also runs setup.
-Start with `(let h (do (tick) (lambda [] (f))) h)` and its optional counterpart.
-Charge setup once, including when the result is discarded.
-Test eager invocation, aliases, an early exit in setup and a closure stored in a mutable field.
+Follow a choice of forwarding closures saved in a local before return.
+Start with `(let h (if flag (lambda [] (f)) (lambda [] (g))) h)`.
+Keep the union of both callback rows on the result and charge only setup to construction.
+Compare lazy branches with strict `select` and check a guarded match, an early exit and an unsupported escape.
 
 ### Recent progress
+
+A saved closure can follow setup in a `do` or a nested binding initializer.
+The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
+An early return in setup can bypass the binding and the remaining steps.
 
 The checker follows a locally saved forwarding closure into a direct or optional result through immutable aliases.
 Calling an alias before returning the closure charges construction as well.

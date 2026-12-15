@@ -1410,9 +1410,14 @@
             (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))
 
-(fn/private forwarding-sequence [(uses demand/T) (expr body/Expr) (end i32/T) (last body/Expr)
+(fn/private forwarding-sequence [(uses demand/T) (expr body/Expr) (last body/Expr)
   (parents (list/T ResultFrame))] body/Expr
-  (let guarded (guarded-result expr (- end 1) end last)
+  (let/* [
+    (end (match (get expr op)
+      ((Let entries _) (array/length entries))
+      ((Do steps) (- (array/length steps) 1))
+      (_ (trap))))
+    (guarded (guarded-result expr (- end 1) end last))]
     (if (ref/same guarded expr)
       (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))
       (forwarding-result uses guarded parents))))
@@ -1528,18 +1533,35 @@
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 
+; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
+; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
+(fn/private saved-target [(value body/Expr) (out (vector/T body/Binding))] body/Expr
+  (match (get value op)
+    ((Lambda params body) (forwarding-lambda value params body))
+    ((Let entries body)
+      (do
+        (array/for-each entries (lambda [entry] (vector/push out entry)))
+        (saved-target body out)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (let last (- (array/length steps) 1)
+        (do
+          (iter/for-each (iter/range 0 last) (lambda [i]
+            (let step (array/get steps i)
+              (vector/push out (new body/Binding (with (get step form) {value (variant _ Symbol "_")}) step)))))
+          (saved-target (array/get steps last) out))))
+    (_ value)))
+
 ; Preserve the original checked bindings for code generation.
 (fn/private saved-results [(uses demand/T) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
-  (let updated (iter/fold (iter/range 0 (array/length entries)) entries (lambda [items i]
-    (let entry (array/get entries i)
-      (match (get (get entry value) op)
-        ((Lambda params value) :when (demand/returned uses (get entry token))
-          (let target (forwarding-lambda (get entry value) params value)
-            (if (ref/same target (get entry value)) items
-              (let copy (if (ref/same items entries) (array/clone entries) items)
-                (do (array/set copy i (with entry {value target})) copy)))))
-        (_ items)))))
-    (if (ref/same updated entries) expr (with expr {op (variant _ Let updated body)}))))
+  (if (! (array/any entries (lambda [entry] (demand/returned uses (get entry token))))) expr
+    (let out ((vector/create body/Binding))
+      (do
+        (array/for-each entries (lambda [entry]
+          (if (demand/returned uses (get entry token))
+            (let target (saved-target (get entry value) out)
+              (vector/push out (with entry {value target})))
+            (vector/push out entry))))
+        (with expr {op (variant _ Let (array/of-vector out) body)})))))
 
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 (fn/private forwarding-result [(uses demand/T) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
@@ -1548,10 +1570,10 @@
       :when (optional-callback (get expr type))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((Return value) (forwarding-result uses value parents))
-    ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) (array/length entries) body parents))
+    ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) body parents))
     ((Do steps) :when (> (array/length steps) 0)
       (let end (- (array/length steps) 1)
-        (forwarding-sequence uses expr end (array/get steps end) parents)))
+        (forwarding-sequence uses expr (array/get steps end) parents)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
       (forwarding-result uses yes (list/prepend (variant _ First expr no) parents)))
     ((Match _ arms) :when (> (array/length arms) 0)
