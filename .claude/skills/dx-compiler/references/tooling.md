@@ -27,6 +27,8 @@ Use `--items --verify-cli` for associated type constraints and edits to imported
 Use `tests/commands.sh --compare dx.wasm --timings` for the five independent comparisons run during self-hosting.
 Select `type-query`, `command-exports`, `deps`, `check-session` or `acceptance` to rerun a subset.
 Only the first four groups run fresh cross-checks.
+Add repeated position assertions to the resident checker in `tests/type-query.mjs` so edits also test cache invalidation.
+Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
 The acceptance replay compares resident compilers and keeps exact diagnostic assertions for selected cases.
 Select the MoonBit reference explicitly when adding a comparison and reuse the parent runner's Moon lock when nesting suites.
 

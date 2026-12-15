@@ -1,6 +1,8 @@
 import './reference.mjs'
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
+import {createInterface} from 'node:readline'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -21,13 +23,38 @@ let compared = 0
 const cwd = mkdtempSync(join(tmpdir(), 'dx types '))
 function runAt(root, status, ...args) {
   const r = spawnSync(join(root, 'dx'), args, {cwd, encoding: 'utf8'})
-  if (status === null) assert.ok(r.status === 0 || r.status === 1, r.stdout + r.stderr)
-  else assert.equal(r.status, status, r.stdout + r.stderr)
+  assert.equal(r.status, status, r.stdout + r.stderr)
   if (r.status) assert.equal(r.stdout, '')
   else assert.equal(r.stderr, '')
   return r
 }
 const run = (status, ...args) => runAt(repo, status, ...args)
+// Keep one checker alive across edits to an entry and its dependencies.
+// Separate one-shot commands below check CLI formatting, exit codes and diagnostics.
+let active
+async function closeChecker() {
+  if (!active) return
+  const {proc, closed} = active
+  active = undefined
+  proc.stdin.end()
+  assert.deepEqual(await closed, [0, null])
+}
+async function request(path, mode, line, column) {
+  if (active?.path !== path) {
+    await closeChecker()
+    const proc = spawn(join(repo, 'dx'), ['check', '--compiler', standalone, '--stdio', path],
+      {cwd, stdio: ['pipe', 'pipe', 'inherit']})
+    const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+    active = {path, proc, lines, closed: once(proc, 'close')}
+  }
+  active.proc.stdin.write(`${mode} ${line} ${column}\n`)
+  const {value, done} = await active.lines.next()
+  assert.equal(done, false, 'checker exited before replying')
+  const reply = JSON.parse(value)
+  assert.equal(reply.ok, true, value)
+  assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
+  return reply[mode] ?? ''
+}
 try {
   const file = 'sample.dx'
   const source = [
@@ -43,12 +70,9 @@ try {
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
   const compiler = standalone && !cross ? null : createCompilerSession(readFile)
   // Reuse the same edited files, expected answers and coordinate assertions for both compilers.
-  function position(path, mode, line, column) {
+  async function position(path, mode, line, column) {
     if (!standalone) return queryPosition(compiler, path, mode, line, column)
-    const actual = run(null, mode, '--compiler', standalone, path, String(line), String(column))
-    if (actual.status) assert.ok(actual.stderr.includes('no ' + mode + ' at this position'), actual.stderr)
-    else assert.match(actual.stdout, /^[^\n]+\n$/)
-    const answer = actual.stdout.slice(0, -1)
+    const answer = await request(path, mode, line, column)
     if (cross) assert.equal(answer, queryPosition(compiler, path, mode, line, column), path + ':' + line + ':' + column)
     compared++
     return answer
@@ -59,7 +83,7 @@ try {
     [3, 48, 'i32/T'], [4, 7, '(p/T i32/T bool/T)'], [5, 8, '(-> i32/T i32/T)'],
     [6, 14, 'bool/T'], [6, 36, 'i32/T'], [6, 41, 'i32/T'],
     [7, 28, 'i32/T'], [7, 30, 'bool/T'],
-  ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
   const calls = join(cwd, 'calls.dx')
   const helper = join(cwd, 'helper.dx')
   const local = '(fn/private value [] i32/T 1)'
@@ -72,16 +96,16 @@ try {
   const callColumn = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
   const imported = callColumn('h/value')
   assert.equal(run(0, 'definition', 'calls.dx', '3', String(imported)).stdout, helper + ':1:5\n')
-  assert.equal(position(calls, 'definition', 3, callColumn('value')), calls + ':2:13')
-  assert.equal(position(calls, 'definition', 3, imported), helper + ':1:5')
+  assert.equal(await position(calls, 'definition', 3, callColumn('value')), calls + ':2:13')
+  assert.equal(await position(calls, 'definition', 3, imported), helper + ':1:5')
   writeFileSync(helper, '\n  (fn value [] i32/T 2)')
-  assert.equal(position(calls, 'definition', 3, imported), helper + ':2:7')
+  assert.equal(await position(calls, 'definition', 3, imported), helper + ':2:7')
   assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
   const definitionAt = (line, column) => position(join(cwd, file), 'definition', line, column)
   for (const [line, column, row, col] of [
     [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
     [6, 41, 6, 36], [7, 52, 7, 30],
-  ]) assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
+  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
   assert.match(run(1, 'definition', 'calls.dx', '3', '1').stderr, /no definition at this position/)
   assert.match(run(2, 'definition', 'calls.dx', '0', '1').stderr, /Usage: dx definition/)
   assert.match(run(0, 'definition', '--help').stdout, /Usage: dx definition/)
@@ -99,29 +123,29 @@ try {
     assert.ok(column >= 0, token)
     return [rows[0] + 1, column + 1]
   }
-  function checkMember(path, fragment, token, expected, cli = true) {
+  async function checkMember(path, fragment, token, expected, cli = true) {
     const target = join(repo, path)
     const [line, column] = locate(path, fragment, token)
     if (cli) assert.equal(run(0, 'type', target, String(line), String(column)).stdout, expected + '\n')
-    assert.equal(position(target, 'type', line, column), expected)
+    assert.equal(await position(target, 'type', line, column), expected)
   }
-  checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
-  checkMember('std/fold.dx', '((fold Acc)', 'fold',
+  await checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
+  await checkMember('std/fold.dx', '((fold Acc)', 'fold',
     '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)')
-  checkMember('std/fold.dx', '(fold array/fold)', 'fold',
+  await checkMember('std/fold.dx', '(fold array/fold)', 'fold',
     '(-> (array/T E) Acc (-> Acc E Acc) Acc)')
-  checkMember('std/fold.dx', '(fold fold-pair)', 'fold',
+  await checkMember('std/fold.dx', '(fold fold-pair)', 'fold',
     '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)')
-  checkMember('std/map.dx', '(fn (get ', 'get', '(-> (T K V) K (option/T V))', false)
-  checkMember('std/map.dx', 'i32/T (get table size))', 'size', 'i32/T', false)
-  checkMember('std/lookup.dx', '(fn (get ', 'get', '(-> Source K (option/T V))', false)
-  checkMember('std/lookup.dx', '(get [Self Key]', 'get',
+  await checkMember('std/map.dx', '(fn (get ', 'get', '(-> (T K V) K (option/T V))', false)
+  await checkMember('std/map.dx', 'i32/T (get table size))', 'size', 'i32/T', false)
+  await checkMember('std/lookup.dx', '(fn (get ', 'get', '(-> Source K (option/T V))', false)
+  await checkMember('std/lookup.dx', '(get [Self Key]', 'get',
     '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))')
-  checkMember('std/lookup.dx', '(get get-array)', 'get',
+  await checkMember('std/lookup.dx', '(get get-array)', 'get',
     '(-> (array/T (pair/T K V)) K (option/T V))')
-  checkMember('std/fold.dx', '(type Item)', 'Item', '(type/of Foldable Item Self)')
-  checkMember('std/fold.dx', '(type Item E) (fold array/fold)', 'Item', 'E')
-  checkMember('std/lookup.dx', '(get map/get)', 'get', '(-> (map/T K V) K (option/T V))')
+  await checkMember('std/fold.dx', '(type Item)', 'Item', '(type/of Foldable Item Self)')
+  await checkMember('std/fold.dx', '(type Item E) (fold array/fold)', 'Item', 'E')
+  await checkMember('std/lookup.dx', '(get map/get)', 'get', '(-> (map/T K V) K (option/T V))')
   for (const [path, fragment, token, declaration, name] of [
     ['std/fold.dx', '((fold Acc)', 'Self', '(trait Foldable', 'Foldable'],
     ['std/fold.dx', '[Self Acc (-> Acc Item Acc', 'Acc', '((fold Acc)', 'Acc'],
@@ -133,7 +157,7 @@ try {
     ['std/fold.dx', '(type Item E) (fold array/fold)', 'Item', '(type Item)', 'Item'],
   ]) {
     const target = join(repo, path)
-    assert.equal(position(target, 'definition', ...locate(path, fragment, token)),
+    assert.equal(await position(target, 'definition', ...locate(path, fragment, token)),
       [target, ...locate(path, declaration, name)].join(':'))
   }
   const holeFile = join(cwd, 'holeFile.dx')
@@ -153,7 +177,7 @@ try {
     [7, 26, 'i32/T'], [8, 41, 'i32/T'], [8, 45, 'i32/T'],
   ]) {
     assert.equal(code[line - 1][column - 1], '_')
-    assert.equal(position(holeFile, 'type', line, column), type)
+    assert.equal(await position(holeFile, 'type', line, column), type)
   }
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
@@ -188,11 +212,11 @@ try {
   const consumer = join(cwd, 'consumer.dx')
   const read = '(fn read [(x (m/T i32/T bool/T))] bool/T (match (m/get x 0) ((Some y) y) (_ false)))'
   writeFileSync(consumer, '(import std/map :as m)\n' + read)
-  assert.equal(position(consumer, 'type', 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
+  assert.equal(await position(consumer, 'type', 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
   for (const column of ['0', '-1', '1.2', '2147483648']) assert.match(query(2, 1, column).stderr, /Usage/)
   assert.equal(run(0, 'type', '-h').stdout, run(0, 'type', '--help').stdout)
   for (const [line, column] of [[1, 2], [3, 17], [8, 1]]) {
-    assert.equal(typeAt(line, column), '')
+    assert.equal(await typeAt(line, column), '')
   }
   assert.match(query(1, 3, 17).stderr, /no type/)
   const functions = [
@@ -218,7 +242,7 @@ try {
     [7, 26, increment], [8, 8, increment], [9, 8, increment],
     [10, 18, '(FnRef i32/T i32/T)'], [11, 6, increment], [11, 10, increment],
     [12, 47, '(-> bool/T bool/T)'],
-  ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
   // The self-hosted checker infers a row for the invoked parameter shadowing inc.
   if (compiler) {
     assert.equal(queryPosition(compiler, join(cwd, file), 'type', 12, 5), '(-> (-> bool/T bool/T) bool/T)')
@@ -229,8 +253,8 @@ try {
   }
   assert.equal(query(0, 7, 18).stdout, '(-> i32/T bool/T (p/T i32/T bool/T))\n')
   const explicit = functions.split('\n')[12]
-  assert.equal(definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
-  assert.equal(definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
+  assert.equal(await definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
+  assert.equal(await definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
   const locals = [
     '(fn (id A) [(x A)] A x)',
     '(fn capture [(x i32/T)] (-> i32/T i32/T)',
@@ -254,7 +278,7 @@ try {
     [13, 'id', 1, 6], [13, 'first', 13, 12], [14, 'second', 13, 23],
   ]) {
     const column = locals[line - 1].lastIndexOf(name) + 1
-    assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
+    assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
   }
   const choices = [
     '(enum Answer (Yes) (No) (Both bool/T i32/T))',
@@ -265,13 +289,13 @@ try {
     '(fn other [] Other (variant _ Both))',
   ]
   writeFileSync(join(cwd, file), choices.join('\n'))
-  assert.equal(typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
+  assert.equal(await typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
   assert.equal(query(0, 2, choices[1].indexOf('Both') + 1).stdout, '(-> bool/T i32/T Answer)\n')
-  assert.equal(typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
-  assert.equal(definitionAt(3, choices[2].lastIndexOf('n)') + 1),
+  assert.equal(await typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
+  assert.equal(await definitionAt(3, choices[2].lastIndexOf('n)') + 1),
     join(cwd, file) + ':3:' + (choices[2].indexOf('_ n') + 3))
   for (const [line, row] of [[2, 1], [3, 1], [4, 1], [6, 5]]) {
-    assert.equal(definitionAt(line, choices[line - 1].indexOf('Both') + 1),
+    assert.equal(await definitionAt(line, choices[line - 1].indexOf('Both') + 1),
       join(cwd, file) + ':' + row + ':' + (choices[row - 1].indexOf('Both') + 1))
   }
   const defaults = [
@@ -287,9 +311,9 @@ try {
   const optionRow = optionLines.findIndex(line => line.startsWith('(enum (T '))
   const none = option + ':' + (optionRow + 1) + ':' + (optionLines[optionRow].indexOf('None') + 1)
   for (const [line, param] of [[3, 'A'], [4, 'B']]) {
-    assert.equal(typeAt(line, defaults[line - 1].indexOf('_') + 1), `(o/T ${param})`)
-    assert.equal(definitionAt(line, defaults[line - 1].indexOf('None') + 1), none)
-    assert.equal(typeAt(line, defaults[line - 1].indexOf('None') + 1), `(-> (o/T ${param}))`)
+    assert.equal(await typeAt(line, defaults[line - 1].indexOf('_') + 1), `(o/T ${param})`)
+    assert.equal(await definitionAt(line, defaults[line - 1].indexOf('None') + 1), none)
+    assert.equal(await typeAt(line, defaults[line - 1].indexOf('None') + 1), `(-> (o/T ${param}))`)
   }
   const fields = [
     '(import std/option :as o)',
@@ -310,14 +334,14 @@ try {
     [4, 36, 'i32/T'], [5, 17, 'i32/T'], [6, 16, 'i32/T'], [7, 13, 'i32/T'],
     [7, 36, 'i32/T'], [9, 23, 'bool/T'],
     [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
-  ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
   // The label in a shorthand denotes the field.
   // Its local binding still owns subsequent references, including a fresh record projected in place.
   for (const [line, column, row, col] of [
     [4, 26, 2, 39], [4, 36, 2, 25], [5, 17, 2, 25], [6, 16, 2, 25],
     [7, 13, 2, 25], [7, 36, 2, 25], [9, 23, 2, 39], [11, 20, 2, 25],
     [11, 61, 11, 20],
-  ]) assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
+  ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
 
   const left = join(cwd, 'left.dx')
   const right = join(cwd, 'right.dx')
@@ -342,23 +366,23 @@ try {
   const atName = (line, name) => uses[line - 1].indexOf(name) + 1
   assert.equal(run(0, 'definition', file, '4', String(atName(4, 'Box'))).stdout,
     join(cwd, file) + ':3:' + atName(3, 'Box') + '\n')
-  assert.equal(definitionAt(3, atName(3, 'l/T')), left + ':1:10')
-  assert.equal(definitionAt(4, atName(4, 'r/T')), right + ':1:9')
-  assert.equal(definitionAt(8, atName(8, 'l/T')), left + ':1:10')
-  assert.equal(definitionAt(3, atName(3, 'i32/T')), '')
+  assert.equal(await definitionAt(3, atName(3, 'l/T')), left + ':1:10')
+  assert.equal(await definitionAt(4, atName(4, 'r/T')), right + ':1:9')
+  assert.equal(await definitionAt(8, atName(8, 'l/T')), left + ':1:10')
+  assert.equal(await definitionAt(3, atName(3, 'i32/T')), '')
   const leftField = left + ':1:' + (first.indexOf('value') + 1)
   const rightField = right + ':1:' + (second.indexOf('value') + 1)
   const valueColumns = line => [...uses[line - 1].matchAll(/value/g)].map(match => match.index + 1)
   const target = (line, index) => definitionAt(line, valueColumns(line)[index])
   assert.equal(run(0, 'definition', file, '5', String(valueColumns(5)[1])).stdout, rightField + '\n')
-  assert.equal(target(5, 0), leftField)
-  assert.equal(target(7, 0), leftField)
-  assert.equal(target(7, 1), join(cwd, file) + ':6:' + valueColumns(6)[0])
-  assert.equal(target(7, 2), leftField)
-  assert.equal(target(8, 1), leftField)
-  assert.equal(target(8, 2), join(cwd, file) + ':8:' + valueColumns(8)[0])
-  assert.equal(target(9, 0), leftField)
-  assert.equal(target(9, 1), join(cwd, file) + ':9:' + (valueColumns(9)[0] - 1))
+  assert.equal(await target(5, 0), leftField)
+  assert.equal(await target(7, 0), leftField)
+  assert.equal(await target(7, 1), join(cwd, file) + ':6:' + valueColumns(6)[0])
+  assert.equal(await target(7, 2), leftField)
+  assert.equal(await target(8, 1), leftField)
+  assert.equal(await target(8, 2), join(cwd, file) + ':8:' + valueColumns(8)[0])
+  assert.equal(await target(9, 0), leftField)
+  assert.equal(await target(9, 1), join(cwd, file) + ':9:' + (valueColumns(9)[0] - 1))
   const annotations = [
     '(import left :as a)',
     '(import right :as b)',
@@ -370,10 +394,10 @@ try {
   writeFileSync(join(cwd, file), annotations.join('\n'))
   for (const line of [4, 5, 6]) {
     for (const match of annotations[line - 1].matchAll(/[ab]\/T/g)) {
-      assert.equal(definitionAt(line, match.index + 2), match[0] === 'a/T' ? left + ':1:10' : right + ':1:9')
+      assert.equal(await definitionAt(line, match.index + 2), match[0] === 'a/T' ? left + ':1:10' : right + ':1:9')
     }
   }
-  assert.equal(definitionAt(5, annotations[4].lastIndexOf('b') + 1), join(cwd, file) + ':4:12')
+  assert.equal(await definitionAt(5, annotations[4].lastIndexOf('b') + 1), join(cwd, file) + ':4:12')
   // Identical trait names and signatures still have separate declarations.
   const readTrait = '(trait Read (read [Self] i32/T))'
   writeFileSync(left, readTrait)
@@ -395,16 +419,16 @@ try {
   const localTarget = (line, name) => join(cwd, file) + ':' + line + ':' + column(line, name)
   const follow = (line, name) => definitionAt(line, column(line, name))
   assert.equal(run(0, 'definition', file, '5', String(column(5, 'Read'))).stdout, localTarget(3, 'Read') + '\n')
-  assert.equal(follow(3, 'Self'), localTarget(3, 'Read'))
-  assert.equal(follow(5, 'read'), localTarget(3, 'read'))
-  assert.equal(follow(5, 'identity'), localTarget(4, 'identity'))
-  assert.equal(follow(6, 'Read'), localTarget(3, 'Read'))
-  assert.equal(follow(6, 'make'), localTarget(3, 'make'))
-  assert.equal(follow(10, 'constant'), localTarget(9, 'constant'))
+  assert.equal(await follow(3, 'Self'), localTarget(3, 'Read'))
+  assert.equal(await follow(5, 'read'), localTarget(3, 'read'))
+  assert.equal(await follow(5, 'identity'), localTarget(4, 'identity'))
+  assert.equal(await follow(6, 'Read'), localTarget(3, 'Read'))
+  assert.equal(await follow(6, 'make'), localTarget(3, 'make'))
+  assert.equal(await follow(10, 'constant'), localTarget(9, 'constant'))
   for (const [name, path, row] of [['a/Read', left, 1], ['b/Read', right, 2]]) {
-    assert.equal(follow(7, name), path + ':' + row + ':8')
-    assert.equal(follow(8, name), path + ':' + row + ':8')
-    assert.equal(definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
+    assert.equal(await follow(7, name), path + ':' + row + ':8')
+    assert.equal(await follow(8, name), path + ':' + row + ':8')
+    assert.equal(await definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
   }
   // Compare declaration tokens, including a generic head and a sibling alias used before its target.
   // The dX lookup command has no filesystem grant.
@@ -436,7 +460,7 @@ try {
   ]) {
     const column = inline[line - 1].indexOf(name) + 1
     assert.ok(column > 0)
-    const target = position(input, 'definition', line, column)
+    const target = await position(input, 'definition', line, column)
     assert.equal(lookup(0, program, ...(owner ? ['--from', owner] : []), kind, name),
       target.replace(input, '<stdin>'))
   }
@@ -460,14 +484,14 @@ try {
   create(app, '(import leaf :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
   const projectLookup = (status, ...args) => runLookup(status, '', ['--dir', project + '::.'],
     ['--entry', 'src/app.dx', ...args])
-  function checkProject(name) {
+  async function checkProject(name) {
     const line = readFileSync(app, 'utf8').split('\n')[1]
-    const expected = position(app, 'definition', 2, line.indexOf(name) + 1)
+    const expected = await position(app, 'definition', 2, line.indexOf(name) + 1)
     assert.ok(expected.startsWith(project + '/'))
     assert.equal(projectLookup(0, 'fn', name), expected.slice(project.length + 1))
   }
-  checkProject('x/id')
-  checkProject('b/go')
+  await checkProject('x/id')
+  await checkProject('b/go')
   assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'l/id'), 'src/leaf.dx:2:8')
   writeFileSync(app, '(import leaf :as x)\n(fn use [] i32/T (x/secret))')
   if (compiler) assert.throws(() => compiler.definition_at(app, 2, 19), /unbound name 'x\/secret'/)
@@ -475,9 +499,9 @@ try {
   assert.equal(projectLookup(1, 'fn', 'x/secret'), 'private function x/secret')
   assert.match(lookup(1, '', '--entry', 'src/app.dx', 'fn', 'x/id'), /cannot read file/)
   writeFileSync(app, '(import other :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
-  checkProject('x/id')
+  await checkProject('x/id')
   writeFileSync(leaf, '(import pkg/branch) (fn (id A) [(v A)] A v)')
-  checkProject('b/go')
+  await checkProject('b/go')
   writeFileSync(branch, '(import leaf)\n(namespace n (fn inside [] i32/T 7))')
   assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'n/inside'), 'src/pkg/branch.dx:2:18')
   writeFileSync(branch, '(import leaf)\n(import absent)')
@@ -499,5 +523,5 @@ try {
   assert.match(run(1, 'type', 'missing.dx', '1', '1').stderr, /missing.dx/)
   if (standalone) console.log(`Checked ${compared} standalone position queries${cross ? ' against the bootstrap compiler' : ''}`)
 } finally {
-  rmSync(cwd, {recursive: true, force: true})
+  try { await closeChecker() } finally { rmSync(cwd, {recursive: true, force: true}) }
 }
