@@ -75,7 +75,11 @@ Use a private receiver and a public scalar entry point for Wasm replays because 
 When deferring a lambda body at a checked argument, keep the demand walk and both callback paths in sync.
 Use `demand/row-argument` and `effect/add-argument` to let the receiving parameter supply its checked row in ordinary calls and factory summaries.
 Classify reads by binder identity before deferring a local lambda and include reads inside nested closures.
-Visit bindings in reverse order so an ordinary use through an alias forces the original binding to stay eager.
+Visit bindings in reverse order so an escaping use through an alias forces the original binding to stay eager.
+For a helper used only as a direct call target or checked argument, install the captured lambda before learning its aliases.
+Use the concrete callback for direct calls and the receiver’s row for checked arguments.
+Drain local invocations before advancing the named call queue because they add no segment to a diagnostic path.
+Run the `mixedRows` model to check both call orders against the shortest path.
 Keep the initializer’s earlier expressions in the invocation walk.
 Run the `localRows` model to compare inline and extracted helpers.
 Treating a deferred lambda as an already checked empty target loses its invocation effects.

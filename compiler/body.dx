@@ -1302,7 +1302,9 @@
         (types (array/init (+ count 1) (lambda [i]
           (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
         (type (signature/make (get scope source) form "->" (variant _ Builtin) types))]
-        (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
+        (do
+          (if (function/unary-helper type) (set (get scope caller) helpers true) ())
+          (variant _ Ok (new Expr form type (variant Op Lambda params value))))))))
 
 (fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)
   (receiver bool/T :default false) (named bool/T :default false)]
@@ -2223,7 +2225,7 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false)
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false)
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty))))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -2487,7 +2489,7 @@
     (owner (get item owner))
     (ctx (signature/context index item owner))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty)))
     (form (match (get target origin)
       ((Local init) init)

@@ -1,4 +1,6 @@
 (import body)
+(import function)
+(import signature)
 (import std/reader)
 (import std/array)
 (import std/iter)
@@ -140,14 +142,14 @@
 (fn/private inline-helper [(arg body/Argument)] bool/T
   (and (row-argument arg) (match (get (get arg value) op) ((Lambda _ _) true) (_ false))))
 
-; An entry with no ordinary reads has at least one checked use.
+; An entry with no escaping reads has at least one direct call or checked use.
 ; An unused initializer still gets the usual conservative walk.
-(fn/private checked-only [(uses T) (token reader/Form)] bool/T
+(fn/private local-only [(uses T) (token reader/Form)] bool/T
   (match (lookup uses token)
     ((Some {read false}) true)
     (_ false)))
 
-(fn/private checked-use [(uses T) (value body/Expr) (rest (list/T Step))] (list/T Step)
+(fn/private local-use [(uses T) (value body/Expr) (rest (list/T Step))] (list/T Step)
   (match (get value op)
     ((Local token)
       (do
@@ -157,36 +159,53 @@
         rest))
     (_ (need value rest))))
 
-; Visit every read, even inside a closure whose invocation will be checked separately.
+; Find the delayed body without discarding earlier effects in an initializer.
+(fn/private helper-value [(value body/Expr)] (option/T body/Expr)
+  (let tail (match (get value op)
+    ((Do steps) :when (> (array/length steps) 0) (array/get steps (- (array/length steps) 1)))
+    (_ value))
+    (match (get tail op)
+      ((Lambda _ _) (variant _ Some tail))
+      (_ (variant _ None)))))
+
+; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(uses T) (steps (list/T Step))] unit/T
+(fn/private helper-uses [(uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
-      (helper-uses uses (if (checked-only uses (get binding token))
-        (checked-use uses (get binding value) rest)
-        (need (get binding value) rest))))
+      (let token (get binding token)
+        (helper-uses uses (if (local-only uses token)
+          (do
+            (match (helper-value (get binding value))
+              ((Some expr) (apply capture token expr))
+              (_ ()))
+            (local-use uses (get binding value) rest))
+          (need (get binding value) rest)) capture)))
     ((Link (Visit expr _) rest)
       (helper-uses uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
           ((Call target args)
-            (need target (array/fold args rest (lambda [stack arg]
-              (if (row-argument arg) (checked-use uses (get arg value) stack)
-                (need (get arg value) stack))))))
-          (_ (children uses expr true (lambda [_] false) rest true)))))))
+            (let stack (array/fold args rest (lambda [stack arg]
+              (if (row-argument arg) (local-use uses (get arg value) stack)
+                (need (get arg value) stack))))
+              (if (function/unary-helper (signature/underlying (get target type)))
+                (local-use uses target stack) (need target stack))))
+          (_ (children uses expr true (lambda [_] false) rest true))) capture))))
 
 ; Only the final lambda is delayed.
 ; Earlier expressions in a sequence still run when the binding is initialized.
 (fn/private initializer [(uses T) (binding body/Binding) (rest (list/T Step))] (list/T Step)
   (let value (get binding value)
-    (if (! (checked-only uses (get binding token))) (need value rest)
-      (match (get value op)
-        ((Lambda _ _) rest)
-        ((Do steps) :when (and (> (array/length steps) 0)
-          (match (get (array/get steps (- (array/length steps) 1)) op) ((Lambda _ _) true) (_ false)))
-          (iter/fold (iter/range 1 (array/length steps)) rest (lambda [stack i]
-            (need (array/get steps (- i 1)) stack))))
+    (if (! (local-only uses (get binding token))) (need value rest)
+      (match (helper-value value)
+        ((Some _)
+          (match (get value op)
+            ((Do steps)
+              (iter/fold (iter/range 1 (array/length steps)) rest (lambda [stack i]
+                (need (array/get steps (- i 1)) stack))))
+            (_ rest)))
         (_ (need value rest))))))
 
 ; Directly stored lambdas are proved at the field boundary.
@@ -235,14 +254,16 @@
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
-; Skip the helper use scan when the declaration has no argument contracts.
+; Supply capture to inspect nonescaping helpers separately with their actual callbacks.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
-  (defer-fields bool/T :default false) (contracts bool/T :default true)] unit/T
+  (defer-fields bool/T :default false) (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create)))
     (steps (need expr (list/empty)))]
     (do
-      (if (and contracts defer-fields nested) (helper-uses uses steps) ())
+      (match capture
+        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save))
+        (_ ()))
       (inspect-steps uses steps visit nested defer-fields))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.

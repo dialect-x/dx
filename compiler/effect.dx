@@ -20,6 +20,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/queue)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -70,7 +71,7 @@
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
 (type/alias/private Schemes (map/T Key (list/T Scheme)))
 (struct/private Capture [(target Target) (args Callbacks)])
-(struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (seen Visits)
+(struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (mut local (queue/T Job)) (seen Visits)
   (captures (map/T i32/T (list/T Capture)))
   (mut unknown (option/T Work)) (mut reason text/T)])
 
@@ -624,6 +625,11 @@
     ((Some value) (list/prepend (new Callback slot value) out))
     (_ out)))
 
+(fn/private delayed-helper [(item Target)] bool/T
+  (match item
+    ((:or (Closure) (Captured _ _ _)) true)
+    (_ false)))
+
 ; A deferred lambda must use the receiver’s promised row even through a local alias.
 ; Keep concrete named targets when they give a more precise answer.
 (fn/private add-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
@@ -631,7 +637,7 @@
     (match (get (get arg value) op)
       ((Lambda _ _) true)
       (_ (match value
-        ((Some (Direct items)) (contains items (variant _ Closure)))
+        ((Some (Direct items)) (list/any items delayed-helper))
         (_ false))))) out
     (add-callback out (get arg slot) value)))
 
@@ -771,8 +777,8 @@
           (let inner (environment (get search factory) params actual)
             (do
               (map/put seen at (list/prepend (new Capture target actual) prior))
-              (vector/push (get search queue)
-                (variant _ Inspect work body bindings (with inner {outer (variant _ Some scope)}))))))
+              (set search local (queue/push (get search local)
+                (variant _ Inspect work body bindings (with inner {outer (variant _ Some scope)})))))))
         (_ (trap))))))
 
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
@@ -874,14 +880,23 @@
             (array/literal signature/Type) (list/empty)))))))
     (_ (trap))))
 
+; Bind the lambda before learning its aliases, keeping the live lexical scope for captures.
+(fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
+  (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)] unit/T
+  (demand/inspect expr (lambda [node] (observe index search work bindings scope node))
+    :nested nested :defer-fields true
+    :capture (if helpers (variant _ Some (lambda [token value]
+      (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope))))))
+      (variant _ None))))
+
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (contracts bool/T :default false)] unit/T
+  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)] unit/T
   (let/* [
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
     (scope (environment active parameters (get work callbacks)))]
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer) :defer-fields true :contracts contracts)))
+    (inspect-local index search work bindings scope expr helpers (! producer))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr)] unit/T
@@ -1197,7 +1212,7 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings expr (get sig parameters)
-                :contracts (get sig contracts) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
+                :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
@@ -1205,7 +1220,7 @@
   (resolve Resolver) (types (array/T signature/Type) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
-    (search (new Search (factories index cache resolve) (map/create) calls mode (vector/create) seen (map/create) (variant _ None) ""))
+    (search (new Search (factories index cache resolve) (map/create) calls mode (vector/create) (queue/empty) seen (map/create) (variant _ None) ""))
     (_ (enqueue search (new instance/T root types (variant _ None)) calls))]
     (finish index cache root search resolve)))
 
@@ -1213,15 +1228,18 @@
   (result/T unit/T signature/Error)
   (let/* [
     (mode (get search mode))
-    (queue (get search queue))
-    ; Read the growing frontier lazily so calls discovered during traversal are included.
+    ; Local invocations add no named path segment.
+    ; Drain them at the current depth before a longer route can claim the same import.
     (pending (iter/unfold 0 (lambda [i]
-      (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))]
+      (match (queue/pop (get search local))
+        ((Some {first job second rest})
+          (do (set search local rest) (variant _ Some (pair/make job i))))
+        (_ (option/map (vector/maybe-get (get search queue) i) (lambda [item] (pair/make item (+ i 1)))))))))]
     (do
       (try/result (iter/try-for-each pending (lambda [job] (result/T unit/T signature/Error)
         (match job
           ((Inspect work body types inner)
-            (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node)) :defer-fields true)))
+            (variant _ Ok (inspect-local index search work types inner body true true)))
           ((Visit work)
             (match (get work derived)
               ((Some derived) (inspect-derived index search work derived))
@@ -1461,7 +1479,7 @@
     (site (get value form))
     (bound (new Annotation site (signature/effect-entries index (get root owner) allowed)))
     (mode (variant Mode Enforce bound allowed))
-    (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (map/create) (map/create) (variant _ None) ""))
+    (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
     (work (new Work origin (list/empty) (variant _ None)))]
     (do

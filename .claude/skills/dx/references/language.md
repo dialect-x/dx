@@ -650,6 +650,10 @@ The helper can invoke that callback any number of times, including zero.
 (fn extracted [] i32/T :effects [read]
   (let repeat (lambda [(f (-> i32/T))] (+ (f) (f)))
     (+ (offline repeat) (online repeat))))
+
+(fn mixed [] i32/T :effects [read]
+  (let repeat (lambda [(f (-> i32/T))] (+ (f) (f)))
+    (+ (offline repeat) (repeat read))))
 ```
 
 The checker verifies `offline` and `online` using only the helper’s type.
@@ -667,7 +671,11 @@ In `extracted`, the same local helper receives a host-independent callback in `o
 Every use of `repeat` must pass the check at its own argument position.
 Local aliases work too.
 Any host call that initializes the binding still counts even if the receiver ignores the helper.
-Mixing checked arguments with direct calls to the same local helper can still produce an unresolved indirect call.
+
+In `mixed`, the checker follows the direct call to `repeat` with `read` bound to `f`.
+The call through `offline` still uses the declared row and needs no host imports.
+The order of the two calls does not matter.
+If the helper escapes through a choice or another unsupported use, the checker can still report an unresolved indirect call.
 
 Write the row only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.

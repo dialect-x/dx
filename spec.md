@@ -2009,10 +2009,14 @@ An independent test checks two closures created at one site with different captu
 A local lambda now retains the callback relationship when every use passes it to a checked helper parameter.
 The [localRows model](verify/README.md#host-access-through-callbacks) compares extraction, alias chains and shadowing with the inline form.
 
-Next, handle mixed direct calls and checked arguments of the same locally bound lambda.
-Resolve the callback independently at each direct invocation and preserve the checked row at each receiving parameter.
-Exercise both orders of a reading call and a host-independent call.
-Keep escaping uses conservative and test recursive calls for convergence.
+Direct calls of a local unary helper now bind their callbacks independently, including when the same helper is passed as a checked argument.
+The [mixedRows model](verify/README.md#host-access-through-callbacks) checks both call orders and requires the shortest path when both calls reach the same import.
+
+Next, let a helper parameter declare dependencies on more than one callback.
+Support scalar arguments between callback positions and number every position from zero.
+Check each listed slot against the helper signature and reject repeated slots, scalar slots and unknown positions.
+Verify that an unlisted callback cannot be invoked under the declared bound.
+Test swapped callback order, a repeated argument and separate imports across a library boundary.
 
 ## Design goals
 
@@ -2165,7 +2169,9 @@ The checked parameter supports a single closure with scalar inputs and result an
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.
-When all uses are checked arguments, each receiver supplies its own bound.
+If every use is a direct call or checked argument, follow direct calls with their actual callbacks and use each receiver’s declared bound for checked arguments.
+A direct invocation adds no named step to the diagnostic path.
+Escaping uses retain the conservative walk.
 Effects of evaluating the initializer still count in the enclosing function.
 The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
 Captured functions retain their own obligations.

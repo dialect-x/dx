@@ -1313,6 +1313,30 @@ function* substitutions() {
   }
 }
 
+// A direct call uses the lambda body, while an abstract receiver budgets for its whole row.
+function* mixedRows() {
+  for (const direct of [false, true]) for (const receiver of [false, true]) {
+    for (const uses of [1, 2, 0]) for (const alias of [false, true]) {
+      const term = ['0', '(f)', '(+ (f) (f))'][uses]
+      const call = `(${alias ? 'g' : 'h'} ${direct ? 'read' : 'local'})`
+      const path = direct && uses ? ['root', 'read'] : receiver ? ['root', 'use', 'read'] : null
+      for (const sum of [`(+ ${call} (use h))`, `(+ (use h) ${call})`]) for (const allow of [false, true]) {
+        const bound = allow ? ' :effects [read]' : ' :effects []'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${receiver ? 'read' : 'local'}))
+(fn root [] i32/T${bound}
+  (let h (lambda [(f (-> i32/T))] ${term}) ${alias ? `(let g h ${sum})` : sum}))`
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        const calls = uses * (Number(direct) + Number(receiver))
+        yield {text, expected, path, unbounded, replay: expected ? unbounded : text,
+          calls, result: 7 * calls + 3 * (2 * uses - calls)}
+      }
+    }
+  }
+}
+
 // Compare extraction and aliasing against two independent inline applications.
 function* localRows() {
   for (const readAt of ['', 'first', 'second']) for (const uses of [1, 2]) {
@@ -1515,7 +1539,9 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
-  [localRows, 96, '(contains items (variant _ Closure))', 'false'],
+  [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
+  [localRows, 96, '(list/any items delayed-helper)',
+    '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
   [helperRows, 66, '(invoke search work (targets bindings scope value)',
     '(invoke search work (if row (list/empty) (targets bindings scope value))'],
@@ -1788,7 +1814,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

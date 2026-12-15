@@ -19,9 +19,10 @@
 ; Inspects a function before checking its body.
 ; Groups the declaration with its bounds, parameters and result.
 ; The contracts flag records whether checking the body produced any callback obligations.
+; The helpers flag enables local invocation analysis even in a body without contracts.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
-  (mut contracts bool/T)])
+  (mut contracts bool/T) (mut helpers bool/T)])
 
 ; Recognizes a test wrapper whose generated name and function head share the source keyword.
 (fn is-test [(item symbol/Definition)] bool/T
@@ -94,7 +95,8 @@
     ((Group 40 (:array {value (Symbol "row")} :rest)) true)
     (_ false)))
 
-(fn/private unary-helper [(type signature/Type)] bool/T
+; Recognizes a scalar helper whose only input is a closure over scalars.
+(fn unary-helper [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name "->" args (:array input output)}
       (match (signature/underlying input)
@@ -285,7 +287,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx false))))
+            inputs output (variant _ None) ctx false false))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
@@ -307,7 +309,7 @@
               (new signature/Constructor (try/result (contract-type index ctx result)) (array/literal reader/Form)))
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false))]
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false))]
           (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (variant _ Ok (with sig {result (try/result (apply infer sig plan))})))
