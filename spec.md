@@ -2049,11 +2049,13 @@ The [inlineFactories model](verify/README.md#host-access-through-callbacks) chec
 Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.
 The [helperResults model](verify/README.md#host-access-through-callbacks) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
 
-Next, let a returned callback’s declared effect bound depend on a callback parameter of the enclosing function.
-Start with a generic identity or wrapper that returns a callback and makes no host calls during construction.
-Use `(call f)` to refer to the enclosing binder and keep `(row i)` scoped to the helper’s own inputs.
-Check declarations independently of callers, instantiate the bound at each call and reject any extra captured import.
-Compare imported and local declarations with the existing inference for unannotated results.
+A returned callback can now declare `:effects [(call f)]` to share the host effects of an enclosing callback parameter.
+The [resultRows and resultIdentity models](verify/README.md#host-access-through-callbacks) check independent instantiation and prevent a shared effect row from implying a shared function identity.
+
+Next, infer the corresponding result row for unannotated functions that return a callback parameter directly or through local aliases.
+Compare `dx type` on equivalent annotated and unannotated declarations across imports and at generic call sites.
+Keep construction and invocation separate and omit an inferred result row when a return path is unresolved.
+Preserve the existing concrete call analysis and emitted Wasm.
 
 ## Design goals
 
@@ -2161,6 +2163,11 @@ Named functions can already declare a dependence on a callback’s effects with 
 Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
+A result bound may combine fixed host imports with `(call f)` for each required, unbounded callback parameter it depends on.
+Each reference resolves to the enclosing parameter and uses that input’s effect row at the call site.
+The dependency says nothing about the arguments passed to that input or the value it returns.
+Only the proof of a returned callback can use these permissions.
+Construction, field initialization and passing a callback to another checked function have their own obligations.
 A standard option can wrap either result.
 Record fields check direct and optional callback bounds at construction, replacement and assignment through aliases.
 Enum payloads check the same bounds at construction and carry them into case patterns.

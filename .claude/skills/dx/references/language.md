@@ -347,6 +347,36 @@ A return inside a lambda exits only that lambda.
 Use an explicit result bound when construction and invocation need separate checks.
 Recursive calls can conservatively include effects from nested lambdas.
 
+A returned callback can inherit the host effects of a parameter.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private (wrap A) [(f (-> A))] (-> A :effects [(call f)]) :effects []
+  (lambda [] (f)))
+
+(fn offline [] i32/T :effects []
+  (let _ (wrap read) (apply (wrap local))))
+(fn online [] i32/T :effects [read]
+  (apply (wrap read)))
+```
+
+The inner `(call f)` permits the returned closure to call `f`.
+The outer `:effects []` keeps construction independent of the host.
+Discarding `(wrap read)` never invokes `read`.
+Each use of `wrap` gets its own row.
+A type query on `wrap` shows the same row on its input and result.
+
+```text
+(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])
+```
+
+Name a required callback parameter without its own bound.
+Multiple dependencies and fixed imports can share a list such as `:effects [log (call f) (call g)]`.
+The caller must allow every listed effect when invoking the result, even if a particular branch skips a callback.
+The bound describes host access only.
+If the result itself returns another function, its identity can remain unknown.
+
 For a native callback result use `FnRef`.
 Here the first list describes the two Wasm results and the second names the permitted host import.
 

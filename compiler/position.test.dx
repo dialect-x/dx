@@ -284,3 +284,16 @@
     (code (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn use [(k " written ")] i32/T\n  (let h k (h read true read)))"))]
     (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
+
+(test "host rows connect a result bound to the enclosing parameter without charging construction"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn local [] i32/T 3)\n"
+    "(fn/private (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] f)\n"
+    "(fn root [] i32/T :effects [read]\n"
+    "  (+ (apply (keep local)) (apply (keep read))))")
+    (and
+      (at code 3 57 "sample.dx:3:24")
+      (at code 3 57 "(-> A)" false)
+      (at code 3 14 "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])" false)
+      (at code 5 14 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])" false))))

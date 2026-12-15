@@ -3259,3 +3259,59 @@
       (apply bad "(apply (loop true))" "root -> indirect call")
       (apply bad "(apply (api/use (lambda [g] (do (return read) (g))) safe))" "root -> indirect call")
       (apply bad "(apply (api/use (lambda [g] (do (read) (g))) safe))" "exceeds its permitted effects"))))
+
+(test "host rows specialize a declared result across imports and combine fixed permissions"
+  (let/* [
+    (dep (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] (lambda [] (f))) "
+      "(fn both [(x (-> i32/T)) (y (-> i32/T))] (-> i32/T :effects [(call y) tick (call x)]) "
+      ":effects [] (lambda [] (+ (tick) (+ (x) (y)))))"))
+    (prefix (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) (fn root [] i32/T "))
+    (run (lambda [(body text/T)] (check (text/format prefix ":effects " body ")") dep)))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run "[] (let _ (api/keep read) (apply (api/keep local)))"))
+      (result/is-ok (apply run "[api/tick read] (apply (api/both read local))"))
+      (apply bad "[] (apply ((api/keep i32/T) read))" "root -> read -> env.read")
+      (apply bad "[api/tick] (apply (api/both local read))" "root -> read -> env.read")
+      (apply bad "[api/tick] (apply (api/both read local))" "root -> read -> env.read")
+      (apply bad "[read] (apply (api/both local local))" "root -> api/tick -> env.tick"))))
+
+(test "host rows check a producer without callers and isolate its result grants"
+  (let/* [
+    (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn ignore [(f (-> i32/T :effects []))] i32/T 0) "
+      "(fn/private keep [(f (-> i32/T)) (n i32/T)] (-> i32/T :effects ["))
+    (bad (lambda [(bound text/T) (body text/T) (reason text/T)] bool/T
+      (match (check (text/format prefix bound "]) :effects [] " body ") (fn root [] i32/T 0)") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (bad "(call missing)" "f" "unknown callback parameter missing")
+      (bad "(call n)" "f" "n is not a callback parameter")
+      (bad "(call f) (call f)" "f" "duplicate callback effect f")
+      (bad "(call f)" "(let f read (lambda [] (f)))" "[(call f)]: keep -> read -> env.read")
+      (bad "(call f)" "(do (return read) f)" "[(call f)]: keep -> read -> env.read")
+      (bad "(call f)" "(do (ignore f) f)" "callback argument 'f' must be host-independent")
+      (bad "(call f)" "(do (f) f)" "cannot verify :effects []: keep -> indirect call"))))
+
+(test "host rows follow native and optional callback results"
+  (let/* [
+    (prefix (text/format "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn/private keep [(f (FnRef i32/T))] (FnRef i32/T :effects [(call f)]) :effects [] f) "
+      "(fn/private choose [(f (-> i32/T))] (option/T (-> i32/T :effects [(call f)])) "
+      ":effects [] (variant _ Some f)) (fn root [] i32/T :effects "))
+    (verify (lambda [(body text/T)] bool/T
+      (and
+        (result/is-ok (check (text/format prefix "[read] " body ")") ""))
+        (match (check (text/format prefix "[] " body ")") "")
+          ((Err {message message}) (text/contains message "root -> read -> env.read"))
+          (_ false)))))]
+    (and
+      (verify "(apply (keep (ref/func read)))")
+      (verify "(match (choose read) ((Some g) (g)) ((None) 0))"))))

@@ -156,28 +156,42 @@
     ({head (Builtin) name "->" permissions (None)} true)
     (_ false)))
 
+(fn/private with-row [(input signature/Type) (slot i32/T)] signature/Type
+  (let row (new signature/Effects (array/literal _) (array/literal _ slot) (array/literal _))
+    (with (signature/underlying input) {permissions (variant _ Some row)})))
+
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
   (types (array/T signature/Type) :default (array/literal _))] text/T
-  (if (! (array/any inputs direct)) (arrow q inputs result)
-    (match (effect/infer-row (get q index) (get q items) (get q owner) item program/check-definition types)
-      ((Ok (Some row)) :when (array/all (get row slots) (lambda [i]
-        (and (< i (array/length inputs)) (direct (array/get inputs i)))))
-        (let/* [
-          (labels ((set/create text/T)))
-          (_ (array/for-each (get row imports) (lambda [decl]
-            (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
-          (params (array/init (array/length inputs) (lambda [i]
-            (let input (array/get inputs i)
-              (if (array/any (get row slots) (lambda [slot] (= i slot)))
-                (let parts (array/map (get (signature/underlying input) args) (lambda [arg] (render q arg)))
-                  (text/format "(-> " (text/join parts " ") " :effects [(row " i ")])"))
-                (render q input))))))
-          (effects (signature/effect-labels (set/values labels) (get row slots)))]
-          (text/format "(-> " (text/join params " ") " " (render q result)
-            " :effects [" effects "])")))
-      (_ (arrow q inputs result)))))
+  (let/* [
+    (calls (match (signature/permissions result)
+      ((Some bound) (get bound calls))
+      (_ (array/literal signature/Dependency))))
+    (dependent (> (array/length calls) 0))
+    (marked (if (! dependent) inputs
+      (array/init (array/length inputs) (lambda [i]
+        (let input (array/get inputs i)
+          (if (array/any calls (lambda [dep] (= i (get dep slot)))) (with-row input i) input))))))]
+    (if (or dependent (array/any inputs direct))
+      (match (effect/infer-row (get q index) (get q items) (get q owner) item program/check-definition types
+        :include-closed dependent)
+        ((Ok (Some row)) :when (array/all (get row slots) (lambda [i]
+          (and (< i (array/length inputs)) (direct (array/get inputs i)))))
+          (let/* [
+            (labels ((set/create text/T)))
+            (_ (array/for-each (get row imports) (lambda [decl]
+              (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
+            (params (array/init (array/length inputs) (lambda [i]
+              (let input (array/get marked i)
+                (if (array/any (get row slots) (lambda [slot] (= i slot)))
+                  (render q (with-row input i))
+                  (render q input))))))
+            (effects (signature/effect-labels (set/values labels) (get row slots)))]
+            (text/format "(-> " (text/join params " ") " " (render q result)
+              " :effects [" effects "])")))
+        (_ (arrow q marked result)))
+      (arrow q inputs result))))
 
 (fn/private origin [(q Query) (token reader/Form)] (option/T Target)
   (match (map/get (get q aliases) (get token start))

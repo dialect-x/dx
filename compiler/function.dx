@@ -153,8 +153,55 @@
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]
       (do (array/sort slots) (variant _ Ok slots)))))
 
+(fn/private call-entry [(entry reader/Form)] bool/T
+  (match (get entry value)
+    ((Group 40 (:array {value (Symbol "call")} :rest)) true)
+    (_ false)))
+
+; Resolves an effect reference against the declaration’s parameter binders.
+(fn callback-slot [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+  (token reader/Form) (name text/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (slot (match (array/find-index params (lambda [param]
+      (match (get (get param token) value)
+        ((Symbol label) (and (! (text/= label "_")) (text/= name label)))
+        (_ false))))
+      ((Some slot) slot)
+      (_ (raise (signature/error ctx token (text/format "unknown callback parameter " name))))))
+    (param (array/get params slot))
+    (file (signature/source ctx))]
+    (do
+      (symbol/refer index file token file (get param token))
+      (signature/report ctx token (get param type))
+      (if (signature/bounded (get param type))
+        (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
+      (variant _ Ok slot))))
+
+(fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+  (entries (array/T reader/Form))] (result/T (array/T signature/Dependency) signature/Error)
+  (let/* [
+    (seen ((set/create i32/T)))
+    (calls (try/result (array/try-map entries (lambda [(entry reader/Form)] (result/T signature/Dependency signature/Error)
+      (match (get entry value)
+        ((Group 40 (:array _ (:as {value (Symbol name)} token)))
+          (let/* [
+            (slot (try/result (callback-slot index ctx params token name)))
+            (param (array/get params slot))]
+            (do
+              (match (get param presence)
+                ((Required) ())
+                (_ (raise (signature/error ctx token "a returned callback requires a non-optional callback parameter"))))
+              (match (signature/underlying (get param type))
+                ({head (Builtin) name (:or "->" "FnRef")} ())
+                (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))
+              (if (set/insert seen slot) (variant _ Ok (new signature/Dependency slot entry))
+                (raise (signature/error ctx token (text/format "duplicate callback effect " name)))))))
+        (_ (raise (signature/error ctx entry "expected (call parameter) in returned callback effects"))))))))]
+    (variant _ Ok (array/sorted-by calls (lambda [dep] (get dep slot))))))
+
 ; Resolves a callback and its host permissions while preserving native result slots.
-(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)] (result/T signature/Type signature/Error)
+(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
+  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -166,21 +213,25 @@
                 (type (try/result (signature/annotation ctx plain)))
                 (rows (array/filter entries row-entry))
                 (slots (try/result (row-slots ctx type direct rows)))
-                (fixed (if (= (array/length slots) 0) entries
-                  (array/filter entries (lambda [entry] (! (row-entry entry))))))
+                (calls (match parameters
+                  ((Some params) (try/result (result-calls index ctx params (array/filter entries call-entry))))
+                  (_ (array/literal signature/Dependency))))
+                (fixed (array/filter entries (lambda [entry]
+                  (and (! (row-entry entry)) (or (= (array/length calls) 0) (! (call-entry entry)))))))
                 (allowed (try/result (permissions index ctx fixed)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots))}))))
+                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
 ; Resolves a callback bound directly or inside one standard option.
-(fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)] (result/T signature/Type signature/Error)
+(fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
+  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (and (> (signature/callback-bound child) 0)
         (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
-      (signature/callback-option ctx head kind (try/result (callback-type index ctx child))))
-    (_ (callback-type index ctx written direct))))
+      (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
+    (_ (callback-type index ctx written direct :parameters parameters))))
 
 ; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
@@ -383,7 +434,7 @@
                 (_ (variant _ Ok true)))))))
           (plan (match resolve
             (_ :when (signature/written-bound result)
-              (new signature/Constructor (try/result (contract-type index ctx result)) (array/literal reader/Form)))
+              (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
           (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false))]

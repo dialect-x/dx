@@ -2575,6 +2575,26 @@ async function checkAnnotations() {
       }
     }
 
+    // A changed result row can invalidate the producer or its consumer independently.
+    writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn root [] i32/T :effects [] (apply (api/keep local read)))`)
+    for (const [bound, body] of [['f', 'f'], ['g', 'f'], ['g', 'g'], ['f', 'f']]) {
+      writeFileSync(dep, `(fn keep [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T :effects [(call ${bound})]) :effects [] (lambda [] (${body})))`)
+      if (bound !== body) {
+        assert.match((await request()).diagnostic, /returned callback exceeds .*keep -> indirect call/)
+      } else if (bound === 'g') {
+        assert.match((await request()).diagnostic, /root -> read -> env.read/)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 4 39'), {
+          ok: true,
+          type: '(-> (-> i32/T :effects [(row 0)]) (-> i32/T) (-> i32/T :effects [(row 0)]) :effects [])'
+        })
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

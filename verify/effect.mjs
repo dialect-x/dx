@@ -1887,7 +1887,54 @@ function* genericRows() {
   }
 }
 
+// A result row is instantiated anew even when an alias is reused at two calls.
+function* resultRows() {
+  for (const body of ['f', '(lambda [] (f))', '(let g f (lambda [] (g)))', '(do (return f) f)']) {
+    for (const x of ['local', 'read']) for (const y of ['local', 'read']) {
+      for (const alias of [false, true]) for (const discard of [false, true]) for (const allow of [false, true]) {
+        const name = alias ? 'via' : 'keep'
+        const first = `(${name} ${x})`
+        const second = `((${name} i32/T) ${y})`
+        const run = discard ? `(let _ ${first} (apply ${second}))` : `(+ (apply ${first}) (apply ${second}))`
+        const clause = allow ? ' :effects [read]' : ' :effects []'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] ${body})
+(fn root [] i32/T${clause}
+  ${alias ? `(let via keep ${run})` : run})`
+        const calls = Number(!discard && x === 'read') + Number(y === 'read')
+        const expected = calls > 0 && !allow
+        const unbounded = text.replace('i32/T' + clause, 'i32/T')
+        const queries = [['3 14', '(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])']]
+        yield {text, expected, path: calls ? ['root', 'read'] : null, calls, result: (discard ? 3 : 6) + 4 * calls,
+          unbounded, replay: expected ? unbounded : text, queries, reports: {keep: '(effects)'}}
+      }
+    }
+  }
+}
+
+// Equal permissions do not imply identical results or identical arguments.
+function* resultIdentity() {
+  const prefix = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn safe [] (-> i32/T) local)
+(fn invoke [(g (-> i32/T))] i32/T (g))`
+  for (const alias of [false, true]) for (const result of [true, false]) {
+    const wrap = result
+      ? '(fn/private wrap [(f (-> (-> i32/T)))] (-> (-> i32/T) :effects [(call f)]) (lambda [] read))'
+      : '(fn/private wrap [(f (-> (-> i32/T) i32/T))] (-> (-> i32/T) i32/T :effects [(call f)]) (lambda [g] (f read)))'
+    const make = result ? '(wrap safe)' : '(wrap invoke)'
+    const call = name => result ? `(apply (apply ${name}))` : `(apply ${name} local)`
+    const text = `${prefix}
+${wrap}
+(fn root [] i32/T :effects [] ${alias ? `(let h ${make} ${call('h')})` : call(make)})`
+    yield {text, expected: true, unresolved: true, path: result ? ['root'] : ['root', 'invoke'], calls: 1, result: 7}
+  }
+}
+
 const models = [
+  [resultRows, 128, '(union items (list/map actual dependency))', 'items'],
+  [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
   [helperResults, 70, '(invoke search work calls actual)', '()'],
@@ -2193,7 +2240,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

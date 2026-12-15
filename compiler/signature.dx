@@ -16,8 +16,10 @@
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
 (enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
-; Records the fixed host imports and callback positions of a written effect bound.
-(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
+; Links a returned callback’s effect to a parameter of its enclosing function.
+(struct Dependency [(slot i32/T) (entry reader/Form)])
+; Records fixed imports, local helper rows and dependencies on enclosing parameters.
+(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T)) (calls (array/T Dependency))])
 
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
@@ -742,7 +744,7 @@
     ((None) true)
     ((Some {imports allowed slots required-slots})
       (match (permissions offered)
-        ((Some {imports actual slots offered-slots}) :when (array/all offered-slots (lambda [slot]
+        ((Some {imports actual slots offered-slots calls (:array)}) :when (array/all offered-slots (lambda [slot]
           (array/any required-slots (lambda [allowed] (= slot allowed)))))
           (array/all actual (lambda [item]
             (array/any allowed (lambda [other] (ref/same item other))))))
@@ -762,12 +764,13 @@
 (fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
   (match (get type permissions)
     ((None) ")")
-    ((Some {:imports :slots})
+    ((Some {:imports :slots :calls})
       (let names (array/map imports (lambda [item]
         (match display
           ((Some show) (apply show item))
           (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
-        (text/format " :effects [" (effect-labels names slots) "])")))))
+        (let rows (if (= (array/length calls) 0) slots (array/map calls (lambda [dep] (get dep slot))))
+          (text/format " :effects [" (effect-labels names rows) "])"))))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

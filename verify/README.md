@@ -155,6 +155,13 @@ Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 prog
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
+Run `node verify/effect.mjs --model resultRows --mutate` for 128 generic producers with declared callback dependencies.
+Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
+Discard the first result in half the cases and count actual reads in every replay.
+
+Run `node verify/effect.mjs --model resultIdentity --mutate` to check four programs where the returned function changes its arguments or result.
+Treating the dependency as the actual returned function must expose a forbidden read.
+
 Run `node verify/effect.mjs --model helperResults --mutate` for 70 programs that return a helper or its result.
 Choose between two factory arguments and a captured callback through direct calls and aliases.
 A returned helper must retain its invocation row even if the consumer discards the callback it produces.

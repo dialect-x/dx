@@ -30,6 +30,7 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+  (Dependency Target)
   (CheckedHelper Targets Targets)
   (Produced Targets) (FromFactory reader/Form i32/T)
   (Captured body/Expr inference/T Scope)
@@ -103,6 +104,7 @@
       ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
       (_ false)))
     ((RowInput slot) (match b ((RowInput other) (= slot other)) (_ false)))
+    ((Dependency target) (match b ((Dependency other) (same-target target other)) (_ false)))
     ((CheckedHelper calls results) (match b
       ((CheckedHelper other outputs) (and (same-targets calls other) (same-targets results outputs)))
       (_ false)))
@@ -268,6 +270,7 @@
 ; A declared bound supplies a conservative set of targets even when the body has multiple exits.
 (fn/private permitted-targets [(bound signature/Effects)] Known
   (match bound
+    ({calls (:array _ :rest)} (variant _ Direct (single (variant _ Unknown))))
     ({imports (:array) slots (:array)} (variant _ Direct (single (variant _ Closure))))
     ({:imports :slots}
       (let inputs (list/of-array (array/map slots (lambda [slot] (variant Target RowInput slot))))
@@ -282,7 +285,7 @@
       (array/for-each parameters (lambda [param]
         (let token (get param token)
           (match (signature/permissions (get param type))
-            ((Some {imports (:array) slots (:array)}) (bind scope token (variant _ Direct (single (variant _ Closure)))))
+            ((Some {imports (:array) slots (:array) calls (:array)}) (bind scope token (variant _ Direct (single (variant _ Closure)))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
             ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
               (bind scope token (permitted-targets allowed)))
@@ -346,11 +349,27 @@
         ((Some {signature sig body (Some expr)})
           (let next (producer-stack rest args prior stack)
             (match (signature/permissions (get sig result))
-              ((Some allowed) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
+              ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
               (_ (arguments bindings scope (new Invocation sig expr types args) 0 (list/empty) next)))))
         (_ (resume-value bindings scope stack (variant _ None)))))
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
+
+; An effect dependency carries neither the consumer’s arguments nor the producer’s return value.
+; Repeated forwarding must stay finite.
+(fn/private dependency [(target Target)] Target
+  (match target
+    ((Dependency _) target)
+    (_ (variant _ Dependency target))))
+
+; Resolve a returned callback’s upper bound at this call, even if the body ignores an input.
+(fn/private result-targets [(bound signature/Effects) (args Callbacks)] Known
+  (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
+    (variant Target Named item (array/literal signature/Type)))))
+    (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
+      (match (list/find args (lambda [arg] (= (get arg slot) (get dep slot))))
+        ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
+        (_ (union items (single (variant _ Unknown))))))))))
 
 ; Stop cycles by declaration even when recursive calls change their arguments.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
@@ -360,6 +379,9 @@
       (list/prepend (variant _ Argument call i args) stack))
     (let/* [
       (sig (get call sig))
+      (_ (match (signature/permissions (get sig result))
+        ((Some bound) (return (resume-value bindings scope stack (variant _ Some (result-targets bound args)))))
+        (_ ())))
       (key (symbol/result-key (get sig definition)))
       (factory (get scope factory))
       (types (get call types))
@@ -902,6 +924,7 @@
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
   (list/for-each items (lambda [item]
     (match item
+      ((Dependency target) (invoke search work (single target) (list/empty)))
       ((CheckedHelper calls _) (invoke search work calls actual))
       ((RowInput slot)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
@@ -1181,35 +1204,24 @@
   (let/* [
     (file (get (get sig definition) source))
     (params (get sig parameters))
-    (slot (match (array/find-index params (lambda [param]
-      (match (get (get param token) value)
-        ((Symbol label) (and (! (text/= label "_")) (text/= name label)))
-        (_ false))))
-      ((Some slot) slot)
-      (_ (raise (signature/problem file token (text/format "unknown callback parameter " name))))))
+    (slot (try/result (function/callback-slot index (get sig body-context) params token name)))
     (param (array/get params slot))
     (binder (get param token))
     (type (get param type))
-    (ctx (get sig body-context))
     (prior (list/find calls (lambda [arg] (= (get arg slot) slot))))]
-    (do
-      (symbol/refer index file token file binder)
-      (signature/report ctx token type)
-      (if (signature/bounded type)
-        (raise (signature/problem file token "a bounded callback needs no call permission")) ())
-      (match labels
-        ((Empty)
-          (do
-            (if (callback-parameter type) ()
-              (raise (signature/problem file token (text/format name " is not a callback parameter"))))
-            (match prior
-              ((Some _) (raise (signature/problem file token (text/format "duplicate callback effect " name))))
-              (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) calls))))))
-        (_ (let/* [
-          (previous (option/map prior (lambda [arg] (get arg value))))
-          (value (try/result (authorize index sig binder type labels (list/empty) previous written (list/empty))))
-          (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
-          (variant _ Ok (list/prepend (new Callback slot value) others))))))))
+    (match labels
+      ((Empty)
+        (do
+          (if (callback-parameter type) ()
+            (raise (signature/problem file token (text/format name " is not a callback parameter"))))
+          (match prior
+            ((Some _) (raise (signature/problem file token (text/format "duplicate callback effect " name))))
+            (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) calls))))))
+      (_ (let/* [
+        (previous (option/map prior (lambda [arg] (get arg value))))
+        (value (try/result (authorize index sig binder type labels (list/empty) previous written (list/empty))))
+        (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
+        (variant _ Ok (list/prepend (new Callback slot value) others)))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -1412,12 +1424,12 @@
 ; Leaves unsupported dependencies and unknown operations open instead of assuming host independence.
 (fn infer-row [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-  (types (array/T signature/Type) :default (array/literal _))]
+  (types (array/T signature/Type) :default (array/literal _)) (include-closed bool/T :default false)]
   (result/T (option/T Row) signature/Error)
   (let row (try/result (infer index (bodies items) owner root resolve true
     (if (array/all types signature/scalar) types (array/literal _))))
     (variant _ Ok (match row
-      ((Some {slots (:array)}) (variant _ None))
+      ((Some {slots (:array)}) :when (! include-closed) (variant _ None))
       (_ row)))))
 
 ; A closed row with no imports is positive evidence of host independence.
@@ -1602,7 +1614,10 @@
     (site (get value form))
     (allowed (get permissions imports))
     (slots (get permissions slots))
-    (bound (new Annotation site (signature/effect-entries index (get root owner) allowed) slots))
+    (fixed (signature/effect-entries index (get root owner) allowed))
+    (entries (array/of-list (list/append (list/of-array fixed)
+      (list/of-array (array/map (get permissions calls) (lambda [dep] (get dep entry)))))))
+    (bound (new Annotation site entries slots))
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
@@ -1616,7 +1631,7 @@
       (result/map-error (finish index cache root search resolve) (lambda [issue]
         (signature/problem (get root source) site
           (text/format label
-            (if (and (= (array/length slots) 0) (= (array/length allowed) 0)) " must be host-independent: " " exceeds its permitted effects: ")
+            (if (and (= (array/length slots) 0) (= (array/length entries) 0)) " must be host-independent: " " exceeds its permitted effects: ")
             (get issue message))))))))
 
 ; Validate every supplied callback even if the callee never invokes it.
@@ -1661,10 +1676,20 @@
                 (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed (get entry label)))))))
           (match (signature/permissions (get sig result))
             ((Some allowed)
-              (let exits ((vector/create body/Expr))
+              (let/* [
+                (exits ((vector/create body/Expr)))
+                ; Grants for a returned value must never discharge an argument or field obligation.
+                (calls (list/of-array (array/map (get allowed calls) (lambda [dep]
+                  (let token (get (array/get (get sig parameters) (get dep slot)) token)
+                    (new Callback (get dep slot) (variant _ Direct (single (variant _ Delegated token)))))))))
+                (scope (match calls
+                  ((Empty) scope)
+                  (_ (environment factory (get sig parameters) calls))))]
                 (do
                   (demand/inspect expr (lambda [node]
                     (match (get node op)
+                      ((Let entries _) (learn bindings scope entries))
+                      ((Match subject arms) (unpack bindings scope subject arms))
                       ((Return value) (vector/push exits value))
                       (_ ()))) :nested false)
                   (vector/push exits expr)
