@@ -188,8 +188,8 @@
 
 ; Validate the complete type even when the preview cannot reach its leaf.
 (fn/private display-leaf [(type signature/Type) (layers (vector/T signature/Type))] text/T
-  (match (array-type/element type)
-    ((Some item) (do (vector/push layers item) (display-leaf item layers)))
+  (match (array-type/element type :read true)
+    ((Some item) (do (vector/push layers (signature/underlying type)) (display-leaf item layers)))
     (_ (signature/render-type type))))
 
 (struct/private Accessor [(name text/T) (body text/T)])
@@ -203,13 +203,13 @@
         (do
           (vector/push out (new Accessor "length" " [(s text/T)] i32/T (text/code-unit-length s)"))
           (vector/push out (new Accessor "unit" " [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i)"))) ())
-      (vector/fold layers 0 (lambda [i item]
+      (vector/fold layers 0 (lambda [i layer]
         (do
           (if (<= i (preview-limit))
             (let/* [
               (suffix (text/of-i32 i))
-              (t (signature/render-type item))
-              (arg (text/format " [(a (array/T " t "))"))]
+              (t (signature/render-type (array/get (get layer args) 0)))
+              (arg (text/format " [(a " (signature/render-type layer) ")"))]
               (do
                 (vector/push out (new Accessor (text/format "size" suffix)
                   (text/format arg "] i32/T (array/length a)")))

@@ -230,7 +230,7 @@
           (match (array/get (get state values) i)
             ((None) (array/get (get state guides) i))
             (_ (variant _ None))))))
-    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "cont/T" "array/T")})
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "cont/T" "array/T" "immutable-array/T")})
       (let open (open-slots state pattern)
         (if (= (array/length open) 0) (variant _ None)
           (variant _ Some (if (array/any (get state guides) (lambda [guide] (match guide ((Some _) true) (_ false))))

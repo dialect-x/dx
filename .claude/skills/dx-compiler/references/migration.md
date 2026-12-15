@@ -434,8 +434,10 @@ When adding an operation that can call a function implicitly, inspect the target
 Test an unresolved target and an imported target reached through a helper.
 
 Run `./dx test compiler` across stages.
-The self-host check compares automatic `*.test.dx` discovery and execution against the MoonBit bootstrap.
-For syntax supported only by the self-hosted compiler, put named tests in a fixture such as [default.dx](../../../../tests/fixtures/default.dx) and run it in a standalone command group called from [self-host.mjs](../../../../tests/self-host.mjs).
+The self-host check runs recursive `*.test.dx` discovery and execution with the candidate, then compares the shared suites against the MoonBit bootstrap.
+Put tests requiring new language features in [tests/standalone](../../../../tests/standalone) so ordinary discovery still exercises them.
+Keep syntax accepted by both compilers in the shared suites.
+For host operations or diagnostic checks, run a fixture in a command group called from [self-host.mjs](../../../../tests/self-host.mjs).
 For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../tests/derived-traits.mjs) before the full runtime checks.
 Use `./dx test tests/fixtures/default.dx` for a focused run.
 
@@ -888,6 +890,10 @@ When adding a GC type, request its index through `binary/Heap`.
 Use signed LEB128 for heap types in reference encodings and unsigned indices for GC instructions.
 Test both discovery orders with text and require that a program using only the new type omits the packed text array.
 Check literal initialization when the text index is nonzero.
+When adding an array layout, check mutability in the type key, binary encoding, recovery key, recursive group ordering and evaluation preview.
+Exchange values between independently assembled and rebuilt modules in both directions.
+Test copying from an immutable source and reject an immutable destination even when the copy length is zero.
+
 For mutable arrays, compare contents and identity separately and give each execution fresh input when mutations could mask a mismatch.
 
 For record copies, test a replacement that mutates an inherited field on the original.

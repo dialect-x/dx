@@ -49,6 +49,8 @@
               (do (if nested (vector/push out 254) ()) valid)))))
       ({head (Builtin) name "Nullable" args (:array item)}
         (do (vector/push out 32) (encode out entry (signature/underlying item) true)))
+      ({head (Builtin) name "immutable-array/T" args (:array item)}
+        (do (vector/push out 40) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name "array/T" args (:array item)}
         (do (vector/push out 33) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name (:or "->" "FnRef" "cont/T" "[values]")}

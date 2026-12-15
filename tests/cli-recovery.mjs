@@ -273,9 +273,62 @@ if (compiler) {
   assert.match(packed.stdout, /:packed 8/)
   assert.equal(new WebAssembly.Instance(buildRecovered(packed.stdout)).exports.run(), 42)
 }
+{
+  const wat = String.raw`(module
+    (type $fixed (array i32))
+    (type $buffer (array (mut i32)))
+    (type $callbacks (array funcref))
+    (rec
+      (type $node (struct (field (ref null $links)) (field (ref null $edges))))
+      (type $links (array (mut (ref null $node))))
+      (type $edges (array (ref null $node))))
+    (func (export "make") (result (ref $edges))
+      struct.new_default $node i32.const 1 array.new $edges)
+    (func (export "has-null") (param (ref $edges)) (result i32)
+      local.get 0 i32.const 0 array.get $edges ref.is_null)
+    (elem func)
+    (data "\2a\00\00\00")
+    (func (export "zeros") (param i32) (result (ref $fixed))
+      local.get 0 array.new_default $fixed)
+    (func (export "literal") (result (ref $fixed))
+      i32.const 17 i32.const 25 array.new_fixed $fixed 2)
+    (func (export "repeat") (result (ref $fixed))
+      i32.const 19 i32.const 2 array.new $fixed)
+    (func (export "data") (result (ref $fixed))
+      i32.const 0 i32.const 1 array.new_data $fixed 0)
+    (func (export "empty") (result i32)
+      i32.const 0 i32.const 0 array.new_elem $callbacks 0 array.len)
+    (func (export "read") (param (ref $fixed) i32) (result i32)
+      local.get 0 local.get 1 array.get $fixed)
+    (func (export "copy") (param (ref $fixed)) (result i32)
+      (local $out (ref $buffer))
+      i32.const 2 array.new_default $buffer local.tee $out
+      i32.const 0 local.get 0 i32.const 0 i32.const 2 array.copy $buffer $fixed
+      local.get $out i32.const 1 array.get $buffer))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
+  const recovered = reverse()
+  assert.equal(recovered.status, 0, recovered.stderr)
+  for (const op of ['T', 'new-default', 'literal', 'repeat', 'from-data', 'from-elements']) {
+    assert.ok(recovered.stdout.includes('immutable-array/' + op), recovered.stdout)
+  }
+  // The standalone compiler supports both array layouts in a single module.
+  if (compiler) {
+    const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
+      new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+    for (const [make, use] of [instances, instances.toReversed()]) {
+      assert.equal(use['has-null'](make.make()), 0)
+      assert.equal(make.empty(), 0)
+      assert.equal(use.read(make.zeros(3), 2), 0)
+      assert.throws(() => use.read(make.zeros(0), 0), WebAssembly.RuntimeError)
+      assert.equal(use.read(make.repeat(), 1), 19)
+      assert.equal(use.read(make.data(), 0), 42)
+      assert.equal(use.copy(make.literal()), 25)
+    }
+  }
+}
 for (const [type, body, opcode, position] of [
-  ['(type $a (array i32))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
-  ['(type $a (array funcref)) (elem func)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
+  ['(type $a (array i8))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(type $a (array anyref)) (elem anyref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
   ['(type $s (struct (field anyref)))', 'ref.null any struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:

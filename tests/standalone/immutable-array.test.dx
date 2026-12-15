@@ -1,0 +1,36 @@
+(import std/immutable-array :as fixed)
+
+(fn/private (first A) [(items (fixed/T A))] A (fixed/get items 0))
+
+(test "an immutable literal preserves order and supplies a mutable copy"
+  (let/* [
+    (source (fixed/literal _ 1 2 3))
+    (target (array/new-default i32/T (fixed/length source)))
+    (_ (array/copy target 0 source 0 3))
+    (_ (array/set target 0 4))]
+    (and
+      (= (first source) 1)
+      (match source ((:array 1 2 :rest) true) (_ false))
+      (match target ((:array 4 2 3) true) (_ false)))))
+
+(test "immutable slots preserve the identity of their mutable elements"
+  (let/* [
+    (cell (array/literal _ 0))
+    (items (fixed/repeat cell 2))
+    (_ (array/set (first items) 0 42))]
+    (and
+      (ref/same (fixed/get items 1) cell)
+      (= (array/get (array/get items 1) 0) 42))))
+
+(test "mutable and immutable arrays have distinct runtime types"
+  (let/* [
+    (bits (fixed/new-default bool/T 2))
+    (words (fixed/new-default i32/T 2))
+    (other (array/new-default bool/T 2))]
+    (and
+      (! (first bits))
+      (= (first words) 0)
+      (ref/test (fixed/T bool/T) bits)
+      (! (ref/test (fixed/T i32/T) bits))
+      (! (ref/test (array/T bool/T) bits))
+      (! (ref/test (fixed/T bool/T) other)))))

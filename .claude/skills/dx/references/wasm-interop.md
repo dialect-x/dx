@@ -718,14 +718,16 @@ Import a mutable text global to share the cell, or re-export an immutable global
 Literal contents are available to the user start function.
 Both compilers use non-null text references and preserve the declared mutability across module boundaries.
 
-An `import/fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
+An `import/fn` can take or return arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
+Use `(immutable-array/T i32/T)` for Wasm `(array i32)` and `(array/T i32/T)` for `(array (mut i32))`.
+The two heap types are distinct even when every stored value is identical.
 These include abstract references, erased functions and native callbacks with stable signatures.
 Array layers and reference elements can each be nullable.
 For example, `(array/T (Nullable (FnRef i32/T i32/T)))` accepts null slots but requires a present array.
 Numeric and v128 arrays use their ordinary Wasm array types.
 A boolean array uses `(rec (type (array (mut i32))) (type (func)))`.
 A unit array uses the same layout with a sibling `(type (func (param i32)))`.
-A typed consumer can exchange the original array and mutate it across the import boundary.
+A typed consumer can exchange the original array and mutate it across the import boundary when its slots are mutable.
 
 A Wasm function import can also take or return a nongeneric package record or enum, or a mutable array of those values.
 Nested arrays preserve both their element identity and their nullability.

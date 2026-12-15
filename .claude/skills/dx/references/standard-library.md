@@ -1315,6 +1315,18 @@ The array primitives are available directly:
 | `(array/fill items start value count)` | Fills a range with a value assignable to the element type and returns unit. |
 | `(array/copy dest dest-start source source-start count)` | Copies a range when the source element type is assignable to the destination element type. Supports overlap in either direction and returns unit. |
 
+The self-hosted compiler also supports `(immutable-array/T T)`.
+Its slots cannot be reassigned, though a stored reference can still point to a mutable object.
+Use `immutable-array/literal`, `immutable-array/repeat`, `immutable-array/new-default`, `immutable-array/from-data` and `immutable-array/from-elements` with the same arguments as their mutable counterparts.
+An immutable literal accepts up to 10,000 elements because larger mutable literals rely on writes after allocation.
+An import such as `(import std/immutable-array :as fixed)` gives access to the same constructors, `fixed/T`, `fixed/length` and `fixed/get`.
+
+Read either layout with `array/get` and `array/length`.
+Use `array/copy` to copy a range from either layout into a mutable destination.
+Exact array patterns and prefixes with an ignored `:rest` work on both layouts.
+A named suffix currently requires a mutable array.
+See [immutable array tests](../../../../tests/standalone/immutable-array.test.dx) for identity, casts and copying.
+
 Command builds can skip allocating a discarded `array/literal` or `byte-array/literal`.
 They can also use a literal’s length directly or select an element at a known in-bounds index.
 For example, `(array/get (array/literal i32/T (read) (change)) 0)` saves the value of `read` before calling `change`.

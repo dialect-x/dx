@@ -602,15 +602,14 @@ Exposing one member in a signature exposes the whole group.
 The [heap emitter](../../../../src/heap-groups.mbt) sorts a recursive component by expanded type name length and then by spelling.
 Generated record names have equal width.
 Their fixed-width decimal indices preserve member order.
-A mixed group begins with records followed by one or more mutable arrays.
+A mixed group begins with records followed by one or more arrays.
 Each array refers to an earlier member of the group, possibly another array, with either nullability.
 
 Check the order without expanding nested names.
-Track the width added by each `(array/T …)` and `(Nullable …)` wrapper.
-At equal width, `(Nullable …)` sorts before `(array/T …)`.
-For matching wrappers compare the element positions, whose order has already been checked.
-Reject equal element types within one group and a separate singleton array with the same element as a recursive array.
-dX interns arrays by element and would merge the distinct Wasm types.
+Track the width added by each array and nullable wrapper.
+At equal width compare the outer array spelling first, then the nullable wrapper and finally the element positions whose order has already been checked.
+Reject duplicate layouts within one group and a separate singleton array with the same element and mutability as a recursive array.
+dX interns arrays by element and mutability and would merge the distinct Wasm types.
 
 Check both whole-module and selected-export recovery.
 A selected export may lower a private subtype call to a direct call.
@@ -620,12 +619,15 @@ Exchange each type between independently assembled and rebuilt modules.
 Internal round trips can hide a permutation.
 See [mixed group tests](../../../../tests/gc-recovery.mjs) for nested arrays, a single selected export, a body-only cycle and cross-module mutations.
 
-Mutable arrays use `array/T` and a generated alias for typed references.
+Use `array/T` for mutable arrays and `immutable-array/T` for immutable arrays with unpacked elements.
+Both use a generated alias for typed references.
 Recovery handles `array.new`, `array.new_default`, `array.new_fixed`, `array.get`, `array.set`, `array.fill` and `array.copy` inside functions.
 A fixed literal consumes the available operands before allocating output for them.
 Keep the count bounded by the actual input stack when handling malformed binaries.
 Use `array/length` directly on a concrete array or an abstract array reference.
-Immutable arrays, i16 storage and self-referential array types remain unsupported.
+An immutable array can supply the source of a copy.
+Reject set, fill, copy destinations and segment initializations that write to immutable slots.
+Immutable packed arrays, i16 storage and self-referential array types remain unsupported.
 
 Arrays and record fields accept `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 Resolve dependencies with an explicit work list.
@@ -660,7 +662,8 @@ Recover `array.get_s` as `byte-array/get-signed` and `array.get_u` as `byte-arra
 Reject `array.get` on bytes and reject packed reads on words.
 Test both reads on the same allocation, with values outside 0 through 255.
 
-Mutable arrays of `funcref`, `non-null-funcref` and [typed callbacks](#references-elements-and-calls) support `array.new_elem` and `array.init_elem`.
+Arrays of `funcref`, `non-null-funcref` and [typed callbacks](#references-elements-and-calls) support `array.new_elem`.
+Only mutable arrays support `array.init_elem`.
 Preserve segment nullability explicitly when emitting `passive-elements`.
 An empty segment or a nullable segment that happens to contain only functions loses that information if the element type is inferred.
 Test shared segment drops, a widening copy and a rejected zero-length narrowing copy.

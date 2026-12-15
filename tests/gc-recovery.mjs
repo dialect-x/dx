@@ -1212,7 +1212,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub (struct (field i32)))', '(array i32)']) {
+  for (const layout of ['(sub (struct (field i32)))', '(array i8)']) {
     const bad = assemble(`(module (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
@@ -1741,11 +1741,10 @@ function checkMixedGroups(compile, recover, recoverAll) {
     assert.equal(recover(unsupported, 'run'), error, body)
   }
 
-  // A standalone array with the same element is distinct in Wasm.
+  // A standalone array with the same element and mutability is distinct in Wasm.
   for (const types of [
     `${group('$n', '$a', true)} (type $other (array (mut (ref null $n))))`,
     '(rec (type $other (array (mut (ref null $n)))) (type $n (struct (field (ref null $other)))))',
-    '(rec (type $n (struct (field (ref null $other)))) (type $other (array (ref null $n))))',
   ]) {
     const unsupported = assemble(`(module ${types}
       (func (export "run") (result i32) i32.const 0 array.new_default $other array.len))`)
@@ -2015,7 +2014,18 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.match(recover(invalid, 'bad'), /^(invalid|missing operand)$/, body)
   }
-  for (const type of ['(type (array i32))', '(type (array (mut i16)))', '(type (array (mut anyref)))',
+  for (const edit of [
+    'i32.const 0 i32.const 42 array.set $a',
+    'i32.const 0 i32.const 42 i32.const 1 array.fill $a',
+    'i32.const 0 local.get 0 i32.const 0 i32.const 1 array.copy $a $a',
+    'i32.const 0 i32.const 0 i32.const 1 array.init_data $a 0',
+  ]) {
+    const invalid = assemble(`(module (type $a (array i32)) (data "abcd")
+      (func (export "bad") (param (ref $a)) local.get 0 ${edit}))`)
+    assert.equal(WebAssembly.validate(invalid), false, edit)
+    assert.equal(recover(invalid, 'bad'), 'invalid', edit)
+  }
+  for (const type of ['(type (array i8))', '(type (array (mut i16)))', '(type (array (mut anyref)))',
     '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
@@ -2406,7 +2416,7 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.throws(() => run(1), WebAssembly.RuntimeError)
     }
   }
-  for (const type of ['(array i32)', '(array (mut i16))', '(array (mut anyref))']) {
+  for (const type of ['(array i8)', '(array (mut i16))', '(array (mut anyref))']) {
     const unsupported = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
     assert.ok(WebAssembly.validate(unsupported))

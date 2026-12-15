@@ -283,10 +283,10 @@
     (item (declaration impl))
     (ctx (signature/for-body (signature/context index item (get impl owner))))]
     (match (get site value)
-      ((Symbol "array/T")
+      ((Symbol (:as (:or "array/T" "immutable-array/T") name))
         (let param (signature/make (get impl source) site "Item" (variant _ Variable site (array/literal signature/Bound))
           (array/literal signature/Type))
-          (variant _ Ok (signature/make (get impl source) site "array/T" (variant _ Builtin) (array/literal signature/Type param)))))
+          (variant _ Ok (signature/make (get impl source) site name (variant _ Builtin) (array/literal signature/Type param)))))
       ((Symbol _)
         (let pattern (get (try/result (signature/constructor ctx site)) type)
           (match (get pattern head)

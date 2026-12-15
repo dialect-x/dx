@@ -41,6 +41,24 @@
       ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
       (_ false))))
 
+(test "immutable arrays preserve their type through aliases and reject writes"
+  (let/* [
+    (prefix "(type/alias Items (immutable-array/T i32/T)) (fn edit [(xs Items)] unit/T (let ys xs ")
+    (blocked (lambda [(body text/T)]
+      (match (check (text/format prefix body "))") "")
+        ((Err {message "cannot modify an immutable array"}) true)
+        (_ false))))]
+    (and
+      (blocked "(array/set ys 0 1)")
+      (blocked "(array/fill ys 0 1 1)")
+      (blocked "(array/copy ys 0 (array/literal _ 1) 0 1)")
+      (! (result/is-ok (check "(fn bad [(xs (immutable-array/T i32/T))] (array/T i32/T) xs)" "")))
+      (! (result/is-ok (check "(fn bad [(xs (array/T i32/T))] (immutable-array/T i32/T) xs)" "")))
+      (result/is-ok (check (text/format
+        "(import std/immutable-array :as fixed) "
+        "(fn (first A) [(xs (fixed/T A))] A (fixed/get xs 0)) "
+        "(fn value [] i32/T (first (fixed/literal _ 42)))") "")))))
+
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
     ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)

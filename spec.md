@@ -428,6 +428,11 @@ The [command tests](tests/command-reachability.mjs) compare binaries and exercis
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
 [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
+The self-hosted compiler represents immutable WasmGC arrays with `(immutable-array/T Element)`.
+Slot mutability is part of the type and does not affect objects referenced by those slots.
+[Constructors and accessors](.claude/skills/dx/references/standard-library.md#arrays) support fixed literals, repeated values, default initialization, passive segments and copying into a mutable destination.
+The [recovery tests](tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules, including recursive groups that contain both layouts for the same element type.
+
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`.
 The self-hosted compiler accepts `(:array first :rest tail)` and `(:bytes tag :rest payload)`.
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
@@ -1869,12 +1874,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit binary recovery against the self-hosted compiler, starting with the executable scalar, SIMD and atomic round trips.
-Trace the focused tests from the selected compiler through recovery, recompilation and execution.
-Identify any instruction family covered only by the bootstrap or by decoding without execution.
-Close the first verified gap with a small executable regression and record the remaining work by family.
+Extend WasmGC recovery to packed 16-bit array storage.
+Preserve the storage width in signatures and heap identity even when both reads produce `i32/T`.
+Exercise signed and unsigned reads of the same bits, truncating writes, packed copies and interoperation with independently assembled modules.
+Check the existing text layout before choosing the surface type and keep immutable packed arrays distinct.
 
 ### Recent progress
+
+The self-hosted compiler now builds and recovers immutable arrays with unpacked elements.
+Mutable and immutable arrays can coexist in one recursive group and the reader rejects instructions that would write to immutable slots.
+
+The numeric recovery audit found executable fixtures for scalar, SIMD and atomic instruction families.
+Floating-point literal tests compare result bits and wide arithmetic runs separately in Wasmtime.
+The CLI exercises layout-sensitive round trips in addition to the focused reader tests.
 
 A lambda can select a returned callback by matching its enum argument, including through local aliases and record destructuring.
 The checker distinguishes payload slots from other parameters and joins the possible returned targets for a branch-dependent input.

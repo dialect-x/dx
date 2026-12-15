@@ -86,7 +86,9 @@
       "get" "global" "if" "impl" "import" "lambda" "leave" "let" "match" "memory" "method" "namespace" "new"
       "or" "passive-data" "passive-elements" "raise" "rethrow" "return" "select" "set" "start" "struct" "table"
       "tag" "throw" "trait" "trap" "try" "variant" "while" "while/let" "with") true)
-    ((:or "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
+    ((:or "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
+      "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
+      "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
       "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
       "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
@@ -145,7 +147,7 @@
 ; Checks a type declaration before constructor resolution can hide a built-in name.
 (fn valid-type [(owner text/T) (entry text/T) (tag text/T) (name text/T)] bool/T
   (match name
-    ((:or "array/T" "cont/T" "->" "FnRef" "Nullable") false)
+    ((:or "array/T" "immutable-array/T" "cont/T" "->" "FnRef" "Nullable") false)
     (_ :when (primitive name) false)
     (_ :when (! (text/contains name "/")) true)
     (_ (match tag

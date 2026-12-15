@@ -2,8 +2,8 @@
 import './reference.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, readdirSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {globSync, mkdirSync, readdirSync, writeFileSync} from 'node:fs'
+import {join, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
@@ -23,9 +23,33 @@ function checkSuites(command, cwd) {
     assert.equal(actual.stderr, reference.stderr)
     return actual.stderr
   }
-  // Exercise the same recursive discovery as a regular checkout, including newly added suites.
-  compare(['--list'], 0)
-  compare(['--jobs', '2', '--seed', '-2', '--cases', '5'], 0)
+  // Discover and run the entire checkout with the candidate.
+  // The frozen reference can only parse the shared suites.
+  const standalone = join('tests', 'standalone') + sep
+  const files = globSync('**/*.test.dx', {exclude: ['**/node_modules/**', '**/_build/**']})
+  function output(args) {
+    const run = spawnSync(launcher, ['test', ...args], {encoding: 'utf8'})
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(run.stderr, '')
+    return run.stdout.trimEnd().split('\n')
+  }
+  const listed = output(['--compiler', command, '--list'])
+  const discovered = [...new Set(listed.map(line => line.split(':')[0]))]
+  assert.deepEqual(discovered.toSorted(), files.toSorted())
+  const shared = discovered.filter(file => !file.startsWith(standalone))
+  assert.deepEqual(listed.filter(line => !line.startsWith(standalone)), output(['--list', ...shared]))
+  const options = ['--jobs', '2', '--seed', '-2', '--cases', '5']
+  const actual = output(['--compiler', command, ...options])
+  const reference = output([...options, ...shared])
+  assert.equal(actual.pop(), `${listed.length} passed, 0 failed, 0 file errors`)
+  assert.equal(actual.length, listed.length)
+  for (const [i, line] of listed.entries()) {
+    const name = line.replace(/:(\d+):(\d+) /, ' · ')
+    assert.ok(actual[i].startsWith('ok ' + name), line)
+  }
+  const common = actual.filter(line => !line.startsWith('ok ' + standalone))
+  assert.equal(reference.pop(), `${common.length} passed, 0 failed, 0 file errors`)
+  assert.deepEqual(common, reference)
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
   writeFileSync(join(cwd, 'suite.dx'), `(import helper)
 (memory scratch 1)

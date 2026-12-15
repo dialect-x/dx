@@ -2845,7 +2845,9 @@
     (if (root-type ty)
       (match (get ty composite)
         ((Struct fields) :when (! is-array) (variant _ Ok fields))
-        ((Array field) :when (and is-array (get field mutable)) (variant _ Ok (list/prepend field (list/empty))))
+        ((Array field) :when (and is-array (or (get field mutable)
+          (match (get field storage) ((Value _) true) (_ false))))
+          (variant _ Ok (list/prepend field (list/empty))))
         (_ (variant _ Err fail)))
       (variant _ Err fail))))
 
@@ -2858,29 +2860,35 @@
 ; Heap names sort by length, then spelling.
 ; Generated record names have equal width.
 ; Store just the extra width of each expanded array name.
-; At equal width "(Nullable " sorts before "(array/T ".
+; At equal width compare the array wrapper first, then the optional nullable wrapper.
 ; Within one spelling the already checked element positions give the remaining order.
 (fn/private ordered-arrays [(types TypeSection) (group RecGroup) (start i32/T)
-  (widths (array/T i32/T)) (at i32/T) (previous i32/T) (was-nullable bool/T)] bool/T
+  (widths (array/T i32/T)) (at i32/T) (previous i32/T) (was-nullable bool/T) (was-writable bool/T)] bool/T
   (if (= at (array/length widths)) true
     (let/* [
       (index (+ start at))
-      (ref (match (get (array/get (get types types) index) composite)
-        ((Array field) (match (get field storage)
-          ((Value (Reference ref)) ref)
-          (_ (return false))))
+      (field (match (get (array/get (get types types) index) composite)
+        ((Array field) field)
+        (_ (return false))))
+      (writable (get field mutable))
+      (ref (match (get field storage)
+        ((Value (Reference ref)) ref)
         (_ (return false))))
       (child (match (get ref heap) ((TypeIndex child) child) (_ (return false))))
       (_ (if (and (in-group group child) (< child index)) () (return false)))
       (base (if (< child start) 0 (array/get widths (- child start))))
       (nullable (get ref nullable))
-      (width (+ base (text/code-unit-length (if nullable "(array/T (Nullable ))" "(array/T )"))))
+      (wrapper (if writable "(array/T )" "(immutable-array/T )"))
+      (width (+ (+ base (text/code-unit-length wrapper)) (if nullable (text/code-unit-length "(Nullable )") 0)))
       (prior (if (= at 0) 0 (array/get widths (- at 1))))]
-      ; Equal element types would be interned as a single array by dX.
+      ; Identical wrappers and elements would be interned as a single array by dX.
       (if (or (> width prior)
-        (and (= width prior) (if (bool/= nullable was-nullable) (> child previous) was-nullable)))
+        (and (= width prior)
+          (if (bool/= writable was-writable)
+            (if (bool/= nullable was-nullable) (> child previous) was-nullable)
+            was-writable)))
         (do (array/set widths at width)
-          (ordered-arrays types group start widths (+ at 1) child nullable))
+          (ordered-arrays types group start widths (+ at 1) child nullable writable))
         false))))
 
 (fn/private visit-group [(types TypeSection) (index i32/T) (is-array bool/T)
@@ -2898,7 +2906,7 @@
     (_ (if (and (< index end) (bool/= is-array (>= index array-start))) () (return (variant _ Err fail))))
     (arrays (- end array-start))
     (_ (if (and (> arrays 1)
-      (! (ordered-arrays types group array-start (array/repeat 0 arrays) 0 -1 false)))
+      (! (ordered-arrays types group array-start (array/repeat 0 arrays) 0 -1 false false)))
       (return (variant _ Err fail)) ()))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
@@ -3055,7 +3063,7 @@
     (key (text/builder))
     (_ (if packed (text/append key "byte-array/T")
       (if is-array
-        (write-array-type key params (variant option/T Some group))
+        (write-array-type key params (set/contains writable 0) (variant option/T Some group))
         (write-record-fields key params writable widths 0 (variant option/T Some group)))))
     (shape (text/of-builder key))
     ; Attach metadata only after computing the structural key.
@@ -3065,11 +3073,11 @@
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
           ((TypeIndex child)
-            ; dX interns arrays by element.
+            ; dX interns arrays by element and mutability.
             ; A separate singleton array of the same element would collapse into the recursive member.
             (if (in-group group child)
-              (do (set/insert (get bindings recursive-elements) ref) false)
-              (if (set/contains (get bindings recursive-elements) ref)
+              (do (set/insert (get bindings recursive-elements) (pair/make ref (set/contains writable 0))) false)
+              (if (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0)))
                 (return (variant _ Err fail))
                 (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
@@ -3105,7 +3113,7 @@
               (text/append out (if is-array " " " ["))
               (if is-array
                 (if (get layout packed) (text/append out "byte-array/T")
-                  (write-array-type out (get layout fields) (variant option/T None)))
+                  (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
               (text/append out (if is-array ")\n" "])\n")))))))))
 
@@ -3163,8 +3171,9 @@
       (_ (write-slot-type out slot))))
     (_ (write-slot-type out slot))))
 
-(fn/private write-array-type [(out text/Builder) (layout ParameterLayout) (key (option/T RecGroup))] unit/T
-  (do (text/append out "(array/T ")
+(fn/private write-array-type [(out text/Builder) (layout ParameterLayout) (writable bool/T)
+  (key (option/T RecGroup))] unit/T
+  (do (text/append out (if writable "(array/T " "(immutable-array/T "))
     (write-aggregate-slot out (parameter-type layout 0) key)
     (text/append out ")")))
 
@@ -5270,6 +5279,7 @@
 (fn/private array-copy-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (position i32/T)]
   (result/T bool/T ExpressionError)
   (match target
+    ((:or (Word) (Wide) (Float _) (Vector)) (variant _ Ok (same-slot target source)))
     ((Gc dest _) (match source
       ((Gc src _) :when (or (get dest nullable) (! (get src nullable)))
         (gc-slot-fits ctx (get src heap) (get dest heap) position))
@@ -5285,7 +5295,10 @@
     (packed (get layout packed))
     (element (parameter-type (get layout fields) 0))
     (invalid (variant ExpressionError UnsupportedOperandType position))
+    (writable (set/contains (get layout writable) 0))
     (_ (match op
+      ((:or (ArraySet _) (ArrayFill _) (ArrayCopy _ _) (ArrayInitData _ _) (ArrayInitElem _ _))
+        :when (! writable) (return (variant _ Err invalid)))
       ((ArrayNewDefault _) :when (needs-initializer element) (return (variant _ Err invalid)))
       ((:or (ArrayNewData _ _) (ArrayInitData _ _)) :when (match element ((:or (Erased _) (Callback _) (Gc _ _)) true) (_ false))
         (return (variant _ Err invalid)))
@@ -5308,8 +5321,9 @@
       ((ArrayFill _) (array/literal _ receiver word element word))
       ((ArrayCopy _ source)
         (let from (try/result (aggregate-layout ctx source true fail))
-          (if (or (= (get from index) (get layout index))
-            (try/result (array-copy-fits ctx element (parameter-type (get from fields) 0) position)))
+          (if (and (bool/= packed (get from packed))
+            (or (= (get from index) (get layout index))
+              (try/result (array-copy-fits ctx element (parameter-type (get from fields) 0) position))))
             (array/literal _ receiver word (aggregate-slot from false) word word)
             (return (variant _ Err invalid)))))
       (_ (trap))))
@@ -5319,18 +5333,19 @@
     ([remaining args] (try/result (array-arguments ctx op position params count stack (list/empty))))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
-      ((ArrayNew _) (if packed "(byte-array/repeat" "(array/repeat"))
+      ((ArrayNew _) (if packed "(byte-array/repeat" (if writable "(array/repeat" "(immutable-array/repeat")))
       ((ArrayInitData _ segment) (text/format (if packed "(byte-array/init-data " "(array/init-data ") (data-label ctx segment)))
       ((ArrayNewDefault _) :when packed "(byte-array/repeat 0")
       ((ArrayNewFixed _ _) :when packed "(byte-array/literal")
       ((ArrayNewData _ segment) :when packed (text/format "(byte-array/from-data " (data-label ctx segment)))
       ((:or (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayNewData _ _) (ArrayNewElem _ _))
         (let out (text/builder)
-          (do (text/append out (match op
-            ((ArrayNewDefault _) "(array/new-default ")
-            ((ArrayNewFixed _ _) "(array/literal ")
-            ((ArrayNewElem _ _) "(array/from-elements ")
-            (_ "(array/from-data ")))
+          (do (text/append out (if writable "(array/" "(immutable-array/"))
+            (text/append out (match op
+              ((ArrayNewDefault _) "new-default ")
+              ((ArrayNewFixed _ _) "literal ")
+              ((ArrayNewElem _ _) "from-elements ")
+              (_ "from-data ")))
             (write-slot-type out element)
             (match op
               ((ArrayNewData _ segment) (text/append out (text/format " " (data-label ctx segment))))
@@ -6411,7 +6426,7 @@
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
-(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T RefType)) (names RecoveryNames) (hints (map/T text/T bool/T)) (mut reader (option/T GlobalReader)) (needed (map/T text/T bool/T))
+(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints (map/T text/T bool/T)) (mut reader (option/T GlobalReader)) (needed (map/T text/T bool/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
   (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 

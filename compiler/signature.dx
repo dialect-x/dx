@@ -212,7 +212,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "eq/T" "structref"
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "eq/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -247,7 +247,7 @@
         (match name
           ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))
             (raise (error ctx token "expected a function result type"))))
-          ("array/T" (do (try/result (check-arity ctx token name 1 count))
+          ((:or "array/T" "immutable-array/T") (do (try/result (check-arity ctx token name 1 count))
             (variant _ Ok (variant Head Builtin))))
           ("Nullable"
             (do (try/result (check-arity ctx token name 1 count))

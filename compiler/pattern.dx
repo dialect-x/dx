@@ -280,7 +280,7 @@
         ({head (Builtin) name "byte-array/T"}
           (signature/make (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
         (_ (raise (error scope form "expected byte-array/T"))))
-      (try/result (array-type/require-element type (get scope source) form))))
+      (try/result (array-type/require-element type (get scope source) form :read true))))
     (local (with scope {limit (if bytes 255 0)}))
     (last (- (array/length items) 1))
     (end (array/get items last))
@@ -298,6 +298,8 @@
     (rest (if named
       (match (get end value)
         ((Symbol "_") (variant Remainder Ignore))
+        ((Symbol name) :when (text/= (get (signature/underlying type) name) "immutable-array/T")
+          (raise (error scope end "cannot capture an immutable array suffix")))
         ((Symbol name)
           (do (try/result (bind scope end name type)) (variant Remainder Capture end)))
         (_ (raise (error scope end "expected a binding name after :rest"))))

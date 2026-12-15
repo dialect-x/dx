@@ -182,23 +182,23 @@
         (_ (value out (get field type))))
         (vector/push out (if (get field mutable) 1 0)))))))
 
-(fn/private write-array [(out (vector/T i32/T)) (element Value)] unit/T
+(fn/private write-array [(out (vector/T i32/T)) (element Value) (writable bool/T)] unit/T
   (do (vector/push out 94)
     (value out element)
-    (vector/push out 1)))
+    (vector/push out (if writable 1 0))))
 
 ; Reserves an array outside a recursive group.
-; Interns the mutable element layout and distinguishes boolean and unit arrays with sibling signatures.
-(fn array-type [(heap Heap) (element Value) (name text/T)] i32/T
+; Includes element mutability in the layout and distinguishes boolean and unit arrays with sibling signatures.
+(fn array-type [(heap Heap) (element Value) (name text/T) (writable bool/T :default true)] i32/T
   (let/* [
     (out ((vector/create i32/T)))
     (special (match name ((:or "bool/T" "unit/T") true) (_ false)))]
     (do (if special (do (vector/push out 78) (unsigned out 2)) ())
-      (write-array out element)
+      (write-array out element writable)
       (if special
         (let/* [
           (entries (get heap entries))
-          (key name)]
+          (key (if writable name (text/format "immutable-" name)))]
           (match (map/get (get heap indices) key)
             ((Some index) index)
             ((None)
@@ -238,7 +238,7 @@
 
 ; Describes a member of a recursive group.
 ; Describes an array, a record, a callback or an enum with case payloads.
-(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
+(enum Shape (Continuation i32/T) (Native i32/T (array/T Value)) (Closure (array/T Value)) (Array Value bool/T) (Record (array/T Field)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
 ; Associates its layout with the marker to write after all member bodies.
@@ -352,7 +352,7 @@
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
             ((Record fields) (do (write-struct out fields) (vector/push entries (array/of-vector out))))
-            ((Array element) (do (write-array out element) (vector/push entries (array/of-vector out)))))))))
+            ((Array element writable) (do (write-array out element writable) (vector/push entries (array/of-vector out)))))))))
       (if marked
         (array/for-each members (lambda [item]
           (do (if mixed (vector/push entries (array/literal i32/T 96 0 0)) ())

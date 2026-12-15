@@ -139,7 +139,7 @@
 ; Identifies standard namespaces whose members are supplied entirely by the compiler.
 (fn intrinsic [(target text/T)] bool/T
   (match target
-    ((:or "std/eq" "std/cont" "std/i31" "std/v128" "std/unit") true)
+    ((:or "std/eq" "std/immutable-array" "std/cont" "std/i31" "std/v128" "std/unit") true)
     (_ false)))
 
 ; Registration and traversal are separate.

@@ -67,7 +67,7 @@
               (if (< i count) (array/get parts i) (array/get slots (- i count))))))))
           (_ (variant _ Ok (variant _ Native parts))))))
     ({head (Builtin) name "->" args parts} (variant _ Ok (variant _ Closure parts)))
-    ({head (Builtin) name "array/T" args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
+    ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
     ({head (Named item)}
       (let/* [
         (owner (get item owner))
@@ -139,7 +139,7 @@
         (_ (trap))))
     ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
-    ((Array element) (variant binary/Shape Array (assigned state element)))
+    ((Array element) (variant binary/Shape Array (assigned state element) (text/= (get (get node type) name) "array/T")))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
@@ -164,8 +164,8 @@
           ((:or (Closure _) (Native _ _) (Continuation _)) (trap))
           ((Record fields) (binary/struct-type heap fields (get item marker)))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
-          ((Array element) (match (get root shape)
-            ((Array type) (binary/array-type heap element (get type name)))
+          ((Array element writable) (match (get root shape)
+            ((Array type) (binary/array-type heap element (get type name) :writable writable))
             (_ (trap)))))))
       (let ordered (array/map nodes (lambda [node] (new NamedNode node (name state (get node type)))))
         (do

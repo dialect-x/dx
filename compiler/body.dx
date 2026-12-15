@@ -2636,7 +2636,7 @@
 (fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (numeric (text/= name "array/from-data"))
+    (numeric (! (text/= name "byte-array/from-data")))
     (slot (if numeric 2 1))
     (_ (try/result (check-count scope items 1 name (+ slot 2))))
     (type (if numeric
@@ -2644,7 +2644,7 @@
         (token (array/get items 1))
         (element (try/result (signature/annotation (get scope context) token)))]
         (do (try/result (numeric-element scope token element))
-          (array-type/of-element (get scope source) form element)))
+          (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-data"))))
       (builtin scope form "byte-array/T")))
     (data (try/result (memory-name scope (array/get items slot) true)))
     (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
@@ -2669,7 +2669,7 @@
         (annotation (array/get items 1))
         (type (try/result (signature/annotation (get scope context) annotation)))]
         (do (try/result (compatible scope annotation segment type)) type))))
-    (type (array-type/of-element (get scope source) form element))
+    (type (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))
     (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
 
@@ -2768,11 +2768,11 @@
     (_ expr)))
 
 (fn/private array-value [(scope Scope) (form reader/Form) (name text/T) (element signature/Type)
-  (args (array/T Expr))] Expr
-  (strict form (array-type/of-element (get scope source) form element) name args))
+  (args (array/T Expr)) (immutable bool/T)] Expr
+  (strict form (array-type/of-element (get scope source) form element :immutable immutable) name args))
 
 (fn/private literal-items [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (element signature/Type) (prefix (array/T Branch))] (result/T Expr signature/Error)
+  (element signature/Type) (prefix (array/T Branch)) (immutable bool/T)] (result/T Expr signature/Error)
   (let args (try/result (array/try-init (- (array/length items) 2)
     (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
@@ -2784,16 +2784,16 @@
           (raise (error scope token
             (text/format "in array element " (+ i 1) ", expected " (signature/render-type element)
               ", got " (signature/render-type (get arg type))))))))))
-    (variant _ Ok (array-value scope form "array/literal" element args))))
+    (variant _ Ok (array-value scope form "array/literal" element args immutable))))
 
 ; Stop probing as soon as a non-exiting item supplies a type.
 ; Keep checked expressions at their original positions even when an earlier item needs a retry.
 (fn/private literal-prefix [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (i i32/T) (prefix (vector/T Branch)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (i i32/T) (prefix (vector/T Branch)) (guide (option/T signature/Constructor)) (immutable bool/T)] (result/T Expr signature/Error)
   (if (= i (array/length items))
     (let parts (array/of-vector prefix)
       (match (try/result (sibling-hint parts))
-        ((Some element) (literal-items scope form items element parts))
+        ((Some element) (literal-items scope form items element parts immutable))
         ((None)
           (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
             ((Some (Pending _ _ problem)) (raise problem))
@@ -2805,21 +2805,23 @@
           ((Some element)
             (let parts (array/of-vector prefix)
               (do (try/result (first-evidence parts 0))
-                (literal-items scope form items element parts))))
-          ((None) (literal-prefix scope form items (+ i 1) prefix guide)))))))
+                (literal-items scope form items element parts immutable))))
+          ((None) (literal-prefix scope form items (+ i 1) prefix guide immutable)))))))
 
-(fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+(fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (immutable bool/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
     (ctx (get scope context))
     (annotation (array/get items 1))
+    (_ (if (and immutable (> (- (array/length items) 2) 10000))
+      (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
     (plan (try/result (signature/open-type ctx annotation)))
     (pattern (get plan type))
     (state (inference/of-binders (get plan variables)))
     (outer (if (= (array/length (get plan variables)) 0) (variant option/T None)
       (try/result (array-type/literal-hint (get scope source) (array/get items 0) expected))))
     (item-guide (match guide
-      ((Some ctor) (match (array-type/element (get ctor type))
+      ((Some ctor) (match (array-type/element (get ctor type) :read true)
         ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
         (_ (variant _ None))))
       (_ (variant _ None))))
@@ -2833,31 +2835,31 @@
               (_ ()))
               (+ i 1))))
           0)
-          (literal-items scope form items element (array/literal Branch))))
+          (literal-items scope form items element (array/literal Branch) immutable)))
       ((None)
         (let/* [
           ; Keep an empty literal’s shape until result inference can locate the missing element.
           (_ (match (get scope probe)
             ((Some {output (Some _)}) :when (= (array/length items) 2)
-              (let ctor (with plan {type (array-type/of-element (get scope source) form pattern)})
+              (let ctor (with plan {type (array-type/of-element (get scope source) form pattern :immutable immutable)})
                 (raise (unresolved scope (variant _ Partial form ctor) annotation
                   "cannot infer array element type, replace '_' with an element type"))))
             (_ ())))
-          (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern))))
-          (actual (try/result (array-type/require-element (get (as-result value) type) (get scope source) form)))
+          (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern) immutable)))
+          (actual (try/result (array-type/require-element (get (as-result value) type) (get scope source) form :read true)))
           (_ (try/result (lambda-type/resolve ctx plan actual "array element")))]
           (variant _ Ok value))))))
 
-(fn/private array-repeat [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+(fn/private array-repeat [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (immutable bool/T)
   (expected (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 "array/repeat" 2)))
-    (hint (match expected ((Some type) (array-type/element type)) ((None) (variant _ None))))
+    (hint (match expected ((Some type) (array-type/element type :read true)) ((None) (variant _ None))))
     (value (as-result (try/result (infer scope (array/get items 1) hint))))
     (int (builtin scope form "i32/T"))
     (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
     (do (try/result (check-argument scope "array/repeat" 1 int count))
-      (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count))))))
+      (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count) immutable)))))
 
 ; All operations take the receiver first.
 ; Only operand three can be something other than an index or count after that.
@@ -2874,7 +2876,7 @@
       (_ ())))
     (exiting (and (>= arity 3) (signature/exits (get input type))))
     (element (if exiting (get input type)
-      (try/result (array-type/require-element (get input type) (get scope source) (get input form)))))
+      (try/result (array-type/require-element (get input type) (get scope source) (get input form) :read (< arity 3)))))
     (int (builtin scope form "i32/T"))
     (type (match name
       ("array/length" int)
@@ -2890,7 +2892,7 @@
             (arg (try/result (infer scope (array/get items (+ i 1)) hint)))]
             (do
               (if (and copy (! (signature/exits (get arg type))))
-                (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form)))
+                (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form) :read true))
                   (if (or exiting (reference/can-copy source element)) ()
                     (try/result (check-argument scope name i (get input type) arg))))
                 (match hint
@@ -4265,16 +4267,17 @@
             (variant _ Ok (literal scope form "unit/T" (variant Op DropElements segment))))))
       ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
-      ((:or "array/from-data" "byte-array/from-data") (from-data scope form items name))
-      ("array/from-elements" (from-elements scope form items name))
+      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data") (from-data scope form items name))
+      ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name))
       ((:or "array/init-elements" "array/init-data" "byte-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
       ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
         "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy")
         (byte-operation scope form items name))
-      ("array/literal" :when (> (array/length items) 1) (array-literal scope form items expected guide))
-      ("array/new-default"
+      ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
+        (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
+      ((:or "array/new-default" "immutable-array/new-default")
         (let/* [
           (_ (try/result (check-count scope items 1 name 2)))
           (annotation (array/get items 1))
@@ -4285,8 +4288,12 @@
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
           (do (try/result (check-argument scope name 1 int count))
-            (variant _ Ok (array-value scope form name element (array/literal Expr count))))))
-      ("array/repeat" (array-repeat scope form items expected))
+            (variant _ Ok (array-value scope form "array/new-default" element (array/literal Expr count)
+              (text/= name "immutable-array/new-default"))))))
+      ((:or "array/repeat" "immutable-array/repeat")
+        (array-repeat scope form items (text/= name "immutable-array/repeat") expected))
+      ("immutable-array/get" (array-operation scope form items "array/get"))
+      ("immutable-array/length" (array-operation scope form items "array/length"))
       ((:or "array/get" "array/length" "array/set" "array/fill" "array/copy")
         (array-operation scope form items name))
       ((:or "and" "bool/&&") (primitive scope form items "and" (- (array/length items) 1) "bool/T" "bool/T"))
