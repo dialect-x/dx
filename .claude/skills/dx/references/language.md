@@ -612,6 +612,10 @@ For a helper that calls `log` and invokes its first parameter of type `(-> i32/T
 (-> (-> i32/T :effects [(row 0)]) i32/T :effects [log (row 0)])
 ```
 
+dX supports a limited form of row polymorphism for host access.
+Each call substitutes the effects of its own callbacks.
+You cannot declare independent effect variables or handle user-defined effects.
+
 Both occurrences of `(row 0)` stand for the host imports needed by the callback at parameter position zero.
 The number counts all parameters from the left and is local to this helper.
 The outer list combines the callback’s imports with `log`.
@@ -698,6 +702,24 @@ Position one is the integer `n`, so `(row 1)` would be an error.
 Removing `(row 2)` would forbid invoking `right` even though `sample` allows `tick`.
 Write each position once in any order.
 Type queries list fixed imports first and sort positions numerically.
+
+A typed local alias can restrict which callbacks a helper may invoke.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0) (row 1)]))] i32/T
+  (k local read))
+(fn root [] i32/T :effects []
+  (let (safe (-> (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]) i32/T)) use
+    (safe (lambda [x y] (x)))))
+```
+
+Here `safe` requires a helper that can invoke only its first callback.
+The checker accepts `root` because that callback is `local`.
+Changing `(x)` to `(y)` violates the alias contract.
+The original `use` still accepts helpers that invoke either callback.
+Each alias can remove permissions from the previous bound but cannot add a callback position or host import.
 
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.

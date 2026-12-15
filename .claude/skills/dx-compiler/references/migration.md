@@ -81,7 +81,9 @@ Run the `helperRows` model with `--mutate` to check that skipping the argument p
 Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
 
 When deferring a lambda body at a checked argument, keep the demand walk and both callback paths in sync.
-Use `demand/row-argument` and `effect/add-argument` to let the receiving parameter supply its checked row in ordinary calls and factory summaries.
+In `effect/add-argument` use the checked argument contract for deferred lambdas in ordinary calls and factory summaries.
+Falling back to the original declaration loses restrictions introduced by a local alias.
+Run the `aliasRows` model to check both callback positions against actual host calls.
 Classify reads by binder identity before deferring a local lambda and include reads inside nested closures.
 Visit bindings in reverse order so an escaping use through an alias forces the original binding to stay eager.
 For a helper used only as a direct call target or checked argument, install the captured lambda before learning its aliases.

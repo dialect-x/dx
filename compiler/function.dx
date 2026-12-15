@@ -159,13 +159,13 @@
         (_ (trap))))))
 
 ; Resolves a callback bound directly or inside one standard option.
-(fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (and (> (signature/callback-bound child) 0)
         (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child))))
-    (_ (callback-type index ctx written))))
+    (_ (callback-type index ctx written direct))))
 
 ; Only direct inputs of a required helper can carry a guarantee.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
@@ -177,8 +177,7 @@
           (let site (array/get parts (+ i 1))
             (if (= (+ i 1) count) (signature/annotation ctx site) (contract-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
-    (_ :when (> (signature/callback-bound written) 0) (callback-type index ctx written true))
-    (_ (contract-type index ctx written))))
+    (_ (contract-type index ctx written true))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
 (fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
@@ -209,7 +208,7 @@
       (let/* [
         (param (array/get params i))
         (site (array/get parts (+ i 1)))
-        (type (try/result (contract-type index ctx site)))
+        (type (try/result (contract-type index ctx site true)))
         (actual (get param type))]
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())

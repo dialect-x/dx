@@ -82,6 +82,11 @@ For valid helpers also check the receiver with one required import omitted and q
 For invalid helpers remove the bounds before replaying the actual calls.
 Replacing every row position with zero must allow a forbidden call through the third input.
 
+Run `node verify/effect.mjs --model aliasRows --mutate` for 32 programs with a typed receiver alias.
+Narrow an unrestricted or two-position helper to one position and swap which callback reads from the host.
+Check the alias type and compare results and host calls for inline and locally bound lambdas.
+Erasing the row at the call site must allow a forbidden read.
+
 Run `node verify/effect.mjs --model mixedRows --mutate` for 96 programs mixing a local call with a checked argument.
 Vary each callback independently, call through an alias and exchange the order of the calls.
 The direct call only incurs the callback’s imports if the lambda invokes it.

@@ -2436,6 +2436,27 @@ async function checkAnnotations() {
       }
     }
 
+    // A stricter alias must survive a dependency edit without changing its initializer's type.
+    const narrow = `(-> ${arrow} :effects [(row 0)]) i32/T)`
+    writeFileSync(file, `(import dep :as api)
+(fn root [] i32/T :effects []
+  (let (safe ${narrow})
+    api/use
+    (safe (lambda [x n y] (+ n (x))))))`)
+    for (const rows of ['(row 0) (row 2)', '(row 2)', '(row 0)']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 2)
+(fn use [(k ${arrow} :effects [${rows}]))] i32/T (k local 3 read))`)
+      if (rows === '(row 2)') {
+        assert.match((await request()).diagnostic, /alias widens the permitted callback effects/)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 3 9'), {ok: true, type: narrow})
+        assert.deepEqual(await request('type 4 5'), {ok: true, type: `(-> ${arrow} :effects [${rows}]) i32/T)`})
+        assert.deepEqual(await request('type 5 6'), {ok: true, type: narrow})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

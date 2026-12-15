@@ -1344,6 +1344,30 @@ function* slotRows() {
   }
 }
 
+// An alias chooses which callback the receiver may charge to the caller.
+function* aliasRows() {
+  for (const slot of [0, 1]) for (const host of [0, 1]) for (const local of [false, true]) {
+    for (const declared of [true, false]) for (const allow of [false, true]) {
+      const arrow = '(-> (-> i32/T) (-> i32/T) i32/T'
+      const original = declared ? ' :effects [(row 0) (row 1)]' : ''
+      const alias = `(-> ${arrow} :effects [(row ${slot})]) i32/T)`
+      const lambda = `(lambda [(x (-> i32/T)) (y (-> i32/T))] (${slot ? 'y' : 'x'}))`
+      const call = local ? `(let h ${lambda} (safe h))` : `(safe ${lambda})`
+      const bound = allow ? ' :effects [read]' : ' :effects []'
+      const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k ${arrow}${original}))] i32/T (k ${host ? 'local read' : 'read local'}))
+(fn root [] i32/T${bound}
+  (let (safe ${alias}) use ${call}))`
+      const calls = Number(slot === host)
+      const expected = !!calls && !allow
+      const unbounded = text.replace(bound, '')
+      yield {text, expected, path: calls ? ['root', 'use', 'read'] : null, unbounded,
+        replay: expected ? unbounded : text, queries: [['5 9', alias]], calls, result: calls ? 7 : 3}
+    }
+  }
+}
+
 // A direct call uses the lambda body, while an abstract receiver budgets for its whole row.
 function* mixedRows() {
   for (const direct of [false, true]) for (const receiver of [false, true]) {
@@ -1570,6 +1594,8 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [aliasRows, 32, '(add-callback out (get arg slot) (variant _ Some (permitted-targets bound)))',
+    '(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
   [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [localRows, 96, '(list/any items delayed-helper)',
@@ -1605,7 +1631,8 @@ const models = [
     '(targets bindings scope yes)'],
   [higher, 48, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
-  [aliases, 64, '(match (get arg contract)', '(match (if (= (get arg slot) 0) (get arg contract) (variant _ None))'],
+  [aliases, 64, '((Some param) (vector/push pending (argument-proof',
+    '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
@@ -1652,12 +1679,10 @@ if (!chosen.length) throw new Error('Expected --model ' + models.map(([source]) 
 // A checker refactor can leave a mutation stale even when all programs still pass.
 const original = readFileSync('compiler/effect.dx', 'utf8')
 const reporting = '(record-finding report work kind (array/literal _ module field))'
-for (const [source, , before] of chosen) {
+for (const [source, , before] of models) {
   assert.equal(original.split(before).length - 1, 1, `Expected one ${source.name} mutation site for ${before}`)
 }
-if (!model || model === 'callbacks') {
-  assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
-}
+assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
@@ -1854,7 +1879,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

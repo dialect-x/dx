@@ -633,7 +633,7 @@
     ((:or (Closure) (Captured _ _ _)) true)
     (_ false)))
 
-; A deferred lambda must use the receiver’s promised row even through a local alias.
+; Use the checked call-site row because an alias can narrow the receiver’s allowance.
 ; Keep concrete named targets when they give a more precise answer.
 (fn/private add-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
   (if (and (demand/row-argument arg)
@@ -641,7 +641,11 @@
       ((Lambda _ _) true)
       (_ (match value
         ((Some (Direct items)) (list/any items delayed-helper))
-        (_ false))))) out
+        (_ false)))))
+    (match (get arg contract)
+      ((Some {type {permissions (Some bound)}})
+        (add-callback out (get arg slot) (variant _ Some (permitted-targets bound))))
+      (_ (trap)))
     (add-callback out (get arg slot) value)))
 
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks

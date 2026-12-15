@@ -2999,3 +2999,23 @@
       (match (check code "")
         ((Err {message message}) (text/contains message "cannot verify :effects [(row 0)]: pass -> indirect call"))
         (_ false)))))
+
+(test "host rows on a receiver alias can only narrow through a chain"
+  (let/* [
+    (dep (text/format
+      "(import/fn log \"env\" \"log\" [] i32/T) "
+      "(fn use [(k (-> (-> i32/T) (-> i32/T) i32/T :effects [log (row 0) (row 1)]))] i32/T 0)"))
+    (code (text/format
+      "(import dep :as api) (import/fn log \"env\" \"other\" [] i32/T) "
+      "(fn root [] i32/T :effects [] "
+      "(let/* [((first (-> (-> (-> i32/T) (-> i32/T) i32/T :effects [api/log (row 0)]) i32/T)) api/use) "
+      "((safe (-> (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]) i32/T)) first)] "
+      "(safe (lambda [x y] (x)))))"))
+    (widens (lambda [(replacement text/T)] (match (check (text/replace code "[(row 0)]" replacement) dep)
+      ((Err {message message}) (text/contains message "alias widens"))
+      (_ false))))]
+    (and (result/is-ok (check code dep))
+      (widens "[(row 0) (row 1)]")
+      (widens "[log (row 0)]")
+      (! (result/is-ok (check (text/replace code "(x)" "(y)") dep)))
+      (! (result/is-ok (check (text/replace code "(x)" "(api/log)") dep))))))

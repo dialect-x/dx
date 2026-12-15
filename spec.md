@@ -2016,11 +2016,14 @@ Written helper types now support multiple callback rows with scalar arguments be
 The [slotRows model](verify/README.md#host-access-through-callbacks) varies both the allowed positions and the callbacks actually invoked.
 Imported receivers check the relationship independently of the supplying namespace.
 
-Next, preserve checked row relationships on explicit local aliases of named receivers.
-Allow an alias to accept a stricter helper than the declaration requires.
-Reject any alias that adds a callback position or host import beyond the original allowance.
-Check both the declaration and alias types, including a receiver imported under a different name.
-Keep the inferred signature of the original declaration unchanged.
+Explicit local aliases of named receivers can now narrow the fixed imports and callback positions allowed to a helper.
+Each alias checks against its immediate source and leaves the original declaration unchanged.
+The [aliasRows model](verify/README.md#host-access-through-callbacks) checks both inline and locally bound lambdas.
+
+Next, pass a receiver with a callback row through another function parameter.
+Start with one required helper taking one scalar callback.
+Check the direction of the bound when passing both a declaration and a narrowed alias.
+Reject a receiver that requires a stronger guarantee than the forwarding function promises.
 
 ## Design goals
 
@@ -2186,6 +2189,7 @@ Effects of evaluating the initializer still count in the enclosing function.
 The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
 Captured functions retain their own obligations.
 
+Current row polymorphism is limited to host imports indexed by callback position.
 Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
 Count a repeated host import once and keep unresolved rows distinct from the empty row.
