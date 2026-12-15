@@ -122,6 +122,11 @@ For an optional callback row, keep the named token on the payload and resolve th
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
+For callback contract aliases, pass `function/alias-contract` to alias validation and checked parameter types only.
+Follow the outer alias chain through `signature.dx`’s `expand` and keep nested type arguments on the ordinary annotation path.
+Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.
+Compare imported permissions by declaration identity even if the host field and import spelling match.
+
 For a helper parameter with nested row binders, `function.dx` resolves each name against that helper’s input arrows in `helper-contract`.
 Keep the normalized token on the checked helper so a shadowed name cannot become an enclosing function’s permission.
 Run the `helperRows` and `genericHelperRows` models to compare named and numeric contracts.

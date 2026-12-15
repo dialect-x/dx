@@ -62,6 +62,10 @@
   (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (resolver (option/T Resolver))
   (ambiguous (array/T text/T))])
 
+; Resolves an alias body where the caller can enforce a callback contract.
+; Ordinary annotations and nested type arguments cannot acquire permissions implicitly.
+(type/alias Contract (-> Context reader/Form (result/T Type Error)))
+
 ; Starts checking a declaration.
 ; Prepares its resolution environment and selects the display namespace.
 (fn context [(index symbol/T) (item symbol/Definition) (display text/T)
@@ -132,14 +136,21 @@
           (cycle ctx item rest labels))))))
 
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
-  (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
+  (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)
+  (contract (option/T Contract))] (result/T Head Error)
   (if (contains-definition (get ctx aliases) item)
     (raise (error ctx token (text/format "cyclic type alias: "
       (cycle ctx item (get ctx aliases) (list/prepend (alias-name ctx item) (list/empty))))))
     (let/* [
       (child (try/result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
-      (value (try/result (annotation child body)))]
-      (variant _ Ok (variant Head Alias item value)))))
+      (value (match contract
+        ((Some resolve-body) (try/result (apply resolve-body child body)))
+        (_ :when (> (callback-bound body) 0)
+          (raise (error ctx token "a callback contract alias requires a checked parameter")))
+        (_ (try/result (annotation child body)))))]
+      (do
+        (if (bounded (underlying value)) (report ctx token (underlying value)) ())
+        (variant _ Ok (variant Head Alias item value))))))
 
 (fn/private type-params [(head reader/Form)] (array/T reader/Form)
   (match (get head value)
@@ -177,7 +188,8 @@
     (do (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token))
       (variant _ Ok item))))
 
-(fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
+(fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
+  (contract (option/T Contract))] (result/T Head Error)
   (let item (try/result (lookup-type ctx token name))
     (do
       (if (and (get item private) (get ctx public-interface))
@@ -190,7 +202,7 @@
                 (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type"))))
               (match tag
                 ((:or "type/alias" "type/alias/private")
-                  (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2))
+                  (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
@@ -211,7 +223,8 @@
     (variant _ Ok (make src token "Nullable" (variant _ Builtin) (array/literal Type type)))
     (raise (problem src token (text/format "expected a GC reference, got " (render-type type))))))
 
-(fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
+(fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
+  (contract (option/T Contract))] (result/T Head Error)
   (let count (array/length args)
     (match (map/get (get ctx variables) name)
       ((Some bound)
@@ -245,9 +258,10 @@
           (_ (if (name/primitive name)
             (do (try/result (check-arity ctx token name 0 count))
               (variant _ Ok (variant Head Builtin)))
-            (named ctx token name args))))))))
+            (named ctx token name args contract))))))))
 
-(fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))]
+(fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
+  (contract (option/T Contract) :default (variant _ None))]
   (result/T Type Error)
   (let/* [
     (resolved (if (text/ends-with written "/T")
@@ -257,8 +271,8 @@
       (variant _ Some written)))
     (name (option/value-or resolved written))
     (head (match resolved
-      ((None) (try/result (named ctx token written args)))
-      (_ (try/result (resolve ctx token name args)))))
+      ((None) (try/result (named ctx token written args contract)))
+      (_ (try/result (resolve ctx token name args contract)))))
     (display (match head
       ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))
       (_ name)))]
@@ -278,7 +292,8 @@
 
 ; Resolves a type expression with optional holes.
 ; Expands aliases and records permitted inference slots.
-(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))] (result/T Type Error)
+(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))
+  (contract (option/T Contract) :default (variant _ None))] (result/T Type Error)
   (match (get form value)
     ((Symbol "_")
       (match holes
@@ -287,7 +302,7 @@
           (let slot (make (get (get ctx item) source) form (get open parameter)
             (variant Head Variable form (array/literal Bound)) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
-    ((Symbol name) (make-type ctx form name (array/literal Type)))
+    ((Symbol name) (make-type ctx form name (array/literal Type) contract))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
       (:as {value (Symbol name)} member) written))
       (let/* [
@@ -339,7 +354,7 @@
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)
         (lambda [i] (type-form ctx (array/get items (+ i 1)) holes))))
-        (make-type ctx token name args)))
+        (make-type ctx token name args contract)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
 ; Locates a directly declared associated type in a trait.
@@ -547,7 +562,8 @@
 
 ; Only omitted arguments introduce inference slots.
 ; Keep the written hole as the occurrence and the declaration parameter as the binder.
-(fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))]
+(fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))
+  (contract (option/T Contract))]
   (result/T Constructor Error)
   (let item (try/result (lookup-type ctx token name))
     (match (get (get item form) value)
@@ -572,7 +588,7 @@
                 (let nested (try/result (open-type ctx site))
                   (do (array/for-each (get nested variables) (lambda [slot] (vector/push open slot)))
                     (variant _ Ok (get nested type))))))))))
-          (resolved (try/result (named ctx token name args)))
+          (resolved (try/result (named ctx token name args contract)))
           (type (make (get (get ctx item) source) token
             (symbol/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
           (variant _ Ok (new Constructor type (array/of-vector open)))))
@@ -580,12 +596,13 @@
 
 ; Resolves a constructor annotation.
 ; Keeps inferable arguments open and validates explicit types.
-(fn constructor [(ctx Context) (form reader/Form)] (result/T Constructor Error)
+(fn constructor [(ctx Context) (form reader/Form)
+  (contract (option/T Contract) :default (variant _ None))] (result/T Constructor Error)
   (match (get form value)
     ((Symbol name) :when (! (name/primitive name))
-      (template ctx form name (array/literal reader/Form)))
+      (template ctx form name (array/literal reader/Form) contract))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items)) :when (array/any items hole)
-      (template ctx token name items))
+      (template ctx token name items contract))
     (_ (open-type ctx form))))
 
 ; Inspects the effective type.

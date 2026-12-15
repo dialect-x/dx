@@ -44,7 +44,7 @@
     (item (try/result (symbol/lookup index owner (variant _ Type) name)
       :map-error (lambda [_] (signature/problem file token "unknown type"))))
     (ctx (signature/for-body (signature/context index item owner)))
-    (type (get (try/result (signature/constructor ctx token)) type))]
+    (type (get (try/result (signature/constructor ctx token :contract (variant _ Some function/alias-contract))) type))]
     (match tag
       ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
       ((:or "enum" "enum/private" "enum/opaque")

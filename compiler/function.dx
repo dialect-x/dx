@@ -7,6 +7,7 @@
 (import trait)
 (import std/array)
 (import std/bool)
+(import std/iter)
 (import std/option)
 (import std/pair)
 (import std/result)
@@ -306,6 +307,19 @@
       (array/set plain (+ end 1) (with bound {value (variant _ Group 91 (array/of-vector out))}))
       (variant _ Ok (with written {value (variant _ Group 40 plain)})))))
 
+; Checks an alias in its defining scope and keeps the resolver only along the outer alias chain.
+(fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (if (> (signature/callback-bound written) 0)
+    (parameter-type (signature/index ctx) ctx written)
+    (signature/type-form ctx written (variant _ None) (variant _ Some alias-contract))))
+
+; Check the expanded arrow at the same boundary as a written callback.
+(fn/private parameter-alias [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (let/* [
+    (type (try/result (signature/type-form ctx written (variant _ None) (variant _ Some alias-contract))))
+    (actual (signature/underlying type))]
+    (variant _ Ok (if (signature/bounded actual) actual type))))
+
 ; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
@@ -318,7 +332,8 @@
           (let site (array/get parts (+ i 1))
             (if (= (+ i 1) count) (signature/annotation ctx site) (parameter-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
-    (_ (contract-type index ctx written true))))
+    (_ :when (signature/written-bound written) (contract-type index ctx written true))
+    (_ (parameter-alias ctx written))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
 (fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
@@ -368,8 +383,13 @@
       ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
       (_ (return (variant _ Ok (variant _ None))))))
     (params (get sig parameters))
+    ; Plain arrows keep the ordinary value-binding checks and their source locations.
     (_ (if (or (constrained parts)
-      (array/any params (lambda [param] (helper (get param type))))) ()
+      (array/any params (lambda [param] (helper (get param type))))
+      (iter/any (iter/range 1 (- (array/length parts) 1)) (lambda [i]
+        (match (parameter-alias ctx (array/get parts i))
+          ((Ok type) (signature/bounded type))
+          (_ false))))) ()
       (return (variant _ Ok (variant _ None)))))
     (count (array/length params))
     (_ (if (> (array/length (get sig variables)) 0)

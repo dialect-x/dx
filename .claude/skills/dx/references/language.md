@@ -780,6 +780,29 @@ A helper with local binders cannot draw permissions from an enclosing row by nam
 A name can span several callback inputs within the same arrow.
 Listing that name alongside a numeric row for one of those positions would grant the same permission twice and is rejected.
 
+Use a generic type alias to share the contract between parameters in the self-hosted compiler.
+
+```lisp
+(type/alias (Helper A) (-> (-> A :effects [(row E)]) A :effects [(row E)]))
+
+(fn (invoke A) [(f (-> A))] A (f))
+(fn (use A) [(k (Helper A)) (f (-> A))] A :effects [(call f)]
+  (k f))
+
+(fn local [] i32/T 42)
+(fn run [] i32/T :effects [] (use invoke local))
+```
+
+Here `Helper A` permits the supplied function to invoke its callback.
+Any additional host import must appear in the alias body.
+An import in the alias always refers to the declaration visible where the alias was defined.
+Another namespace can forward the contract with `(type/alias (T A) (api/Helper A))`.
+Use `dx type` on the alias name to inspect the expanded arrow and `dx definition` to find the declaration.
+
+Use contract aliases directly on checked parameters.
+A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
+The compiler rejects contract aliases in unchecked storage, return annotations and nested type arguments.
+
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.
 A call to a captured function still needs to fit the fixed imports on the helper.

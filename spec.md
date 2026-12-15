@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make a [host effect row](#row-polymorphic-host-effects) contract reusable through a generic type alias for a helper arrow.
-Check that a client importing the alias sees the same callback positions and host permissions as an inline contract.
-Reject a helper with an undeclared host call even when its alias passes through a second namespace.
-Compare diagnostics and emitted code with the inline signature.
+Support a fixed callback contract alias inside a standard option parameter.
+Keep the same checks as an inline bound for required, optional and defaulted inputs.
+Check alias expansion in the declaring namespace and reject a supplied callback with an undeclared host import even when ignored.
+Preserve the restriction on arbitrary containers until their writes can enforce the same contract.
 
 ### Recent progress
+
+Generic type aliases can name callback contracts on function parameters.
+The [program tests](compiler/program.test.dx) check a second namespace forwarding an alias and two distinct declarations of the same host field.
+The [position tests](compiler/position.test.dx) check generic and specialized displays.
+The [helper models](verify/README.md) compare permissions, host calls and Wasm output with inline contracts.
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.
@@ -2483,6 +2488,11 @@ Any fixed imports remain separate obligations even if the caller also grants a c
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.
+
+A type alias for a callback arrow can carry fixed host imports and local row positions.
+Check each alias body with its own type variables and resolve permissions in its declaring namespace.
+A parameter using an alias enforces the expanded contract, including through another alias or a typed local binding.
+A contract alias cannot serve as an unchecked field, result or generic type argument.
 
 In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
 A helper with local row binders resolves its row names only against its own inputs.

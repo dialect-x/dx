@@ -532,6 +532,16 @@
       "(fn use [(k " type ")] i32/T\n  (let h k (h read)))"))]
     (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
 
+(test "host rows show contract aliases at their declaration and specialization"
+  (let code (text/format "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(type/alias (Hook A) (-> (-> A :effects [(row E)]) A :effects [tick (row E)]))\n"
+    "(fn use [(k (Hook i32/T)) (f (-> i32/T))] i32/T :effects [tick (call f)] (k f))")
+    (and
+      (at code 2 14 "(-> (-> A) A :effects [tick (row 0)])" false)
+      (at code 3 14 "(-> (-> i32/T) i32/T :effects [tick (row 0)])" false)
+      (at code 3 14 "sample.dx:2:14")
+      (at code 2 64 "sample.dx:1:12"))))
+
 (test "host rows expand a shared helper name over nonadjacent inputs"
   (let/* [
     (type "(-> (-> i32/T) bool/T (-> i32/T) i32/T :effects [read (row 0) (row 2)])")
