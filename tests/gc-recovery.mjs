@@ -1212,7 +1212,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub (struct (field i32)))', '(array i8)']) {
+  for (const layout of ['(sub (struct (field i32)))', '(array anyref)']) {
     const bad = assemble(`(module (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
@@ -2020,12 +2020,14 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
     'i32.const 0 local.get 0 i32.const 0 i32.const 1 array.copy $a $a',
     'i32.const 0 i32.const 0 i32.const 1 array.init_data $a 0',
   ]) {
-    const invalid = assemble(`(module (type $a (array i32)) (data "abcd")
-      (func (export "bad") (param (ref $a)) local.get 0 ${edit}))`)
-    assert.equal(WebAssembly.validate(invalid), false, edit)
-    assert.equal(recover(invalid, 'bad'), 'invalid', edit)
+    for (const width of [8, 16, 32]) {
+      const invalid = assemble(`(module (type $a (array i${width})) (data "abcd")
+        (func (export "bad") (param (ref $a)) local.get 0 ${edit}))`)
+      assert.equal(WebAssembly.validate(invalid), false, edit)
+      assert.equal(recover(invalid, 'bad'), 'invalid', edit)
+    }
   }
-  for (const type of ['(type (array i8))', '(type (array i16))', '(type (array (mut anyref)))',
+  for (const type of ['(type (array (mut anyref)))',
     '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
@@ -2149,10 +2151,11 @@ export function checkByteArrays(compile, {recover, recoverAll}) {
     'array.new_fixed 0 0 i32.const 0 array.get 1',
     'array.new_fixed 0 0 i32.const 0 array.new_fixed 1 0 i32.const 0 i32.const 0 array.copy 0 1 i32.const 0',
     'array.new_fixed 2 0 i32.const 0 array.get 2',
+    'array.new_fixed 0 0 i32.const 0 array.new_fixed 3 0 i32.const 0 i32.const 0 array.copy 0 3 i32.const 0',
     'array.new_fixed 2 0 i32.const 0 array.new_fixed 0 0 i32.const 0 i32.const 0 array.copy 2 0 i32.const 0',
     'i64.const 1 array.new_fixed 0 1 array.len',
   ]) {
-    const invalid = assemble(`(module (type (array (mut i8))) (type (array (mut i32))) (type (array (mut i16)))
+    const invalid = assemble(`(module (type (array (mut i8))) (type (array (mut i32))) (type (array (mut i16))) (type (array i16))
       (func (export "bad") (result i32) ${body}))`)
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.equal(recover(invalid, 'bad'), 'invalid', body)
@@ -2418,7 +2421,7 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.throws(() => run(1), WebAssembly.RuntimeError)
     }
   }
-  for (const type of ['(array i8)', '(array i16)', '(array (mut anyref))']) {
+  for (const type of ['(array (mut anyref))', '(array anyref)']) {
     const unsupported = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
     assert.ok(WebAssembly.validate(unsupported))

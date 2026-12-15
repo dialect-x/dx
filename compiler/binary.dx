@@ -122,15 +122,14 @@
       ((Host index) (do (set/insert (get heap referenced-imports) index) (host-index out index)))
       ((Local index) (function-index out index)))))
 
-; Encodes a text reference.
-; Reserves or reuses the packed 16-bit array type and returns its index.
-(fn text-type [(heap Heap)] i32/T
-  (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 119 1)))
+; Interns a packed array by its slot width and mutability.
+(fn packed-array-type [(heap Heap) (bits i32/T) (writable bool/T)] i32/T
+  (let storage (match bits (8 120) (16 119) (_ (trap)))
+    (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 storage (if writable 1 0)))))
 
-; Stores packed octets.
-; Reserves or reuses the mutable 8-bit array type and returns its index.
-(fn byte-array-type [(heap Heap)] i32/T
-  (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 120 1)))
+; Reserves or reuses the mutable 16-bit layout shared by text and raw code units.
+(fn text-type [(heap Heap)] i32/T
+  (packed-array-type heap 16 true))
 
 ; Encodes an integer array reference.
 ; Reserves or reuses the mutable 32-bit array type and returns its index.

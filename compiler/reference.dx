@@ -30,7 +30,7 @@
   (match (heap type)
     ({head (Named _)} "structref")
     ({head (Builtin) name (:or "structref" "->")} "structref")
-    ({head (Builtin) name (:or "arrayref" "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T")} "arrayref")
+    ({head (Builtin) name (:or "arrayref" "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} "arrayref")
     ({head (Builtin) name (:as (:or "eq/T" "i31/T") name)} name)
     ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref")} "funcref")
     (_ "")))
@@ -94,6 +94,6 @@
 ; Requires runtime identity for each component of an array or function type.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (match (signature/underlying type)
-    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "immutable-array/T" "byte-array/T" "u16-array/T" "text/T")})
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "immutable-array/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "text/T")})
       (and (identifiable (signature/entry ctx) type) (! (guarded ctx type))))
     (_ false)))

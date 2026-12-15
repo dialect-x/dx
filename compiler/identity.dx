@@ -27,6 +27,8 @@
     ("exception" 15)
     ("extern/T" 16)
     ("u16-array/T" 17)
+    ("immutable-byte-array/T" 18)
+    ("immutable-u16-array/T" 19)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T

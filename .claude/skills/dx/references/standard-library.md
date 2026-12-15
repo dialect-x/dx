@@ -1538,6 +1538,20 @@ The checker distinguishes arrays from text.
 [Wasm casts](wasm-interop.md#packed-references-across-modules) see the same layout for both.
 See the [packed array tests](../../../../tests/standalone/u16-array.test.dx) for examples.
 
+### Immutable packed arrays
+
+Use `immutable-byte-array/T` for immutable 8-bit slots or `immutable-u16-array/T` for immutable 16-bit slots.
+Both intrinsic namespaces provide `literal`, `repeat`, `from-data`, `length`, `get` and `get-signed`.
+Import one with `(import std/immutable-byte-array :as octets)` or use the full name.
+A literal accepts up to 10,000 elements.
+For larger inputs use a passive data segment.
+
+The ordinary `byte-array` and `u16-array` read operations also accept immutable inputs of the same width.
+For example, `(byte-array/get-signed (immutable-byte-array/literal 255) 0)` returns `-1`.
+Use `byte-array/copy` or `u16-array/copy` to copy slots into a mutable destination of the same width.
+A reference cast cannot make immutable slots writable.
+See the [cast and copy tests](../../../../tests/standalone/immutable-packed-array.test.dx).
+
 ### Array traversal
 
 `(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true.

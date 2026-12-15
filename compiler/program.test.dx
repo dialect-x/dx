@@ -48,6 +48,20 @@
     (! (result/is-ok (check "(fn copy [(xs u16-array/T) (ys byte-array/T)] unit/T (u16-array/copy xs 0 ys 0 0))" "")))
     (! (result/is-ok (check "(fn copy [(xs byte-array/T) (ys u16-array/T)] unit/T (byte-array/copy xs 0 ys 0 0))" "")))))
 
+(test "immutable packed aliases cannot be written or copied across widths"
+  (let/* [
+    (prefix "(type/alias Items immutable-byte-array/T) (fn edit [(xs Items)] unit/T ")
+    (blocked (lambda [(body text/T)]
+      (! (result/is-ok (check (text/format prefix body ")") "")))))]
+    (and
+      (result/is-ok (check (text/format prefix "(byte-array/copy (byte-array/literal) 0 xs 0 0))") ""))
+      (blocked "(byte-array/set xs 0 0)")
+      (blocked "(byte-array/fill xs 0 0 0)")
+      (blocked "(byte-array/copy xs 0 xs 0 0)")
+      (blocked "(u16-array/copy (u16-array/literal) 0 xs 0 0)")
+      (blocked "(byte-array/copy (byte-array/literal) 0 (immutable-u16-array/literal) 0 0)")
+      (blocked "(u16-array/set (immutable-u16-array/literal 1) 0 2)"))))
+
 (test "immutable arrays preserve their type through aliases and reject writes"
   (let/* [
     (prefix "(type/alias Items (immutable-array/T i32/T)) (fn edit [(xs Items)] unit/T (let ys xs ")

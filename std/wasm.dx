@@ -2845,8 +2845,7 @@
     (if (root-type ty)
       (match (get ty composite)
         ((Struct fields) :when (! is-array) (variant _ Ok fields))
-        ((Array field) :when (and is-array (or (get field mutable)
-          (match (get field storage) ((Value _) true) (_ false))))
+        ((Array field) :when is-array
           (variant _ Ok (list/prepend field (list/empty))))
         (_ (variant _ Err fail)))
       (variant _ Err fail))))
@@ -3048,6 +3047,10 @@
       (lambda [i] (map/put (get bindings aggregates) (array/get indices i) (array/get canonical i))))
       (variant _ Ok ()))))
 
+; Copy compatibility uses storage width while constructors and type keys also need mutability.
+(fn/private array-namespace [(storage text/T) (writable bool/T)] text/T
+  (if writable storage (text/format "immutable-" storage)))
+
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
@@ -3061,7 +3064,7 @@
     (widths ((map/create i32/T i32/T)))
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
     (key (text/builder))
-    (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format storage "/T"))
+    (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format (array-namespace storage (set/contains writable 0)) "/T"))
       (if is-array
         (write-array-type key params (set/contains writable 0) (variant option/T Some group))
         (write-record-fields key params writable widths 0 (variant option/T Some group)))))
@@ -5331,17 +5334,17 @@
       ((ArrayNewFixed _ n) (if (< n 0) (return (variant _ Err (variant _ MissingOperand position))) n))
       (_ (array/length params))))
     ([remaining args] (try/result (array-arguments ctx op position params count stack (list/empty))))
-    (prefix (text/format "(" storage "/"))
+    (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
-      ((ArrayNew _) (if writable (text/format prefix "repeat") "(immutable-array/repeat"))
+      ((ArrayNew _) (text/format prefix "repeat"))
       ((ArrayInitData _ segment) (text/format prefix "init-data " (data-label ctx segment)))
       ((ArrayNewDefault _) :when packed (text/format prefix "repeat 0"))
       ((ArrayNewFixed _ _) :when packed (text/format prefix "literal"))
       ((ArrayNewData _ segment) :when packed (text/format prefix "from-data " (data-label ctx segment)))
       ((:or (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayNewData _ _) (ArrayNewElem _ _))
         (let out (text/builder)
-          (do (text/append out (if writable "(array/" "(immutable-array/"))
+          (do (text/append out prefix)
             (text/append out (match op
               ((ArrayNewDefault _) "new-default ")
               ((ArrayNewFixed _ _) "literal ")
@@ -5642,7 +5645,7 @@
                 ([value op-name] (match concrete
                   ((Some [index expr])
                     (let layout (try/result (aggregate-layout ctx index true (variant ExpressionError UnsupportedOperandType position)))
-                      (pair/make expr (text/format "(" (get layout storage) "/length "))))
+                      (pair/make expr (text/format "(" (array-namespace (get layout storage) (set/contains (get layout writable) 0)) "/length "))))
                   (_ (pair/make (try/result (slot-operand ctx ty operand position))
                     (match op ((ArrayLen) "(array/length ") ((I31GetS) "(i32/from-i31 ") (_ "(i32/from-i31-unsigned "))))))
                 (present (if nullable (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))

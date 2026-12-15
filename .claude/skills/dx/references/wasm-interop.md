@@ -525,6 +525,7 @@ dX emits `text/T` as a reference to `(array (mut i16))` and `byte-array/T` as a 
 The self-hosted compiler uses the same heap type for `u16-array/T` and `text/T`.
 A Wasm cast or linked function can treat one as the other without copying.
 Never write through an alias of a text value because equal literals can share storage.
+Use `immutable-byte-array/T` for `(array i8)` and `immutable-u16-array/T` for `(array i16)`.
 Width and mutability both affect matching, even for empty arrays.
 A host can mutate shared bytes.
 It must preserve shared text.

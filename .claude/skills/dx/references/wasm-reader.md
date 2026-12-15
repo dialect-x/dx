@@ -627,7 +627,7 @@ Keep the count bounded by the actual input stack when handling malformed binarie
 Use `array/length` directly on a concrete array or an abstract array reference.
 An immutable array can supply the source of a copy.
 Reject set, fill, copy destinations and segment initializations that write to immutable slots.
-Immutable packed arrays and self-referential array types remain unsupported.
+Self-referential array types remain unsupported.
 
 Arrays and record fields accept `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 Resolve dependencies with an explicit work list.
@@ -657,7 +657,8 @@ Test both directions by linking original and rebuilt providers and consumers.
 Vary the type order across the boundary and isolate mismatches in each result of a two-result import.
 
 A mutable i8 array recovers as `byte-array/T` and a mutable i16 array as `u16-array/T`.
-Include storage width in the layout key even though both use i32 operands.
+Immutable i8 and i16 arrays use `immutable-byte-array/T` and `immutable-u16-array/T` respectively.
+Include width and mutability in the layout key even though all packed slots use i32 operands.
 Recover `array.get_s` as `get-signed` and `array.get_u` as `get` in the corresponding namespace.
 Reject plain reads on packed slots, packed reads on unpacked slots and copies across widths.
 Check truncation and both extensions on the same allocation.

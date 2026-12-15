@@ -1,0 +1,45 @@
+(import std/immutable-byte-array :as octets)
+(import std/immutable-u16-array :as words)
+
+(type/alias Buffer words/T)
+
+(fn/private transfer [(xs Buffer)] u16-array/T
+  (let ys (u16-array/repeat 0 (u16-array/length xs))
+    (do (u16-array/copy ys 0 xs 0 (words/length xs)) ys)))
+
+(test "immutable packed slots retain width and mutability across casts"
+  (let/* [
+    (bytes (octets/literal 255))
+    (wide (words/literal 255))]
+    (and
+      (ref/test octets/T bytes)
+      (ref/test words/T wide)
+      (! (ref/test byte-array/T bytes))
+      (! (ref/test u16-array/T wide))
+      (! (ref/test text/T wide))
+      (! (ref/test words/T bytes))
+      (! (ref/test octets/T wide))
+      (! (ref/test words/T "a"))
+      (! (ref/test octets/T (byte-array/literal 255)))
+      (= (octets/get-signed bytes 0) -1)
+      (= (words/get-signed wide 0) 255))))
+
+(test "copying from immutable packed arrays creates independent mutable slots"
+  (let/* [
+    (xs (words/literal 65537 -1 32768))
+    (ys (transfer xs))
+    (bytes (octets/repeat 511 2))
+    (out (byte-array/repeat 0 2))
+    (_ (byte-array/copy out 0 bytes 0 (octets/length bytes)))
+    (_ (byte-array/set out 0 42))
+    (_ (u16-array/set ys 1 42))]
+    (and
+      (= (octets/get bytes 0) 255)
+      (= (byte-array/get-signed bytes 1) -1)
+      (= (byte-array/get out 0) 42)
+      (= (byte-array/get out 1) 255)
+      (= (words/get xs 1) 65535)
+      (= (u16-array/get-signed xs 1) -1)
+      (= (u16-array/get ys 0) 1)
+      (= (u16-array/get ys 1) 42)
+      (= (u16-array/get-signed ys 2) -32768))))

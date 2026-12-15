@@ -1874,11 +1874,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Complete packed array recovery with immutable 8-bit and 16-bit storage.
-Keep width and mutability in type identity and allow a mutable destination to copy from an immutable source of the same width.
-Test signed reads, data segments, cross-module casts and rejection of writes and mixed-width copies even at length zero.
+Support the WasmGC `any` heap type and its nullable form in the self-hosted compiler and reader.
+Start with imported and exported signatures, null checks and identity-preserving widening from `eq/T`.
+Verify that a value outside the equality hierarchy cannot reach `ref/same` without narrowing.
+Exercise independent modules and add array and record recovery once the scalar boundary works.
 
 ### Recent progress
+
+The compiler and reader support [immutable packed arrays](.claude/skills/dx/references/standard-library.md#immutable-packed-arrays) at both widths.
+Copies can read immutable storage and require a writable destination with matching slot width.
+The reader checks those conditions even for empty copies.
 
 The self-hosted compiler and Wasm reader support [mutable 16-bit arrays](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays).
 The checker distinguishes `u16-array/T` from `text/T` while both use the same WasmGC heap type.

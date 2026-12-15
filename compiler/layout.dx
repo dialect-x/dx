@@ -38,7 +38,9 @@
 
 (fn/private scalar [(state T) (type signature/Type)] (option/T binary/Value)
   (match type
-    ({head (Builtin) name "byte-array/T"} (variant _ Some (variant _ Ref (binary/byte-array-type (get state heap)))))
+    ({head (Builtin) name "byte-array/T"} (variant _ Some (variant _ Ref (binary/packed-array-type (get state heap) 8 true))))
+    ({head (Builtin) name "immutable-byte-array/T"} (variant _ Some (variant _ Ref (binary/packed-array-type (get state heap) 8 false))))
+    ({head (Builtin) name "immutable-u16-array/T"} (variant _ Some (variant _ Ref (binary/packed-array-type (get state heap) 16 false))))
     ({head (Builtin) name (:or "text/T" "u16-array/T")} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
     ({head (Builtin) name "funcref"} (variant _ Some (variant _ Nullable -16)))
     ({head (Builtin) name "non-null-funcref"} (variant _ Some (variant _ Ref -16)))

@@ -2634,12 +2634,14 @@
     (_ (raise (error scope token "expected a numeric array element type")))))
 
 (fn/private packed-type [(name text/T)] text/T
-  (if (text/starts-with name "u16-array/") "u16-array/T" "byte-array/T"))
+  (match (text/index-of name "/")
+    ((Some at) (text/format (text/slice name 0 at) "/T"))
+    (_ (trap))))
 
 (fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (numeric (match name ((:or "byte-array/from-data" "u16-array/from-data") false) (_ true)))
+    (numeric (match name ((:or "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") false) (_ true)))
     (slot (if numeric 2 1))
     (_ (try/result (check-count scope items 1 name (+ slot 2))))
     (type (if numeric
@@ -2718,11 +2720,27 @@
       ((:or "packed-array/literal" "packed-array/repeat") type)
       ((:or "packed-array/set" "packed-array/fill" "packed-array/copy") "unit/T")
       (_ "i32/T")))
-    (args (try/result (arguments scope items 1 name arity (lambda [i]
-      (builtin scope form (match op
-        ((:or "packed-array/literal" "packed-array/repeat") "i32/T")
-        ("packed-array/copy" :when (= i 2) type)
-        (_ (if (= i 0) type "i32/T"))))))))]
+    (_ (try/result (check-count scope items 1 name arity)))
+    (_ (if (and (> arity 10000) (text/starts-with type "immutable-"))
+      (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
+    (args (try/result (array/try-init arity (lambda [(i i32/T)] (result/T Expr signature/Error)
+      (let/* [
+        (expected (builtin scope form (match op
+          ((:or "packed-array/literal" "packed-array/repeat") "i32/T")
+          ("packed-array/copy" :when (= i 2) type)
+          (_ (if (= i 0) type "i32/T")))))
+        (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some expected))))
+        ; Only the source of a copy and read-only receivers can have immutable slots.
+        (read (match op
+          ("packed-array/copy" (= i 2))
+          ((:or "packed-array/get" "packed-array/get-signed" "packed-array/length") (= i 0))
+          (_ false)))
+        (actual (signature/underlying (get arg type)))]
+        (do (if (and read (match actual
+          ({head (Builtin) name "immutable-byte-array/T"} (text/= type "byte-array/T"))
+          ({head (Builtin) name "immutable-u16-array/T"} (text/= type "u16-array/T"))
+          (_ false))) () (try/result (check-argument scope name i expected arg)))
+          (variant _ Ok arg)))))))]
     (variant _ Ok (strict form (builtin scope form output) op args))))
 
 ; Text indexing and slicing check operands independently.
@@ -4272,7 +4290,7 @@
             (variant _ Ok (literal scope form "unit/T" (variant Op DropElements segment))))))
       ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
-      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data") (from-data scope form items name))
+      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") (from-data scope form items name))
       ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name))
       ((:or "array/init-elements" "array/init-data" "byte-array/init-data" "u16-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
@@ -4280,7 +4298,11 @@
       ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
         "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy"
         "u16-array/literal" "u16-array/repeat" "u16-array/length" "u16-array/get"
-        "u16-array/get-signed" "u16-array/set" "u16-array/fill" "u16-array/copy")
+        "u16-array/get-signed" "u16-array/set" "u16-array/fill" "u16-array/copy"
+        "immutable-byte-array/literal" "immutable-byte-array/repeat" "immutable-byte-array/length"
+        "immutable-byte-array/get" "immutable-byte-array/get-signed"
+        "immutable-u16-array/literal" "immutable-u16-array/repeat" "immutable-u16-array/length"
+        "immutable-u16-array/get" "immutable-u16-array/get-signed")
         (packed-operation scope form items name))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
