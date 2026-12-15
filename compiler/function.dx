@@ -177,18 +177,21 @@
         (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
       (variant _ Ok slot))))
 
-; Resolves a named effect row to every input slot that contributes to it.
-(fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
-  (result/T (array/T i32/T) signature/Error)
-  (let/* [
-    (slots (array/init (array/length params) (lambda [i] i)))
-    (matching (array/filter slots (lambda [slot]
-      (match (row-binder (get (get (array/get params slot) type) token))
-        ((Some {value (Symbol label)}) (text/= name label))
-        (_ false)))))]
+(fn/private matching-slots [(ctx signature/Context) (slots (array/T i32/T)) (input (-> i32/T reader/Form))
+  (site reader/Form) (name text/T)] (result/T (array/T i32/T) signature/Error)
+  (let matching (array/filter slots (lambda [slot]
+    (match (row-binder (apply input slot))
+      ((Some {value (Symbol label)}) (text/= name label))
+      (_ false))))
     (if (= (array/length matching) 0)
       (raise (signature/error ctx site (text/format "unknown callback row " name)))
       (variant _ Ok matching))))
+
+; Resolves a named effect row to every input slot that contributes to it.
+(fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
+  (result/T (array/T i32/T) signature/Error)
+  (matching-slots ctx (array/init (array/length params) (lambda [i] i))
+    (lambda [slot] (get (get (array/get params slot) type) token)) site name))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T i32/T) signature/Error)
@@ -261,9 +264,52 @@
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
+; A bound on the helper belongs to its own inputs when they introduce row names.
+(fn/private local-rows [(written reader/Form)] bool/T
+  (match (get written value)
+    ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
+      (and (> (signature/callback-bound written) 0)
+        (array/any parts (lambda [part] (match (row-binder part) ((Some _) true) (_ false))))))
+    (_ false)))
+
+; Canonicalize names before checking the ordinary numeric helper contract.
+; Only input arrows bind names and each spelling can cover several positions.
+(fn/private helper-contract [(ctx signature/Context) (written reader/Form) (parts (array/T reader/Form))]
+  (result/T reader/Form signature/Error)
+  (let/* [
+    (end (signature/callback-bound written))
+    (bound (array/get parts (+ end 1)))
+    (entries (match (get bound value)
+      ((Group 91 entries) entries)
+      (_ (raise (signature/error ctx bound "expected a list of host functions for callback effects")))))
+    (positions (array/init (if (> end 2) (- end 2) 0) (lambda [i] i)))
+    (plain (array/clone parts))
+    (_ (try/result (array/try-for-each positions (lambda [(slot i32/T)] (result/T unit/T signature/Error)
+      (let/* [
+        (i (+ slot 1))
+        (input (array/get parts i))]
+        (match (row-binder input)
+          ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
+          ((Some _) (variant _ Ok (array/set plain i (unbound-arrow input))))
+          (_ (variant _ Ok ()))))))))
+    (out ((vector/create reader/Form)))
+    (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
+      (match (get entry value)
+        ((Group 40 (:array (:as {value (Symbol "row")} head) (:as {value (Symbol name)} site)))
+          (let slots (try/result (matching-slots ctx positions (lambda [slot] (array/get parts (+ slot 1))) site name))
+            (variant _ Ok (array/for-each slots (lambda [slot]
+              (let number (with site {value (variant reader/Value Number (text/of-i32 slot) (f64/from-i32 slot))})
+                (vector/push out (with entry {value (variant _ Group 40 (array/literal _ head number))}))))))))
+        (_ (variant _ Ok (vector/push out entry))))))))]
+    (do
+      (array/set plain (+ end 1) (with bound {value (variant _ Group 91 (array/of-vector out))}))
+      (variant _ Ok (with written {value (variant _ Group 40 plain)})))))
+
 ; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
+    ((Group 40 parts) :when (local-rows written)
+      (contract-type index ctx (try/result (helper-contract ctx written parts)) true))
     ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
       (let/* [
         (count (- (array/length parts) 1))
@@ -364,11 +410,18 @@
             (_ (variant _ None))))
         (_ (variant _ None))))))
 
+(fn/private unbound-arrow [(input reader/Form)] reader/Form
+  (match (get input value)
+    ((Group 40 args) (with input {value (variant _ Group 40
+      (array/init (signature/callback-bound input) (lambda [j] (array/get args j))))}))
+    (_ (trap))))
+
 ; A named row binds an unrestricted input to a permission in the enclosing signature.
 ; Keep its token for checking the body without changing the callback’s runtime type.
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
   (match (row-binder written)
+    ((Some _) :when (local-rows written) (parameter-type index ctx written))
     ((Some name)
       (do
         (if (and explicit required (! (text/= label "_"))) ()
@@ -376,14 +429,8 @@
         (match (get name value)
           ((Symbol "_") (raise (signature/error ctx name "expected a callback row name")))
           (_ ()))
-        (match (get written value)
-          ((Group 40 parts)
-            (let/* [
-              (plain (with written {value (variant _ Group 40 (array/init (signature/callback-bound written)
-                (lambda [i] (array/get parts i))))}))
-              (type (try/result (parameter-type index ctx plain)))]
-              (variant _ Ok (with type {token written}))))
-          (_ (trap)))))
+        (let type (try/result (parameter-type index ctx (unbound-arrow written)))
+          (variant _ Ok (with type {token written})))))
     (_ (parameter-type index ctx written))))
 
 ; Validates a written parameter.

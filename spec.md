@@ -1823,11 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a helper parameter’s own arrow to bind a named [host effect row](#row-polymorphic-host-effects) on a nested callback input.
-Resolve the name in the nearest arrow and compare it with the existing numeric row contract.
-Check shadowing, missing binders, higher-order calls and aliases across a library boundary.
+Bind a named [host effect row](#row-polymorphic-host-effects) on a callback inside a standard option.
+Check absent, supplied and defaulted callbacks across an import alongside a required callback sharing the row.
+Compare the resulting permissions and invocation traces with explicit `(call f)` bounds.
+Keep effects of computing a fallback separate from invoking a supplied callback.
 
 ### Recent progress
+
+Helper signatures resolve local callback row names before checking their numeric positions.
+The [program tests](compiler/program.test.dx) cover imports, shadowing and aliases.
+The [effect models](verify/README.md) compare numeric and named rows on ordinary and generic helpers.
 
 A callback result can share a named row with one or more inputs.
 The [result tests](compiler/program.test.dx) check closure construction separately from invocation, including native and optional results.
@@ -2471,6 +2476,11 @@ Any fixed imports remain separate obligations even if the caller also grants a c
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.
+
+In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
+A helper with local row binders resolves its row names only against its own inputs.
+Those names can shadow an enclosing function’s rows and never escape the helper.
+A shared name expands to all matching positions before the checker validates duplicates and callback types.
 
 A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
 The checker verifies each supplied helper even when the receiver ignores it.

@@ -134,7 +134,8 @@ The receiver chooses a local or reading callback and independently permits or ex
 Compare the result and both import counts after removing the bounds from rejected programs.
 Reusing a closure visit across different arguments must admit an executable counterexample.
 
-Run `node verify/effect.mjs --model helperRows --mutate` for 66 programs with a unary helper parameter.
+Run `node verify/effect.mjs --model helperRows --mutate` for 66 pairs of programs with a unary helper parameter.
+Each pair compares a named row with its numeric position, including a fixed host import in half the combinations.
 The receiver invokes the helper directly or through a local alias with a local or reading callback.
 The helper invokes that callback zero, one or two times and can also call `tick`.
 The receiver must cover the callback even when the supplied helper ignores it.
@@ -151,7 +152,8 @@ Only `select` evaluates both operands, so the host counters distinguish it from 
 The verifier compares inferred types, bound diagnostics and emitted modules against concrete traversal.
 Dropping the alternatives’ rows must expose a call to `read` without permission.
 
-Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 programs with a generic helper contract.
+Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 pairs of programs with a generic helper contract.
+Reuse the same name for the inner helper and outer function and verify that it resolves to different positions in the two scopes.
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 

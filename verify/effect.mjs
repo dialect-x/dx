@@ -1647,9 +1647,12 @@ function* helperRows() {
 (fn root [] i32/T (use helper))`
         const expected = omit || (ticks === 1 && !fixed)
         const calls = reads ? uses : 0
-        yield {text, expected, denied: [omit ? 'read' : 'tick'],
+        const example = {text, expected, denied: [omit ? 'read' : 'tick'],
           replay: expected ? text.replace(contract, '').replace(bound, '') : text,
           runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
+        yield example
+        const named = text.replace('(k (-> (-> i32/T)', '(k (-> (-> i32/T :effects [(row E)])').replace('(row 0)', '(row E)')
+        yield {...example, text: named, replay: expected ? example.replay : named, sameAsPrevious: true}
       }
     }
   }
@@ -1802,7 +1805,19 @@ function* factoryInputs() {
 }
 
 // The same arrow can have different host requirements at two sites in one proof.
+// The same spelling denotes slot zero inside the helper and slot one outside it.
 function* genericHelperRows() {
+  const named = code => code.replace('(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A :effects [(call f)]',
+    '(k (-> (-> A :effects [(row E)]) A :effects [(row E)])) (f (-> A :effects [(row E)]))] A :effects [(row E)]')
+  for (const example of positionalHelperRows()) {
+    yield example
+    const text = named(example.text)
+    assert.notEqual(text, example.text)
+    yield {...example, text, replay: named(example.replay), unbounded: named(example.unbounded ?? example.replay), sameAsPrevious: true}
+  }
+}
+
+function* positionalHelperRows() {
   const prefix = `(import/fn read "env" "read" [] i32/T)
 (fn/private (invoke A) [(f (-> A))] A (f))
 (fn local [] i32/T 3)
@@ -1968,7 +1983,7 @@ const models = [
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
   [helperResults, 70, '(invoke search work calls actual)', '()'],
-  [genericHelperRows, 20, '(invoke search work choices (list/empty))', '()'],
+  [genericHelperRows, 40, '(invoke search work choices (list/empty))', '()'],
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
   [relayChoices, 96, '(union (targets bindings scope yes) (targets bindings scope no))',
@@ -1986,7 +2001,7 @@ const models = [
   [localRows, 96, '(list/any items delayed-helper)',
     '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
-  [helperRows, 66, '(invoke search work (targets bindings scope value)\n',
+  [helperRows, 132, '(invoke search work (targets bindings scope value)\n',
     '(invoke search work (if (> (array/length slots) 0) (list/empty) (targets bindings scope value))\n'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],

@@ -2905,6 +2905,34 @@
       (! (result/is-ok (check (text/replace code "k local" "k read") dep)))
       (! (result/is-ok (check code (text/replace dep "[(row 0)]" "[]")))))))
 
+(test "host effects keep a helper row local across aliases and imports"
+  (let/* [
+    (helper "(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])")
+    (dep (text/format "(fn use [(k " helper ") (f (-> i32/T :effects [(row E)]))] "
+      "i32/T :effects [(row E)] (let h k (h f)))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn invoke [(f (-> i32/T))] i32/T (f)) (fn root [] i32/T :effects [read] "
+      "(let (via (-> " helper " (-> i32/T) i32/T)) dep/use (via invoke read)))"))]
+    (and
+      (result/is-ok (check code dep))
+      (match (check (text/replace code "[read]" "[]") dep)
+        ((Err {message message}) (text/contains message "root -> dep/use -> invoke -> read -> env.read"))
+        (_ false))
+      (match (check code (text/replace dep helper (text/replace helper "(row E)]) i32/T" "(row X)]) i32/T")))
+        ((Err {message message}) (text/contains message "unknown callback row E"))
+        (_ false)))))
+
+(test "host effects reject duplicate helper slots and escaped row names"
+  (let bad (lambda [(inner text/T) (outer text/T) (reason text/T)] bool/T
+    (match (check (text/format "(fn use [(k (-> (-> i32/T :effects [(row R)]) i32/T :effects ["
+      inner "]))] i32/T :effects [" outer "] 0)") "")
+      ((Err {message message}) (text/contains message reason))
+      (_ false)))
+    (and
+      (bad "(row R) (row 0)" "" "duplicate callback row position 0")
+      (bad "(row R)" "(row R)" "unknown callback row R")
+      (bad "(row X)" "" "unknown callback row X"))))
+
 (test "host effects require proof of unused helper arguments and reject unsupported row positions"
   (let/* [
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) "

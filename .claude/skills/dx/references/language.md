@@ -761,6 +761,23 @@ Each call specializes the value type and the host row independently.
 A bare type variable cannot be a row position.
 If a generic result contains a callback, invoking it still requires proof of its effects.
 
+The self-hosted compiler also accepts a name in the helper’s own signature.
+
+```lisp
+(fn (use A) [
+  (k (-> (-> A :effects [(row E)]) A :effects [(row E)]))
+  (f (-> A :effects [(row E)]))]
+  A :effects [(row E)]
+  (k f))
+```
+
+Inside `k`, the inner `E` refers to position zero of `k`.
+Outside `k`, the outer `E` refers to position one of `use`, which is `f`.
+Renaming the two inner occurrences together leaves the outer row unchanged.
+A helper with local binders cannot draw permissions from an enclosing row by name.
+A name can span several callback inputs within the same arrow.
+Listing that name alongside a numeric row for one of those positions would grant the same permission twice and is rejected.
+
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.
 A call to a captured function still needs to fit the fixed imports on the helper.

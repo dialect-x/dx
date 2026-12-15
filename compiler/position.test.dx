@@ -524,6 +524,14 @@
       "(fn use [(k " type ")] i32/T\n  (let h k (h read)))"))]
     (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
 
+(test "host rows expand a shared helper name over nonadjacent inputs"
+  (let/* [
+    (type "(-> (-> i32/T) bool/T (-> i32/T) i32/T :effects [read (row 0) (row 2)])")
+    (written "(-> (-> i32/T :effects [(row R)]) bool/T (-> i32/T :effects [(row R)]) i32/T :effects [(row R) read])")
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn use [(k " written ")] i32/T\n  (let h k (h read true read)))"))]
+    (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
+
 (test "host rows canonicalize written callback positions after fixed imports"
   (let/* [
     (type "(-> (-> i32/T) bool/T (-> i32/T) i32/T :effects [read (row 0) (row 2)])")
