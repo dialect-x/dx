@@ -325,6 +325,33 @@ An omitted callback or a known `None` cannot invoke a host function.
 Constructing the option can still perform host calls.
 The checker verifies every possible payload even when the helper ignores its argument.
 
+In the self-hosted compiler, use a type alias for a fixed callback contract shared by a producer and a consumer.
+
+```lisp
+(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+
+(type/alias (Hook A) (-> A :effects [read]))
+(type/alias (MaybeHook A) (o/T (Hook A)))
+
+(fn make [] (MaybeHook i32/T) :effects []
+  (variant _ Some read))
+
+(fn/private use [(hook (o/T (Hook i32/T)) :optional)] i32/T :effects [read]
+  (match hook
+    ((Some f) (f))
+    ((None) 0)))
+
+(fn run [] i32/T :effects [read]
+  (apply use (make)))
+```
+
+Here `make` returns the host function without calling it.
+The result contract permits `read` when the consumer invokes the callback.
+The same checks apply whether the alias names the callback or the whole option.
+A private function can infer a type argument in a result such as `(Hook _)` while retaining the permission list.
+Use a fixed list of host imports or `:effects []` for these aliases.
+
 A named function can also promise what its returned closure may call.
 
 ```dx
@@ -799,9 +826,10 @@ An import in the alias always refers to the declaration visible where the alias 
 Another namespace can forward the contract with `(type/alias (T A) (api/Helper A))`.
 Use `dx type` on the alias name to inspect the expanded arrow and `dx definition` to find the declaration.
 
-Use contract aliases directly on checked parameters.
+Use helper contracts with callback positions directly on checked parameters.
 A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
-The compiler rejects contract aliases in unchecked storage, return annotations and nested type arguments.
+Only fixed callback contracts can appear in a [result or standard option](#host-access-bounds).
+The compiler rejects contract aliases in unchecked storage and other generic containers.
 
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.

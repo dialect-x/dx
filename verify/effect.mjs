@@ -719,8 +719,15 @@ function* producerCases(native) {
           input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
           result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0,
         }))
-        yield {text, expected, bound, denied, runs, input: Number(denied.includes(left)),
+        const example = {text, expected, bound, denied, runs, input: Number(denied.includes(left)),
           replay: expected ? text.replace(clause, '').replace(' :effects [tick]', '') : text}
+        yield example
+        const arrow = native ? 'FnRef' : '->'
+        const alias = code => code.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') +
+          `\n(type/alias (Hook A) (${arrow} A${clause}))`
+        const shared = alias(text)
+        yield {...example, text: shared, sameAsPrevious: true,
+          replay: expected ? shared.replace(clause, '').replace(' :effects [tick]', '') : shared}
       }
     }
   }
@@ -755,8 +762,17 @@ function* optionalProducers() {
           return {input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
             result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}
         })
-        yield {text, expected, bound, denied: expected ? [name] : [], runs, input: Number(present),
+        const example = {text, expected, bound, denied: expected ? [name] : [], runs, input: Number(present),
           replay: expected ? text.replaceAll(clause, '').replace(' :effects [tick]', '') : text}
+        yield example
+        const alias = `(type/alias (Hook A) (${native ? 'FnRef' : '->'} A${clause}))`
+        const hook = text.replaceAll(type, '(option/T (Hook i32/T))') + '\n' + alias
+        const whole = hook.replaceAll('(option/T (Hook i32/T))', '(Maybe i32/T)') +
+          '\n(type/alias (Maybe A) (option/T (Hook A)))'
+        for (const variant of [hook, whole]) {
+          yield {...example, text: variant, sameAsPrevious: true,
+            replay: expected ? variant.replace(clause, '').replace(' :effects [tick]', '') : variant}
+        }
       }
     }
   }
@@ -1244,8 +1260,18 @@ function* optionalBounds() {
         const expected = name !== null && name !== 'local' && !bound.includes(name)
         const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
           result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        yield {text, bound, denied: expected ? [name] : [], expected, runs,
+        const example = {text, bound, denied: expected ? [name] : [], expected, runs,
           replay: expected ? text.replace(clause, '') : text}
+        yield example
+        const arrow = raw ? 'FnRef' : '->'
+        const alias = `(type/alias (Hook A) (${arrow} A${clause}))`
+        const hook = text.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') + '\n' + alias
+        const whole = hook.replace('(option/T (Hook i32/T))', '(Maybe i32/T)') +
+          '\n(type/alias (Maybe A) (option/T (Hook A)))'
+        assert.ok(hook.includes('(option/T (Hook i32/T))') && whole.includes('(f (Maybe i32/T)'))
+        for (const variant of [hook, whole]) {
+          yield {...example, text: variant, replay: expected ? variant.replace(clause, '') : variant, sameAsPrevious: true}
+        }
       }
     }
   }
@@ -2048,11 +2074,11 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
-  [optionalProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [optionalProducers, 432, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [nativeProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [nativeProducers, 288, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+  [producers, 288, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [constructorAliases, 96, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
@@ -2061,7 +2087,7 @@ const models = [
   [fieldWrites, 168, '(field-proof pending field value)', '()'],
   [optionalFields, 288, '(field-proof pending (get input field) (get input value))', '()'],
   [fieldBounds, 144, '(field-proof pending (get input field) (get input value))', '()'],
-  [optionalBounds, 192, '(vector/push pending (argument-proof (get arg value) param))',
+  [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
     '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],

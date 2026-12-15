@@ -394,6 +394,18 @@
       (text/= (query 7 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
       (text/= (query 9 5) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
 
+(test "optional contract aliases display the specialized payload inside the option"
+  (let/* [
+    (code (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias (Hook A) (-> A :effects [read]))\n"
+      "(type/alias (Maybe A) (o/T (Hook A)))\n"
+      "(fn use [(hook (Maybe i32/T) :optional)] i32/T 0)"))
+    (query (option-query code))]
+    (and
+      (text/= (query 4 29) "(-> A :effects [read])")
+      (text/= (query 5 17) "(o/T (-> i32/T :effects [read]))")
+      (text/= (query 5 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)"))))
+
 (test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
 

@@ -2010,6 +2010,28 @@
         (_ false))
       (text/= (report-effects helpers "invoke") "(effects)"))))
 
+(test "callback result aliases check construction and invocation in the declaring namespace"
+  (let/* [
+    (dep (text/format "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias (Hook A) (-> A :effects [read])) "
+      "(type/alias (Maybe A) (option/T (Hook A)))"))
+    (code (text/format "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn/private give [] (dep/Hook _) :effects [] dep/read) "
+      "(fn choose [] (dep/Maybe i32/T) :effects [] (variant _ Some dep/read)) "
+      "(fn discard [] i32/T :effects [] (do (give) (choose) 0)) "
+      "(fn root [] i32/T :effects [dep/read] (+ (apply (give)) "
+      "(match (choose) ((Some f) (f)) ((None) 0))))"))
+    (bad (lambda [(from text/T) (to text/T) (reason text/T)] bool/T
+      (match (check (text/replace code from to) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (bad "[] dep/read)" "[] read)" "give -> read -> env.read")
+      (bad "Some dep/read" "Some read" "choose -> read -> env.read")
+      (bad "[] dep/read)" "[] (do (dep/read) dep/read))" "cannot verify :effects []: give -> dep/read")
+      (bad "[dep/read]" "[]" "root -> dep/read -> env.read"))))
+
 (test "host effects check returned closures separately from construction and early exits"
   (let/* [
     (source (text/format
@@ -2395,6 +2417,46 @@
       (bad "(forward read)" "(use :f (variant option/T Some tick))" "host -> tick -> env.tick")
       (bad "(variant _ None)" "(variant _ Some)" "requires a payload")
       (bad "(variant _ None)" "(variant _ Some read)" "default"))))
+
+(test "optional contract aliases preserve import identity through forwarding and ignored arguments"
+  (let/* [
+    (dep (text/format "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias (Hook A) (-> A :effects [read])) (type/alias (Maybe A) (o/T (Hook A)))"))
+    (code (text/format "(import dep :as api) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn run [(h (option/T (api/Hook i32/T)) :optional)] i32/T :effects [api/read] "
+      "(match h ((Some f) (f)) ((None) 0))) "
+      "(fn ignore [(h (api/Maybe i32/T) :default (variant _ None))] i32/T :effects [] 0) "
+      "(fn pass [(h (api/Maybe i32/T))] i32/T (apply run h)) "
+      "(fn root [] i32/T :effects [api/read read] (do (run) (ignore) (run :h api/read) "
+      "(pass (variant option/T Some api/read)) "
+      "(let (skip (-> (api/Maybe i32/T) i32/T)) ignore (skip :h (variant option/T Some api/read)))))"))
+    (bad (lambda [(from text/T) (to text/T)] bool/T
+      (match (check (text/replace code from to) dep)
+        ((Err {message message}) (text/contains message "cannot verify :effects [api/read]: root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (bad ":h api/read" ":h read")
+      (bad "(pass (variant option/T Some api/read))" "(pass (variant option/T Some read))")
+      (bad "(skip :h (variant option/T Some api/read))" "(skip :h (variant option/T Some read))"))))
+
+(test "optional contract aliases reject unchecked containers and helper rows"
+  (let/* [
+    (prefix (text/format "(import std/option :as o) (type/alias Safe (-> i32/T :effects [])) "
+      "(type/alias Maybe (o/T Safe)) (type/alias Inline (o/T (-> i32/T :effects []))) "
+      "(type/alias Helper (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(enum (Box A) (Some A) (None)) "))
+    (valid (lambda [(type text/T)] bool/T
+      (result/is-ok (check (text/format prefix "(fn use [(f " type ")] i32/T 0)") ""))))]
+    (and
+      (valid "Inline")
+      (valid "Maybe")
+      (valid "(o/T Safe)")
+      (! (valid "(o/T Helper)"))
+      (! (valid "(o/T Maybe)"))
+      (! (valid "(o/T (o/T Safe))"))
+      (! (valid "(Box Safe)"))
+      (! (valid "(array/T Maybe)")))))
 
 (test "host effects reject hidden bounds in unsupported containers"
   (let valid (lambda [(type text/T)] bool/T

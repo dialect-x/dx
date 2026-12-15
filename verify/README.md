@@ -312,7 +312,9 @@ Choose between typed references with `if` or an aliased `select` and vary the bo
 Check each flag value even when the helper discards its argument.
 Treating every native reference as host-independent must let a forbidden call execute.
 
-Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 programs with a bounded callback in a standard option.
+Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 groups of three programs with a bounded callback in a standard option.
+Compare inline bounds, generic payload aliases and aliases of the whole option.
+For rejected cases remove the permission clause while keeping each alias in place for the runtime comparison.
 Check required, optional and defaulted arguments with omitted values, labeled payloads and explicit cases.
 A defaulted slot takes a complete option on both direct and indirect calls.
 Compare closure and native results with the exact host counters even when the helper ignores the argument.
@@ -335,14 +337,15 @@ For rejected programs remove only the root bound so the helper requirements stay
 Run both flag values and check the result and host calls independently.
 Ignoring the second target lets a forbidden import run when the flag is false.
 
-Run `node verify/effect.mjs --model producers --mutate` for 144 programs returning a closure with a declared permission list.
+Run `node verify/effect.mjs --model producers --mutate` for 144 pairs returning a closure with an inline or aliased permission list.
 Use both branches, named targets and captured aliases with or without an early return.
-Run `node verify/effect.mjs --model nativeProducers --mutate` for 144 matching programs returning direct or aliased native references.
+Run `node verify/effect.mjs --model nativeProducers --mutate` for 144 matching pairs returning direct or aliased native references.
 Every construction calls `tick` once and only an invoked callback contributes another call.
 Replay rejected programs with the annotations removed and check both input values.
 Removing just the result proof must let a forbidden invocation execute.
 
-Run `node verify/effect.mjs --model optionalProducers --mutate` for 144 optional callback results.
+Run `node verify/effect.mjs --model optionalProducers --mutate` for 144 groups of three optional callback results.
+Compare a written contract with an alias of the callback and an alias of the complete option.
 Vary the callback representation, permissions, early return and which branch supplies a payload.
 Match the result, forward it to a checked helper or discard it.
 Check both input values against the expected number of calls for construction and invocation.

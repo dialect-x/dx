@@ -122,8 +122,10 @@ For an optional callback row, keep the named token on the payload and resolve th
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
-For callback contract aliases, pass `function/alias-contract` to alias validation and checked parameter types only.
-Follow the outer alias chain through `signature.dx`’s `expand` and keep nested type arguments on the ordinary annotation path.
+For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and one standard option.
+Keep all other generic arguments on the ordinary annotation path.
+A result alias must preserve its fixed permissions through private hole inference and reject positional helper rows.
+Run `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
 Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.
 Compare imported permissions by declaration identity even if the host field and import spelling match.
 
