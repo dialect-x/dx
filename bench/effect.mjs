@@ -11,7 +11,7 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-effects-'))
 const entry = join(work, 'cycle.dx')
 const size = 500
-const modes = ['none', 'one', 'all', 'choices', 'fields']
+const modes = ['none', 'one', 'all', 'choices', 'fields', 'nested']
 
 // Each alias doubles the number of paths while the set of targets stays fixed.
 function choices(value, host) {
@@ -32,16 +32,21 @@ function choices(value, host) {
 }
 
 // Both projections reuse the preceding record, so rewalking its construction would double work.
-function fields(value, host) {
+function fields(value, host, nested) {
   const selected = size % 2 ? 'first' : 'second'
+  const field = nested ? 'Box' : '(-> i32/T)'
+  const callback = nested ? `(get (get h ${selected}) run)` : `(get h ${selected})`
+  const inputs = (host ? ['local', 'read'] : ['read', 'local'])
+    .map(name => nested ? `(new Box ${name})` : name)
   const lines = [
     '(import/fn read "host" "read" [] i32/T)',
-    '(struct Hooks [(first (-> i32/T)) (second (-> i32/T))])',
+    ...(nested ? ['(struct Box [(run (-> i32/T))])'] : []),
+    `(struct Hooks [(first ${field}) (second ${field})])`,
     '(fn local [] i32/T ' + value + ')',
-    `(fn invoke [(h Hooks)] i32/T (apply (get h ${selected})))`,
+    `(fn invoke [(h Hooks)] i32/T (apply ${callback}))`,
     '(fn root [] i32/T :effects []',
     '  (let/* [',
-    `    (h0 (new Hooks ${host ? 'local read' : 'read local'}))`,
+    `    (h0 (new Hooks ${inputs.join(' ')}))`,
   ]
   for (let i = 1; i <= size; i++) {
     lines.push(`    (h${i} (new Hooks {second (get h${i - 1} first) first (get h${i - 1} second)}))`)
@@ -53,7 +58,7 @@ function fields(value, host) {
 // Change a literal on every request to force a fresh check of the same graph.
 function program(mode, value, host) {
   if (mode === 'choices') return choices(value, host)
-  if (mode === 'fields') return fields(value, host)
+  if (mode === 'fields' || mode === 'nested') return fields(value, host, mode === 'nested')
   const lines = ['(import/fn read "host" "read" [] i32/T)']
   for (let i = 0; i < size; i++) {
     const bound = mode === 'all' || (mode === 'one' && i === 0) ? ' :effects []' : ''
@@ -78,7 +83,7 @@ async function check(mode, value, host = false) {
   const reply = JSON.parse(line)
   if (host && mode !== 'none') {
     assert.equal(reply.ok, false)
-    assert.match(reply.diagnostic, mode === 'choices' || mode === 'fields'
+    assert.match(reply.diagnostic, ['choices', 'fields', 'nested'].includes(mode)
       ? /cannot verify :effects \[\]: root -> invoke -> read -> host\.read$/
       : /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
   } else {

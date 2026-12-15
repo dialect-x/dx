@@ -40,6 +40,8 @@ The benchmark checks one cycle of 500 functions with zero, one or all functions 
 The `choices` case passes a conditional callback through 500 immutable bindings.
 Each step chooses between two references to the previous binding, so the checker should keep just two distinct targets.
 The `fields` case swaps two callbacks through 500 record constructions using reversed named fields.
+The `nested` case repeats the same swaps with each callback inside its own immutable record.
+Compare these medians to see how much the extra field traversal costs.
 Each step reads both fields of the previous record.
 The final record passes to a helper that calls the selected field.
 The checker should reuse the targets stored with each binding.

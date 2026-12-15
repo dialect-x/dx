@@ -1419,7 +1419,9 @@ Omission and explicit `None` contribute no target, while an unknown payload leav
 For a locally constructed record the checker follows immutable callback fields through direct reads, local aliases and named helper arguments.
 It revisits a helper when a field changes targets, including when two fields exchange callbacks.
 It selects the field by declaration and checks every initializer in the construction.
-Invoking a callback from a mutable field or an unknown record remains unresolved.
+A field can hold another record, including a different instantiation of the same generic record.
+The checker reuses comparisons of shared subtrees and stops at a repeated concrete type on a field path.
+Invoking a callback through a mutable link or an unknown record remains unresolved.
 A named factory can return a record through a final constructor or a call to another named factory under local bindings.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
@@ -1521,7 +1523,8 @@ The record model compares 144 field selections with the return values and host c
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay fourteen unsound checker changes against a Wasm host.
+Another 128 programs swap nested records and 16 replace a mutable link through an alias.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay each unsound checker change against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1661,11 +1664,16 @@ The self-host suite checks that summing a range and folding its running totals p
 The two examples return 45 and 20 respectively.
 `iter/chain` pulls directly from its two inputs and never revisits an exhausted cursor.
 
-Next, follow immutable callback fields nested in other immutable records.
-Start with `(apply (get (get wrapper hooks) run))` in a helper that receives a fresh wrapper.
-Both local and host-backed callbacks currently report an unresolved indirect call.
-Check which field is selected, separate calls with different targets and stop at a mutable link.
-Ensure recursion cannot grow the field summaries without bound.
+The checker follows nested immutable records through generic factories and aliases.
+The session test checks two independent trees of 40 levels with shared children.
+It also checks `app/read-integers.dx`, where a line cursor holds the input iterator.
+The report resolves the pull callback and lists the same three imports as the compiled command.
+
+Next, follow a callback from a known enum constructor through a matching payload binder.
+Start with `(enum Convert (Skip) (Use (FnRef i32/T)))` stored in an immutable field of `Spec`.
+When a helper matches on the field and applies the payload, a local reference returns 42 without host access and a reference to `read` calls the host once.
+Both currently report an unresolved call in the helper.
+Compare the case identity and payload position, keep unknown inputs conservative and continue checking effects in guards and initializers.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1783,7 +1791,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to immutable records nested inside other records.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to callbacks stored in enum payloads.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

@@ -2399,6 +2399,39 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // A text line cursor stores the input iterator inside another record.
+    writeFileSync(file, readFileSync(new URL('../app/read-integers.dx', import.meta.url)))
+    const lines = await request('effects main')
+    assert.equal(lines.ok, true)
+    assert.doesNotMatch(lines.effects, /\(unresolved /)
+    assert.deepEqual(Array.from(lines.effects.matchAll(/\(import\/fn "wasi_snapshot_preview1" "([^"]+)"/g),
+      match => match[1]), ['fd_read', 'fd_write', 'proc_exit'])
+
+    // Each tree has exponentially many paths but only one distinct child per level.
+    // Build two independent copies so sharing within one expression cannot hide a slow comparison.
+    const levels = 40
+    const declarations = []
+    const bindings = ['(a (new Hooks local))', '(b (new Hooks local))']
+    let selected = 'root'
+    for (let i = 1; i <= levels; i++) {
+      const type = i === 1 ? 'Hooks' : 'Branch' + (i - 1)
+      declarations.push(`(struct Branch${i} [(left ${type}) (right ${type})])`)
+      for (const prefix of ['a', 'b']) {
+        const child = i === 1 ? prefix : prefix + (i - 1)
+        bindings.push(`(${prefix}${i} (new Branch${i} ${child} ${child}))`)
+      }
+      selected = `(get ${selected} left)`
+    }
+    writeFileSync(file, `(struct Hooks [(run (-> i32/T))])
+(fn local [] i32/T 42)
+${declarations.join('\n')}
+(fn invoke [(root Branch${levels})] i32/T (apply (get ${selected} run)))
+(fn run [] i32/T
+  (let/* [
+    ${bindings.join('\n    ')}]
+    (+ (invoke a${levels}) (invoke b${levels}))))`)
+    assert.deepEqual(await request('effects run'), {ok: true, effects: '(effects)'})
+
     // Each level uses the same summary twice, so naive expansion doubles at every step.
     // Only query effects here because executing the program really would do that work.
     const depth = 24

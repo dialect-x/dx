@@ -316,7 +316,30 @@ Querying `run` returns `(effects)`.
 Querying `invoke` on its own leaves the call unresolved because its input could contain any callback.
 Selecting `second` instead would require `:effects [read]`.
 Putting `(do (read) local)` in either initializer also requires `read` because construction evaluates both fields.
-Calling a mutable field or a field of an unknown record still leaves an unresolved call.
+The checker also follows callbacks inside other records when every link is immutable.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(struct Hooks [(run (-> i32/T))])
+(struct (Box A) [(value A)])
+
+(fn (box A) [(item A)] (Box A) (new Box item))
+
+(fn invoke [(outer (Box (Box Hooks)))] i32/T
+  (let inner (get outer value)
+    (apply (get (get inner value) run))))
+
+(fn run [(f (-> i32/T))] i32/T :effects [(call f)]
+  (invoke (box (box (new Hooks f)))))
+
+(fn sample [] i32/T :effects [read] (run read))
+```
+
+Here the two boxes have different concrete types, so the checker can follow both fields to `f`.
+A mutable link can change through another reference, even if `run` never writes to it.
+Calling through such a link or an unknown record leaves an unresolved call.
+The checker also stops when a path repeats a concrete record type to keep recursive construction finite.
 
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.

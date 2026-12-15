@@ -155,29 +155,40 @@ function* fields() {
 // One recursive edge visits every permutation reachable under the chosen swap.
 // Weight the first result to distinguish the two invocation orders at runtime.
 function* records() {
-  yield* recordCases('(fn via [(h Hooks)] i32/T (let alias h (invoke alias)))', '(via h)')
-  yield* recordCases(
+  yield* recordCases(false)
+}
+
+function* nested() {
+  yield* recordCases(true)
+}
+
+function* recordCases(boxed) {
+  yield* rotations(boxed, '(fn via [(h Hooks)] i32/T (let alias h (invoke alias)))', '(via h)')
+  yield* rotations(boxed,
     '(fn (via A) [(h A) (f (-> A i32/T))] i32/T :effects [(call f)] (let alias h (f alias)))',
     '(via h invoke)')
 }
 
-function* recordCases(helper, use) {
+function* rotations(boxed, helper, use) {
   const reports = {invoke: '(effects\n  (unresolved "indirect call" (path "invoke")))'}
   for (const native of [false, true]) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
     const call = native ? '(apply f)' : '(f)'
     const ref = name => native ? `(ref/func ${name})` : name
+    const value = name => boxed ? `(new Box ${ref(name)})` : ref(name)
+    const fieldType = boxed ? 'Box' : type
+    const select = field => boxed ? `(get (get h ${field}) run)` : `(get h ${field})`
     for (const first of targets) for (const second of targets) {
       for (const reversed of [false, true]) for (const swap of [false, true]) {
         const args = reversed
-          ? `{second ${ref(second)} first ${ref(first)}}`
-          : `${ref(first)} ${ref(second)}`
+          ? `{second ${value(second)} first ${value(first)}}`
+          : `${value(first)} ${value(second)}`
         const next = swap ? '(new Hooks (get h second) (get h first))' : 'h'
         for (const field of ['first', 'second']) {
           const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(first ${type}) (second ${type})])
+${boxed ? `(struct Box [(run ${type})])\n` : ''}(struct Hooks [(first ${fieldType}) (second ${fieldType})])
 (fn local [] i32/T 42)
-(fn invoke [(h Hooks)] i32/T (let f (get h ${field}) ${call}))
+(fn invoke [(h Hooks)] i32/T (let f ${select(field)} ${call}))
 ${helper}
 (fn rotate [(h Hooks) (n i32/T)] i32/T
   (let x ${use}
@@ -192,6 +203,31 @@ ${helper}
           yield {text, expected: calls > 0, path, calls, result, reports}
         }
       }
+    }
+  }
+}
+
+// Replace either the record or its callback through an alias before invoking the original.
+function* mutable() {
+  for (const native of [false, true]) for (const outer of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    for (const initial of targets) for (const replacement of ['read', 'local']) {
+      const update = outer
+        ? `(set alias hooks (new Hooks ${ref(replacement)}))`
+        : `(set (get alias hooks) run ${ref(replacement)})`
+      const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(${outer ? '' : 'mut '}run ${type})])
+(struct Wrapper [(${outer ? 'mut ' : ''}hooks Hooks)])
+(fn local [] i32/T 42)
+(fn invoke [(w Wrapper)] i32/T (apply (get (get w hooks) run)))
+(fn root [] i32/T :effects []
+  (let/* [
+    (w (new Wrapper (new Hooks ${ref(initial)})))
+    (alias w)]
+    (do ${update} (invoke w))))`
+      yield {text, expected: true, unresolved: true, path: ['root', 'invoke'],
+        calls: Number(replacement === 'read'), result: replacement === 'read' ? 7 : 42}
     }
   }
 }
@@ -451,6 +487,8 @@ const models = [
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(if (array/get early 0)', '(if false'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
+  [mutable, 16, '(if (get field mutable) known', '(if false known'],
+  [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
@@ -588,7 +626,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, factories, wrappers].includes(source)) await replayFields(selected, source)
+    if ([fields, records, nested, mutable, factories, wrappers].includes(source)) await replayFields(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

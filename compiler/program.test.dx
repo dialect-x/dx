@@ -1421,3 +1421,42 @@
     "(fn bad [] i32/T :effects [] (apply (get (one local other) run)))") "")
     ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
     (_ false)))
+
+(test "host effects keep nested callbacks distinct across generic constructors and aliases"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(run (-> i32/T))]) (struct (Box A) [(value A)]) "
+    "(fn (box A) [(item A)] (Box A) (new Box item)) "
+    "(fn use [(b (Box (Box Hooks)))] i32/T (let inner (get b value) (apply (get (get inner value) run)))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (use (box (box (new Hooks local))))) "
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (use (box (box (new Hooks f)))))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (do (use (box (box (new Hooks local)))) "
+        "(use (box (box (new Hooks read))))))") "")
+        ((Err {message "cannot verify :effects []: host -> use -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects stop at a mutable record link and still check unused initializers"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(run (-> i32/T))]) (struct Wrapper [(mut child Hooks) (other Hooks)]) "
+    "(fn use [(w Wrapper)] i32/T (apply (get (get w child) run))) ")
+    (and
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (let w (new Wrapper (new Hooks local) (new Hooks local)) "
+        "(do (set w child (new Hooks read)) (use w))))") "")
+        ((Err {message "cannot verify :effects []: bad -> use -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (let w (new Wrapper (new Hooks (do (read) local)) (new Hooks local)) "
+        "(apply (get (get w other) run))))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects terminate on recursive record construction and preserve sibling callbacks"
+  (result/is-ok (check (text/format
+    "(struct Node [(next Node) (run (-> i32/T))]) (fn local [] i32/T 42) "
+    "(fn loop [(n Node)] i32/T :effects [] (let v (new Node n local) "
+    "(+ (apply (get v run)) (loop v))))") "")))

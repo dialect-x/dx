@@ -81,8 +81,14 @@ Run `node verify/effect.mjs --model fields --mutate` to compare reports with exe
 
 Use `effect/known-value` for both local bindings and call arguments.
 Preserve the field map on a forwarded local even when its declared type is generic.
-Compare each field by declaration and index in the visit key, then compare its callback targets.
+Use `effect/member` for both intermediate projections and the final callback read.
+Compare record summaries at visit and cache lookups using the concrete type, field identity and child value.
+Reuse successful pairs within one comparison to avoid expanding every path through shared children.
+Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.
+When a child already contains the parent’s concrete type, drop that edge and retain unrelated fields.
+A depth cutoff also loses information on acyclic data, so test distinct generic instantiations and shared subtrees with `tests/check-session.mjs --annotations`.
 Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
+Use the `nested` model for records inside records and `mutable` for updates through aliases.
 
 For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
 Use a fresh environment for each call’s argument slots and type substitutions.

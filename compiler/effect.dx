@@ -29,8 +29,9 @@
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
-(struct/private Field [(field record/Field) (targets Targets)])
-(enum/private Known (Direct Targets) (Fields (list/T Field)))
+(struct/private Field [(field record/Field) (value Known)])
+(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (entries (list/T Field))])
+(enum/private Known (Direct Targets) (Fields Shape))
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (fields (list/T Field))])
@@ -168,31 +169,62 @@
           (_ (list/empty)))))
     (_ (list/empty))))
 
+(fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
+  (list/any types (lambda [item] (signature/same item type))))
+
+(fn/private include-type [(types (list/T signature/Type)) (type signature/Type)] (list/T signature/Type)
+  (if (has-type types type) types (list/prepend type types)))
+
+; A shared child may be reachable by many paths, so keep its distinct types once.
+(fn/private nested-types [(entries (list/T Field))] (list/T signature/Type)
+  (list/fold entries ((list/empty signature/Type)) (lambda [types entry]
+    (match (get entry value)
+      ((Fields shape)
+        (list/fold (get shape nested) (include-type types (get shape type)) include-type))
+      (_ types)))))
+
+; Cut a recursive edge without losing callbacks on sibling fields.
+; Compare specialized types so Box (Box Hooks) can still contain Box Hooks.
+(fn/private repeats [(child Known) (type signature/Type)] bool/T
+  (match child
+    ((Fields shape) (or (signature/same (get shape type) type) (has-type (get shape nested) type)))
+    (_ false)))
+
 ; Initializers appear in evaluation order, which can differ from field order.
-; Cache only immutable callback fields and leave every initializer in the ordinary walk.
+; The ordinary walk still checks every initializer.
 (fn/private fields [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
   (match (get value op)
     ((New items)
-      (array/fold items ((list/empty Field)) (lambda [known item]
-        (let field (get item field)
-          (if (and (! (get field mutable)) (tracked (get item value)))
-            (list/prepend (new Field field (targets bindings scope (get item value))) known)
-            known)))))
+      (let type (specialize bindings (get value type))
+        (array/fold items ((list/empty Field)) (lambda [known item]
+          (let field (get item field)
+            (if (get field mutable) known
+              (match (known-value bindings scope (get item value))
+                ((Some child) :when (! (repeats child type))
+                  (list/prepend (new Field field child) known))
+                (_ known))))))))
     ((Call _ _) (returned bindings scope value))
-    ((Local token)
-      (match (lookup scope token)
-        ((Some {value (Fields known)}) known)
-        (_ (list/empty))))
     (_ (list/empty))))
+
+(fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
+  (option/T Known)
+  (match (known-value bindings scope receiver)
+    ((Some (Fields shape))
+      (option/map (list/find (get shape entries) (lambda [item]
+        (same-field (get item field) field))) (lambda [item] (get item value))))
+    (_ (variant _ None))))
 
 ; Preserve field bindings even when a generic helper only sees an abstract parameter.
 (fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
   (match (get value op)
     ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
+    ((Get receiver _ field) (member bindings scope receiver field))
     ((:or (New _) (Call _ _)) :when (! (tracked value))
       (match (fields bindings scope value)
         ((Empty) (variant _ None))
-        ((:as (Link _ _) known) (variant _ Some (variant _ Fields known)))))
+        ((:as (Link _ _) entries)
+          (let shape (new Shape (specialize bindings (get value type)) (nested-types entries) entries)
+            (variant _ Some (variant _ Fields shape))))))
     (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
     (_ (variant _ None))))
 
@@ -224,9 +256,8 @@
         ((Some {value (Direct items)}) items)
         (_ (single (variant _ Unknown)))))
     ((Get receiver _ field)
-      (match (list/find (fields bindings scope receiver) (lambda [item]
-        (same-field (get item field) field)))
-        ((Some item) (get item targets))
+      (match (member bindings scope receiver field)
+        ((Some (Direct items)) items)
         (_ (single (variant _ Unknown)))))
     ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
@@ -252,26 +283,36 @@
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [item] (contains b item)))))
 
-; Swapping two fields changes the reachable calls even if the set of targets is unchanged.
-(fn/private same-known [(a Known) (b Known)] bool/T
+(type/alias/private Comparisons (vector/T (pair/T Shape Shape)))
+
+; Compare only at a visit or cache lookup and reuse successful comparisons for shared children.
+(fn/private same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
+  (or (ref/same left right)
+    (and (signature/same (get left type) (get right type))
+      (or (vector/any seen (lambda [entry]
+        (let [a b] entry (and (ref/same left a) (ref/same right b)))))
+        (and (same-fields (get left entries) (get right entries) seen)
+          (do (vector/push seen (pair/make left right)) true))))))
+
+(fn/private same-known [(a Known) (b Known) (seen Comparisons)] bool/T
   (match a
     ((Direct left) (match b ((Direct right) (same-targets left right)) (_ false)))
-    ((Fields left)
-      (match b
-        ((Fields right)
-          (and (= (list/length left) (list/length right))
-            (list/all left (lambda [x]
-              (list/any right (lambda [y]
-                (and (same-field (get x field) (get y field))
-                  (same-targets (get x targets) (get y targets)))))))))
-        (_ false)))))
+    ((Fields left) (match b ((Fields right) (same-shape left right seen)) (_ false)))))
+
+; Swapping two fields changes the reachable calls even if the set of targets is unchanged.
+(fn/private same-fields [(left (list/T Field)) (right (list/T Field)) (seen Comparisons)] bool/T
+  (and (= (list/length left) (list/length right))
+    (list/all left (lambda [x]
+      (list/any right (lambda [y]
+        (and (same-field (get x field) (get y field))
+          (same-known (get x value) (get y value) seen))))))))
 
 ; Named arguments and the alternatives in each slot can arrive in different orders.
 (fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [x]
       (list/any b (lambda [y]
-        (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value)))))))))
+        (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) (vector/create)))))))))
 
 ; The same concrete type can have separate equality, ordering and hashing implementations.
 (fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T

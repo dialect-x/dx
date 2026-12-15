@@ -67,6 +67,12 @@ Querying the field reader on its own must still report an unresolved call.
 The result weights the first invocation twice so the Wasm replay detects a change in order.
 The checker must report the shortest path to a host call, including the second visit when only the swap reaches the import.
 
+Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
+Compare the two visits even when only a nested field changes.
+Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replace the callback or its enclosing record through an alias.
+Every call through the mutable link must stay unresolved.
+The Wasm result and host call count depend on the replacement.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -117,7 +123,7 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
-Thirteen checker mutations exercise enforcement.
+Each model also tests enforcement by making a specific change to the checker.
 The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
@@ -138,6 +144,8 @@ A thirteenth trusts the last record constructor despite an early return.
 The replay takes the early exit and invokes the import instead of the final local callback.
 A fourteenth caches a factory result by type alone.
 The replay invokes the host through a record that the checker confused with a local one.
+A fifteenth treats all nested record summaries as equal and misses a host call after a swap.
+A sixteenth trusts a mutable field’s initializer even after an alias replaces it with a host callback.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.
