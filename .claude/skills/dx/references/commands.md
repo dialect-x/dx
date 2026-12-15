@@ -901,6 +901,28 @@ Two unequal values may share a rendering.
 The report then shows that rendering once.
 Types without a renderer still get location and expression diagnostics.
 
+For a [validation assertion](standard-library.md#typed-validation), compare `validation/diagnostics` with the empty string.
+
+```dx
+(import std/text)
+(import std/validation :as v)
+
+(test "server ports"
+  (let ports (v/collect-each (v/between 1 65535 "invalid port"))
+    (text/= (v/diagnostics ports (array/literal _ 443 8080)) "")))
+```
+
+Changing the second port to zero gives this line on stderr with the standalone compiler.
+
+```text
+  validation: {"issues":[{"path":[1],"reason":"invalid port"}],"truncated":false}
+```
+
+The JSON includes the full path of each retained issue even when a key exceeds the normal text excerpt length.
+The final comparison must use `text/=` with the direct call on the left and the literal `""` on the right.
+Import aliases work and setup can use `let`, `let/*` or `do`.
+Other comparisons retain ordinary text diagnostics.
+
 The runner reserves the export prefix `dx.failure:` in test builds.
 
 The filter is a case-sensitive substring of the name.

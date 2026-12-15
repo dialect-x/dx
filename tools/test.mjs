@@ -75,6 +75,13 @@ async function instantiate(module, wasi) {
   return instance
 }
 
+function readText(exports, value, start, end) {
+  const unit = exports['dx.failure:unit']
+  let text = ''
+  for (let i = start; i < end; i++) text += String.fromCharCode(unit(value, i))
+  return text
+}
+
 function textDifference(exports, actual, expected) {
   const length = exports['dx.failure:length']
   const unit = exports['dx.failure:unit']
@@ -92,8 +99,7 @@ function textDifference(exports, actual, expected) {
     if (start && (unit(value, start) & 0xfc00) === 0xdc00) start--
     let end = Math.min(size, at + 80)
     if (end < size && (unit(value, end) & 0xfc00) === 0xdc00) end++
-    let text = ''
-    for (let i = start; i < end; i++) text += String.fromCharCode(unit(value, i))
+    const text = readText(exports, value, start, end)
     return (start ? '…' : '') + JSON.stringify(text) + (end < size ? '…' : '')
   }
   return '\n  expected: ' + excerpt(expected) + '\n    actual: ' + excerpt(actual) +
@@ -108,8 +114,12 @@ function comparison(exports) {
   for (const kind of ['i32', 'i64', 'f32', 'f64', 'bool', 'text']) {
     const read = exports['dx.failure:' + kind]
     if (!read) continue
-    const [seen, actual, expected] = read()
-    if (seen) {
+    const [tag, actual, expected] = read()
+    if (tag) {
+      if (kind === 'text' && tag === 2) {
+        const report = readText(exports, actual, 0, exports['dx.failure:length'](actual))
+        return '\n  validation: ' + report
+      }
       if (kind === 'bool') return '\n  expected: ' + Boolean(expected) + '\n    actual: ' + Boolean(actual)
       if (kind === 'text') return textDifference(exports, actual, expected)
       return '\n  expected: ' + number(expected) + '\n    actual: ' + number(actual)

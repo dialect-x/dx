@@ -72,6 +72,16 @@
     (if (check rule value (list/empty) report) (variant _ Ok value)
       (raise (new Error (array/of-list (list/reverse (get report issues))) (get report truncated))))))
 
+; Returns empty text on success or a JSON report for a failed assertion.
+; Uses the same issue limit and truncation rules as try-check.
+(fn (diagnostics A) [(rule (T A)) (value A) (limit i32/T :default 8)] text/T
+  (match (try-check rule value limit)
+    ((Ok _) "")
+    ((Err error)
+      (match (json/write error)
+        ((Ok line) line)
+        ((Err _) (trap))))))
+
 ; Tests the same rules without collecting issues.
 (fn (accepts A) [(rule (T A)) (value A)] bool/T
   (check rule value (list/empty) (new Report (list/empty) 0 false)))

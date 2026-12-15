@@ -587,8 +587,8 @@
 (enum/private Reader (Operands Value i32/T) (Length i32/T) (Unit i32/T))
 (struct/private Snapshot [(name text/T) (reader Reader)])
 
-; Reserves a seen flag and two operands for each comparison kind in a test module.
-; @returns the global index of the seen flag.
+; Reserves a failure tag and two operands for each comparison kind in a test module.
+; @returns the global index of the tag, initially zero.
 (fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)] i32/T
   (let/* [
     (name (match type ((I32) (if boolean "bool" "i32")) ((I64) "i64") ((F32) "f32") ((F64) "f64") ((Ref _) "text") (_ (trap))))

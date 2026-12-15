@@ -1701,6 +1701,15 @@
               (_ expr))))))
     (_ expr)))
 
+; A validation assertion carries a complete JSON report in the actual text operand.
+; Mark only a resolved standard library call compared with the empty literal.
+(fn/private failure-tag [(expr body/Expr)] i32/T
+  (match (get expr op)
+    ((Primitive "text/=" (:array
+      {op (Call {op (Function {owner "std/validation" token {value (Symbol "diagnostics")}} _)} _)}
+      {op (Text "")})) 2)
+    (_ 1)))
+
 ; Save the two values in parameter order after evaluating arguments in source order.
 (fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition))]
   (result/T unit/T signature/Error)
@@ -1738,7 +1747,7 @@
       (vector/push out 4) (vector/push out 127)
       (constant out 1)
       (vector/push out 5)
-      (constant out 1) (vector/push out 36) (binary/unsigned out slot)
+      (constant out (failure-tag expr)) (vector/push out 36) (binary/unsigned out slot)
       (apply record a (+ slot 1))
       (apply record b (+ slot 2))
       (constant out 0)

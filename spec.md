@@ -1810,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reuse typed validation paths in test assertions.
-Include the failing field or index in test output and keep the full path available to tools.
-Cover nested collections, escaped field names and a bounded failure report.
+Support JSON encoding and decoding for UUIDs inside derived records.
+Reuse the UUID parser and canonical formatter, preserve typed field paths on invalid input and test mixed-case values.
+Measure the import cost for clients that only use UUID bytes.
 
 ### Recent progress
+
+The standalone compiler marks [validation assertions](.claude/skills/dx/references/commands.md#running-tests) for the test runner.
+`(text/= (validation/diagnostics rule value) "")` reports complete typed paths as JSON on failure.
+The runner reads the stored result without repeating the validation.
 
 `validation/collect` and `validation/collect-each` check independent requirements and array items in order.
 [Configuration validation](app/check-config.dx) accepts `--json` for structured reports from decoding and domain checks.
@@ -2190,7 +2194,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
-   Reuse typed validation paths in assertions.
    Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
    Reduce stateful failure traces while preserving the kind of failure.

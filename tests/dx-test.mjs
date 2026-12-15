@@ -101,6 +101,36 @@ try {
   assert.match(comparisons.stderr, /expected: "a🙃"\n    actual: "a🙂"\n  first difference at UTF-16 offset 1/)
   assert.equal(comparisons.stderr.match(/expected:/g).length, 8)
   assert.equal(run(1, 'a.test.dx').stderr, comparisons.stderr)
+  if (standalone) {
+    const key = 'left"\\\n🙂' + 'k'.repeat(180)
+    write('diagnostics.dx', `(import std/validation :as check)
+(import std/text :as t)
+(global (mut seen) i32/T 0)
+(fn/private once [] (array/T i32/T)
+  (if (= (global/get seen) 0)
+    (do (global/set seen 1) (array/literal _ 0 2 3 4))
+    (trap)))
+(fn/private diagnostics [] text/T "local")
+(test "nested" [seed]
+  (let/* [
+    (bit (check/between 0 1 "bit"))
+    (row (check/field ${JSON.stringify(key)} (lambda [(n i32/T)] n) bit))
+    (rows (check/collect-each row))]
+    (do ()
+      (t/= (check/diagnostics rows (once) :limit 2) ""))))
+(test "control" (t/= (diagnostics) ""))
+(test "nonempty" (t/= (check/diagnostics (check/between 0 1 "bit") 2) "other"))
+(test "valid" (t/= (check/diagnostics (check/between 0 1 "bit") 1) ""))`)
+    const result = run(1, '--seed', '83', 'diagnostics.dx')
+    assert.match(result.stdout, /1 passed, 3 failed/)
+    assert.match(result.stderr, /replay with --seed 83 --cases 1/)
+    assert.equal(result.stderr.match(/first difference/g)?.length, 2)
+    const reports = [...result.stderr.matchAll(/^  validation: (.*)$/gm)]
+    assert.equal(reports.length, 1, result.stderr)
+    assert.deepEqual(JSON.parse(reports[0][1]), {
+      issues: [1, 2].map(index => ({path: [index, key], reason: 'bit'})), truncated: true,
+    })
+  }
   write('helper.dx', `(import std/equal :as e)
 (import std/text :as t)
 (struct/opaque T [(id i32/T)])

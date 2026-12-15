@@ -209,3 +209,13 @@
     (match ((json/read-as f64/T) "1e999")
       ((Err (Decode e)) (text/= (text/of (v/of-json-error e)) "$: expected a finite f64"))
       (_ false))))
+
+(test "diagnostics return empty text on success and distinguish suppressed errors"
+  (let check (v/between 0 9 "decimal digit")
+    (and
+      (text/= (v/diagnostics check 3) "")
+      (text/= (v/diagnostics check 10 :limit 0) "{\"issues\":[],\"truncated\":true}"))))
+
+(test "valid arrays produce no diagnostics"
+  (let ports (v/collect-each (v/between 1 65535 "invalid port"))
+    (text/= (v/diagnostics ports (array/literal _ 443 8080)) "")))

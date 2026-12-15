@@ -3109,6 +3109,10 @@ Alternatives still run until one succeeds or all have failed.
 Field names are quoted in the displayed path and reasons appear verbatim.
 Keep sensitive data out of reasons.
 
+Use `(text/= (v/diagnostics rule value) "")` as a [test assertion](commands.md#running-tests).
+The helper returns empty text on success and a JSON report on failure.
+It accepts the same `:limit` as `v/try-check`.
+
 Pass a `v/Error` to `json/write` for a report with `issues` and `truncated`.
 Each issue includes a `reason` and a `path` containing strings for fields and numbers for indices.
 `v/of-json-error` converts a `json/DecodeError` to a single issue, retaining missing field names and omitting rejected tokens.

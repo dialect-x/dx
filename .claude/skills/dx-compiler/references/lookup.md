@@ -262,7 +262,10 @@ Trace the final test comparison from `emit/observe` through `compare-test` to `b
 For `equal/same`, recognize the resolved standard function and preserve the call when checking for a renderer.
 Use `arguments` to evaluate operands in source order and save them in parameter order.
 Exercise reversed named arguments and a renderer that would trap if called before comparison or on success.
-For text, the globals start as nullable references and the runner reads code units only when the seen flag is set.
+For text, the globals start as nullable references and the runner reads code units only when the failure tag is nonzero.
+Tag 1 requests the ordinary comparison and tag 2 carries a validation report in the actual text operand.
+Keep `emit/failure-tag` aligned with `comparison` in `tools/test.mjs`.
+Run `tests/commands.sh --compiler FILE.wasm dx-test` to exercise full JSON paths, aliased calls and lookalike comparisons with the standalone compiler.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Assert expected output independently so a shared failure in both runners cannot pass as agreement.
 Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
