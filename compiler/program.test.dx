@@ -2412,3 +2412,54 @@
       (match (check (text/replace source "[i32/T i32/T] :effects [fetch]" "[i32/T i32/T] :effects []") "")
         ((Err {message message}) (text/contains message "make -> fetch -> env.fetch"))
         (_ false)))))
+
+(test "host effects separate construction and invocation for optional callback results"
+  (let/* [
+    (source (text/format
+      "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn/private make [(flag bool/T)] (o/T (-> i32/T :effects [read])) :effects [tick] "
+      "(if flag (return (variant _ Some (lambda [] (read)))) (do (tick) (variant _ None)))) "
+      "(fn/private invoke [(value (o/T (-> i32/T :effects [read])))] i32/T :effects [read] "
+      "(match value ((Some f) (f)) ((None) 0))) "
+      "(fn run [(flag bool/T)] i32/T :effects [read tick] (invoke (make flag))) "
+      "(fn skip [] i32/T :effects [tick] (do (make false) 0))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "skip")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"skip\" \"make\" \"tick\")))")
+      (text/= (report-effects source "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"invoke\" \"read\"))"
+        "\n  (import/fn \"env\" \"tick\" (path \"run\" \"make\" \"tick\")))"))
+      (bad "(lambda [] (read))" "tick" "make -> tick -> env.tick")
+      (bad "(variant _ None)" "(variant _ Some tick)" "returned callback exceeds")
+      (bad "skip [] i32/T :effects [tick]" "skip [] i32/T :effects []" "skip -> make -> tick -> env.tick")
+      (bad "value (o/T (-> i32/T :effects [read])" "value (o/T (-> i32/T :effects [])" "run -> read -> env.read"))))
+
+(test "host effects require proof for optional native results even without a caller"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [(f (FnRef i32/T))] (option/T (FnRef i32/T :effects [])) (variant _ Some f))"))]
+    (and
+      (match (check source "")
+        ((Err {message message}) (text/contains message "make -> indirect call"))
+        (_ false))
+      (result/is-ok (check (text/replace source "(f (FnRef i32/T))" "(f (FnRef i32/T :effects []))") ""))
+      (match (check (text/replace source "Some f" "Some (ref/func read)") "")
+        ((Err {message message}) (text/contains message "returned callback must be host-independent"))
+        (_ false)))))
+
+(test "host effects only accept a result bound inside one standard option"
+  (let valid (lambda [(type text/T)] bool/T
+    (result/is-ok (check (text/format
+      "(import std/option) (enum (Box A) (Some A) (None)) (fn make [] " type " (variant _ None))") "")))
+    (and
+      (valid "(Box (-> i32/T))")
+      (valid "(option/T (FnRef i32/T :effects []))")
+      (! (valid "(Box (-> i32/T :effects []))"))
+      (! (valid "(option/T (option/T (FnRef i32/T :effects [])))")))))

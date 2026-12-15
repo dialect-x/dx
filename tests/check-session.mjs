@@ -2437,20 +2437,27 @@ async function checkAnnotations() {
     }
 
     // Return permissions belong to the producer and must refresh in the importing namespace.
-    writeFileSync(file, `(import dep :as api)
-(fn run [] i32/T :effects [api/read] (apply (api/make)))`)
-    for (const kind of ['->', 'FnRef']) {
+    for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
+      const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'
+      const wrap = type => optional ? `(option/T ${type})` : type
+      writeFileSync(file, `(import dep :as api)
+(import std/option)
+(fn run [] i32/T :effects [api/read] ${call})`)
       for (const [bound, body] of [['read', 'read'], ['tick', 'tick'], ['read', 'tick'], ['read', 'read']]) {
         const target = kind === 'FnRef' ? `(ref/func ${body})` : `(lambda [] (${body}))`
-        writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+        const value = optional ? `(variant _ Some ${target})` : target
+        const result = wrap(`(${kind} i32/T :effects [${bound}])`)
+        writeFileSync(dep, `(import std/option)
+(import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
-(fn make [] (${kind} i32/T :effects [${bound}]) :effects [] ${target})`)
+(fn make [] ${result} :effects [] ${value})`)
         if (bound !== body) {
           assert.match((await request()).diagnostic, /returned callback exceeds .*make -> tick -> env.tick/)
         } else if (bound === 'tick') {
           assert.match((await request()).diagnostic, /run -> api\/tick -> env.tick/)
         } else {
-          assert.deepEqual(await request('type 2 48'), {ok: true, type: `(-> (${kind} i32/T :effects [api/read]))`})
+          const imported = wrap(`(${kind} i32/T :effects [api/read])`)
+          assert.deepEqual(await request('type 3 48'), {ok: true, type: `(-> ${imported})`})
           assert.deepEqual(await request('effects run'), {
             ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
           })

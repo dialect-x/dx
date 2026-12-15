@@ -24,6 +24,7 @@ An explicit `(as non-null-funcref (ref/func read))` erases its signature.
 A nullable annotation likewise requires the caller to establish presence before invocation.
 As the result of a named function, `(-> i32/T :effects [read])` bounds invocation of the returned closure.
 A native result uses `(FnRef i32/T :effects [read])` or a slot list such as `(FnRef [i32/T i32/T] :effects [fetch])`.
+Either result may appear inside one standard option, as in `(option/T (FnRef i32/T :effects [read]))`.
 An outer `:effects []` after the result means constructing it requires no host access.
 In `(-> (-> i32/T :effects []) i32/T)` the promise applies to the argument supplied to the helper.
 A helper that accepts `[read write]` callbacks can be used where the caller supplies only `[read]` callbacks.

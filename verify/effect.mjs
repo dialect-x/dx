@@ -707,6 +707,42 @@ function* producerCases(native) {
   }
 }
 
+// Only the present branch can invoke a callback, but both branches construct the option.
+function* optionalProducers() {
+  for (const bound of [[], ['read']]) for (const native of [false, true]) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    const type = `(option/T (${native ? 'FnRef' : '->'} i32/T${clause}))`
+    const invoke = native ? '(apply f)' : '(f)'
+    const match = value => `(match ${value} ((Some f) ${invoke}) ((None) 0))`
+    for (const early of [true, false]) for (const present of [true, false]) {
+      for (const mode of ['match', 'forward', 'discard']) for (const name of ['local', 'read', 'tick']) {
+        const payload = native ? `(ref/func ${name})` : `(lambda [] (${name}))`
+        const some = `(variant option/T Some ${payload})`
+        const none = '(variant option/T None)'
+        const yes = present ? some : none
+        const call = '(make flag)'
+        const body = mode === 'match' ? match(call) : mode === 'forward' ? `(use ${call})` : `(do ${call} 0)`
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(fn/private make [(flag bool/T)] ${type} :effects [tick]
+  (do (tick) (if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})))
+(fn/private use [(value ${type})] i32/T ${match('value')})
+(fn root [(flag bool/T)] i32/T ${body})`
+        const expected = name !== 'local' && !bound.includes(name)
+        const runs = [0, 1].map(input => {
+          const used = mode !== 'discard' && Boolean(input) === present
+          return {input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
+            result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}
+        })
+        yield {text, expected, bound, denied: expected ? [name] : [], runs, input: Number(present),
+          replay: expected ? text.replaceAll(clause, '').replace(' :effects [tick]', '') : text}
+      }
+    }
+  }
+}
+
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -1073,6 +1109,8 @@ function* delegation() {
 }
 
 const models = [
+  [optionalProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
+    '(variant (result/T unit/T signature/Error) Ok ())'],
   [nativeProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
@@ -1243,7 +1281,7 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        const producer = source === producers || source === nativeProducers
+        const producer = source === producers || source === nativeProducers || source === optionalProducers
         if (producer || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const prefix = producer
@@ -1280,7 +1318,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

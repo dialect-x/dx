@@ -91,7 +91,10 @@ Keep the delayed capture cache separate from eager inference and test recursive 
 Run `node verify/effect.mjs --model producers --mutate` to check the producer without relying on a consumer.
 Use `--model nativeProducers --mutate` for typed reference results and keep the multi-result execution check in the self-host suite.
 
-Use `signature/permissions` to read a parameter bound and keep the annotation on the callback itself for rendering.
+Use `--model optionalProducers --mutate` for results inside one standard option.
+Check both the direct return and the early exit because they reach the proof separately.
+
+Use `signature/permissions` to read a parameter or result bound and keep the annotation on the callback itself for rendering.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.
 Validate the resolved presence on declarations and aliases because omitted arguments bypass the proof for supplied values.
 Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.

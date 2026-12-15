@@ -364,6 +364,29 @@ Here the first list describes the two Wasm results and the second names the perm
 An explicit type hint on the returned reference preserves the permission check.
 After erasure, a cast or null check cannot establish a host permission.
 
+A producer that sometimes has no callback can return one standard option.
+Write the permission list on the callback inside the option.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+
+(fn lookup [(enabled bool/T)] (option/T (-> i32/T :effects [read])) :effects []
+  (if enabled
+    (return (variant _ Some (lambda [] (read))))
+    (variant _ None)))
+
+(fn run [(enabled bool/T)] i32/T :effects [read]
+  (match (lookup enabled)
+    ((Some f) (f))
+    ((None) 0)))
+```
+
+The checker verifies each possible `Some` even if the caller discards the option.
+The `None` branch can still perform work that needs permission from the producer.
+Forward the entire option to a required option parameter with the same or a broader allowance.
+Matching and invoking a possible payload requires its declared permissions.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.

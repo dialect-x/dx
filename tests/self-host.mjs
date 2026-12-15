@@ -263,14 +263,33 @@ function checkScripts(command, cwd) {
   (let p (apply (make flag)) (- (get p first) (get p second))))
 (fn skip [] i32/T :effects [tick] (do (make true) 0))`
   const nativeEvents = []
-  const nativeConsumer = new WebAssembly.Instance(producerModule('native-producer', nativeProducer), {env: {
+  const nativeImports = {env: {
     fetch() { nativeEvents.push('fetch'); return [21, 4] },
     tick() { nativeEvents.push('tick'); return 11 },
-  }}).exports
+  }}
+  const nativeConsumer = new WebAssembly.Instance(producerModule('native-producer', nativeProducer), nativeImports).exports
   assert.equal(nativeConsumer.skip(), 0)
   assert.equal(nativeConsumer.run(0), 35)
   assert.equal(nativeConsumer.run(1), 17)
   assert.deepEqual(nativeEvents, ['tick', 'tick', 'tick', 'fetch'])
+
+  const optionalProducer = `(import std/option)
+(import std/pair)
+(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
+(import/fn tick "env" "tick" [] i32/T)
+(fn/private make [(flag bool/T)] (option/T (FnRef [i32/T i32/T] :effects [fetch])) :effects [tick]
+  (if flag (return (variant _ Some (ref/values fetch))) (do (tick) (variant _ None))))
+(fn run [(flag bool/T)] i32/T :effects [tick fetch]
+  (match (make flag)
+    ((Some f) (let p (apply f) (- (get p first) (get p second))))
+    ((None) 0)))
+(fn skip [] i32/T :effects [tick] (do (make true) 0))`
+  nativeEvents.length = 0
+  const optionalConsumer = new WebAssembly.Instance(producerModule('optional-producer', optionalProducer), nativeImports).exports
+  assert.equal(optionalConsumer.skip(), 0)
+  assert.equal(optionalConsumer.run(0), 0)
+  assert.equal(optionalConsumer.run(1), 17)
+  assert.deepEqual(nativeEvents, ['tick', 'fetch'])
 
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)

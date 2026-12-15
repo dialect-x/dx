@@ -260,12 +260,12 @@
     (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
       ((Some entry) (resume-value bindings scope stack (get entry value)))
       (_ (match (apply (get (get scope factory) lookup) item)
-        ((Some {signature {result {permissions (Some allowed)}}})
-          (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
         ((Some {signature sig body (Some expr)})
-          (let call (new Invocation sig expr (array/map types (lambda [type] (specialize bindings type))) args)
-            (arguments bindings scope call 0 (list/empty)
-              (list/prepend (variant _ Remember value) stack))))
+          (match (signature/permissions (get sig result))
+            ((Some allowed) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
+            (_ (let call (new Invocation sig expr (array/map types (lambda [type] (specialize bindings type))) args)
+              (arguments bindings scope call 0 (list/empty)
+                (list/prepend (variant _ Remember value) stack))))))
         (_ (resume-value bindings scope stack (variant _ None))))))))
 
 ; Stop cycles by declaration even when recursive calls change their arguments.
@@ -1069,7 +1069,7 @@
 ; Conservatively include nested lambdas when ruling out early exits.
 (fn/private factory-body [(item body/Function)] (option/T body/Function)
   (match (get item body)
-    ((Some _) :when (match (get (get (get item signature) result) permissions) ((Some _) true) (_ false))
+    ((Some _) :when (signature/bounded (get (get item signature) result))
       (variant _ Some item))
     ((Some expr) :when (factory-tail expr)
       (let early (array/literal bool/T false)
@@ -1124,9 +1124,7 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings expr (get sig parameters)
-                :producer (match (get (get sig result) permissions)
-                  ((Some _) (! (reentered (get work origin) item)))
-                  (_ false)))))))))))
+                :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
@@ -1238,7 +1236,7 @@
   (result/T unit/T signature/Error)
   (match item
     ({signature sig body (Some expr)}
-      :when (or (get sig contracts) (match (get (get sig result) permissions) ((Some _) true) (_ false)))
+      :when (or (get sig contracts) (signature/bounded (get sig result)))
       (let/* [
         (cache (bodies (array/literal _ item)))
         (factory (with (factories index cache resolve) {capture true}))
@@ -1267,7 +1265,7 @@
                 (allowed (match (signature/permissions (get param type)) ((Some imports) imports) (_ (trap))))]
                 (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed
                   (text/format "callback argument '" name "'")))))))
-          (match (get (get sig result) permissions)
+          (match (signature/permissions (get sig result))
             ((Some allowed)
               (let exits ((vector/create body/Expr))
                 (do

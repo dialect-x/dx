@@ -195,6 +195,12 @@ Every construction calls `tick` once and only an invoked callback contributes an
 Replay rejected programs with the annotations removed and check both input values.
 Removing just the result proof must let a forbidden invocation execute.
 
+Run `node verify/effect.mjs --model optionalProducers --mutate` for 144 optional callback results.
+Vary the callback representation, permissions, early return and which branch supplies a payload.
+Match the result, forward it to a checked helper or discard it.
+Check both input values against the expected number of calls for construction and invocation.
+Skipping the result proof must allow a forbidden host call in the present branch.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.
