@@ -27,7 +27,8 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
-(enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure) (Delegated reader/Form) (Unknown))
+(enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure)
+  (Delegated reader/Form) (Projected reader/Form record/Field) (Unknown))
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
@@ -68,6 +69,9 @@
       (match b
         ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
+    ((Projected token field) (match b
+      ((Projected other member) (and (ref/same token other) (same-field field member)))
+      (_ false)))
     ((Delegated token) (match b ((Delegated other) (ref/same token other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
@@ -610,6 +614,13 @@
       (match item
         ((Named decl types) (follow search work decl types actual))
         ((Closure) ())
+        ((Projected token field)
+          (match (get search mode)
+            ((Collect report)
+              (match (get token value)
+                ((Symbol name) (record-finding report work "callback" (array/literal _ name (get field name))))
+                (_ (trap))))
+            (_ ())))
         ((Delegated token)
           (match (get search mode)
             ((Collect report)
@@ -754,10 +765,18 @@
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
+(fn/private projected [(binder reader/Form) (field record/Field)] Field
+  (new Field field (variant _ Direct (single (variant _ Projected binder field)))))
+
+; Each authorized field is a direct callback, so there are no nested record types.
+(fn/private record-input [(type signature/Type) (fields (list/T Field))] Known
+  (variant _ Aggregate (new Shape (signature/underlying type) (list/empty) (variant _ Record fields) false)))
+
 ; Authorize this binder only while checking the helper's own declaration.
 ; Calls from another root supply actual targets through the ordinary callback slots.
-(fn/private delegate [(index symbol/T) (sig function/T) (token reader/Form) (name text/T)]
-  (result/T Callback signature/Error)
+(fn/private delegate [(index symbol/T) (sig function/T) (token reader/Form) (name text/T)
+  (projection (option/T (pair/T reader/Form text/T))) (calls Callbacks)]
+  (result/T Callbacks signature/Error)
   (let/* [
     (file (get (get sig definition) source))
     (params (get sig parameters))
@@ -768,13 +787,39 @@
       ((Some slot) slot)
       (_ (raise (signature/problem file token (text/format "unknown callback parameter " name))))))
     (param (array/get params slot))
-    (binder (get param token))]
+    (binder (get param token))
+    (type (get param type))
+    (ctx (get sig body-context))
+    (prior (list/find calls (lambda [arg] (= (get arg slot) slot))))]
     (do
-      (if (callback-parameter (get param type)) ()
-        (raise (signature/problem file token (text/format name " is not a callback parameter"))))
       (symbol/refer index file token file binder)
-      (signature/report (get sig body-context) token (get param type))
-      (variant _ Ok (new Callback slot (variant _ Direct (single (variant _ Delegated binder))))))))
+      (signature/report ctx token type)
+      (match projection
+        ((None)
+          (do
+            (if (callback-parameter type) ()
+              (raise (signature/problem file token (text/format name " is not a callback parameter"))))
+            (match prior
+              ((Some _) (raise (signature/problem file token (text/format "duplicate callback effect " name))))
+              (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) calls))))))
+        ((Some [label key])
+          (let/* [
+            (field (try/result (record/lookup ctx (get (get sig definition) owner) type file label key false)))
+            (fields (match prior
+              ((Some {value (Aggregate {content (Record entries)})}) entries)
+              (_ ((list/empty Field)))))
+            (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
+            (do
+              (symbol/refer index file label (get (get field record) source) (get field token))
+              (signature/report ctx label (get field type))
+              (if (get field mutable)
+                (raise (signature/problem file label (text/format "mutable callback field " key))) ())
+              (if (callback-parameter (get field type)) ()
+                (raise (signature/problem file label (text/format key " is not a callback field"))))
+              (if (list/any fields (lambda [entry] (same-field (get entry field) field)))
+                (raise (signature/problem file label (text/format "duplicate callback effect (get " name " " key ")"))) ())
+              (variant _ Ok (list/prepend
+                (new Callback slot (record-input type (list/prepend (projected binder field) fields))) others)))))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -792,11 +837,12 @@
                 (do (vector/push imports item) (variant _ Ok calls))
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
           ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
-            (let arg (try/result (delegate index sig token name))
-              (if (list/any calls (lambda [prior] (= (get prior slot) (get arg slot))))
-                (raise (signature/problem file token (text/format "duplicate callback effect " name)))
-                (variant _ Ok (list/prepend arg calls)))))
-          (_ (raise (signature/problem file entry "expected a host function name or (call parameter)"))))))))]
+            (delegate index sig token name (variant _ None) calls))
+          ((Group 40 (:array {value (Symbol "call")}
+            {value (Group 40 (:array {value (Symbol "get")} (:as {value (Symbol name)} token)
+              (:as {value (Symbol key)} label)))}))
+            (delegate index sig token name (variant _ Some (pair/make label key)) calls))
+          (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
 (fn/private permits [(imports Imports) (item symbol/Definition)] bool/T
@@ -819,6 +865,8 @@
       (match (get entry value)
         ((Symbol name) name)
         ((Group 40 (:array _ {value (Symbol name)})) (text/format "(call " name ")"))
+        ((Group 40 (:array _ {value (Group 40 (:array _ {value (Symbol name)} {value (Symbol key)}))}))
+          (text/format "(call (get " name " " key "))"))
         (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join chain " -> ") " -> " reason))))
@@ -921,14 +969,39 @@
         (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
       cache)))
 
+; Inspect only fields visible from the query site.
+; An opaque parameter must not expose its representation through a helper.
+(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter)] (option/T Known)
+  (let/* [
+    (token (get param token))
+    (type (signature/underlying (get param type)))]
+    (match (get type head)
+      (_ :when (callback-parameter type)
+        (variant _ Some (variant _ Direct (single (variant _ Delegated token)))))
+      ((Named item) :when (match (get (get item form) value)
+        ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} :rest)) true)
+        (_ false))
+        (match (record/fields (get sig body-context) owner type (get (get sig definition) source) token)
+          ((Ok fields)
+            (let entries (array/fold fields ((list/empty Field)) (lambda [out field]
+              (if (and (! (get field mutable)) (callback-parameter (get field type)))
+                (list/prepend (projected token field) out) out)))
+              (match entries
+                ((Empty) (variant _ None))
+                (_ (variant _ Some (record-input type entries))))))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
 ; Treat each named callback as an input and record it only if a call uses it.
-(fn/private inputs [(sig function/T)] Callbacks
+(fn/private inputs [(sig function/T) (owner text/T)] Callbacks
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
         (match (get (get param token) value)
-          ((Symbol name) :when (and (! (text/= name "_")) (callback-parameter (get param type)))
-            (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated (get param token))))) calls))
+          ((Symbol name) :when (! (text/= name "_"))
+            (match (input-value sig owner param)
+              ((Some value) (list/prepend (new Callback slot value) calls))
+              (_ calls)))
           (_ calls)))))))
 
 ; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.
@@ -940,7 +1013,7 @@
     (checked (try/result (checked-body index cache root resolve)))
     (out (new Report index owner (set/create) (set/create)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
-      (inputs (get checked signature)) resolve)))
+      (inputs (get checked signature) owner) resolve)))
     (rows (set/values (get out rows)))]
     (variant _ Ok (if (= (array/length rows) 0) "(effects)"
       (text/format "(effects\n  " (text/join rows "\n  ") ")")))))

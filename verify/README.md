@@ -63,15 +63,23 @@ The generator varies positional and reversed named initializers, direct and alia
 The verifier removes the root bound and builds every case in a single `dx build --module --stdio` session.
 It compares both the return value and the number of host calls with the model, including for programs rejected under `:effects []`.
 
+Run `node verify/effect.mjs --model projections --mutate` for 256 programs with a helper that permits one or both immutable callback fields.
+The report for the helper must name only the parameter and field it invokes, even when both fields appear in its bound.
+The caller supplies a concrete record with a local function or host import in each field.
+The model varies direct and aliased reads, ordinary functions and native references, field initialization order and named argument order.
+Only the 128 callers that select the local function satisfy the empty bound.
+Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
+
 Run `node verify/effect.mjs --model records --mutate` to check 128 recursive programs with record arguments.
 A helper calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
 The forwarding step uses either a concrete helper or a generic helper with a callback parameter.
 Both visits invoke the selected field.
-Querying the field reader on its own must still report an unresolved call.
+Querying the field reader on its own must identify the callback field on its record parameter.
 The result weights the first invocation twice so the Wasm replay detects a change in order.
 The checker must report the shortest path to a host call, including the second visit when only the swap reaches the import.
 
 Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
+The field reader alone reports an unresolved call through the nested record.
 Compare the two visits even when only a nested field changes.
 Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replace the callback or its enclosing record through an alias.
 Every call through the mutable link must stay unresolved.
@@ -215,6 +223,8 @@ A twenty-third keeps only the first record when merging alternative bindings.
 The replay selects the second record and calls its host import.
 A twenty-fourth reuses a complete argument’s proof for a partially known argument.
 The replay supplies the unknown alternative and reaches the host on the second call.
+A twenty-fifth compares record arguments by field identity alone.
+The replay reuses a helper's proof for abstract fields even when the caller supplies a host import in the selected field.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

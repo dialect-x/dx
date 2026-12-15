@@ -1404,6 +1404,11 @@ Entries resolve in the declaring namespace and must be unique by declaration ide
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
 The parameter can be a function, a native function reference or a standard option containing either.
+A `(call (get h run))` entry permits the same callback types in the immutable field `run` of parameter `h`.
+The field must be visible from the declaration and belong directly to the record.
+Each field needs its own entry even when several fields have identical types.
+An effect report for a visible field names the parameter and field separately.
+A report requested outside an opaque record’s namespace leaves calls through hidden fields unresolved.
 Reports name the original parameter when its payload is invoked under a pattern binding.
 The checker resolves the binder by its parameter slot and follows the actual callback when checking each bounded caller.
 A local binding with the same spelling has its own identity.
@@ -1532,6 +1537,8 @@ The model checks the exact path in the report and the bound diagnostic, includin
 A further 144 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
 They check the reports and caller verdicts with and without callback declarations on the forwarding helpers.
 The record model compares 144 field selections with the return values and host calls of the emitted modules.
+The projections model checks 256 programs with a helper that declares one or two callback field dependencies.
+Its caller must account for the selected field’s actual host access even if the helper’s own bound has already passed.
 Two more models check 256 conditional constructors each with `if` and guarded `match`.
 Each module runs with both values of the flag so a missing target in either branch is observable.
 The tags model adds 192 programs with different cases, including a repeated case in a guarded match.
@@ -1719,13 +1726,14 @@ The [tags model](verify/README.md#host-access-through-callbacks) checks both ord
 The checker now resolves `(apply (get hook run))` after `(:or (First hook) (Second hook))` as well as `(f)` after `(:or (First {run f}) (Second {run f}))`.
 The [whole record model](verify/README.md#host-access-through-callbacks) checks both spellings in guards and bodies.
 
-Next, identify callback dependencies on immutable fields of record parameters.
-For `./dx effects std/iter.dx fold`, the report names `step` but leaves the call through `items.pull` in `next` unresolved.
-Report the root parameter and field separately so tools can distinguish two callback fields on the same input.
-Keep mutable paths unknown and respect the visibility of opaque fields.
-Check that concrete callers still resolve actual callbacks and unused fields contribute no effects.
-Then extend `(call f)` to accept an immutable projection such as `(call (get items pull))` in the defining namespace.
-A bound for one field must never authorize another.
+Run `./dx effects std/iter.dx fold` to see the dependency on `items` and its `pull` field through `next` alongside the direct callback `step`.
+The [projections model](verify/README.md#host-access-through-callbacks) checks that a helper’s field bound cannot hide a host call from a concrete caller.
+
+Next, follow nested immutable projections of record parameters.
+For `(apply (get (get box hooks) run))`, querying the helper alone still reports an unresolved call.
+Report the parameter and each field in order and support the same path inside `(call …)`.
+Resolve only the paths that are used so querying a recursive record or a shared tree does not enumerate all possible paths.
+Exercise the same final field through different parents and stop at mutable or inaccessible links.
 
 ## Design goals
 

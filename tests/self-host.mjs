@@ -203,6 +203,20 @@ ${ordered}
   assert.equal(invoke('run', ['delegation.dx'], 0).stdout, '42')
   for (const name of ['delegation', 'plain-delegation']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'delegation.wasm')), readFileSync(join(script, 'plain-delegation.wasm')))
+  const projection = `(import std/cli)
+(struct (Hooks A) [(run (-> A A)) (unused (-> A A))])
+(fn (invoke A) [(h (Hooks A)) (x A)] A :effects [(call (get h run))]
+  (apply (get h run) x))
+(fn inc [(n i32/T)] i32/T (+ n 1))
+(fn edit [] i32/T :effects [] (invoke (new Hooks inc inc) 41))
+(fn main [] unit/T (cli/print (edit)))`
+  write('projection.dx', projection)
+  write('plain-projection.dx', projection.replace(/ :effects \[[^\]]*\]/g, ''))
+  assert.equal(invoke('effects', ['projection.dx', 'invoke'], 0).stdout,
+    '(effects\n  (callback "h" "run" (path "invoke")))\n')
+  assert.equal(invoke('run', ['projection.dx'], 0).stdout, '42')
+  for (const name of ['projection', 'plain-projection']) invoke('build', [name + '.dx'], 0)
+  assert.deepEqual(readFileSync(join(script, 'projection.wasm')), readFileSync(join(script, 'plain-projection.wasm')))
   write('forward.dx', `(import std/cli)
 (fn invoke [(f (-> text/T text/T)) (s text/T)] text/T :effects [(call f)] (f s))
 (fn forward [(g (-> text/T text/T)) (s text/T)] text/T :effects [(call g)] (invoke g s))

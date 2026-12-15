@@ -49,6 +49,10 @@ Keep declaration identity for enforcement even when two declarations point at th
 The traversal follows the growing queue with a lazy cursor because vector folds capture their initial length.
 Resolve bare entries to visible host function declarations in the root’s namespace.
 Resolve `(call f)` to a named parameter and seed its slot with `Delegated` only when checking that declaration as a root.
+For `(call (get h run))`, use `record/lookup` in the declaring namespace and combine authorized fields into a single record argument for the parameter slot.
+Identify a projected callback by binder and field identity.
+For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
+Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `effect/callback-parameter` for both bound validation and report inputs.
 It accepts a function or native reference after stripping at most one standard option.
 Keep this check separate from target tracking, which also follows generic slots that might specialize to functions.
@@ -402,6 +406,11 @@ To check whether a refactor changed code generation, compile one frozen source t
 The cached launcher binary is itself a seed output and can differ from both.
 Rebuild once with the resulting compiler before checking a candidate.
 A candidate must reproduce itself on its first rebuild.
+
+When trying new syntax in a standard library module used by the compiler, preserve its namespace in a temporary checkout with its own launcher and `std/` tree.
+A loose copy can introduce a second nominal type when dependencies import the original module.
+Check the edited module and a consumer with the rebuilt compiler and verify the supported seed can still load them before adopting the syntax there.
+
 Use `node tests/self-host.mjs --save-command OUTPUT.wasm` to build every example and check every standard module as an entry file before saving the verified standalone compiler.
 Compare a failing standard module with the same code reached through an import.
 If only the direct check fails, inspect its namespace in `tools/standalone.mjs` and check for unused bodies before changing the library.

@@ -2439,21 +2439,22 @@ async function checkAnnotations() {
       for (const [first, branch, findings] of [
         ['(new Hook local read)', 'Skip', ''],
         ['(new Hook local read)', 'Second (new Hook read local)', imported],
-        ['(new Hook local read)', 'Second other', unresolved],
-        ['other', 'Second (new Hook read local)', imported + unresolved],
-        ['(new Hook read local)', 'Second other', imported + unresolved],
+        ['(new Hook local read)', 'Second (get box item)', unresolved],
+        ['(get box item)', 'Second (new Hook read local)', imported + unresolved],
+        ['(new Hook read local)', 'Second (get box item)', imported + unresolved],
         ['(new Hook local read)', 'Skip', ''],
       ]) {
         const effects = `(effects${findings})`
         writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
 (struct Hook [(run (-> i32/T)) (unused (-> i32/T))])
+(struct Box [(mut item Hook)])
 (enum Action (First Hook) (Second Hook) (Skip))
 (fn local [] i32/T 42)
 (fn invoke [(x Action)] i32/T
   (match x
     ((:or (First ${binding}) (Second ${binding})) ${call})
     ((Skip) 0)))
-(fn run [(flag bool/T) (other Hook)] i32/T
+(fn run [(flag bool/T) (box Box)] i32/T
   (invoke
     (if flag
       (variant Action First ${first})
@@ -2475,7 +2476,7 @@ async function checkAnnotations() {
     const levels = 40
     const declarations = []
     const bindings = ['(a (new Hooks local))', '(b (new Hooks local))']
-    let selected = 'root'
+    let leftPath = 'root'
     for (let i = 1; i <= levels; i++) {
       const type = i === 1 ? 'Hooks' : 'Branch' + (i - 1)
       declarations.push(`(struct Branch${i} [(left ${type}) (right ${type})])`)
@@ -2483,12 +2484,12 @@ async function checkAnnotations() {
         const child = i === 1 ? prefix : prefix + (i - 1)
         bindings.push(`(${prefix}${i} (new Branch${i} ${child} ${child}))`)
       }
-      selected = `(get ${selected} left)`
+      leftPath = `(get ${leftPath} left)`
     }
     writeFileSync(file, `(struct Hooks [(run (-> i32/T))])
 (fn local [] i32/T 42)
 ${declarations.join('\n')}
-(fn invoke [(root Branch${levels})] i32/T (apply (get ${selected} run)))
+(fn invoke [(root Branch${levels})] i32/T (apply (get ${leftPath} run)))
 (fn run [] i32/T
   (let/* [
     ${bindings.join('\n    ')}]
@@ -2503,7 +2504,7 @@ ${declarations.join('\n')}
 (struct Hooks [(run (-> i32/T))])
 (fn local [] i32/T 42)
 ${declarations.join('\n')}
-(fn invoke [(root Branch${levels})] i32/T (apply (get ${selected} run)))
+(fn invoke [(root Branch${levels})] i32/T (apply (get ${leftPath} run)))
 (fn run [(flag bool/T)] i32/T
   (let/* [
     ${paths.join('\n    ')}]
@@ -2525,7 +2526,7 @@ ${declarations.join('\n')}
 (enum Tree (First Branch${levels}) (Second Branch${levels}))
 (fn invoke [(tree Tree)] i32/T
   (match tree
-    ((:or (First root) (Second root)) (apply (get ${selected} run)))))
+    ((:or (First root) (Second root)) (apply (get ${leftPath} run)))))
 (fn run [(flag bool/T) (unknown Branch${levels})] i32/T
   (let/* [
     ${tree.join('\n    ')}]
@@ -2579,10 +2580,62 @@ ${wrappers.join('\n')}
     })
     assert.deepEqual(await request('effects run'), {
       ok: true,
-      effects: '(effects\n  (callback "o" (path "run" "invoke"))' +
-        '\n  (import/fn "env" "read" (path "run" "invoke" "read"))' +
-        '\n  (unresolved "indirect call" (path "run" "invoke")))'
+      effects: '(effects\n  (callback "hooks" "other" (path "run" "invoke"))' +
+        '\n  (callback "o" (path "run" "invoke"))' +
+        '\n  (import/fn "env" "read" (path "run" "invoke" "read")))'
     })
+
+    // Editing only the field name must invalidate both the proof and editor queries.
+    for (const field of ['run', 'other', 'run']) {
+      writeFileSync(file, `(struct (H A) [(run (-> A)) (other (-> A))])
+(fn (use A) [(h (H A))] A
+  :effects [(call (get h ${field}))]
+  (apply (get h run)))`)
+      await compare(field === 'run')
+      if (field === 'other') {
+        assert.match((await request()).diagnostic, /\(call \(get h other\)\)\]: use -> indirect call$/)
+      } else {
+        for (const [column, type, location] of [[24, '(H A)', ':2:15'], [26, '(-> A)', ':1:17']]) {
+          assert.deepEqual(await request('type 3 ' + column), {ok: true, type})
+          assert.deepEqual(await request('definition 3 ' + column), {ok: true, definition: file + location})
+        }
+      }
+    }
+    // Recheck visibility and substitutions when only the declaring namespace changes.
+    writeFileSync(file, `(import dep :as api)
+(fn use [(h (api/Hooks i32/T))] i32/T
+  :effects [(call (get h run))]
+  (api/invoke h))`)
+    for (const kind of ['struct', 'struct/opaque', 'struct']) {
+      writeFileSync(dep, `(${kind} (Hooks A) [(run (-> A)) (unused (-> A))])
+(fn (invoke A) [(h (Hooks A))] A :effects [(call (get h run))]
+  (apply (get h run)))`)
+      if (kind === 'struct/opaque') {
+        assert.match((await request()).diagnostic, /opaque record '\(api\/Hooks i32\/T\)'$/)
+      } else {
+        assert.deepEqual(await request('type 3 26'), {ok: true, type: '(-> i32/T)'})
+        assert.deepEqual(await request('definition 3 26'), {ok: true, definition: dep + ':1:21'})
+        assert.deepEqual(await request('effects use'), {
+          ok: true, effects: '(effects\n  (callback "h" "run" (path "use" "api/invoke")))'
+        })
+      }
+    }
+    const fold = spawnSync(dx, ['effects', ...selected, 'std/iter.dx', 'fold'], {encoding: 'utf8'})
+    assert.equal(fold.status, 0, fold.stderr)
+    assert.equal(fold.stdout, '(effects\n  (callback "items" "pull" (path "fold" "next"))' +
+      '\n  (callback "step" (path "fold")))\n')
+    writeFileSync(file, `(import std/iter)
+(fn sum [(items (iter/T i32/T))] i32/T
+  (iter/fold items 0 (lambda [a b] (+ a b))))`)
+    assert.deepEqual(await request('effects iter/fold'), {
+      ok: true,
+      effects: '(effects\n  (callback "step" (path "iter/fold"))' +
+        '\n  (unresolved "indirect call" (path "iter/fold" "iter/next")))'
+    })
+    writeFileSync(file, `(import std/iter)
+(fn sum [(items (iter/T i32/T))] i32/T :effects [(call (get items pull))]
+  (iter/fold items 0 (lambda [a b] (+ a b))))`)
+    assert.match((await request()).diagnostic, /opaque record '\(iter\/T i32\/T\)'$/)
   }
   // Reuse a checked caller while the dependency switches between identically typed imports.
   if (standalone && !reference) {

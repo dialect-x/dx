@@ -9,19 +9,22 @@
 (import std/sexp)
 (import std/text)
 
+(fn/private load-program [(input text/T) (dependency text/T)] source/Program
+  (let loaded (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok input))
+      ("dep.dx" (variant _ Ok dependency))
+      ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      ("std/default.dx" (variant _ Ok "(trait T (value [] Self :static))"))
+      ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
+      (_ (variant _ Err path)))) :standard true)
+    (match loaded ((Ok tree) tree) (_ (trap)))))
+
 (fn/private check [(input text/T) (dependency text/T)]
   (result/T (array/T body/Function) signature/Error)
   (let/* [
-    (loaded (source/load "app.dx" (lambda [path]
-      (match path
-        ("app.dx" (variant _ Ok input))
-        ("dep.dx" (variant _ Ok dependency))
-        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        ("std/default.dx" (variant _ Ok "(trait T (value [] Self :static))"))
-        ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
-        (_ (variant _ Err path)))) :standard true))
-    (graph (match loaded ((Ok tree) tree) (_ (trap))))
+    (graph (load-program input dependency))
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
@@ -800,7 +803,7 @@
       ((Err {message "expected a host effect list in brackets"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [1] 1)" "")
-      ((Err {message "expected a host function name or (call parameter)"}) true)
+      ((Err {message "expected a host function name, (call parameter) or (call (get parameter field))"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [run] 1)" "")
       ((Err {message "run is not a host function import"}) true)
@@ -1174,16 +1177,16 @@
       ((Err {message "duplicate callback effect f"}) true)
       (_ false))
     (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f 1)] 1)" "")
-      ((Err {message "expected a host function name or (call parameter)"}) true)
+      ((Err {message "expected a host function name, (call parameter) or (call (get parameter field))"}) true)
       (_ false))))
 
 (fn/private report-effects [(code text/T) (name text/T)] text/T
   (let/* [
-    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok value) value) (_ (trap))))
+    (input (load-program code ""))
     (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
     (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
-    (root (match (symbol/lookup index "" (variant _ Function) name) ((Ok item) item) (_ (trap))))]
-    (match (effect/report index items "" root program/check-definition) ((Ok answer) answer) (_ (trap)))))
+    (root (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap))))]
+    (match (effect/report index items (get input entry) root program/check-definition) ((Ok answer) answer) (_ (trap)))))
 
 (test "host effects choose a shortest path through cycles and omit unused imports"
   (let report (report-effects (text/format
@@ -1756,3 +1759,43 @@
         (text/= (report-effects (text/replace input "Task Ignore" "Task Run read") "root")
           (text/format "(effects"
             "\n  (import/fn \"env\" \"read\" (path \"root\" \"choose\" \"invoke\" \"read\"))" missing))))))
+
+(test "host effects distinguish callback fields and binders under the same allowance"
+  (let/* [
+    (helpers (text/format
+      "(struct (Hooks A) [(left (-> A)) (right (-> A))]) "
+      "(type/alias H (Hooks i32/T)) "
+      "(fn invoke [(h H)] i32/T (apply (get h left))) "
+      "(fn good [(h H)] i32/T :effects [(call (get h left))] (invoke h)) "
+      "(fn bad [(h H) (other H)] i32/T :effects [(call (get h right))] (invoke h))"))]
+    (and
+      (match (check helpers "")
+        ((Err {message "cannot verify :effects [(call (get h right))]: bad -> invoke -> indirect call"}) true)
+        (_ false))
+      (match (check (text/replace helpers "get h right" "get other left") "")
+        ((Err {message "cannot verify :effects [(call (get other left))]: bad -> invoke -> indirect call"}) true)
+        (_ false))
+      (result/is-ok (check (text/replace helpers "(call (get h right))" "(call (get h right)) (call (get h left))") "")))))
+
+(test "host effects reject mutable, noncallback and duplicate field projections"
+  (let problem (lambda [(effect text/T)]
+    (match (check (text/format
+      "(struct H [(mut edit (-> i32/T)) (value i32/T) (run (-> i32/T))]) "
+      "(fn f [(h H)] i32/T :effects [" effect "] 0)") "")
+      ((Err err) (get err message))
+      (_ "")))
+    (and
+      (text/= (problem "(call (get h edit))") "mutable callback field edit")
+      (text/= (problem "(call (get h value))") "value is not a callback field")
+      (text/= (problem "(call (get h run)) (call (get h run))") "duplicate callback effect (get h run)")
+      (text/= (problem "(call (get missing run))") "unknown callback parameter missing"))))
+
+(test "host effects report both optional and direct callback fields but omit unused fields"
+  (let input (text/format
+    "(import std/option) (struct/opaque H [(a (option/T (-> i32/T))) (b (-> i32/T)) (c (-> i32/T))]) "
+    "(fn invoke [(h H)] i32/T :effects [(call (get h b)) (call (get h a))] "
+    "  (match (get h a) ((Some f) (f)) ((None) (apply (get h b))))) "
+    "(fn root [(x H)] i32/T (invoke x))")
+    (text/= (report-effects input "root") (text/format "(effects"
+      "\n  (callback \"x\" \"a\" (path \"root\" \"invoke\"))"
+      "\n  (callback \"x\" \"b\" (path \"root\" \"invoke\")))"))))

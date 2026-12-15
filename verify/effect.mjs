@@ -152,6 +152,36 @@ function* fields() {
   }
 }
 
+// A helper can permit both fields while invoking just one.
+// Its abstract proof must not cover a concrete caller that supplies a host callback.
+function* projections() {
+  for (const native of [false, true]) for (const field of ['run', 'other']) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const reports = {helper: `(effects\n  (callback "h" "${field}" (path "helper")))`}
+    for (const both of [true, false]) for (const alias of [false, true]) {
+      const bound = both ? '(call (get h run)) (call (get h other))' : `(call (get h ${field}))`
+      const call = alias ? `(let copy h (apply (get copy ${field})))` : `(apply (get h ${field}))`
+      for (const run of targets) for (const other of targets) {
+        const calls = Number((field === 'run' ? run : other) === 'read')
+        for (const reversed of [false, true]) for (const named of [false, true]) {
+          const fields = reversed ? `{other ${ref(other)} run ${ref(run)}}` : `${ref(run)} ${ref(other)}`
+          const hooks = `(new Hooks ${fields})`
+          const args = named ? `:offset 1 :h ${hooks}` : `${hooks} 1`
+          const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run ${type}) (other ${type})])
+(fn local [] i32/T 42)
+(fn helper [(h Hooks) (offset i32/T)] i32/T :effects [${bound}]
+  (+ offset ${call}))
+(fn root [] i32/T :effects [] (helper ${args}))`
+          yield {text, expected: calls > 0, path: calls ? ['root', 'helper', 'read'] : null,
+            reports, calls, result: calls ? 8 : 43}
+        }
+      }
+    }
+  }
+}
+
 // One recursive edge visits every permutation reachable under the chosen swap.
 // Weight the first result to distinguish the two invocation orders at runtime.
 function* records() {
@@ -170,7 +200,6 @@ function* recordCases(boxed) {
 }
 
 function* rotations(boxed, helper, use) {
-  const reports = {invoke: '(effects\n  (unresolved "indirect call" (path "invoke")))'}
   for (const native of [false, true]) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
     const call = native ? '(apply f)' : '(f)'
@@ -185,6 +214,9 @@ function* rotations(boxed, helper, use) {
           : `${value(first)} ${value(second)}`
         const next = swap ? '(new Hooks (get h second) (get h first))' : 'h'
         for (const field of ['first', 'second']) {
+          const reports = {invoke: boxed
+            ? '(effects\n  (unresolved "indirect call" (path "invoke")))'
+            : `(effects\n  (callback "h" "${field}" (path "invoke")))`}
           const text = `(import/fn read "env" "read" [] i32/T)
 ${boxed ? `(struct Box [(run ${type})])\n` : ''}(struct Hooks [(first ${fieldType}) (second ${fieldType})])
 (fn local [] i32/T 42)
@@ -729,6 +761,8 @@ function* delegation() {
 }
 
 const models = [
+  [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
+    '(same-field (get x field) (get y field))'],
   [partial, 16, '(bool/= (get left partial) (get right partial))', 'true'],
   [whole, 128, '(merge-known prior value seen)',
     '(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))'],
@@ -896,7 +930,7 @@ async function verify(args, source, count, mutation = null) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  const replay = new Set([fields, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([fields, projections, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {

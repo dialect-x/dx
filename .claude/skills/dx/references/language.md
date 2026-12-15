@@ -267,6 +267,28 @@ A local binding that shadows `f` receives no permission from the parameter.
 When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
 
+A helper can also invoke a callback stored in an immutable field of a record parameter.
+Use `(call (get h run))` to name the field the helper calls.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (-> i32/T)) (other (-> i32/T))])
+
+(fn invoke [(h Hooks)] i32/T :effects [(call (get h run))]
+  (apply (get h run)))
+
+(fn answer [] i32/T 42)
+(fn local [] i32/T :effects [] (invoke (new Hooks answer read)))
+(fn host [] i32/T :effects [read] (invoke (new Hooks read answer)))
+```
+
+Here `local` stores `read` in `other` and never calls it.
+Changing the body of `invoke` to call `other` would require its own `(call (get h other))` entry.
+List both entries if the helper may call either field.
+Each field can hold a function, a native function reference or either wrapped in one `option/T`.
+Only direct fields visible in the declaring namespace can appear in a bound.
+The caller must still cover any host calls made by the supplied callback.
+
 A caller can pass a known callback through an optional parameter.
 The checker follows the payload of `option/T` into a direct `Some` binding, including when another helper forwards the option.
 
