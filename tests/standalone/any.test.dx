@@ -37,3 +37,31 @@
     (and
       (ref/is-null (array/get ys 0))
       (= (i32/from-i31 (ref/cast i31/T (array/get ys 1))) 42))))
+
+(namespace model
+  (struct Row [(mut active bool/T) (value i32/T)]))
+
+(fn/private read [(item (Nullable internal/T))] i32/T
+  (match item
+    (null 0)
+    ((:or (:is model/Row {active true value n}) (:is (array/T i32/T) (:array n))) n)
+    ((:is eq/T (i31 n)) (i32/from-i31 n))
+    ((:is arrayref xs) (array/length xs))
+    ((:is eq/T obj) (if (ref/same obj obj) -1 -2))
+    (_ -3)))
+
+(test "checked any patterns project only the selected heap and payload"
+  (and
+    (= (read (ref/null internal/T)) 0)
+    (= (read (ref/nullable (internal/of-ref (new model/Row true 42)))) 42)
+    (= (read (ref/nullable (internal/of-ref (array/literal _ 43)))) 43)
+    (= (read (ref/nullable (internal/of-ref (i31/from-i32 44)))) 44)
+    (= (read (ref/nullable (internal/of-ref "hello"))) 5)
+    (= (read (ref/nullable (internal/of-ref (new model/Row false 1)))) -1)))
+
+(test "a failed any guard can change a later checked projection"
+  (match (internal/of-ref (new model/Row false 42))
+    ((:is model/Row {active true}) false)
+    ((:is eq/T (:is model/Row row)) :when (do (set row active true) false) false)
+    ((:is model/Row {active true value n}) (= n 42))
+    (_ false)))

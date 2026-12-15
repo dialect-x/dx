@@ -1874,12 +1874,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support checked patterns on `any/T` and `(Nullable any/T)`.
-Start with the same concrete targets as `ref/test`, then allow an equality-reference arm for values that can use `ref/same`.
-Keep the fallback reachable for non-null host objects outside the equality hierarchy.
-Test guard failure, null, overlapping patterns and a scrutinee evaluated exactly once.
+Extend sequence patterns to immutable packed bytes and 16-bit slots.
+Reuse `:bytes` for immutable byte arrays and provide a width-specific pattern for raw 16-bit arrays.
+Check unsigned bounds, exhaustiveness, prefix matching and ignored remainders.
+Ensure a named suffix cannot provide a writable alias to immutable storage.
 
 ### Recent progress
+
+[Checked patterns](.claude/skills/dx/references/types.md#general-internal-references) now narrow `any/T` and `(Nullable any/T)` to equality references, heap classes and concrete types.
+Matching all equality classes still leaves a fallback for other host values.
+Reachability accounts for the common Wasm layout of text and mutable 16-bit buffers.
 
 The self-hosted compiler and reader implement [explicit host reference conversions](.claude/skills/dx/references/wasm-interop.md#converting-host-references).
 The source type determines result nullability.

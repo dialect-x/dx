@@ -1008,6 +1008,26 @@ A cast traps if the test would fail.
 Use `(Nullable eq/T)` as the target to accept null as well.
 See the [reference tests](../../../../tests/standalone/any.test.dx) for casts and widening copies.
 
+Use `(:is eq/T x)` to bind an equality reference in a match on `any/T` or `(Nullable any/T)`.
+A concrete pattern can narrow the value directly.
+For example, this function reads a single integer from an array, extracts a packed integer or distinguishes other equality references from host objects.
+
+```dx
+(fn read [(value (Nullable any/T))] i32/T
+  (match value
+    (null 0)
+    ((:is (array/T i32/T) (:array n)) n)
+    ((i31 n) (i32/from-i31 n))
+    ((:is eq/T _) -1)
+    (_ -2)))
+```
+
+The match evaluates its input once.
+A failed guard continues with the same reference and later projections see any mutations.
+The `struct`, `array` and `i31` arms together cover `eq/T`.
+They leave other non-null `any/T` values uncovered, so keep a fallback even when null has its own arm.
+See [checked pattern tests](../../../../tests/standalone/any.test.dx) and the [host object cases](../../../../tests/cli-diagnostics-patterns.mjs).
+
 ### Reference patterns and checked casts
 
 The cast checker recognizes types with a stable Wasm identity.
@@ -1024,8 +1044,9 @@ dX closure objects support widening.
 Native Wasm function references have a separate heap hierarchy.
 
 Use `(:is Type pattern)` to inspect a value after a successful runtime type test.
-The subject can have type `eq/T` or `(Nullable eq/T)`.
-The target follows the same identity rules as `ref/cast`.
+The subject can have type `eq/T` or `any/T` with either nullability.
+Use a non-null target with the same runtime identity requirements as `ref/cast`.
+The abstract targets `structref`, `arrayref` and `i31/T` also work with `:is`.
 A null or a different type skips the inner pattern.
 A failed field test leaves the rest of that type available to subsequent arms.
 
@@ -1168,6 +1189,8 @@ Placing that arm first would make both packed patterns unreachable.
 ```
 
 A cast tests the Wasm type.
+A catch-all `(:is text/T _)` also covers `u16-array/T` because both use mutable 16-bit storage.
+A literal such as `(:is text/T "ok")` leaves other contents uncovered.
 The host must still supply well-formed UTF-16 for text.
 See [packed references across modules](wasm-interop.md#packed-references-across-modules).
 

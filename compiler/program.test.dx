@@ -41,6 +41,27 @@
       ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
       (_ false))))
 
+(test "checked any patterns preserve the open host case and reject covered arms"
+  (let/* [
+    (diagnostic (lambda [(arms text/T)]
+      (match (check (text/format "(fn f [(x any/T)] i32/T (match x " arms "))") "")
+        ((Err {message reason}) reason)
+        (_ ""))))
+    (covered (lambda [(arms text/T)]
+      (text/= (apply diagnostic (text/format arms " (_ 0)")) "unreachable match pattern")))]
+    (and
+      (text/= (apply diagnostic "((:is eq/T _) 1)") "match on any/T is missing case _")
+      (text/= (apply diagnostic "((:or (struct _) (array _) (i31 _)) 1)") "match on any/T is missing case _")
+      (covered "((:is eq/T _) 1) ((:is text/T _) 2)")
+      (covered "((i31 _) 1) ((:is eq/T (i31 _)) 2)")
+      (covered "((:is arrayref _) 1) ((array _) 2)")
+      (covered "((struct _) 1) ((array _) 2) ((i31 _) 3) ((:is eq/T _) 4)")
+      (covered "((:is text/T _) 1) ((:is u16-array/T _) 2)")
+      (covered "((:is (array/T u16-array/T) _) 1) ((:is (array/T text/T) _) 2)")
+      (text/= (apply diagnostic "((:is text/T \"ok\") 1) ((:is u16-array/T _) 2) (_ 0)") "")
+      (! (result/is-ok (check "(fn f [(x any/T)] bool/T (match x ((:is (FnRef i32/T) _) true) (_ false)))" "")))
+      (! (result/is-ok (check "(fn f [(x any/T)] bool/T (match x ((:is (Nullable eq/T) _) true) (_ false)))" ""))))))
+
 (test "reference conversions keep internal and external heaps separate"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

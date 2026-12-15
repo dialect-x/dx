@@ -306,15 +306,15 @@
       (if bare (variant Remainder Ignore) (variant Remainder Exact))))]
     (variant _ Ok (new T form type (variant Op Array children rest)))))
 
-; Nullable equality references have an outer presence case and an inner heap class.
+; Check presence before the heap test so the child always sees a non-null reference.
 (fn/private narrow [(scope Scope) (type signature/Type) (form reader/Form) (target signature/Type)
   (child reader/Form)] (result/T T signature/Error)
   (let/* [
     (base (reference/heap type))
     (_ (match base
-      ({head (Builtin) name "eq/T"} :when (reference/equality target) ())
+      ({head (Builtin) name (:or "any/T" "eq/T")} :when (reference/equality target) ())
       ({head (Builtin) name "non-null-funcref"} :when (text/= (reference/kind target) "funcref") ())
-      (_ (raise (error scope form "checked pattern requires a compatible eq/T or funcref subject")))))
+      (_ (raise (error scope form "checked pattern requires a compatible any/T, eq/T or funcref subject")))))
     (part (try/result (check scope target child true)))
     (test (new T form base (variant Op Narrow part)))]
     (variant _ Ok (if (reference/nullable type) (new T form type (variant Op Present test)) test))))
@@ -325,11 +325,14 @@
     ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
     ((Group 40 (:array {value (Keyword "is")} annotation child))
       (let target (try/result (signature/annotation (get scope ctx) annotation))
-        (if (reference/concrete (get scope ctx) target)
+        (if (match (signature/underlying target)
+          ({head (Builtin) name "eq/T"} (text/= (reference/kind type) "any/T"))
+          ({head (Builtin) name (:or "arrayref" "structref" "i31/T")} true)
+          (_ (reference/concrete (get scope ctx) target)))
           (narrow scope type form target child)
-          (raise (error scope annotation "expected a concrete type with runtime identity")))))
+          (raise (error scope annotation "expected a non-null type with runtime identity")))))
     ((Group 40 (:array (:as {value (Symbol (:as (:or "struct" "array" "i31") tag))} token)
-      (:as {value (Symbol _)} child))) :when (text/= (reference/kind type) "eq/T")
+      (:as {value (Symbol _)} child))) :when (match (reference/kind type) ((:or "any/T" "eq/T") true) (_ false))
       (let/* [
         (name (match tag ("struct" "structref") ("array" "arrayref") (_ "i31/T")))
         (target (signature/make (get scope source) token name (variant _ Builtin) (array/literal signature/Type)))]
@@ -344,7 +347,7 @@
           (variant _ Ok (new T form type (variant Op Present (try/result (check scope inner child true))))))
         ({head (Builtin) name "funcref"}
           (variant _ Ok (new T form type (variant Op Present (try/result (check scope (reference/heap type) child true))))))
-        ({head (Builtin) name (:or "eq/T" "non-null-funcref")} :when (match (get child value) ((Symbol _) true) (_ false))
+        ({head (Builtin) name (:or "any/T" "eq/T" "non-null-funcref")} :when (match (get child value) ((Symbol _) true) (_ false))
           (check scope type child true))
         (_ (raise (error scope form "non-null pattern requires a nullable reference")))))
     ((Symbol name) :when nested
@@ -409,13 +412,20 @@
       ((Narrow child)
         (let/* [
           (target (get child type))
-          (tag (match (reference/kind target) ("structref" 0) ("arrayref" 1) (_ 2)))
+          (kind (reference/kind target))
+          (inner (array/get parts 0))
+          (wide (text/= (reference/kind (get pattern type)) "any/T"))
           (part (match (signature/underlying target)
             ({head (Builtin) name (:or "structref" "arrayref" "i31/T")} (variant coverage/Pattern Any))
-            (_ (variant _ Checked target (array/get parts 0)))))]
-          (if (text/= (reference/kind target) "funcref") part
-            (variant _ Case type (array/literal text/T "struct" "array" "i31") tag
-              (array/literal coverage/Pattern part)))))
+            (_ (variant _ Checked target inner))))
+          (equality (match kind
+            ("funcref" (return part))
+            ("eq/T" inner)
+            (_ (variant coverage/Pattern Case (if wide "eq/T" type) (array/literal text/T "struct" "array" "i31")
+              (match kind ("structref" 0) ("arrayref" 1) (_ 2)) (array/literal coverage/Pattern part)))))]
+          ; The three equality classes still leave other internal references uncovered.
+          (if wide (variant _ Case type (array/literal text/T "eq" "_") 0 (array/literal coverage/Pattern equality))
+            equality)))
       ((:or (Null) (Present _))
         (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
@@ -543,6 +553,7 @@
       (label (signature/render-type type))
       (labels (match previous
         ((:array (Case _ labels _ _) :rest) labels)
+        (_ :when (text/= (get (signature/underlying type) name) "any/T") (array/literal text/T "eq" "_"))
         (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
         (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))
         (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))

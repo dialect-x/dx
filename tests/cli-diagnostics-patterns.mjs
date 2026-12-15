@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {file, run, rejected, selected} from './cli-fixture.mjs'
+import {compileFile, file, run, rejected, selected} from './cli-fixture.mjs'
 
 const patternEntry = file('patterns.dx', '(import patterns/model)')
 const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
@@ -12,6 +12,29 @@ const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
 rejected(['--check-file', patternEntry], patternModel + ':7:7: unreachable match pattern')
 
 if (selected) {
+  const program = compileFile(`
+    (import/fn next "host" "next" [] (Nullable any/T))
+    (fn classify [] i32/T
+      (match (next)
+        (null 0)
+        ((:is i31/T n) :when (> (i32/from-i31 n) 0) (i32/from-i31 n))
+        ((:is (array/T i32/T) (:array n)) (+ 1 n))
+        ((:is eq/T obj) (if (ref/same obj obj) -1 -2))
+        ((non-null _) -3)))
+    (fn items [] (array/T i32/T) (array/literal _ 42))`)
+  let calls = 0
+  let value
+  const {classify, items} = new WebAssembly.Instance(new WebAssembly.Module(program), {
+    host: {next() { calls++; return value }},
+  }).exports
+  for (const [input, expected] of [[null, 0], [7, 7], [-7, -1], [items(), 43],
+    [{}, -3], ['text', -3], [true, -3], [undefined, -3]]) {
+    value = input
+    calls = 0
+    assert.equal(classify(), expected)
+    assert.equal(calls, 1)
+  }
+
   file('patterns/model.dx', `(fn f [(n i32/T)] bool/T
   (match n
     ((:or (:or 1 2) (:or 3

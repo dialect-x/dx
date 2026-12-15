@@ -249,6 +249,19 @@
         (_ n)))) size))]
     (lengths rows rest type parts size limit (variant _ None))))
 
+; Wasm tests the storage type of a packed string even inside arrays.
+; Nominal type arguments keep their own identity markers.
+(fn/private same-checked-heap [(left signature/Type) (right signature/Type)] bool/T
+  (let/* [
+    (a (signature/underlying left))
+    (b (signature/underlying right))]
+    (match a
+      ({head (Builtin) name (:or "text/T" "u16-array/T")}
+        (match b ({head (Builtin) name (:or "text/T" "u16-array/T")} true) (_ false)))
+      ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array inner)}
+        (and (signature/same-head a b) (same-checked-heap inner (array/get (get b args) 0))))
+      (_ (signature/same a b)))))
+
 ; The matrix is nonempty here.
 ; An empty candidate is therefore covered.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
@@ -261,7 +274,7 @@
       (let matching (list/filter-map rows (lambda [items]
         (match items
           ((Link (Any) _) (variant _ Some items))
-          ((Link (Checked other part) tail) :when (signature/same target other)
+          ((Link (Checked other part) tail) :when (same-checked-heap target other)
             (variant _ Some (list/prepend part tail)))
           (_ (variant _ None)))))
         (match matching
