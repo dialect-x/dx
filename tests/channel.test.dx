@@ -1,0 +1,119 @@
+(import std/array)
+(import std/bool)
+(import std/channel :as c)
+(import std/iter)
+
+(type/alias/private Buffer (c/T i32/T))
+
+(fn/private open-buffer [(capacity i32/T)] Buffer
+  (match ((c/create i32/T) capacity)
+    ((Some state) state)
+    ((None) (trap))))
+
+(test "capacity must be positive and does not reserve storage"
+  (and
+    (match ((c/create i32/T) -2147483648) ((None) true) (_ false))
+    (match ((c/create i32/T) 0) ((None) true) (_ false))
+    (match (c/send (open-buffer 2147483647) 7)
+      ((Sent state) (and (= (c/capacity state) 2147483647) (= (c/size state) 1)))
+      (_ false))))
+
+(test "rejected sends preserve the exact item and closing one branch leaves the other open"
+  (let/* [
+    (first (array/literal _ 1))
+    (second (array/literal _ 2))
+    (start (match ((c/create (array/T i32/T)) 1) ((Some state) state) (_ (trap))))
+    (full (match (c/send start first) ((Sent state) state) (_ (trap))))
+    (closed (c/close full))]
+    (and
+      (match (c/receive start) ((Empty) true) (_ false))
+      (ref/same closed (c/close closed))
+      (match (c/send closed second) ((Closed item) (ref/same item second)) (_ false))
+      (match (c/receive closed)
+        ((Received item next) (and (ref/same item first)
+          (match (c/receive next) ((Drained) true) (_ false))))
+        (_ false))
+      (match (c/send full second)
+        ((Full pending)
+          (match (c/receive full)
+            ((Received item next)
+              (and (ref/same item first) (ref/same pending second)
+                (match (c/send next pending)
+                  ((Sent state)
+                    (match (c/receive state)
+                      ((Received retried rest) (and (ref/same retried second) (= (c/size rest) 0)))
+                      (_ false)))
+                  (_ false))))
+            (_ false)))
+        (_ false)))))
+
+; Drain a branch to check all buffered values at the end of each trace.
+(fn/private drain [(state Buffer) (items (array/T i32/T)) (index i32/T)] bool/T
+  (match (c/receive state)
+    ((Received value next)
+      (and (< index (array/length items)) (= value (array/get items index))
+        (drain next items (+ index 1))))
+    ((Drained) (= index (array/length items)))
+    ((Empty) false)))
+
+; Model every send, receive and close with a copied array independent of the queue.
+(fn/private explore [(state Buffer) (capacity i32/T) (items (array/T i32/T)) (closed bool/T) (steps i32/T)] bool/T
+  (let/* [
+    (size (array/length items))
+    (more (- steps 1))]
+    (and
+      (= (c/size state) size)
+      (= (c/capacity state) capacity)
+      (bool/= (c/is-closed state) closed)
+      (if (= steps 0) (drain (c/close state) items 0)
+        (and
+          (match (c/send state steps)
+            ((Sent next)
+              (and (! closed) (< size capacity)
+                (explore next capacity
+                  (array/init (+ size 1) (lambda [i] (if (= i size) steps (array/get items i)))) false more)))
+            ((Full item) (and (! closed) (= size capacity) (= item steps)
+              (explore state capacity items false more)))
+            ((Closed item) (and closed (= item steps) (explore state capacity items true more))))
+          (match (c/receive state)
+            ((Received value next)
+              (and (> size 0) (= value (array/get items 0))
+                (explore next capacity (array/init (- size 1) (lambda [i] (array/get items (+ i 1)))) closed more)))
+            ((Empty) (and (! closed) (= size 0) (explore state capacity items false more)))
+            ((Drained) (and closed (= size 0) (explore state capacity items true more))))
+          (explore (c/close state) capacity items true more))))))
+
+(test "every eight-step schedule agrees with a FIFO array at capacities one through four"
+  (iter/all (iter/range 1 5) (lambda [capacity]
+    (explore (open-buffer capacity) capacity (array/literal i32/T) false 8))))
+
+(fn/private ready [(value i32/T)] Buffer
+  (match (c/send (open-buffer 1) value) ((Sent state) state) (_ (trap))))
+
+(test "selection distinguishes idle inputs from permanent exhaustion"
+  (let/* [
+    (idle (open-buffer 1))
+    (done (c/close idle))]
+    (and
+      (match (c/receive-any (array/literal Buffer)) ((Finished) true) (_ false))
+      (match (c/receive-any (array/literal _ done done)) ((Finished) true) (_ false))
+      (match (c/receive-any (array/literal _ done idle done)) ((Pending) true) (_ false))
+      (match (c/receive-any (array/init 100000 (lambda [_] idle))) ((Pending) true) (_ false)))))
+
+(test "selection wraps across empty inputs and leaves the original snapshots intact"
+  (let/* [
+    (idle (open-buffer 1))
+    (last (c/close (ready 9)))
+    (inputs (array/literal _ (ready 4) last idle (c/close idle)))]
+    (and
+      (match (c/receive-any inputs :start 2147483647)
+        ((Selected index item _) (and (= index 0) (= item 4)))
+        (_ false))
+      (match (c/receive-any inputs :start -3)
+        ((Selected index item next)
+          (and (= index 1) (= item 9) (ref/same (array/get inputs 1) last)
+            (match (c/receive next) ((Drained) true) (_ false))))
+        (_ false))
+      (match (c/receive-any inputs :start -2147483648)
+        ((Selected index item _) (and (= index 0) (= item 4)))
+        (_ false)))))

@@ -332,6 +332,97 @@ Both visit elements in FIFO order, regardless of how the queues were built.
 They call the element method once per compared pair and stop at the first difference.
 For ordering, a proper prefix sorts first.
 
+## Bounded channels
+
+Use [`std/channel`](../../../../std/channel.dx) for a FIFO buffer with explicit backpressure.
+Each operation is a pure transition over a persistent queue.
+Keep the returned state after a successful operation.
+Earlier states remain usable and share item references.
+The channel never waits, schedules a task or acquires host access.
+
+`((channel/create Item) capacity)` returns `Some` with an open channel for a positive capacity and `None` otherwise.
+The capacity limits the number of pending items and reserves no storage up front.
+Inspect a snapshot with `channel/size`, `channel/capacity` and `channel/is-closed`.
+
+| Operation | Result | Meaning |
+| --- | --- | --- |
+| `(channel/send state item)` | `(Sent next)` | The item joined the back of the queue. |
+| | `(Full item)` | Keep the item and retry after a receive. |
+| | `(Closed item)` | No further sends can succeed on this branch. |
+| `(channel/receive state)` | `(Received item next)` | The oldest item left the queue. |
+| | `(Empty)` | A producer may still send more items. |
+| | `(Drained)` | The channel is closed and empty. |
+
+`(channel/close state)` returns a closed snapshot, preserving all pending items.
+Closing again returns that same snapshot.
+Sending to a closed channel returns `Closed` even when the buffer is full.
+
+This producer runs until the buffer fills.
+The consumer then takes one item and lets the producer retry the rejected value.
+After the final send the consumer drains the remaining items in order.
+
+```dx
+(import std/channel)
+
+(fn/private drain [(state (channel/T i32/T)) (expected i32/T) (end i32/T)] bool/T
+  (match (channel/receive state)
+    ((Received item next)
+      (if (= item expected) (drain next (+ expected 1) end) false))
+    ((Drained) (= expected end))
+    ((Empty) false)))
+
+(fn/private produce [(state (channel/T i32/T)) (item i32/T) (expected i32/T) (end i32/T)] bool/T
+  (if (= item end) (drain (channel/close state) expected end)
+    (match (channel/send state item)
+      ((Sent next) (produce next (+ item 1) expected end))
+      ((Full pending)
+        (match (channel/receive state)
+          ((Received value next)
+            (if (= value expected) (produce next pending (+ expected 1) end) false))
+          (_ false)))
+      ((Closed _) false))))
+
+(test "a slow consumer receives every item once through three slots"
+  (match ((channel/create i32/T) 3)
+    ((Some state) (produce state 0 0 10000))
+    ((None) false)))
+```
+
+Use `channel/receive-any` to poll several channels of the same item type.
+The scan starts at index zero by default and wraps once through the array.
+It returns `Pending` when no item is ready but a sender could still make progress.
+It returns `Finished` when every input is drained or the array is empty.
+
+A `Selected` result carries the index, item and replacement channel.
+The caller owns the input array and the scan position.
+For round-robin service, replace the selected entry and resume just after it.
+Here each producer immediately refills its slot so all three are always ready.
+
+```dx
+(import std/array)
+(import std/channel)
+
+(fn/private refill [(state (channel/T i32/T)) (item i32/T)] (channel/T i32/T)
+  (match (channel/send state item) ((Sent next) next) (_ (trap))))
+
+(fn/private rotate [(inputs (array/T (channel/T i32/T))) (start i32/T) (expected i32/T)] bool/T
+  (if (= expected 10000) true
+    (match (channel/receive-any inputs :start start)
+      ((Selected index item next)
+        (if (!= item expected) false
+          (do
+            (array/set inputs index (refill next (+ item (array/length inputs))))
+            (rotate inputs (+ index 1) (+ expected 1)))))
+      (_ false))))
+
+(test "round-robin selection serves continuously ready producers in turn"
+  (match ((channel/create i32/T) 1)
+    ((Some empty) (rotate (array/init 3 (lambda [i] (refill empty i))) 0 0))
+    ((None) false)))
+```
+
+Run `./dx test tests/channel.test.dx` for the [exhaustive short schedules](../../../../tests/channel.test.dx).
+
 ## Persistent ordered collections
 
 Use `std/rb-tree` for an ordered key and value index and `std/bag` for a collection of items with duplicate counts.

@@ -1,0 +1,76 @@
+; @module
+; Models a bounded FIFO channel without blocking or scheduling work.
+; Keep the state returned by each successful operation to advance the channel.
+
+(import std/array)
+(import std/option)
+(import std/queue)
+
+; Holds a persistent snapshot of the buffer and its admission state.
+(struct/opaque (T Item) [(capacity i32/T) (size i32/T) (closed bool/T) (items (queue/T Item))])
+
+; Carries the next channel on success or the undelivered item on rejection.
+; A full channel can accept a retry after a receive.
+(enum (Send Item) (Sent (T Item)) (Full Item) (Closed Item))
+
+; Distinguishes a temporary lack of input from the end of a closed channel.
+; A successful receive carries the oldest item and the remaining channel.
+(enum (Receive Item) (Received Item (T Item)) (Empty) (Drained))
+
+; Creates an open channel without preallocating buffer slots.
+; @returns `None` for a zero or negative capacity.
+(fn (create Item) [(capacity i32/T)] (option/T (T Item))
+  (if (<= capacity 0) (variant _ None)
+    (variant _ Some (new T capacity 0 false (queue/empty)))))
+
+; Reports the maximum number of buffered items.
+(fn (capacity Item) [(channel (T Item))] i32/T (get channel capacity))
+
+; Counts accepted items awaiting delivery.
+(fn (size Item) [(channel (T Item))] i32/T (get channel size))
+
+; Reports whether the channel rejects all further sends.
+(fn (is-closed Item) [(channel (T Item))] bool/T (get channel closed))
+
+; Stops further sends while preserving pending items in arrival order.
+(fn (close Item) [(channel (T Item))] (T Item)
+  (if (is-closed channel) channel (with channel {closed true})))
+
+; Appends one item when space is available.
+; Closing takes precedence over a full buffer.
+(fn (send Item) [(channel (T Item)) (item Item)] (Send Item)
+  (if (is-closed channel) (variant _ Closed item)
+    (if (= (size channel) (capacity channel)) (variant _ Full item)
+      (variant _ Sent (with channel {
+        size (+ (size channel) 1)
+        items (queue/push (get channel items) item)})))))
+
+; Removes the oldest item or reports why none is available.
+; @returns `Drained` only after closing and delivering every buffered item.
+(fn (receive Item) [(channel (T Item))] (Receive Item)
+  (match (queue/pop (get channel items))
+    ((Some [first rest])
+      (variant _ Received first (with channel {size (- (size channel) 1) items rest})))
+    ((None) (if (is-closed channel) (variant _ Drained) (variant _ Empty)))))
+
+; Identifies the selected input and its replacement or reports why no item is ready.
+(enum (Selection Item) (Selected i32/T Item (T Item)) (Pending) (Finished))
+
+(fn/private (scan Item) [(inputs (array/T (T Item))) (index i32/T) (left i32/T) (pending bool/T)] (Selection Item)
+  (if (= left 0) (if pending (variant _ Pending) (variant _ Finished))
+    (let/* [
+      (state (array/get inputs index))
+      (after (if (= (+ index 1) (array/length inputs)) 0 (+ index 1)))]
+      (match (receive state)
+        ((Received item next) (variant _ Selected index item next))
+        ((Empty) (scan inputs after (- left 1) true))
+        ((Drained) (scan inputs after (- left 1) pending))))))
+
+; Receives from the first ready input in circular order without changing the array.
+; @param start First index to inspect, wrapping in either direction.
+; @returns Pending if an open input remains idle and none are ready or Finished if all are drained.
+(fn (receive-any Item) [(inputs (array/T (T Item))) (start i32/T :default 0)] (Selection Item)
+  (let count (array/length inputs)
+    (if (= count 0) (variant _ Finished)
+      (let offset (i32/% start count)
+        (scan inputs (if (< offset 0) (+ offset count) offset) count false)))))

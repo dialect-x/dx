@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Model a bounded FIFO channel as pure transitions over the persistent queue.
-Distinguish a full buffer from a closed channel and an empty buffer from the end of a drained channel.
-Keep rejected sends recoverable and test backpressure, close and drain against a simple reference model.
-Exercise the API with a producer and consumer that run at different rates before adding scheduler or I/O adapters.
+Build a serial work queue on bounded channels with one active job at a time.
+Keep admission, completion and cancellation deterministic and independent of a host scheduler.
+Test cancellation before dispatch, late completion after cancellation and shutdown while work is pending.
+Exercise it with a caller that retries work under backpressure.
 
 ### Recent progress
+
+[Bounded channels](.claude/skills/dx/references/standard-library.md#bounded-channels) preserve rejected items and drain buffered values after closing.
+Circular selection leaves the inputs intact and lets callers rotate fairly across ready producers.
+[Model tests](tests/channel.test.dx) compare all eight-step send, receive and close schedules at capacities one through four against an array.
 
 The self-hosted compiler supports [boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) including aliases, constant copies and shared host cells.
 The [host checks](tests/command-exports.mjs) exercise nonzero values supplied at startup or after instantiation and compare command bytes with and without an unused boolean cell.
@@ -2247,7 +2251,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 3. **Testing and tools.**
    Extend interactive evaluation with nested value previews and explicit output budgets.
 4. **Concurrency and services.**
-   Model bounded channels, selection, serial work, task groups and event subscriptions with deterministic transitions.
+   Build serial work, task groups and event subscriptions on bounded channels and circular selection.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
    Build supervised actors, remote request handling and clock synchronization on those contracts.
 

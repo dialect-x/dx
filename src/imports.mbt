@@ -325,6 +325,7 @@ fn standard_source(name : String) -> String? {
       "std/cli" => cli_source
       "std/wide" => wide_source
       "std/queue" => queue_source
+      "std/channel" => channel_source
       "std/array" => array_source
       "std/csv" => csv_source
       "std/json" => json_source

@@ -763,6 +763,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-channel",
+  command: "moon tool embed --text --name channel_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-channel",
+  input: "../std/channel.dx",
+  output: "channel_source.mbt",
+)
+
+rule(
   name: "embed-reader",
   command: "moon tool embed --text --name reader_source -i $input -o $output",
 )
