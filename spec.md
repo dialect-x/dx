@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer optional callback rows at concrete scalar specializations of generic helpers.
-Use the resolved parameter and result types at the call site while retaining the declared callback shape.
-Check two different scalar instantiations in one caller and keep an unspecialized or callback-carrying payload conservative.
-Verify that a generic value specialized to a closure cannot acquire a callback contract solely from its instantiation.
+Exercise the existing [HTTP server](app/http-server.dx) as a service with a testable request handler.
+Separate request routing from listener setup and give the router an explicit empty host bound.
+Test successful requests, malformed queries and HEAD responses without opening a socket.
+Keep the loopback integration checks for actual transport and permission handling.
 
 ### Recent progress
+
+[Generic optional callbacks](compiler/position.test.dx) now expose host rows at scalar call sites.
+The checker specializes the declared callback signature and the helper result while keeping a bare type variable distinct from a callback.
+[Session tests](tests/check-session.mjs) check two scalar specializations across a library boundary and restore a denied permission after an edit.
 
 [Host effect queries](.claude/skills/dx/references/language.md#host-access-bounds) now connect a closure inside a standard option to the helper that calls it.
 The row uses the position of the enclosing argument and follows option aliases across imports.
@@ -2344,6 +2348,8 @@ Two declarations targeting the same host field still require distinct permission
 This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
 A standard option containing an unbounded closure with scalar inputs and a scalar result can also supply a row.
 Its parameter may be required, optional or defaulted to the absent case.
+For a generic helper, check the scalar inputs and results after substitution at each call.
+Only a closure declared inside the option supplies a row, even when a bare payload variable resolves to a closure.
 An omitted callback contributes no invocation but host imports in the fallback still count.
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.

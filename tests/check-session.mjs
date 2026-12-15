@@ -2665,6 +2665,31 @@ async function checkAnnotations() {
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }
 
+    // Specializations share a declaration but must account for their own callback imports.
+    {
+      writeFileSync(dep, `(import std/option)
+(fn (invoke A) [(n A) (f (option/T (-> A A)) :optional)] A
+  (match f ((Some g) (g n)) ((None) n)))`)
+      const client = `(import dep :as api)
+(import std/option :as opt)
+(import/fn read "env" "read" [i32/T] i32/T)
+(fn flip [(b bool/T)] bool/T (! b))
+(fn run [] i32/T :effects [read]
+  (if (api/invoke false :f flip) (api/invoke 42 :f read) 0))
+(fn pure [] i32/T :effects [] (api/invoke 42))`
+      writeFileSync(file, client)
+      for (const [line, scalar] of [[6, 'i32/T'], [6, 'bool/T'], [7, 'i32/T']]) {
+        const row = client.split('\n')[line - 1]
+        const column = row.indexOf('api/invoke ' + (scalar === 'bool/T' ? 'false' : '42')) + 1
+        const type = `(-> ${scalar} (opt/T (-> ${scalar} ${scalar} :effects [(row 1)])) ${scalar} :effects [(row 1)])`
+        assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
+      }
+      writeFileSync(file, client.replace(':effects [read]', ':effects []'))
+      assert.match((await request()).diagnostic, /run -> api\/invoke -> read -> env.read/)
+      writeFileSync(file, client)
+      assert.equal((await request()).ok, true)
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

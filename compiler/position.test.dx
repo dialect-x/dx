@@ -233,6 +233,18 @@
       "(-> i32/T) i32/T :effects [log (row 1) (row 2)])"))]
     (at code 2 5 expected false)))
 
+(fn/private option-query [(code text/T)] (-> i32/T i32/T text/T)
+  (let/* [
+    (loaded (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok code))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        (_ (variant _ Err path)))) :standard true))
+    (input (match loaded ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (lambda [(line i32/T) (column i32/T)] text/T
+      (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
+
 (fn/private optional-rows [(marker text/T)] bool/T
   (let/* [
     (code (text/format
@@ -246,23 +258,40 @@
       "  (match f ((Some g) (g)) ((None) 0)))\n"
       "(fn higher [(f (o/T (-> (-> i32/T) i32/T))" marker ")] i32/T\n"
       "  (match f ((Some g) (g read)) ((None) 0)))"))
-    (loaded (source/load "app.dx" (lambda [path]
-      (match path
-        ("app.dx" (variant _ Ok code))
-        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-        (_ (variant _ Err path)))) :standard true))
-    (input (match loaded ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
-    (query (lambda [(line i32/T)] text/T
-      (match (position/query input index line 5 false) ((Ok answer) answer) (_ (trap)))))]
+    (query (option-query code))]
     (and
-      (text/= (query 3) "(-> (-> i32/T :effects [(row 0)]) (o/T (-> i32/T :effects [(row 1)])) i32/T :effects [read (row 0) (row 1)])")
-      (text/= (query 5) "(-> (o/T (FnRef i32/T)) i32/T)")
-      (text/= (query 7) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
-      (text/= (query 9) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
+      (text/= (query 3 5) "(-> (-> i32/T :effects [(row 0)]) (o/T (-> i32/T :effects [(row 1)])) i32/T :effects [read (row 0) (row 1)])")
+      (text/= (query 5 5) "(-> (o/T (FnRef i32/T)) i32/T)")
+      (text/= (query 7 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
+      (text/= (query 9 5) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
 
 (test "optional host rows preserve slot numbers and require a scalar closure signature"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
+
+(test "generic optional host rows specialize declared callbacks at scalar call sites"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(fn (invoke A) [(n A) (f (o/T (-> A A)) :optional)] A\n"
+      "  (match f ((Some g) (g n)) ((None) n)))\n"
+      "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+      "(fn flip [(x bool/T)] bool/T (! x))\n"
+      "(fn root [] i32/T :effects []\n"
+      "  (if (invoke false :f flip) (invoke 41 :f inc) 0))\n"
+      "(fn skip [] bool/T (invoke true))\n"
+      "(fn higher [] (-> i32/T i32/T) (invoke inc))\n"
+      "(fn (unwrap A) [(otherwise A) (f (o/T A) :optional)] A\n"
+      "  (match f ((Some g) g) ((None) otherwise)))\n"
+      "(fn plain [] (-> i32/T i32/T) (unwrap inc :f inc))\n"))
+    (query (option-query code))
+    (boolean "(-> bool/T (o/T (-> bool/T bool/T :effects [(row 1)])) bool/T :effects [(row 1)])")]
+    (and
+      (text/= (query 2 6) "(-> A (o/T (-> A A)) A)")
+      (text/= (query 7 8) boolean)
+      (text/= (query 7 31) "(-> i32/T (o/T (-> i32/T i32/T :effects [(row 1)])) i32/T :effects [(row 1)])")
+      (text/= (query 8 22) boolean)
+      (text/= (query 9 34) "(-> (-> i32/T i32/T) (o/T (-> (-> i32/T i32/T) (-> i32/T i32/T))) (-> i32/T i32/T))")
+      (text/= (query 12 33) "(-> (-> i32/T i32/T) (o/T (-> i32/T i32/T)) (-> i32/T i32/T))"))))
 
 (test "host rows survive shadowing and retain local definition targets"
   (let/* [

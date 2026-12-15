@@ -1472,13 +1472,14 @@
 
 ; Only a standard option of a declared closure can delegate an optional host row.
 ; An omitted argument must supply None and a supplied payload must have a scalar signature.
-(fn/private optional-row-input [(param function/Parameter)] bool/T
+(fn/private optional-row-input [(param function/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
       (match (default/payload type)
         ((Some inner)
           (match (signature/underlying inner)
-            ({head (Builtin) name "->" permissions (None) :args} (array/all args signature/scalar))
+            ({head (Builtin) name "->" permissions (None) :args}
+              (array/all args (lambda [arg] (signature/scalar (specialize bindings arg)))))
             (_ false)))
         (_ false)))
     (_ false)))
@@ -1491,6 +1492,7 @@
     (checked (try/result (checked-body index cache root resolve)))
     (sig (get checked signature))
     (params (get sig parameters))
+    (bindings (substitutions sig types))
     (out (new Inference params (vector/create) (set/create) compose true))
     (calls (inputs sig owner))
     (_ (try/result (if invocation (infer-invocation index cache checked resolve out calls types)
@@ -1500,7 +1502,7 @@
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
-            ((:as _ param) :when (and (! invocation) (signature/scalar (get sig result)) (optional-row-input param)) true)
+            ((:as _ param) :when (and (! invocation) (signature/scalar (specialize bindings (get sig result))) (optional-row-input param bindings)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name "->"} true)
               ({head (Builtin) name "FnRef"} invocation)
@@ -1515,7 +1517,7 @@
       (and (signature/scalar (specialize bindings (get sig result)))
         (array/all (get sig parameters) (lambda [param]
           (match param
-            (_ :when (optional-row-input param) true)
+            (_ :when (optional-row-input param bindings) true)
             ({presence (Required) :type}
               (let input (specialize bindings type)
                 (match input

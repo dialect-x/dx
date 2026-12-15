@@ -868,6 +868,10 @@ The option can be required, marked `:optional` or defaulted to `(variant _ None)
 
 Querying `invoke` shows `(-> i32/T (option/T (-> i32/T :effects [(row 1)])) i32/T :effects [(row 1)])`.
 The row marks the inner closure and retains the position of the outer parameter.
+For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to scalars.
+For example, an optional `(option/T (-> A A))` can show a row at both `i32/T` and `bool/T` calls while the declaration stays unannotated.
+An `(option/T A)` parameter cannot acquire a callback row just because a caller passes a function.
+
 The omitted argument contributes no host calls.
 Supplying `local` also keeps the call pure while supplying `read` requires permission for that import.
 
