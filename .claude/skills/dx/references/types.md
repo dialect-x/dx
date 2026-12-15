@@ -742,9 +742,9 @@ See [copy](../../../../app/copy.dx) and [cat](../../../../app/cat.dx) for comman
 
 ### Byte patterns
 
-Match a `byte-array/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two.
+Match a `byte-array/T` or `immutable-byte-array/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two.
 A trailing `:rest` ignores the remainder without copying it.
-The self-hosted compiler also accepts `(:bytes tag :rest payload)`, where `tag` is an `i32/T` and `payload` is a fresh `byte-array/T`.
+For mutable buffers the self-hosted compiler also accepts `(:bytes tag :rest payload)`, where `tag` is an `i32/T` and `payload` is a fresh `byte-array/T`.
 The length check precedes the reads, so a short buffer safely falls through.
 Use [array patterns](#array-patterns) for an `(array/T i32/T)`.
 
@@ -769,6 +769,23 @@ For example, these arms cover every possible buffer.
 
 The [Wasm reader](wasm-reader.md) uses a fixed eight-byte prefix to recognize a valid header.
 The [WebSocket reader](../../../../std/websocket.dx) uses `(:bytes _ _ (:range 128 255) :rest)` to reject an invalid high bit as soon as the third byte arrives.
+
+### Raw 16-bit patterns
+
+Use `(:u16 ...)` with `u16-array/T` or `immutable-u16-array/T`.
+Each slot binds an unsigned `i32/T` from 0 through 65535.
+Literal and range patterns use the same bounds.
+A raw pattern cannot match a `text/T` subject directly.
+
+Both packed widths support exact lengths, bare `:rest` and `:rest _`.
+Only a mutable subject supports a named suffix, which receives an independent copy before the guard runs.
+
+```dx
+(fn/private high-bit [] bool/T
+  (match (immutable-u16-array/literal 65535 32768 1)
+    ((:u16 65535 next :rest) (= next 32768))
+    (_ false)))
+```
 
 ### Parameterized enums
 
@@ -1190,7 +1207,9 @@ Placing that arm first would make both packed patterns unreachable.
 
 A cast tests the Wasm type.
 A catch-all `(:is text/T _)` also covers `u16-array/T` because both use mutable 16-bit storage.
-A literal such as `(:is text/T "ok")` leaves other contents uncovered.
+A literal such as `(:is text/T "ok")` covers exactly the same contents as `(:is u16-array/T (:u16 111 107))`.
+Coverage compares UTF-16 code units, including both halves of a surrogate pair.
+A failed guard can mutate those slots through a raw array view.
 The host must still supply well-formed UTF-16 for text.
 See [packed references across modules](wasm-interop.md#packed-references-across-modules).
 

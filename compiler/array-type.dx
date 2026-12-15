@@ -5,6 +5,13 @@
 (import std/result)
 (import std/text)
 
+; Returns the unsigned slot maximum for a raw packed array or zero for other types.
+(fn packed-limit [(name text/T)] i32/T
+  (match name
+    ((:or "byte-array/T" "immutable-byte-array/T") 255)
+    ((:or "u16-array/T" "immutable-u16-array/T") 65535)
+    (_ 0)))
+
 ; Constructs an array type.
 ; Preserves element mutability and the expression location.
 (fn of-element [(source source/Source) (token reader/Form) (element signature/Type)

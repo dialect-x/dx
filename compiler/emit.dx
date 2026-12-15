@@ -1,3 +1,4 @@
+(import array-type)
 (import binary)
 (import body)
 (import demand)
@@ -590,7 +591,7 @@
   (let/* [
     (out (get state out))
     (type (try/result (array-index state subject)))
-    (load (if (text/= (get (signature/underlying subject) name) "byte-array/T") 13 11))]
+    (load (if (> (array-type/packed-limit (get (signature/underlying subject) name)) 0) 13 11))]
     (do (read-slot state index)
       (vector/push out 251)
       (vector/push out 15)

@@ -434,7 +434,8 @@ Slot mutability is part of the type and does not affect objects referenced by th
 The [recovery tests](tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules, including recursive groups that contain both layouts for the same element type.
 
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`.
-The self-hosted compiler accepts `(:array first :rest tail)` and `(:bytes tag :rest payload)`.
+Use [`:bytes`](.claude/skills/dx/references/types.md#byte-patterns) and [`:u16`](.claude/skills/dx/references/types.md#raw-16-bit-patterns) for unsigned packed slots in mutable or immutable arrays.
+Mutable arrays accept `(:array first :rest tail)`, `(:bytes tag :rest payload)` and `(:u16 word :rest remaining)` according to their storage type.
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
 Bare `:rest` and `:rest _` ignore the same suffix without allocating.
 For computed bounds, `array/slice` and `byte-array/slice` return an optional copy of a half-open range.
@@ -1874,12 +1875,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend sequence patterns to immutable packed bytes and 16-bit slots.
-Reuse `:bytes` for immutable byte arrays and provide a width-specific pattern for raw 16-bit arrays.
-Check unsigned bounds, exhaustiveness, prefix matching and ignored remainders.
-Ensure a named suffix cannot provide a writable alias to immutable storage.
+Add checked half-open slices and clones for mutable 16-bit buffers.
+Use the same bounds and independent copy semantics as byte arrays.
+Cover zero-length slices, unsigned values, inverted bounds and mutation of the original.
 
 ### Recent progress
+
+When checked patterns view the same erased reference as text and a mutable 16-bit buffer, coverage compares the literal’s UTF-16 units against slot patterns.
+A failed guard can change the contents seen by a later arm.
+
+Packed patterns read unsigned bytes and 16-bit slots from mutable and immutable arrays.
+The checker uses the slot width for coverage and missing cases.
+Immutable packed slots retain their values across failed guards.
 
 [Checked patterns](.claude/skills/dx/references/types.md#general-internal-references) now narrow `any/T` and `(Nullable any/T)` to equality references, heap classes and concrete types.
 Matching all equality classes still leaves a fallback for other host values.

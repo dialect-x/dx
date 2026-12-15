@@ -272,16 +272,17 @@
     (pattern (try/result (binder scope type form)))]
     (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
 
-(fn/private sequence [(scope Scope) (bytes bool/T) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
+(fn/private sequence [(scope Scope) (kind text/T) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signature/Error)
   (let/* [
-    (element (if bytes
-      (match (signature/underlying type)
-        ({head (Builtin) name "byte-array/T"}
-          (signature/make (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
-        (_ (raise (error scope form "expected byte-array/T"))))
-      (try/result (array-type/require-element type (get scope source) form :read true))))
-    (local (with scope {limit (if bytes 255 0)}))
+    (base (signature/underlying type))
+    (limit (match base ({head (Builtin) name name} (array-type/packed-limit name)) (_ 0)))
+    (element (match kind
+      ("array" (try/result (array-type/require-element type (get scope source) form :read true)))
+      ("bytes" :when (!= limit 255) (raise (error scope form "expected byte-array/T or immutable-byte-array/T")))
+      ("u16" :when (!= limit 65535) (raise (error scope form "expected u16-array/T or immutable-u16-array/T")))
+      (_ (signature/make (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))))
+    (local (with scope {limit limit}))
     (last (- (array/length items) 1))
     (end (array/get items last))
     (named (and (> last 1)
@@ -293,12 +294,17 @@
         (let child (array/get items (+ i 1))
           (match (get child value)
             ((Keyword "rest") (raise (error scope child
-              (if bytes "put :rest once at the end of a byte pattern" "put :rest once at the end of an array pattern"))))
+              (match kind
+                ("bytes" "put :rest once at the end of a byte pattern")
+                ("u16" "put :rest once at the end of a u16 pattern")
+                (_ "put :rest once at the end of an array pattern")))))
             (_ (check local element child true))))))))
     (rest (if named
       (match (get end value)
         ((Symbol "_") (variant Remainder Ignore))
-        ((Symbol name) :when (text/= (get (signature/underlying type) name) "immutable-array/T")
+        ((Symbol name) :when (match (get base name)
+          ((:or "immutable-array/T" "immutable-byte-array/T" "immutable-u16-array/T") true)
+          (_ false))
           (raise (error scope end "cannot capture an immutable array suffix")))
         ((Symbol name)
           (do (try/result (bind scope end name type)) (variant Remainder Capture end)))
@@ -380,10 +386,8 @@
       (do (try/result (syntax (get scope source) form (set/create) true)) (pair scope type form items false)))
     ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
       (do (try/result (syntax (get scope source) form (set/create) true)) (record scope type form items false)))
-    ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
-      (sequence scope false type form items))
-    ((Group 40 (:as (:array {value (Keyword "bytes")} :rest) items))
-      (sequence scope true type form items))
+    ((Group 40 (:as (:array {value (Keyword (:as (:or "array" "bytes" "u16") kind))} :rest) items))
+      (sequence scope kind type form items))
     ((Group 40 (:as (:array {value (Keyword "or")} :rest) parts))
       (alternatives scope type form parts nested))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))

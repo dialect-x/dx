@@ -56,11 +56,31 @@
       (covered "((i31 _) 1) ((:is eq/T (i31 _)) 2)")
       (covered "((:is arrayref _) 1) ((array _) 2)")
       (covered "((struct _) 1) ((array _) 2) ((i31 _) 3) ((:is eq/T _) 4)")
+      (covered "((:is text/T \"A\") 1) ((:is u16-array/T (:u16 65)) 2)")
+      (covered "((:is u16-array/T (:u16)) 1) ((:is text/T \"\") 2)")
+      (covered "((:is u16-array/T (:u16 55357 :rest)) 1) ((:is text/T \"😀\") 2)")
+      (covered "((:is text/T \"😀\") 1) ((:is u16-array/T (:u16 55357 56832)) 2)")
+      (covered "((:is (array/T text/T) (:array \"A\")) 1) ((:is (array/T u16-array/T) (:array (:u16 65))) 2)")
+      (text/= (apply diagnostic "((:is text/T \"A\") 1) ((:is u16-array/T (:u16 65 :rest)) 2) (_ 0)") "")
+      (text/= (apply diagnostic "((:is text/T \"A\") 1) ((:is immutable-u16-array/T (:u16 65)) 2) (_ 0)") "")
       (covered "((:is text/T _) 1) ((:is u16-array/T _) 2)")
       (covered "((:is (array/T u16-array/T) _) 1) ((:is (array/T text/T) _) 2)")
       (text/= (apply diagnostic "((:is text/T \"ok\") 1) ((:is u16-array/T _) 2) (_ 0)") "")
       (! (result/is-ok (check "(fn f [(x any/T)] bool/T (match x ((:is (FnRef i32/T) _) true) (_ false)))" "")))
       (! (result/is-ok (check "(fn f [(x any/T)] bool/T (match x ((:is (Nullable eq/T) _) true) (_ false)))" ""))))))
+
+(test "a checked slot prefix inspects only the required units of a long literal"
+  (let/* [
+    (value (text/join (array/repeat "A" 16384) ""))
+    (head "(fn f [(x any/T)] i32/T (match x ")
+    (prefix "((:is u16-array/T (:u16 (:or 2 (:range 64 65)) :rest)) 1) ")
+    (literal (text/format "((:is text/T \"" value "\") 2) "))
+    (end "(_ 0)))")]
+    (and
+      (result/is-ok (check (text/format head literal prefix end) ""))
+      (match (check (text/format head prefix literal end) "")
+        ((Err {message "unreachable match pattern"}) true)
+        (_ false)))))
 
 (test "reference conversions keep internal and external heaps separate"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
@@ -93,6 +113,33 @@
     (! (result/is-ok (check "(fn write [(xs text/T)] unit/T (u16-array/set xs 0 1))" "")))
     (! (result/is-ok (check "(fn copy [(xs u16-array/T) (ys byte-array/T)] unit/T (u16-array/copy xs 0 ys 0 0))" "")))
     (! (result/is-ok (check "(fn copy [(xs byte-array/T) (ys u16-array/T)] unit/T (byte-array/copy xs 0 ys 0 0))" "")))))
+
+(test "packed patterns enforce widths and preserve immutable evidence across guards"
+  (let/* [
+    (diagnostic (lambda [(type text/T) (arms text/T)]
+      (match (check (text/format "(fn f [(x " type ")] i32/T (match x " arms "))") "")
+        ((Err {message reason}) reason)
+        (_ ""))))
+    (wide "immutable-u16-array/T")
+    (bytes "immutable-byte-array/T")
+    (suffix "cannot capture an immutable array suffix")
+    (guard "((:u16 1) 1) (_ :when false 2) ((:u16 1) 3) (_ 4)")]
+    (and
+      (text/= (apply diagnostic wide "((:u16 :rest xs) 0)") suffix)
+      (text/= (apply diagnostic bytes "((:bytes 1 :rest xs) 0) (_ 1)") suffix)
+      (text/= (apply diagnostic wide "((:u16) 0) ((:u16 (:range 0 65534) :rest) 1)")
+        "match on immutable-u16-array/T is missing case (:u16 65535)")
+      (text/= (apply diagnostic bytes "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)")
+        "match on immutable-byte-array/T is missing case (:bytes 255)")
+      (text/= (apply diagnostic wide guard) "unreachable match pattern")
+      (text/= (apply diagnostic "u16-array/T" guard) "")
+      (text/= (apply diagnostic "text/T" "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
+      (text/= (apply diagnostic wide "((:bytes :rest) 0)") "expected byte-array/T or immutable-byte-array/T")
+      (text/= (apply diagnostic bytes "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
+      (text/= (apply diagnostic bytes "((:bytes 256) 0) (_ 1)") "expected a byte pattern from 0 through 255")
+      (text/= (apply diagnostic wide "((:u16 (:or 0 -1)) 0) (_ 1)") "expected a packed field pattern from 0 through 65535")
+      (text/= (apply diagnostic "u16-array/T" "((:u16 (:range 1 65536)) 0) (_ 1)")
+        "expected a packed field pattern from 0 through 65535"))))
 
 (test "immutable packed aliases cannot be written or copied across widths"
   (let/* [

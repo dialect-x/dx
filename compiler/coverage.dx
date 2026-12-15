@@ -1,3 +1,4 @@
+(import array-type)
 (import reference)
 (import record)
 (import signature)
@@ -140,8 +141,19 @@
     (interval rows rest (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807") true)
     (interval rows rest (i64/from-i32 -2147483648) (i64/from-i32 2147483647) false)))
 
-; A literal can match an equal decoded string or a wildcard.
-; For an arbitrary string only wildcard rows can cover the unseen values.
+(fn/private accepts-unit [(item Pattern) (point i64/T)] bool/T
+  (match item
+    ((Any) true)
+    ((Interval low high _) (and (i64/<= low point) (i64/<= point high)))
+    ((Or choices) (array/any choices (lambda [choice] (accepts-unit choice point))))
+    (_ false)))
+
+; A short prefix must not expand an arbitrarily long literal into pattern columns.
+(fn/private accepts-text [(fields (array/T Pattern)) (value text/T) (i i32/T)] bool/T
+  (or (= i (array/length fields))
+    (and (accepts-unit (array/get fields i) (i64/from-i32 (text/code-unit-at value i)))
+      (accepts-text fields value (+ i 1)))))
+
 (fn/private strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (candidate (option/T text/T))] (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
@@ -149,6 +161,12 @@
       ((Link (Any) tail) (variant _ Some tail))
       ((Link (Text value) tail) :when (match candidate
         ((Some s) (text/= s value)) (_ false)) (variant _ Some tail))
+      ((Link (Array "u16-array/T" fields more) tail) :when (match candidate
+        ((Some s)
+          (let n (text/code-unit-length s)
+            (and (or (= n (array/length fields)) (and more (> n (array/length fields))))
+              (accepts-text fields s 0))))
+        (_ false)) (variant _ Some tail))
       (_ (variant _ None)))))
     (match active
       ((Empty) (variant _ Some (gap "text/T" "_")))
@@ -171,7 +189,7 @@
         (let fields (array/init count (lambda [i]
           (if (and (< i (array/length values)) (! (text/= (array/get values i) "")))
             (array/get values i) "_")))
-          (let head (if (text/= type "byte-array/T") "(:bytes" "(:array")
+          (let head (match (array-type/packed-limit type) (255 "(:bytes") (65535 "(:u16") (_ "(:array"))
             (text/format head (if (= count 0) "" " ") (text/join fields " ") ")")))))))
 
 ; Pad a prefix to the length being examined.
@@ -194,11 +212,11 @@
     ((Some fields)
       (push (array/init count (lambda [i]
         (domain (array/get parts i) (record/limit (array/get fields i))))) count rest))
-    (_ :when (text/= type "byte-array/T")
-      (push (array/init count (lambda [i]
-        (if (< i (array/length parts)) (domain (array/get parts i) 255) (variant Pattern Interval (i64/from-i32 0) (i64/from-i32 255) false))))
-        count rest))
-    (_ (pad parts count rest))))
+    (_ (let limit (array-type/packed-limit type)
+      (if (= limit 0) (pad parts count rest)
+        (push (array/init count (lambda [i]
+          (domain (if (< i (array/length parts)) (array/get parts i) (variant Pattern Any)) limit)))
+          count rest))))))
 
 (fn/private product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (labels (option/T (array/T record/Field))) (parts (array/T Pattern)) (count i32/T)]
@@ -262,6 +280,30 @@
         (and (signature/same-head a b) (same-checked-heap inner (array/get (get b args) 0))))
       (_ (signature/same a b)))))
 
+; Exact literals longer than every tested prefix cannot close a gap.
+; An uncovered sequence at that length can always be extended past all literals.
+(fn/private slots [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+  (type text/T) (parts (array/T Pattern)) (more bool/T)] (option/T Missing)
+  (if (and (text/= type "u16-array/T")
+    (list/any rows (lambda [items] (match items ((Link (Text _) _) true) (_ false)))))
+    (let/* [
+      (limit (list/fold rows (array/length parts) (lambda [n items]
+        (match items
+          ((Link (Array _ fields _) _) :when (> (array/length fields) n) (array/length fields))
+          (_ n)))))
+      (active (list/filter-map rows (lambda [items]
+        (match items
+          ((Link (Text value) tail)
+            (let count (text/code-unit-length value)
+              (if (> count limit) (variant _ None)
+                (let fields (array/init count (lambda [i]
+                  (let n (i64/from-i32 (text/code-unit-at value i))
+                    (variant Pattern Interval n n false))))
+                  (variant _ Some (list/prepend (variant Pattern Array type fields false) tail))))))
+          (_ (variant _ Some items))))))]
+      (sequence active rest type parts more))
+    (sequence rows rest type parts more)))
+
 ; The matrix is nonempty here.
 ; An empty candidate is therefore covered.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
@@ -269,7 +311,7 @@
     ((Empty) (variant _ None))
     ((Link (Record type labels parts _) rest)
       (product rows rest type (variant _ Some labels) parts (array/length parts)))
-    ((Link (Array type parts more) rest) (sequence rows rest type parts more))
+    ((Link (Array type parts more) rest) (slots rows rest type parts more))
     ((Link (Checked target child) rest)
       (let matching (list/filter-map rows (lambda [items]
         (match items
@@ -292,7 +334,7 @@
         ((Some (Link (Record type labels _ _) _))
           (product rows rest type (variant _ Some labels)
             (array/repeat (variant Pattern Any) (array/length labels)) (array/length labels)))
-        ((Some (Link (Array type _ _) _)) (sequence rows rest type (array/literal Pattern) true))
+        ((Some (Link (Array type _ _) _)) (slots rows rest type (array/literal Pattern) true))
         ; The set of concrete heap types is open even after a complete match on one type.
         ((Some (Link (Checked target _) _))
           (match (specialize rows -1 (array/literal Pattern))
@@ -301,7 +343,10 @@
               ("structref" (gap "eq/T" "struct"))
               (_ (gap "eq/T" "array")))))
             ((:as _ defaults) (prefix "" 0 (search defaults rest)))))
-        ((Some (Link (Text _) _)) (strings rows rest (variant _ None)))
+        ((Some (Link (Text _) _))
+          (if (list/any rows (lambda [items] (match items ((Link (Array "u16-array/T" _ _) _) true) (_ false))))
+            (slots rows rest "u16-array/T" (array/literal Pattern) true)
+            (strings rows rest (variant _ None))))
         ((Some (Link (Interval _ _ wide) _)) (full-range rows rest wide))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
         (_ (prefix "" 0 (search (list/map rows (lambda [items] (list/tail items))) rest)))))))
@@ -311,7 +356,9 @@
 
 (fn/private tests-mutable [(item Pattern)] bool/T
   (match item
+    ((Array (:or "immutable-byte-array/T" "immutable-u16-array/T") _ _) false)
     ((Array _ parts _) (array/any parts (lambda [p] (match p ((Any) false) (_ true)))))
+    ((Text value) (> (text/code-unit-length value) 0))
     ((Checked _ child) (tests-mutable child))
     ((Record _ _ fields mutable) (or mutable (array/any fields tests-mutable)))
     ((:or (Case _ _ _ parts) (Or parts)) (array/any parts tests-mutable))

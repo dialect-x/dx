@@ -43,3 +43,40 @@
       (= (u16-array/get ys 0) 1)
       (= (u16-array/get ys 1) 42)
       (= (u16-array/get-signed ys 2) -32768))))
+
+(fn/private classify [(xs Buffer)] i32/T
+  (match xs
+    ((:u16) -1)
+    ((:u16 (:range 0 32767) :rest _) 0)
+    ((:u16 (:as (:range 32768 65535) high) :rest) high)))
+
+(test "packed patterns inspect unsigned immutable slots after testing length"
+  (and
+    (= (classify (words/literal)) -1)
+    (= (classify (words/literal 32767 65535)) 0)
+    (= (classify (words/literal 32768)) 32768)
+    (= (classify (words/literal -1 0)) 65535)
+    (match (octets/literal 255)
+      ((:bytes _ _) false)
+      ((:bytes (:or 0 255) :rest) true)
+      (_ false))
+    (match (octets/literal 128 255)
+      ((:bytes first last) (and (= first 128) (= last 255)))
+      (_ false))))
+
+(test "packed patterns copy mutable u16 suffixes before guards"
+  (let xs (u16-array/literal 32768 65535)
+    (match xs
+      ((:u16 first :rest tail)
+        :when (do (u16-array/set xs 1 42) true)
+        (and (= first 32768) (= (u16-array/get tail 0) 65535)
+          (do (u16-array/set tail 0 0) (= (u16-array/get xs 1) 42))
+          (match tail
+            ((:u16 0 :rest empty) (= (u16-array/length empty) 0))
+            (_ false))))
+      (_ false))))
+
+(test "a raw 16-bit prefix preserves the high bit"
+  (match (immutable-u16-array/literal 65535 32768 1)
+    ((:u16 65535 next :rest) (= next 32768))
+    (_ false)))
