@@ -431,6 +431,8 @@ For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` a
 For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
 Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
 Execute the original binary and the rebuilt bytes directly.
+For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
+Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.
 Use disassembly for structural checks and allow numeric indices where debug names are optional.
 Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
 Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.

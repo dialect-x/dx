@@ -56,3 +56,17 @@
 (test "binary64 finiteness accepts the largest finite number and rejects a negative NaN"
   (and (f64/is-finite (f64/reinterpret-i64 (i64/literal "9218868437227405311")))
     (! (f64/is-finite (f64/reinterpret-i64 (i64/literal "-1"))))))
+
+(test "exact binary64 conversion accepts sparse words beyond the consecutive integer range"
+  (and
+    (match (f64/of-i64-exact (i64/literal "9007199254740993")) ((None) true) (_ false))
+    (match (f64/of-i64-exact (i64/literal "9007199254740994"))
+      ((Some n) (f64/= n (f64/literal 9007199254740994.0)))
+      (_ false))
+    (match (f64/of-i64-exact (i64/literal "-9223372036854775808"))
+      ((Some n) (f64/= n (f64/literal -9223372036854775808.0)))
+      (_ false))
+    (match (f64/of-i64-unsigned-exact (i64/literal "-9223372036854775808"))
+      ((Some n) (f64/= n (f64/literal 9223372036854775808.0)))
+      (_ false))
+    (match (f64/of-i64-unsigned-exact (i64/literal "-1")) ((None) true) (_ false))))

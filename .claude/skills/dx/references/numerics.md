@@ -125,6 +125,30 @@ Invalid spellings or a non-text operand raise `InvalidF32Literal`.
   Both operands must have the named width.
   Comparisons return bool and follow Wasm NaN semantics.
 
+### Exact integer-to-float conversions
+
+Import `std/f32` or `std/f64` and use `of-i64-exact` or `of-i64-unsigned-exact` when rounding would lose information.
+These return `Some` for an exact value and `None` otherwise.
+Binary32 also has `of-i32-exact` and `of-i32-unsigned-exact`.
+Every 32-bit integer fits exactly in binary64, so use `f64/from-i32` or `f64/from-i32-unsigned` directly.
+
+An integer is representable if its magnitude needs at most 24 significant binary digits for binary32 or 53 for binary64 after removing trailing zeros.
+For example, binary32 can represent 16,777,218 but skips 16,777,217.
+When rounding is acceptable, use `f32/from-i64` directly.
+Passing through binary64 can round twice and change the last bit.
+
+```dx
+(import std/f32)
+(import std/option)
+
+(test "binary32 spacing increases to two at 2^24"
+  (and
+    (match (f32/of-i32-exact 16777217) ((None) true) (_ false))
+    (match (f32/of-i32-exact 16777218)
+      ((Some n) (f32/= n (f32/literal "16777218")))
+      (_ false))))
+```
+
 ### Checked truncation
 
 Import `std/i32` or `std/i64` and call `maybe-truncate-f32` or `maybe-truncate-f64`.

@@ -138,6 +138,7 @@ The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
 Import `std/i32` or `std/i64` for [checked truncation](.claude/skills/dx/references/numerics.md#checked-truncation) returning an option.
 The destination range applies after truncation toward zero.
+For the reverse direction, [exact integer conversions](.claude/skills/dx/references/numerics.md#exact-integer-to-float-conversions) return `None` when rounding would change the value.
 Use the memory’s address type for growth and the destination and length of `memory/fill`.
 For `memory/init` only the destination follows the memory width.
 For `memory/copy` each address follows its own memory and the length uses the narrower type.
@@ -1826,11 +1827,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check integer-to-float conversion precision for signed and unsigned 64-bit inputs.
-Exercise values immediately around halfway cases where rounding through binary64 would give a different binary32 answer.
-Verify direct conversions and recovered Wasm against independently computed bit patterns.
+Separate construction and invocation effects when inferring a returned lambda that forwards a callback.
+Start with `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
+The callback row belongs on the returned closure and construction has an empty row.
+Verify that an eager call still requires permission and an unknown result remains conservative.
+Check inferred types, explicit host bounds and actual host calls independently of static import reachability.
 
 ### Recent progress
+
+The [float recovery checks](tests/recovery-fixtures.mjs) compare original Wasm, recovered modules and direct dX conversions with bit patterns computed using integer arithmetic.
+The cases cover both tie directions, adjacent integers and carries across powers of two for signed and unsigned i64 inputs.
+[Binary32 tests](tests/f32.test.dx) include a value that would round differently through binary64.
 
 The [arithmetic checks](tests/arithmetic-map.mjs) compare all 16 trapping and saturating float-to-integer operations with independent Wasm instructions.
 They check the [optional conversions](tests/truncation.test.dx) against the same inputs including NaN, infinities and adjacent representable values at range boundaries.

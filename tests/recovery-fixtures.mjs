@@ -40,7 +40,69 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
       Boolean(selectedCompiler))}
 }
 
-export function checkFloatRecovery(root, recoveredModules) {
+// Round the integer significand once and pack IEEE bits without converting through Number.
+function roundInteger(value, width) {
+  if (value === 0n) return {bits: 0n, exact: true}
+  const fraction = width === 32 ? 23n : 52n
+  const bias = width === 32 ? 127n : 1023n
+  const magnitude = value < 0n ? -value : value
+  const exponent = BigInt(magnitude.toString(2).length - 1)
+  const unit = 1n << exponent
+  const scaled = magnitude << fraction
+  let significand = scaled / unit
+  const twice = 2n * (scaled % unit)
+  if (twice > unit || (twice === unit && significand % 2n)) significand++
+  // Including the hidden bit in the sum carries a rounded power of two into the exponent.
+  const sign = value < 0n ? 1n << BigInt(width - 1) : 0n
+  return {bits: sign + ((exponent + bias - 1n) << fraction) + significand, exact: twice === 0n}
+}
+
+function checkIntegerRounding(width, modules, direct) {
+  const fraction = width === 32 ? 23n : 52n
+  const view = new DataView(new ArrayBuffer(8))
+  function bits(value) {
+    if (width === 32) {
+      view.setFloat32(0, value)
+      return BigInt(view.getUint32(0))
+    }
+    view.setFloat64(0, value)
+    return view.getBigUint64(0)
+  }
+  const compiled = new WebAssembly.Instance(direct).exports
+  const apis = [...modules.map(module => new WebAssembly.Instance(module).exports), compiled]
+  for (const mode of ['s', 'u']) {
+    const name = 'i64' + mode
+    const limit = 1n << (mode === 's' ? 63n : 64n)
+    const cases = new Set([0n, 1n, 3n, (1n << 53n) + 3n, limit - 1n])
+    if (mode === 's') cases.add(-limit)
+    for (let base = 1n << fraction; base < limit; base *= 2n) {
+      const gap = base >> fraction
+      cases.add(base)
+      if (gap === 1n) continue
+      // Cover ties with either low bit and the carry into the next exponent.
+      for (const lower of [base, base + gap, 2n * base - gap]) {
+        const midpoint = lower + gap / 2n
+        for (const x of [lower, midpoint - 1n, midpoint, midpoint + 1n]) {
+          if (x < limit) cases.add(x)
+        }
+      }
+    }
+    if (mode === 's') {
+      for (const value of [...cases]) if (value > 0n) cases.add(-value)
+    }
+    for (const value of cases) {
+      const input = BigInt.asIntN(64, value)
+      const {bits: expected, exact} = roundInteger(value, width)
+      const label = `${name} to f${width} for ${value}`
+      for (const api of apis) assert.equal(bits(api[name](input)), expected, label)
+      const checked = compiled[name + '-exact'](input)
+      if (exact) assert.equal(bits(checked), expected, label)
+      else assert.ok(Number.isNaN(checked), label)
+    }
+  }
+}
+
+export function checkFloatRecovery(root, recoveredModules, compile) {
   for (const width of [32, 64]) {
     const wat = `(module
       (import "env" "data" (memory 1))
@@ -272,27 +334,26 @@ export function checkFloatRecovery(root, recoveredModules) {
           local.get 0 ${f}.convert_i${n}_${mode})`)
       }
     }
-    for (const module of recoveredModules(`(module ${declarations.join('\n')})`)) {
+    const modules = recoveredModules(`(module ${declarations.join('\n')})`)
+    const source = [`(import std/${f})`]
+    for (const mode of ['s', 'u']) {
+      const suffix = mode === 'u' ? '-unsigned' : ''
+      // An integer conversion cannot produce NaN, so it uniquely encodes None.
+      const nan = width === 32 ? '(f32/from-bits 2143289344)' : '(f64/from-bits 2146959360 0)'
+      source.push(`(fn i64${mode} [(x i64/T)] ${f}/T (${f}/from-i64${suffix} x))
+(fn i64${mode}-exact [(x i64/T)] ${f}/T
+  (match (${f}/of-i64${suffix}-exact x)
+    ((Some n) n)
+    ((None) ${nan})))`)
+    }
+    checkIntegerRounding(width, modules, new WebAssembly.Module(compile(source.join('\n'))))
+    for (const module of modules) {
       const api = new WebAssembly.Instance(module).exports
       const round = width === 32 ? Math.fround : x => x
       for (const value of [0, -1, -2147483648, 2147483647, 16777217, 16777219]) {
         assert.equal(api.i32s(value), round(value))
         assert.equal(api.i32u(value), round(value >>> 0))
       }
-      for (const value of [0n, -1n, -(1n << 63n), (1n << 63n) - 1n, (1n << 53n) + 3n]) {
-        assert.equal(api.i64s(value), round(Number(value)))
-        assert.equal(api.i64u(value), round(Number(BigInt.asUintN(64, value))))
-      }
-      // One past the f32 midpoint.
-      // An intermediate f64 would lose the final bit.
-      const above = (1n << 62n) + (1n << 38n) + 1n
-      const expected = width === 32 ? 2 ** 62 + 2 ** 39 : Number(above)
-      assert.equal(api.i64s(above), expected)
-      assert.equal(api.i64s(-above), -expected)
-      assert.equal(api.i64u(above), expected)
-      // The high bit is set and the unsigned value lies just above its midpoint.
-      const unsigned = (1n << 63n) + (1n << 39n) + 1n
-      assert.equal(api.i64u(BigInt.asIntN(64, unsigned)), width === 32 ? 2 ** 63 + 2 ** 40 : Number(unsigned))
     }
   }
 

@@ -12,3 +12,24 @@
 (fn is-finite [(value f64/T)] bool/T
   (let exponent (i64/literal "9218868437227405312")
     (i64/!= (i64/& (i64/reinterpret-f64 value) exponent) exponent)))
+
+; At most 53 bits may remain between the first and last set bits, inclusive.
+; Wrapping negation leaves the magnitude of the minimum signed word intact.
+(fn/private fits [(magnitude i64/T)] bool/T
+  (i64/>= (i64/+ (i64/count-leading-zeros magnitude) (i64/count-trailing-zeros magnitude))
+    (i64/from-i32 (- 64 53))))
+
+; Converts a signed word without rounding.
+; @returns `None` when the magnitude needs more than 53 significant bits.
+(fn of-i64-exact [(value i64/T)] (option/T f64/T)
+  (let zero (i64/from-i32 0)
+    (if (fits (if (i64/< value zero) (i64/- zero value) value))
+      (variant _ Some (f64/from-i64 value))
+      (variant _ None))))
+
+; Converts an unsigned word without rounding.
+; @returns `None` when the bit pattern needs more than 53 significant bits.
+(fn of-i64-unsigned-exact [(value i64/T)] (option/T f64/T)
+  (if (fits value)
+    (variant _ Some (f64/from-i64-unsigned value))
+    (variant _ None)))

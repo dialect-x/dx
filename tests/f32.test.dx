@@ -56,3 +56,22 @@
     (! (f32/is-finite (f32/from-bits 2139095040)))
     (! (f32/is-finite (f32/from-bits -8388608)))
     (! (f32/is-finite (f32/from-bits -1)))))
+
+(test "exact binary32 conversion depends on significant bits and unsigned interpretation"
+  (and
+    (match (f32/of-i32-exact 16777217) ((None) true) (_ false))
+    (match (f32/of-i32-exact -16777218)
+      ((Some n) (f32/= n (f32/literal "-16777218")))
+      (_ false))
+    (match (f32/of-i32-unsigned-exact -2147483648)
+      ((Some n) (f32/= n (f32/literal "2147483648")))
+      (_ false))
+    (match (f32/of-i32-unsigned-exact -1) ((None) true) (_ false))
+    (match (f32/of-i64-unsigned-exact (i64/literal "-1")) ((None) true) (_ false))))
+
+(test "rounding i64 through binary64 can lose the bit that decides a binary32 tie"
+  (let value (i64/literal "4611686293305294849")
+    (and
+      (match (f32/of-i64-exact value) ((None) true) (_ false))
+      (= (i32/reinterpret-f32 (f32/from-i64 value)) 1585446913)
+      (= (i32/reinterpret-f32 (f32/from-f64 (f64/from-i64 value))) 1585446912))))

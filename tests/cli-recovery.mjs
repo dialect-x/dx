@@ -28,7 +28,8 @@ const shared = file('shared.wat', `(module
   (func $init (drop (call $bump (i32.const 3)))) (start $init)
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
-const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, moduleCompiler(root, compiler))
+const compile = moduleCompiler(root, compiler)
+const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
 checkContinuations()
 {
   let bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
@@ -353,7 +354,7 @@ assert.equal(trapSource.status, 0, trapSource.stderr)
 for (const module of [new WebAssembly.Module(trapStart), buildRecovered(trapSource.stdout, 'trap-start.dx')]) {
   assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
 }
-checkFloatRecovery(root, recoveredModules)
+checkFloatRecovery(root, recoveredModules, compile)
 
 const localNames = `(module (func (export "f") (result i32) (local i32) (local $x i32)
   i32.const 1 local.set 0 i32.const 2 local.set $x local.get 0 local.get $x i32.add))`

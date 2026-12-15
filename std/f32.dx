@@ -11,3 +11,32 @@
 ; @returns `false` for infinities and NaNs.
 (fn is-finite [(value f32/T)] bool/T
   (!= (i32/& (i32/reinterpret-f32 value) 2139095040) 2139095040))
+
+; At most 24 bits may remain between the first and last set bits, inclusive.
+; Wrapping negation leaves the magnitude of the minimum signed word intact.
+(fn/private fits [(magnitude i64/T)] bool/T
+  (i64/>= (i64/+ (i64/count-leading-zeros magnitude) (i64/count-trailing-zeros magnitude))
+    (i64/from-i32 (- 64 24))))
+
+; Converts a signed word without rounding.
+; @returns `None` when the magnitude needs more than 24 significant bits.
+(fn of-i64-exact [(value i64/T)] (option/T f32/T)
+  (let zero (i64/from-i32 0)
+    (if (fits (if (i64/< value zero) (i64/- zero value) value))
+      (variant _ Some (f32/from-i64 value))
+      (variant _ None))))
+
+; Converts an unsigned word without rounding.
+; @returns `None` when the bit pattern needs more than 24 significant bits.
+(fn of-i64-unsigned-exact [(value i64/T)] (option/T f32/T)
+  (if (fits value)
+    (variant _ Some (f32/from-i64-unsigned value))
+    (variant _ None)))
+
+; Converts a signed 32-bit integer if binary32 can represent it exactly.
+(fn of-i32-exact [(value i32/T)] (option/T f32/T)
+  (of-i64-exact (i64/from-i32 value)))
+
+; Converts an unsigned 32-bit integer if binary32 can represent it exactly.
+(fn of-i32-unsigned-exact [(value i32/T)] (option/T f32/T)
+  (of-i64-unsigned-exact (i64/from-i32-unsigned value)))

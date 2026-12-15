@@ -16,7 +16,7 @@ const recoveryGroups = {
   'values-recovery': (work, compile) => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work, selected, compile)).recoveredModules),
   'float-recovery': (work, compile) => {
     const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work, selected, compile)
-    checkFloatRecovery(work, recoveredModules)
+    checkFloatRecovery(work, recoveredModules, compile)
   },
 }
 const groups = {
