@@ -3070,3 +3070,31 @@
       (bad (apply program (apply receiver first plain) next end "0") "alias receiver input 1")
       (bad (apply program start next end (text/format "(do (as (-> " bare " i32/T) two) 0)"))
         "must be called directly"))))
+
+(test "host rows check each forwarder before combining choices or letting it escape"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn bad [(r (-> (-> (-> i32/T) i32/T) i32/T))] i32/T (r (lambda [x] (read)))) "
+      "(fn pass [(r (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T 0) "
+      "(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T 0) "))
+    (source (lambda [(value text/T)] (text/format prefix "(fn root [] i32/T (relay " value "))")))
+    (reject (lambda [(value text/T)] bool/T
+      (match (check (apply source value) "")
+        ((Err {message message}) (text/contains message "callback input 0"))
+        (_ false))))]
+    (and
+      (result/is-ok (check (apply source "(let alias pass (if true alias pass))") ""))
+      (result/is-ok (check (apply source "(lambda [r] (r (lambda [x] (x))))") ""))
+      (reject "bad")
+      (reject "(let v bad v)")
+      (reject "(do 0 bad)")
+      (reject "(if true pass bad)")
+      (reject "(select pass bad true)")
+      (reject "(match true (true pass) (false bad))")
+      (match (check (apply source "(lambda [r] (r (lambda [x] (read))))") "")
+        ((Err {message message}) (text/contains message "callback argument 'r' exceeds"))
+        (_ false))
+      (match (check (text/format prefix "(fn root [] i32/T (do (array/literal _ relay) 0))") "")
+        ((Err {message message}) (text/contains message "must be called directly"))
+        (_ false)))))

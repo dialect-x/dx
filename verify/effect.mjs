@@ -1375,6 +1375,36 @@ function* receiverRows() {
   }
 }
 
+// The relay supplies a receiver to a forwarder, which supplies a helper to that receiver.
+function* relayRows() {
+  const rows = ['(row 0)', '(row 1)', '(row 0) (row 1)']
+  const helper = allowed => `(-> (-> i32/T) (-> i32/T) i32/T :effects [${allowed}])`
+  const run = allowed => `(-> ${helper(allowed)} i32/T)`
+  const forward = allowed => `(-> ${run(allowed)} i32/T)`
+  for (const slot of [0, 1]) for (const host of [0, 1]) for (const apply of [false, true]) {
+    for (const middle of rows) for (const wide of [true, false]) for (const allow of [false, true]) {
+      const required = rows[slot]
+      const offered = wide ? rows[2] : required
+      const program = (contract, limit) => `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k ${helper(offered)})] i32/T (k ${host ? 'local read' : 'read local'}))
+(fn/private pass [(run ${run(required)})] i32/T (run (lambda [x y] (${slot ? 'y' : 'x'}))))
+(fn/private relay [(f ${forward(contract)})] i32/T
+  (${apply ? 'apply ' : ''}f use))
+(fn root [] i32/T${limit} (relay pass))`
+      const mismatch = !offered.includes(middle) ? 'receiver' : !middle.includes(required) ? 'forwarder' : null
+      const calls = Number(host === slot)
+      const expected = !!mismatch || (!!calls && !allow)
+      const text = program(middle, allow ? ' :effects [read]' : ' :effects []')
+      const checked = mismatch ? required : middle
+      const unbounded = program(checked, '')
+      yield {text, expected, slot: mismatch, unbounded, replay: expected ? unbounded : text,
+        path: calls ? ['root', 'relay', 'pass', 'use', 'read'] : null, calls, result: calls ? 7 : 3,
+        queries: [[apply ? '6 10' : '6 4', forward(checked)]]}
+    }
+  }
+}
+
 // Each arrow reverses the inclusion check.
 // The alias must cover the original helper and the actual receiver must in turn cover the alias.
 function* forwardRows() {
@@ -1656,6 +1686,8 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [relayRows, 96, '(invoke search work (targets bindings scope target) actual)',
+    '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual)))'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
     '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
@@ -1867,9 +1899,11 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (source === forwardRows && slot === 'alias') {
+        if (source === relayRows && slot === 'forwarder') {
+          assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
+        } else if (source === forwardRows && slot === 'alias') {
           assert.ok(diagnostic.includes('alias receiver input 0 must accept'), text + '\n' + diagnostic)
-        } else if ((source === receiverRows || source === forwardRows) && slot === 'receiver') {
+        } else if ((source === relayRows || source === receiverRows || source === forwardRows) && slot === 'receiver') {
           assert.ok(diagnostic.endsWith('passed to a matching helper parameter'), text + '\n' + diagnostic)
         } else if (source === slotRows) {
           if (forbidden.length) {
@@ -1948,7 +1982,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

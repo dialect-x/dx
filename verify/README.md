@@ -87,6 +87,12 @@ Compare the helper permitted by the forwarding function with the receiver’s al
 For a mismatch, allow both positions on the receiver for execution while leaving the callback arguments unchanged.
 Swapping the two positions during invocation must expose a forbidden read.
 
+Run `node verify/effect.mjs --model relayRows --mutate` for 96 programs passing a named forwarder through another function.
+Vary the relay’s contract independently of the helper supplied by the forwarder and the receiver supplied by the relay.
+Distinguish an invalid forwarder from an invalid receiver and from an otherwise valid call that reaches a forbidden import.
+Replay with a compatible intermediate contract and verify both ordinary calls and `apply`.
+Ignoring calls through local functions must expose a forbidden read.
+
 Run `node verify/effect.mjs --model forwardRows --mutate` for 72 programs that alias the forwarding function itself.
 Check the original helper’s row against the alias and the alias against the supplied receiver.
 Inspect the alias binder, initializer and call independently.

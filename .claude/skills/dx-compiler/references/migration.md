@@ -75,9 +75,13 @@ Leave unlisted callback inputs unknown, even if a concrete caller happens to pas
 In the receiver dispatch each `RowInput` using the original parameter position, including scalar inputs in the numbering.
 Preserve the slot when deduplicating targets and treat a missing callback as unknown.
 Use `signature/effect-labels` for diagnostics and type queries.
-For a forwarded receiver, `body/accepts-helper` checks that every helper promised by the forwarder satisfies the receiver’s requirement.
-Use `signature/accepts-bound` with the receiver input first and the forwarder’s guarantee second.
-At a typed alias of the forwarder, `function/check-receiver` instead checks the alias’s receiver input against the original forwarder’s helper.
+Use `function/check-inputs` for both arguments and aliases.
+Compare each direct input with `signature/accepts-bound` and reverse the direction at every nested input.
+A typed receiver alias enters the comparison one input deeper.
+Use `body/check-helper` to prevent a restricted reference from escaping.
+Use `body/check-forwarder` at invocation to check every possible source of a forwarder, including ordinary functions without restrictions.
+A joined type alone can hide an unsafe alternative.
+Exercise both checks through `relayRows` and the nested diagnostics in `tests/check-session.mjs`.
 Keep the bounded inputs in the same positions and check each alias against its immediate source.
 Check imported diagnostic paths using the spelling visible from the root of the query.
 Run the `slotRows` mutation to verify that confusing two input positions enables a forbidden host call.

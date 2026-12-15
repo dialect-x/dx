@@ -2505,6 +2505,37 @@ async function checkAnnotations() {
       }
     }
 
+    // A nested failure identifies both input positions in the caller's namespace.
+    for (const names of ['api/log', 'log', 'api/log log']) {
+      writeFileSync(file, `(import dep :as api)
+(import/fn log "env" "log" [] i32/T)
+(fn relay [(f (-> ${receiver(names)} i32/T))] i32/T 0)
+(fn root [] i32/T (relay api/pass))`)
+      if (names === 'log') {
+        const {diagnostic} = await request()
+        assert.ok(diagnostic.endsWith(`callback input 0.1 must accept ${helper('api/log')} but declares ${helper('log')}`), diagnostic)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+      }
+    }
+
+    // Each input reverses the comparison, even across long runs of unary arrows.
+    for (const depth of [2, 3, 127, 128]) {
+      const nest = bound => '(-> '.repeat(depth) + `(-> i32/T :effects [${bound}])` + ' i32/T)'.repeat(depth)
+      for (const valid of [false, true]) {
+        const read = (depth % 2 === 0) === valid
+        writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn pass [(x ${nest(read ? 'read' : '')})] i32/T 0)
+(fn root [] i32/T (let (f (-> ${nest(read ? '' : 'read')} i32/T)) pass 3))`)
+        if (valid) assert.deepEqual(await request(), {ok: true})
+        else {
+          const {diagnostic} = await request()
+          const path = Array(depth).fill(0).join('.')
+          assert.ok(diagnostic.endsWith(`alias receiver input ${path} must accept (-> i32/T :effects [read]) but declares (-> i32/T :effects [])`), diagnostic)
+        }
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

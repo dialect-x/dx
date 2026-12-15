@@ -1103,8 +1103,10 @@
     (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (type (apply expected i))
-        (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver)))]
+        (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver
+          :recipient (if receiver (variant _ Some type) (variant _ None)))))]
         (do (try/result (check-argument scope name i type arg))
+          (if receiver (try/result (check-forwarder scope type arg)) ())
           (variant _ Ok arg)))))))
 
 (fn/private validate [(scope Scope) (name text/T) (types (array/T signature/Type)) (args (array/T Expr)) (i i32/T)
@@ -1146,17 +1148,32 @@
           (variant _ Ok (with target {args args})))))
     (_ (variant _ Ok type))))
 
-; An ordinary helper accepts every checked callback.
-; A constrained helper needs the same promise at each slot it relies on.
-(fn/private accepts-helper [(types (array/T signature/Type)) (recipient (option/T signature/Type)) (i i32/T :default 0)] bool/T
+(fn/private check-helper [(scope Scope) (site reader/Form) (types (array/T signature/Type))
+  (recipient (option/T signature/Type)) (reason text/T)] (result/T unit/T signature/Error)
   (match recipient
-    ((Some type) :when (and (function/helper type) (= (array/length types) (array/length (get type args))))
-      (or (= (+ i 1) (array/length types))
-        (let input (array/get types i)
-          (and (! (function/helper input))
-            (signature/accepts-bound input (array/get (get type args) i))
-            (accepts-helper types recipient (+ i 1))))))
-    (_ false)))
+    ((Some type) :when (function/helper type)
+      (match (function/check-inputs (get scope index) (get scope context) site types (get type args))
+        ((Err _) :when (! (array/any (get type args) function/helper)) (raise (error scope site reason)))
+        ((:as _ answer) answer)))
+    (_ (raise (error scope site reason)))))
+
+; An unrestricted forwarder could supply unchecked helpers to a restricted receiver.
+; Check every producer before a choice discards the individual input types.
+(fn/private forwarder [(scope Scope) (expected signature/Type) (value Expr)] (result/T unit/T signature/Error)
+  (if (signature/exits (get value type)) (variant _ Ok ())
+    (match (get value op)
+      ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+        (do (try/result (forwarder scope expected yes)) (forwarder scope expected no)))
+      ((Match _ arms) (array/try-for-each arms (lambda [arm] (forwarder scope expected (get arm body)))))
+      ((Let _ body) (forwarder scope expected body))
+      ((Do steps) :when (> (array/length steps) 0)
+        (forwarder scope expected (array/get steps (- (array/length steps) 1))))
+      (_ (function/check-inputs (get scope index) (get scope context) (get value form)
+        (get (signature/underlying (get value type)) args) (get expected args))))))
+
+(fn/private check-forwarder [(scope Scope) (expected signature/Type) (value Expr)] (result/T unit/T signature/Error)
+  (if (and (function/helper expected) (array/any (get expected args) function/helper))
+    (forwarder scope expected value) (variant _ Ok ())))
 
 (fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig function/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)
@@ -1164,8 +1181,9 @@
   (result/T Expr signature/Error)
   (let/* [
     (types (arrow sig))
-    (_ (if (and (function/restricted sig) (! (accepts-helper types recipient)))
-      (raise (error scope form "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")) ()))
+    (_ (if (function/restricted sig)
+      (try/result (check-helper scope form types recipient
+        "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")) ()))
     (value (if (= (array/length (get sig variables)) 0)
       (function scope form sig types (array/literal signature/Type))
       (let/* [
@@ -1456,10 +1474,12 @@
 
 (fn/private check-input [(scope Scope) (name text/T) (input call/Input) (type signature/Type) (value Expr)]
   (result/T unit/T signature/Error)
-  (match (get input label)
-    ((Some {value (Keyword label)})
-      (require-type scope type value (text/format "argument :" label " of '" name "'")))
-    (_ (check-argument scope name (get input slot) type value))))
+  (do
+    (try/result (match (get input label)
+      ((Some {value (Keyword label)})
+        (require-type scope type value (text/format "argument :" label " of '" name "'")))
+      (_ (check-argument scope name (get input slot) type value))))
+    (check-forwarder scope type value)))
 
 ; Only written values participate in inference.
 ; Append omissions after specialization so an empty default never binds a generic parameter.
@@ -1801,8 +1821,10 @@
 (fn/private local-reference [(scope Scope) (form reader/Form) (expr Expr) (recipient (option/T signature/Type))]
   (result/T Expr signature/Error)
   (let type (get expr type)
-    (if (and (function/helper type) (! (accepts-helper (get type args) recipient)))
-      (raise (error scope form "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter"))
+    (do
+      (if (function/helper type)
+        (try/result (check-helper scope form (get type args) recipient
+          "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter")) ())
       (variant _ Ok expr))))
 
 (fn/private delayed-reference [(site reader/Form) (token reader/Form) (pending Delayed) (receiver bool/T)
@@ -1849,10 +1871,11 @@
     ((Group 40 (:array {value (Symbol "apply")} (:as {value (Symbol op)} token) inner)) :when (text/= name op)
       (applications scope callee name direct input inner (list/prepend (new Application arg token "apply") pending)))
     (_
-      (let value (try/result (infer scope arg (variant _ Some input) :receiver true))
+      (let value (try/result (infer scope arg (variant _ Some input) :receiver true :recipient (variant _ Some input)))
         (list/try-fold pending value (lambda [(previous Expr) (item Application)] (result/T Expr signature/Error)
           (let target (with callee {form (get item callee)})
             (do (try/result (check-argument scope (get item name) 0 input previous))
+              (try/result (check-forwarder scope input previous))
               (variant _ Ok (invocation scope (get item form) target (array/literal Expr previous)))))))))))
 
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
@@ -3237,9 +3260,10 @@
     (payload (array/map types (lambda [type] (inference/substitute state type))))
     (result (inference/substitute state (get ctor type)))
     (value (constructor-closure scope form token (with item {:payload}) result))]
-    (if (and (! binding) (> (array/length (get item checked)) 0)
-      (! (accepts-helper (get (get value type) args) recipient)))
-      (raise (error scope token "a constructor requiring a bounded callback must be applied directly, bound locally or passed to a matching helper parameter"))
+    (do
+      (if (and (! binding) (> (array/length (get item checked)) 0))
+        (try/result (check-helper scope token (get (get value type) args) recipient
+          "a constructor requiring a bounded callback must be applied directly, bound locally or passed to a matching helper parameter")) ())
       (variant _ Ok value))))
 
 ; Local calls check the constructor’s arrow at invocation and forwarding checks the recipient.

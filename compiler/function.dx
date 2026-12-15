@@ -42,7 +42,7 @@
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
 (fn/private constrained [(parts (array/T reader/Form))] bool/T
-  (array/any parts signature/written-bound))
+  (array/any parts (lambda [part] (or (signature/written-bound part) (written-receiver part)))))
 
 (fn/private written-receiver [(form reader/Form)] bool/T
   (match (get form value)
@@ -172,7 +172,7 @@
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child))))
     (_ (callback-type index ctx written direct))))
 
-; Only direct inputs of a required helper can carry a guarantee.
+; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
@@ -180,7 +180,7 @@
         (count (- (array/length parts) 1))
         (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
           (let site (array/get parts (+ i 1))
-            (if (= (+ i 1) count) (signature/annotation ctx site) (contract-type index ctx site true)))))))]
+            (if (= (+ i 1) count) (signature/annotation ctx site) (parameter-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ (contract-type index ctx written true))))
 
@@ -194,21 +194,35 @@
         :when (match (default/payload type) ((Some _) true) (_ false)) (variant _ Ok ()))
       (_ (raise (signature/error ctx site "a bounded callback can only default to an absent standard option"))))))
 
-; The original forwarder supplies helpers to the receiver admitted by the alias.
-; Every helper it may supply must satisfy that receiver’s input bound.
-(fn/private check-receiver [(index symbol/T) (ctx signature/Context) (actual signature/Type)
-  (written signature/Type) (i i32/T :default 0)] (result/T unit/T signature/Error)
-  (if (= (+ i 1) (array/length (get actual args))) (variant _ Ok ())
-    (let/* [
-      (supplied (array/get (get actual args) i))
-      (required (array/get (get written args) i))]
-      (if (and (bool/= (signature/bounded supplied) (signature/bounded required))
-        (signature/accepts-bound required supplied))
-        (check-receiver index ctx actual written (+ i 1))
-        (let owner (signature/owner ctx)
-          (raise (signature/error ctx (get required token)
-            (text/format "alias receiver input " i " must accept " (signature/render-in index owner supplied)
-              " but declares " (signature/render-in index owner required)))))))))
+; Checks input permissions at every arrow and reverses the comparison on descent.
+; Paths count arguments from zero and exclude the result at every level.
+(fn check-inputs [(index symbol/T) (ctx signature/Context) (site reader/Form)
+  (actual (array/T signature/Type)) (written (array/T signature/Type))
+  (alias bool/T :default false) (reverse bool/T :default false) (path text/T :default "") (i i32/T :default 0)]
+  (result/T unit/T signature/Error)
+  (if (!= (array/length actual) (array/length written))
+    (raise (signature/error ctx site "callback parameter count differs from the required helper"))
+    (if (>= (+ i 1) (array/length actual)) (variant _ Ok ())
+      (let/* [
+        (left (array/get actual i))
+        (right (array/get written i))
+        (required (if reverse right left))
+        (supplied (if reverse left right))
+        (nested (helper left))
+        (other (helper right))]
+        (do
+          (if (or (! (bool/= nested other))
+            (and alias (! (bool/= (signature/bounded left) (signature/bounded right))))
+            (! (signature/accepts-bound required supplied)))
+            (let owner (signature/owner ctx)
+              (raise (signature/error ctx (if alias (get right token) site)
+                (text/format (if alias "alias receiver input " "callback input ") path i
+                  " must accept " (signature/render-in index owner supplied)
+                  " but declares " (signature/render-in index owner required))))) ())
+          (if nested
+            (try/result (check-inputs index ctx site (get left args) (get right args)
+              alias (! reverse) (text/format path i "."))) ())
+          (check-inputs index ctx site actual written alias reverse path (+ i 1)))))))
 
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
@@ -218,7 +232,7 @@
       ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
       (_ (return (variant _ Ok (variant _ None))))))
     (params (get sig parameters))
-    (_ (if (or (constrained parts) (array/any parts written-receiver)
+    (_ (if (or (constrained parts)
       (array/any params (lambda [param] (helper (get param type))))) ()
       (return (variant _ Ok (variant _ None)))))
     (count (array/length params))
@@ -235,7 +249,7 @@
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
           (if (helper type)
-            (if (helper actual) (try/result (check-receiver index ctx actual type))
+            (if (helper actual) (try/result (check-inputs index ctx site (get actual args) (get type args) true true))
               (raise (signature/error ctx site "alias cannot impose a callback requirement on an unrestricted receiver")))
             (if (or (helper actual) (and (signature/bounded actual) (! (signature/bounded type))))
               (raise (signature/error ctx site "alias drops a bounded callback requirement")) ()))

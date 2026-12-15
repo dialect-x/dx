@@ -2026,10 +2026,14 @@ The [receiverRows model](verify/README.md#host-access-through-callbacks) checks 
 Typed aliases of forwarding functions now preserve receiver contracts.
 The [forwardRows model](verify/README.md#host-access-through-callbacks) checks both directions of the permission comparison and inspects the alias separately from its original declaration.
 
-Next, share the comparison of higher-order input contracts between function arguments and typed aliases.
-Track the input path through nested arrows and reverse the comparison at each input.
-Use it to pass a forwarding function as an argument while retaining the receiver’s contract.
-Test invalid intermediate bounds, imported names and deep input types without allowing unchecked escapes.
+Function arguments and typed aliases now share the same nested permission comparison.
+The [relayRows model](verify/README.md#host-access-through-callbacks) passes a named forwarder through a function parameter and checks the resulting host calls.
+A mismatch such as `callback input 0.1` identifies the second input of the first function parameter.
+
+Next, preserve the same host proof when a caller inlines the named forwarder as a lambda.
+Today replacing `(relay pass)` with `(relay (lambda [r] (r (lambda [x] (x)))))` can leave an unresolved indirect call.
+Resolve the actual receiver for each invocation and keep any effects from captured values.
+Compare the named and inline versions with local and host callbacks, including multiple uses of one captured forwarder.
 
 ## Design goals
 
@@ -2194,6 +2198,10 @@ At each bounded input the original helper’s permissions must be a subset of th
 The alias permissions must in turn be a subset of those accepted by the supplied receiver.
 Keep each bounded input in place across alias chains.
 Reject adding a restriction to a previously unrestricted receiver input because the original forwarder could supply an unchecked helper.
+
+Each further step into a function input reverses the permission comparison.
+Check each branch producing a forwarder because its ordinary function type can hide a missing receiver restriction.
+The bound applies to direct input arrows and does not authorize returning or storing a restricted function.
 
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.

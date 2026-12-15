@@ -746,6 +746,27 @@ Removing `read` from the type of `k` would make `(forward use)` fail while `(pas
 Removing `(row 0)` from the alias would allow a receiver that rejects the helper supplied by `pass`.
 The checker rejects that alias at its definition, even if no one calls it.
 
+A function can also take `pass` itself as an argument.
+Here `relay` chooses the receiver and the caller chooses the forwarder.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
+  (k local))
+(fn/private pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
+  (run (lambda [x] (x))))
+(fn/private relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+  (f use))
+(fn root [] i32/T :effects []
+  (relay pass))
+```
+
+If you add `read` to the helper bound inside `pass`, the declaration of `relay` can no longer guarantee that its receiver accepts every helper `pass` might supply.
+The diagnostic reports `callback input 0.0`.
+Follow the zero-based positions from the outside in, first to the receiver and then to the helper it accepts.
+An inline lambda in place of `pass` can still leave the effect checker unable to resolve a call through its receiver.
+
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
