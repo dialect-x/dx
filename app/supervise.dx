@@ -6,6 +6,7 @@
 (import std/duration)
 (import std/option)
 (import std/result)
+(import std/retry)
 (import std/task-group :as group)
 
 ; Holds the worker group and the unclaimed suffix of a fixed batch.
@@ -89,3 +90,34 @@
     ((Succeeded) 0)
     ((Failed index) index)
     ((Cancelled) -3)))
+
+; Creates a reusable initial decision from validated millisecond settings.
+(fn policy [(attempts i32/T) (initial i32/T) (cap i32/T)] retry/Decision
+  (match (retry/create attempts (duration/of-milliseconds initial) (duration/of-milliseconds cap))
+    ((Some first) (variant _ Ready first))
+    ((None) (trap))))
+
+; Plans a retry only while this batch is still accepting worker results.
+(fn reconsider [(session Session) (decision retry/Decision) (retryable bool/T) (elapsed i64/T)] retry/Decision
+  (match decision
+    ((Ready attempt)
+      (match (group/maybe-remaining (get session state) (duration/of-nanoseconds elapsed))
+        ((Some left) (retry/after-failure attempt retryable :remaining left))
+        ((None) (variant _ Stop (variant retry/Reason Cancelled)))))
+    (_ (trap))))
+
+; Rechecks a wakeup against the original wait and the shared batch deadline.
+(fn recheck [(session Session) (decision retry/Decision) (since i64/T) (elapsed i64/T)] retry/Decision
+  (match decision
+    ((Wait _ pending)
+      (match (group/maybe-remaining (get session state) (duration/of-nanoseconds elapsed))
+        ((Some left) (retry/resume pending (duration/of-nanoseconds (i64/- elapsed since)) :remaining left))
+        ((None) (variant _ Stop (variant retry/Reason Cancelled)))))
+    (_ (trap))))
+
+; Reports the requested delay in nanoseconds, zero for ready or minus one for stop.
+(fn delay [(decision retry/Decision)] i64/T
+  (match decision
+    ((Wait left _) (duration/nanoseconds left))
+    ((Ready _) (i64/from-i32 0))
+    ((Stop _) (i64/from-i32 -1))))

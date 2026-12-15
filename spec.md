@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Exercise the retry policy with asynchronous work in the supervised batch example.
-Require explicit opt-in and a caller classification before retrying a failed operation.
-Keep retry decisions and time arithmetic in dX and schedule waits in the host.
-Test cancellation while waiting, an early wakeup, exhaustion and a sibling failure without launching work during cleanup.
+Model rate limiting with a pure token bucket driven by caller-supplied elapsed durations.
+Bound bursts, preserve fractional refill time and return the exact delay until a request can proceed.
+Exercise repeated observations, time regression, long idle periods and requests larger than the bucket.
+Demonstrate how an application can combine rate limits with a deadline without sleeping in the library.
 
 ### Recent progress
+
+[Supervised retries](app/README.md#retry-transient-failures) require an explicit classification and apply the shared batch deadline to every attempt.
+Waiting jobs retain their slots and yield to cancellation even for immediate retries.
+[Host tests](tests/supervise.mjs) cover early wakeups, exhausted budgets, synchronous failure, sibling cancellation and cleanup.
 
 [Retry policies](.claude/skills/dx/references/standard-library.md#retrying-transient-failures) cap exponential delays before addition can overflow.
 Each wakeup rechecks cancellation and requires enough time to start the next attempt before the deadline.

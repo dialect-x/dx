@@ -259,3 +259,136 @@ for (const cause of ['cancel', 'timeout', 'failure']) {
   assert.equal(started, false)
   assert.equal(clock.timers.length, 0)
 }
+
+const retry = {attempts: 4, initialMs: 2, capMs: 3, retryable: error => error.message === 'busy'}
+
+// Early wakeups count from the original failure and cannot advance the attempt counter.
+{
+  const clock = manual()
+  const calls = []
+  const read = () => {
+    calls.push(clock.time)
+    if (calls.length < 4) throw new Error('busy')
+    return 42
+  }
+  const run = supervise(api, [read, () => 7], 10, {clock, limit: 1, retry})
+  for (const [timer, delay, time] of [[1, 2, 1999999n], [2, 1, 2000000n], [3, 3, 5000000n], [4, 3, 8000000n]]) {
+    assert.equal(clock.timers[timer].delay, delay)
+    clock.time = time
+    clock.timers[timer].wake()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.deepEqual(await run, [42, 7])
+  assert.deepEqual(calls, [0n, 2000000n, 5000000n, 8000000n])
+  assert.ok(clock.timers[0].cleared)
+}
+
+// A permanent failure or an unaffordable delay returns the original error immediately.
+for (const [message, budget] of [['permanent', 10], ['busy', 2]]) {
+  const clock = manual()
+  const error = new Error(message)
+  await assert.rejects(supervise(api, [() => { throw error }], budget, {clock, retry}), e => e === error)
+  assert.equal(clock.timers.length, 1)
+  assert.ok(clock.timers[0].cleared)
+}
+
+// Each job gets its own attempt budget even when reusing a single worker slot.
+{
+  const clock = manual()
+  const counts = [0, 0]
+  const errors = []
+  const jobs = counts.map((_, i) => () => {
+    if (++counts[i] === 4 && i === 0) return 'ok'
+    const error = new Error('busy')
+    errors.push(error)
+    throw error
+  })
+  await assert.rejects(supervise(api, jobs, 10, {clock, limit: 1, retry: {...retry, initialMs: 0}}),
+    e => e === errors.at(-1))
+  assert.deepEqual(counts, [4, 4])
+  assert.equal(clock.timers.length, 1)
+}
+
+// A stop during backoff clears the wait even if a late callback is already queued.
+for (const cause of ['cancel', 'sibling', 'timeout']) {
+  const clock = manual()
+  const controller = new AbortController()
+  const sibling = worker()
+  const failure = new Error('permanent')
+  let calls = 0
+  const read = () => {
+    calls++
+    throw new Error('busy')
+  }
+  const run = supervise(api, [read, signal => sibling.job(signal), read], 5,
+    {clock, retry, signal: controller.signal, limit: 2})
+  const checked = assert.rejects(run, e => cause === 'sibling' ? e === failure :
+    e.name === (cause === 'cancel' ? 'AbortError' : 'TimeoutError'))
+  const wakeup = clock.timers[1]
+  if (cause === 'cancel') controller.abort()
+  if (cause === 'sibling') sibling.reject(failure)
+  if (cause === 'timeout') {
+    clock.time = 5000000n
+    clock.timers[0].wake()
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(wakeup.cleared)
+  wakeup.wake()
+  sibling.resolve()
+  await checked
+  assert.equal(calls, 1)
+  assert.equal(clock.timers.length, 2)
+}
+
+// A late retry wakeup cannot beat the deadline even if the batch timer was delayed.
+{
+  const clock = manual()
+  let calls = 0
+  const run = supervise(api, [() => { calls++; throw new Error('busy') }], 5, {clock, retry})
+  clock.time = 5000000n
+  clock.timers[1].wake()
+  await assert.rejects(run, {name: 'TimeoutError'})
+  assert.equal(calls, 1)
+}
+
+for (const invalid of [{attempts: 0}, {capMs: 1}, {initialMs: -1}, {attempts: 0x80000000}, {retryable: null}]) {
+  await assert.rejects(supervise(api, [() => 1], 5, {retry: {...retry, ...invalid}}),
+    'retryable' in invalid ? TypeError : RangeError)
+}
+
+// Immediate retries yield to a queued cancellation even for a synchronous failure.
+{
+  const controller = new AbortController()
+  let attempts = 0
+  setImmediate(() => controller.abort())
+  await assert.rejects(supervise(api, [() => { attempts++; throw new Error('busy') }], 10,
+    {clock: manual(), signal: controller.signal, retry: {...retry, initialMs: 0}}), {name: 'AbortError'})
+  assert.equal(attempts, 1)
+}
+
+// A real asynchronous classification and a real wait keep the original worker signal.
+{
+  let attempts = 0
+  let current
+  const read = async signal => {
+    current = signal
+    if (++attempts === 1) throw new Error('busy')
+    return 'ready'
+  }
+  const retryable = async (error, index, signal) => {
+    assert.equal(signal, current)
+    assert.equal(index, 0)
+    return error.message === 'busy'
+  }
+  assert.deepEqual(await supervise(api, [read], 5000, {retry: {...retry, retryable}}), ['ready'])
+  assert.equal(attempts, 2)
+}
+
+// A synchronous permanent failure closes admission before any later launch.
+{
+  const error = new Error('permanent')
+  let started = false
+  await assert.rejects(supervise(api, [() => { throw error }, () => { started = true }], 50,
+    {clock: manual(), retry}), e => e === error)
+  assert.equal(started, false)
+}

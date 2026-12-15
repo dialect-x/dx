@@ -1,10 +1,29 @@
+import {addAbortListener} from 'node:events'
 import {readFile} from 'node:fs/promises'
-import {setTimeout as sleep} from 'node:timers/promises'
+import {setImmediate as yieldToHost, setTimeout as sleep} from 'node:timers/promises'
 
 const system = {
   now: () => process.hrtime.bigint(),
   schedule: (delay, wake) => setTimeout(wake, delay),
   clear: timer => clearTimeout(timer),
+}
+
+function timerDelay(ns) {
+  return Number((ns + 999999n) / 1000000n)
+}
+
+function wait(clock, delay, signal) {
+  signal.throwIfAborted()
+  return new Promise(resolve => {
+    const timer = clock.schedule(timerDelay(delay), () => {
+      listener[Symbol.dispose]()
+      resolve()
+    })
+    const listener = addAbortListener(signal, () => {
+      clock.clear(timer)
+      resolve()
+    })
+  })
 }
 
 // Runs a fixed batch and waits for cooperative cleanup before settling.
@@ -17,9 +36,20 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
   if (!Number.isInteger(milliseconds) || milliseconds < 1 || milliseconds > 0x7fffffff) {
     throw new RangeError('Expected a positive signed 32-bit timeout in milliseconds')
   }
-  const {limit = batch.length, signal, clock = system} = options
+  const {limit = batch.length, signal, clock = system, retry} = options
   if (!Number.isInteger(limit) || limit < 1 || limit > 0x7fffffff) {
     throw new RangeError('Expected a positive signed 32-bit concurrency limit')
+  }
+  let policy, retryable
+  if (retry !== undefined) {
+    const {attempts, initialMs, capMs} = retry
+    retryable = retry.retryable
+    if (typeof retryable !== 'function') throw new TypeError('Expected a retryable function')
+    if (![attempts, initialMs, capMs].every(n => Number.isInteger(n) && n >= 0 && n <= 0x7fffffff) ||
+        !attempts || initialMs > capMs) {
+      throw new RangeError('Expected positive attempts and 0 <= initialMs <= capMs in signed 32-bit range')
+    }
+    policy = api.policy(attempts, initialMs, capMs)
   }
   signal?.throwIfAborted()
   const origin = clock.now()
@@ -41,7 +71,7 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
       // Round up to milliseconds and let dX recheck an early wakeup.
       const token = {}
       armed = token
-      token.timer = clock.schedule(Number((left + 999999n) / 1000000n), () => {
+      token.timer = clock.schedule(timerDelay(left), () => {
         if (armed !== token) return
         armed = undefined
         dispatch(api.wake(session, elapsed()))
@@ -57,6 +87,19 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
     return index < 0 ? null : {job, index}
   }
 
+  async function resume(error, decision, since, workerSignal) {
+    let delay = api.delay(decision)
+    // Immediate retries must let the host deliver cancellation and sibling completions.
+    if (delay === 0n) await yieldToHost(undefined, {signal: workerSignal})
+    while (delay > 0n) {
+      await wait(clock, delay, workerSignal)
+      decision = api.recheck(session, decision, since, elapsed())
+      delay = api.delay(decision)
+    }
+    if (delay < 0n) throw error
+    return decision
+  }
+
   async function run(first) {
     for (let next = first; next; next = claim()) {
       const {job, index} = next
@@ -66,7 +109,24 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
       let failed = false
       try {
         const launch = batch[index]
-        results[index] = await launch(controller.signal)
+        let decision = policy
+        for (;;) {
+          controller.signal.throwIfAborted()
+          try {
+            results[index] = await launch(controller.signal)
+            break
+          } catch (error) {
+            if (!policy || controller.signal.aborted) throw error
+            const verdict = retryable(error, index, controller.signal)
+            const allowed = typeof verdict === 'boolean' ? verdict : await verdict
+            if (typeof allowed !== 'boolean') throw new TypeError('Expected a boolean retry decision')
+            const since = elapsed()
+            decision = api.reconsider(session, decision, allowed, since)
+            if (api.delay(decision) < 0n) throw error
+            decision = await resume(error, decision, since, controller.signal)
+            dispatch(api.wake(session, elapsed()))
+          }
+        }
       } catch (error) {
         failed = true
         results[index] = error

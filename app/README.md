@@ -19,7 +19,7 @@ All three share a 30 millisecond budget.
 ```
 
 Expect `Timed out and waited for cleanup`.
-The host keeps one timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
+The host keeps one deadline timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
 The [task group](../.claude/skills/dx/references/standard-library.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
 An early wakeup schedules another timer for the remaining duration rounded up to milliseconds.
 A completion at the deadline counts as a timeout even if the timer callback is late.
@@ -44,7 +44,7 @@ The host still holds the input functions and the ordered result array for the en
 
 Each job receives an `AbortSignal` and returns a value or a promise.
 On success the adapter returns results in input order.
-A failure, deadline or caller cancellation stops admission and signals all remaining workers.
+A terminal failure, deadline or caller cancellation stops admission and signals all remaining workers.
 After every started job settles, the adapter rejects with the first failure, a `TimeoutError` or the caller’s cancellation reason.
 An already aborted signal prevents any launch.
 A worker that ignores cancellation can delay cleanup indefinitely.
@@ -54,6 +54,39 @@ Worker handles remain opaque WasmGC references throughout the exchange.
 The host maps them to abort controllers and delivers each stop request once.
 The module imports no host functions.
 Run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
+
+### Retry transient failures
+
+By default a job runs once.
+Enable [capped exponential retries](../.claude/skills/dx/references/standard-library.md#retrying-transient-failures) only for operations that are safe to repeat.
+This batch of reads retries a busy service up to three times after the initial call.
+
+```js
+const results = await supervise(instance.exports, reads, 5000, {
+  limit: 4,
+  retry: {
+    attempts: 4,
+    initialMs: 100,
+    capMs: 250,
+    retryable: error => error.code === 'BUSY',
+  },
+})
+```
+
+Each job has its own attempt count and keeps its worker slot while waiting.
+The classifier receives the error, zero-based input index and worker signal.
+Return a boolean or a promise of one.
+The classifier must also settle during cancellation.
+The batch deadline includes classification and all retry waits.
+
+After classification dX checks the attempt limit and remaining budget.
+The example waits 100, 200 and 250 milliseconds if each retry fits.
+The adapter schedules one timer per waiting worker and rechecks the deadline when it wakes.
+A zero delay yields to the event loop so even synchronous failures allow cancellation.
+A stop request clears outstanding waits and prevents another launch.
+
+If no retry fits before the deadline, the job fails with its last error.
+If time has already expired when the worker reports back, the timeout wins.
 
 ## Format a directory of JSON files
 
