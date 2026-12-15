@@ -2589,6 +2589,22 @@ async function checkAnnotations() {
       })
     }
 
+    // Moving a call across the lambda boundary changes which row owns it.
+    for (const eager of [false, true, false]) {
+      const body = eager ? '(do (f) (lambda [] (g)))' : '(lambda [] (do (f) (g)))'
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn both [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${body})
+(fn discard [] i32/T (let _ (both read local) 0))`)
+      const type = '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) ' +
+        (eager ? '(-> i32/T :effects [(row 1)]) :effects [(row 0)])'
+          : '(-> i32/T :effects [(row 0) (row 1)]) :effects [])')
+      assert.deepEqual(await request('type 3 5'), {ok: true, type})
+      assert.deepEqual(await request('effects discard'), {
+        ok: true, effects: eager ? '(effects\n  (import/fn "env" "read" (path "discard" "both" "read")))' : '(effects)',
+      })
+    }
+
     // An unknown early exit invalidates the whole result row, including the known tail.
     for (const known of [true, false, true]) {
       const early = known ? '(lambda [] (f))' : '(array/get (array/literal (-> i32/T) f) 0)'

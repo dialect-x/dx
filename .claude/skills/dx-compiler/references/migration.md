@@ -158,6 +158,9 @@ For a match with early exits, join the continuing values before analyzing the su
 Test successive multi-arm choices to catch accidental expansion of every possible path.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.
 Test the same consumer with a substituted argument and with two swapped callbacks.
+When summarizing a returned closure as a union of targets, prove that intermediate results cannot carry callbacks and preserve every higher-order argument slot.
+Use runtime call counts and return values to test repeated calls because a row records only distinct effects.
+Check that unsupported operations keep the entire original body available for conservative inspection.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.

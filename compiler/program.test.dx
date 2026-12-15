@@ -3814,3 +3814,37 @@
       (text/= (report-effects input "choose") "(effects)")
       (text/= (report-effects input "run")
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))
+
+(test "returned sequences pass callback arguments to every forwarded call"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(type/alias Action (-> i32/T)) "
+    "(type/alias Pick (-> Action Action i32/T)) "
+    "(fn first [(x Action) (y Action)] i32/T (x)) "
+    "(fn second [(x Action) (y Action)] i32/T (y)) "
+    "(fn both [(a Pick) (b Pick)] Pick (lambda [x y] (do (a x y) (b x y)))) "
+    "(fn run [] i32/T :effects [] (apply (both first first) local read))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "first first" "first second") "")
+        ((Err {message message}) (text/contains message "run -> second -> read -> env.read"))
+        (_ false))
+      (! (result/is-ok (check (text/replace input "(a x y)" "(a y x)") "")))
+      (! (result/is-ok (check (text/replace input "(b x y)" "(b read y)") ""))))))
+
+(test "returned sequences keep unknown calls on invocation and named calls on the consumer"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn both [(xs (array/T (-> i32/T)))] (-> i32/T) "
+    "  (let f (array/get xs 0) (lambda [] (do (read) (f))))) "
+    "(fn discard [(xs (array/T (-> i32/T)))] i32/T :effects [] (let _ (both xs) 0)) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (both xs)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "discard") "(effects)")
+      (text/contains (report-effects input "run") "(path \"run\" \"read\")")
+      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
+      (match (check (text/replace input "i32/T (apply" "i32/T :effects [read] (apply") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))

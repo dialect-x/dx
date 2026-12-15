@@ -1617,6 +1617,10 @@ Expansion stops at recursive calls and reuses completed field summaries for matc
 For factories without a result bound the checker specializes each call separately and inspects factory initializers.
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
+A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if` and primitive operations.
+Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
+The checker combines the targets for host access only.
+The emitted closure preserves call order, multiplicity and the actual result of each expression.
 Other captured bodies can still contribute effects during construction.
 For callback results, the checker follows explicit returns in result positions and returns from `if` or `match` arms in a `do` sequence or binding initializer.
 When some arms return and others continue, only continuing arms supply a value to the binding.
@@ -1832,12 +1836,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate construction from invocation for returned closures that call several captured callbacks.
-Start with `(lambda [] (do (f) (g)))` and track the union of both rows on invocation.
-Preserve eager setup outside the closure, reject an unknown invoked callback and keep distinct captures separate across factory calls.
-Check an unused result, repeated invocation and a consumer that accepts the closure as an argument.
+Infer invocation effects through local bindings inside a returned closure.
+Start with `(lambda [x] (let y (g x) (f y)))` and aliases of captured callbacks in `let/*`.
+Preserve binder identity across shadowing, account for unread effectful initializers and retain unknown operations.
+Check that an unused callback alias contributes no invocation effect.
 
 ### Recent progress
+
+A returned closure can invoke several captured callbacks in a sequence, a scalar expression or the branches of an `if`.
+The invocation row includes every possible call while the construction row retains setup outside the lambda.
+The checker also follows sequences of scalar-returning calls forwarding the same higher-order parameters in order.
 
 A `match` in a binding initializer or an intermediate `do` step can return a callback from one arm and continue from several others.
 The effect checker joins the continuing values before inspecting the suffix once.

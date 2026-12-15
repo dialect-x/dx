@@ -414,7 +414,13 @@ For `(let h (match n (0 (return f)) (1 g) (_ k)) (lambda [] (h)))`, the possible
 The returned callback can invoke any of the three targets.
 Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
-Use an explicit result bound for more complex wrappers, including ones that reorder or replace arguments.
+
+For `(lambda [] (do (f) (g)))` with scalar results, the returned closure requires both callback rows.
+Discarding the closure calls neither callback.
+Each invocation runs `f` and then `g` and returns the result of `g`.
+The checker also follows nested scalar calls such as `(lambda [x] (f (g x)))`, arithmetic and `if` branches.
+A sequence passing higher-order arguments must forward every parameter unchanged and in order to each scalar-returning call.
+Use an explicit result bound for more complex wrappers, including ones that reorder or replace callback arguments.
 Otherwise the checker can conservatively count calls in those wrappers during construction too.
 
 ```text

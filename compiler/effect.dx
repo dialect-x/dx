@@ -1411,8 +1411,67 @@
       (forwarding-result last (list/prepend (variant _ Setup expr last) parents))
       (forwarding-result guarded parents))))
 
+; Forward only the original parameters in their checked slot order.
+(fn/private forwarding-target [(params (array/T function/Parameter)) (expr body/Expr)] (option/T body/Expr)
+  (match (get expr op)
+    ((Call target args)
+      :when (and (= (array/length params) (array/length args))
+        (match (get target op)
+          ((Function _ _) true)
+          ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
+          (_ false))
+        (iter/all (iter/range 0 (array/length args)) (lambda [i]
+          (match (array/get args i)
+            ({slot slot omitted false value {op (Local input)}}
+              (and (= slot i) (ref/same input (get (array/get params i) token))))
+            (_ false)))))
+      (variant _ Some target))
+    (_ (variant _ None))))
+
+; Scalar arguments cannot carry callback identities between calls.
+; Accept only operations whose host effects come entirely from their children or a recorded call.
+(fn/private scalar-calls [(value body/Expr) (targets (vector/T body/Expr))] bool/T
+  (let complete (array/literal bool/T true)
+    (do
+      (demand/inspect value (lambda [node]
+        (match (get node op)
+          ((Call (:as {op (:or (Function _ _) (Local _))} target) args)
+            :when (and (signature/scalar (get node type))
+              (array/all args (lambda [arg] (signature/scalar (get (get arg value) type)))))
+            (vector/push targets target))
+          ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+            (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
+          (_ (array/set complete 0 false)))) :nested false)
+      (array/get complete 0))))
+
+; A sequence has the union of its invocation effects.
+; Represent this join in the effect view using the same target union as a match.
+(fn/private forwarding-lambda [(expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+  (match (forwarding-target params value)
+    ((Some target) target)
+    (_ :when (signature/scalar (get value type))
+      (let/* [
+        (targets ((vector/create body/Expr)))
+        (complete (if (array/all params (lambda [param] (signature/scalar (get param type))))
+          (scalar-calls value targets)
+          (match (get value op)
+            ((Do steps) (array/all steps (lambda [step]
+              (and (signature/scalar (get step type))
+                (match (forwarding-target params step)
+                  ((Some target) (do (vector/push targets target) true))
+                  (_ false))))))
+            (_ false))))
+        (_ (if (or (! complete) (= (vector/length targets) 0)) (return expr) ()))
+        (site (get expr form))
+        (unit (signature/make (get (get expr type) source) site "unit/T" (variant _ Builtin) (array/literal signature/Type)))
+        (subject (new body/Expr site unit (variant _ Unit)))
+        (wildcard (new pattern/T site unit (variant _ Wildcard)))
+        (arms (array/map (array/of-vector targets) (lambda [target]
+          (new body/Arm wildcard (variant _ None) target))))]
+        (with expr {op (variant _ Match subject arms)})))
+    (_ expr)))
+
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
-; Verify slot order and binder identity before passing the caller's arguments through.
 (fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((Return value) (forwarding-result value parents))
@@ -1425,18 +1484,7 @@
     ((Match _ arms) :when (> (array/length arms) 0)
       (forwarding-result (get (array/get arms 0) body)
         (list/prepend (variant _ CaseBody expr 0 arms) parents)))
-    ((Lambda params {op (Call target args)})
-      :when (and (= (array/length params) (array/length args))
-        (match (get target op)
-          ((Function _ _) true)
-          ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
-          (_ false))
-        (iter/all (iter/range 0 (array/length args)) (lambda [i]
-          (match (array/get args i)
-            ({slot slot omitted false value {op (Local input)}}
-              (and (= slot i) (ref/same input (get (array/get params i) token))))
-            (_ false)))))
-      (restore-result target parents))
+    ((Lambda params value) (restore-result (forwarding-lambda expr params value) parents))
     (_ (restore-result expr parents))))
 
 ; Only the effect pass sees this view.

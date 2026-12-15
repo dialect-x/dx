@@ -2064,6 +2064,72 @@ function* resultRows() {
   }
 }
 
+// Nested calls and scalar branches share a static row but execute different calls.
+function* resultComposition() {
+  for (const left of ['inc', 'read']) for (const right of ['inc', 'read']) {
+    for (const invoke of [false, true]) {
+      for (const [body, evaluate] of [
+        ['(f (g x))', (x, f, g) => f(g(x))],
+        ['(+ (f x) (g x))', (x, f, g) => f(x) + g(x)],
+        ['(if (= x 0) (f x) (g x))', (x, f, g) => x === 0 ? f(x) : g(x)],
+        ['(if (= (f x) 7) (g x) x)', (x, f, g) => f(x) === 7 ? g(x) : x],
+      ]) {
+        const text = `(import/fn read "env" "read" [i32/T] i32/T)
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn compose [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (-> i32/T i32/T)
+  (lambda [x] ${body}))
+(fn root [(x i32/T)] i32/T :effects []
+  (let h (compose ${left} ${right}) ${invoke ? '(h x)' : 'x'}))`
+        const runs = [0, 1, 6].map(input => {
+          let calls = 0
+          const target = name => x => {
+            if (name === 'inc') return x + 1
+            calls++
+            return 7
+          }
+          const result = invoke ? evaluate(input, target(left), target(right)) : input
+          return {input, calls, result}
+        })
+        const witness = runs.find(run => run.calls > 0)
+        const type = '(-> (-> i32/T i32/T :effects [(row 0)]) (-> i32/T i32/T :effects [(row 1)]) ' +
+          '(-> i32/T i32/T :effects [(row 0) (row 1)]) :effects [])'
+        yield {text, replay: text.replace(' :effects []', ''), expected: !!witness, input: witness?.input, runs, path: witness ? ['root', 'read'] : null,
+          queries: [['3 5', type]], reports: {compose: '(effects)'}}
+      }
+    }
+  }
+}
+
+// Every callback runs on every invocation, including repeated calls to the same target.
+function* resultSequences() {
+  for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
+    for (const setup of [false, true]) for (const repeat of [false, true]) {
+      const body = `(lambda [] (do (f) ${repeat ? '(f) ' : ''}(g)))`
+      const make = setup ? `(do (tick) ${body})` : body
+      for (const [use, times] of [['0', 0], ['(h)', 1], ['(+ (h) (h))', 2], ['(invoke h)', 1]]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn both [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${make})
+(fn invoke [(k (-> i32/T))] i32/T (k))
+(fn root [] i32/T :effects [tick]
+  (let/* [
+    (via both)
+    (_ (via read read))
+    (h (via ${left} ${right}))]
+    ${use}))`
+        const calls = times * ((repeat ? 2 : 1) * Number(left === 'read') + Number(right === 'read'))
+        const type = '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) ' +
+          `(-> i32/T :effects [(row 0) (row 1)]) :effects [${setup ? 'tick' : ''}])`
+        const replay = text.replace(' :effects [tick]', '')
+        yield {text, expected: calls > 0, replay, queries: [['4 5', type]],
+          runs: [{calls, ticks: setup ? 2 : 0, result: times * (right === 'read' ? 7 : 3)}],
+          slot: use === '(invoke h)' ? 'invoke' : 'direct'}
+      }
+    }
+  }
+}
+
 // Constructing a choice runs setup but only invoking its result calls a callback.
 function* resultChoices() {
   for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
@@ -2140,6 +2206,10 @@ ${wrap}
 }
 
 const models = [
+  [resultComposition, 32, '(with expr {op (variant _ Match subject arms)})',
+    '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
+  [resultSequences, 64, '(with expr {op (variant _ Match subject arms)})',
+    '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
   [resultChoices, 208, '(array/of-vector continuing)',
     '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
   [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
@@ -2408,6 +2478,9 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
+        } else if (source === resultSequences) {
+          const via = slot === 'invoke' ? 'invoke -> ' : ''
+          assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === resultChoices) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
@@ -2457,7 +2530,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, namedRows, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

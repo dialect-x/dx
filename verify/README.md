@@ -159,6 +159,12 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
+Run `node verify/effect.mjs --model resultSequences --mutate` for 64 programs returning a closure that calls two callbacks.
+Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
+Run `node verify/effect.mjs --model resultComposition --mutate` for 32 programs that compose scalar calls, add their results or branch on a scalar input or callback result.
+Execute each with three inputs to compare actual calls with the inferred union.
+Both mutations drop all but one target and must expose a reachable host call.
+
 Run `node verify/effect.mjs --model resultChoices --mutate` for 208 programs choosing between forwarding lambdas.
 Check guarded returns in matches, multiple continuing arms and a match before the final sequence step.
 Include a return from either branch of a binding initializer and a later binding that shadows a captured callback.
