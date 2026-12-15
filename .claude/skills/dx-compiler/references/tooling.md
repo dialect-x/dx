@@ -142,6 +142,10 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 
 ## Command integration tests
 
+For a top-level `app/*.dx` example that builds as a module, register it in both `tests/bootstrap.mjs` and the release example loop in `tests/self-host.mjs`.
+Include any required host adapter in the clean checkout and run the example against the rebuilt module.
+See `supervise` for a timer-driven host check.
+
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.

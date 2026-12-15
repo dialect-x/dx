@@ -35,6 +35,8 @@ function verify() {
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
   const hostChecks = new Set(['editor', 'in-memory', 'session-edits'].map(name => join(repo, 'tests', name + '.mjs')))
+  hostChecks.add(join(repo, 'app/supervise.mjs'))
+  hostChecks.add(join(repo, 'tests/supervise.mjs'))
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
@@ -93,8 +95,9 @@ function verify() {
     .filter(name => name.endsWith('.dx')).sort()
   for (const [index, name] of examples.entries()) {
     const output = join(work, 'example-' + index + '.wasm')
-    const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx'].includes(name) ? ['--module'] : []
+    const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx', 'supervise.dx'].includes(name) ? ['--module'] : []
     run('./dx', 'build', ...flags, join('app', name), '-o', output)
+    if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
     if (name === 'hello.dx') {
       const greeting = execFileSync('wasmtime', [output, 'bootstrap'], {cwd, env, encoding: 'utf8'})
       assert.equal(greeting, 'bootstrap\n')

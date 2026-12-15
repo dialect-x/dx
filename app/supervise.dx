@@ -1,0 +1,67 @@
+; @module
+; Supervises one batch of host jobs through opaque WasmGC references.
+; Each event commits its state before returning stop requests to the host.
+
+(import std/array)
+(import std/duration)
+(import std/result)
+(import std/task-group :as group)
+
+; Holds the latest state for one host invocation.
+(struct/opaque Session [(mut state (group/T i32/T))])
+
+; Creates a batch with a positive worker count and a positive millisecond budget.
+(fn create [(count i32/T) (ms i32/T)] Session
+  (match ((group/create i32/T) count :timeout (duration/of-milliseconds ms))
+    ((Some state) (new Session state))
+    (_ (trap))))
+
+; Reserves one worker before the host starts the batch.
+(fn admit [(session Session)] group/Handle
+  (match (group/admit (get session state))
+    ((Admitted id next) (do (set session state next) id))
+    (_ (trap))))
+
+; Ends admission once the host has reserved every worker.
+(fn close [(session Session)] unit/T
+  (set session state (group/close (get session state))))
+
+(fn/private commit [(session Session) (change (group/Update i32/T))] (array/T group/Handle)
+  (match change
+    ((Stop ids next) (do (set session state next) ids))
+    ((Updated next) (do (set session state next) (array/literal group/Handle)))
+    ((Stale) (array/literal group/Handle))))
+
+; Returns remaining nanoseconds or minus one when the host can disarm the timer.
+(fn remaining [(session Session) (elapsed i64/T)] i64/T
+  (match (group/maybe-remaining (get session state) (duration/of-nanoseconds elapsed))
+    ((Some left) (duration/nanoseconds left))
+    ((None) (i64/from-i32 -1))))
+
+; Processes a wakeup using the host's monotonic elapsed nanoseconds.
+(fn wake [(session Session) (elapsed i64/T)] (array/T group/Handle)
+  (commit session (group/check-deadline (get session state) (duration/of-nanoseconds elapsed))))
+
+; Acknowledges a worker and gives the deadline priority when both events are due.
+; @param failure One-based job index for an error or zero for success.
+(fn finish [(session Session) (id group/Handle) (failure i32/T) (elapsed i64/T)] (array/T group/Handle)
+  (let/* [
+    (due (wake session elapsed))
+    (result (if (= failure 0) (variant (result/T unit/T i32/T) Ok ()) (variant _ Err failure)))
+    (stops (commit session (group/complete (get session state) id result)))]
+    (if (= (array/length due) 0) stops due)))
+
+; Counts stop requests in the latest event response.
+(fn count [(ids (array/T group/Handle))] i32/T (array/length ids))
+
+; Returns the original opaque worker reference for a stop request.
+(fn worker [(ids (array/T group/Handle)) (index i32/T)] group/Handle (array/get ids index))
+
+; Reports pending as minus one, timeout as minus two, success as zero or the one-based failed job.
+(fn status [(session Session)] i32/T
+  (match (group/outcome (get session state))
+    ((Pending) -1)
+    ((TimedOut) -2)
+    ((Succeeded) 0)
+    ((Failed index) index)
+    ((Cancelled) (trap))))

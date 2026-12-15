@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Drive supervised work from a host event loop that can wake on a deadline without polling.
-Start with a WasmGC example whose host delivers elapsed time and worker completions to dX exports.
-Keep scheduling and clock access in the adapter and let dX decide which workers to stop.
-Exercise early completion, timeout, stale wakeups and cleanup with deterministic host checks and a real timer.
+Extend the event loop example to run a batch through a configurable concurrency limit.
+Keep waiting work in dX and send the host only the jobs that have an available worker slot.
+Preserve input order in the results, stop admission on failure or timeout and exercise slot reuse with delayed callbacks.
+Measure the maximum live worker count and verify that pending work never starts during cleanup.
 
 ### Recent progress
+
+[Supervised host jobs](app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
+The dX supervisor checks elapsed time before accepting completions so a delayed timer cannot turn a timeout into success.
+[Host checks](tests/supervise.mjs) exercise early and stale wakeups, synchronous launch failures and asynchronous cleanup with a real timer.
 
 [Task group deadlines](.claude/skills/dx/references/standard-library.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.
 A timeout requests cancellation once and waits for every acknowledgement before reporting `TimedOut`.

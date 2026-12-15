@@ -3,6 +3,38 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Supervise asynchronous jobs
+
+Build the [dX supervisor](supervise.dx) and run it with the [Node adapter](supervise.mjs).
+The example starts two asynchronous delays that take 10 and 100 milliseconds and gives the batch 30 milliseconds.
+
+```sh
+(
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$work"' EXIT
+  ./dx build --module app/supervise.dx -o "$work/supervise.wasm" &&
+    node app/supervise.mjs "$work/supervise.wasm"
+)
+```
+
+Expect `Timed out and waited for cleanup`.
+The host keeps one timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
+The [task group](../.claude/skills/dx/references/standard-library.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
+An early wakeup schedules another timer for the remaining duration rounded up to milliseconds.
+A completion at the deadline counts as a timeout even if the timer callback is late.
+
+Import `supervise` from `app/supervise.mjs` to supply your own nonempty array of jobs.
+Pass the instantiated module's exports, the jobs and a positive integer timeout in milliseconds up to 2147483647.
+Each job receives an `AbortSignal` and returns a value or a promise.
+The adapter returns results in input order or rejects with the original failure or a `TimeoutError` after all jobs settle.
+A worker that ignores cancellation can delay cleanup indefinitely.
+Synchronous code can block the event loop until it returns.
+
+Worker handles remain opaque WasmGC references throughout the exchange.
+The host maps them to abort controllers and delivers each stop request once.
+The module imports no host functions.
+Run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
+
 ## Format a directory of JSON files
 
 [format-json](format-json.dx) previews the quoted path and proposed contents of each changed file.

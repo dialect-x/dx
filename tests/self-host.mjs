@@ -1059,6 +1059,7 @@ async function checkSessions(command, cwd) {
   assert.equal(Buffer.from(data.slice(0, transform(4))).toString(), 'a→b')
   if (destination) {
     exampleModule('compression')
+    exampleModule('supervise')
     for (const file of readdirSync('app')) {
       if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
     }
