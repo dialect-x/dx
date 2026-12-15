@@ -262,7 +262,20 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
-Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T` or `text/T`.
+Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T` or arrays of these types.
+An array preview shows up to 16 elements in brackets and counts any remaining elements.
+Each text element shows up to 128 UTF-16 code units without splitting a surrogate pair.
+A clipped string has an ellipsis outside its closing quote.
+Array replies include the original `length` and a `truncated` flag for omitted elements or clipped text.
+
+```sh
+printf '%s\n' '(array/literal i32/T)' '(array/repeat 7 18)' | ./dx eval --stdio
+```
+
+```jsonl
+{"ok":true,"type":"(array/T i32/T)","length":0,"truncated":false,"value":"[]"}
+{"ok":true,"type":"(array/T i32/T)","length":18,"truncated":true,"value":"[7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 … 2 more]"}
+```
 
 Use builtins and local bindings within an expression.
 The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.

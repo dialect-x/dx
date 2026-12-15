@@ -1,18 +1,39 @@
 import {createContext, Script} from 'node:vm'
 import {parentPort} from 'node:worker_threads'
 
-function display(type, api, value) {
+const maxItems = 16
+const maxTextUnits = 128
+
+function display(type, api, value, preview) {
   switch (type) {
     case 'unit/T': return '()'
     case 'bool/T': return value ? 'true' : 'false'
     case 'text/T': {
       const size = api.length(value)
-      const units = Buffer.alloc(size * 2)
-      for (let i = 0; i < size; i++) units.writeUInt16LE(api.unit(value, i), i * 2)
-      return JSON.stringify(units.toString('utf16le'))
+      const count = preview ? Math.min(size, maxTextUnits) : size
+      const units = Buffer.alloc(count * 2)
+      for (let i = 0; i < count; i++) units.writeUInt16LE(api.unit(value, i), i * 2)
+      const text = units.toString('utf16le')
+      if (count === size) return JSON.stringify(text)
+      preview.truncated = true
+      // A high surrogate at the boundary belongs to the omitted suffix.
+      return JSON.stringify(text.replace(/[\uD800-\uDBFF]$/, '')) + '…'
     }
     default: return Object.is(value, -0) ? '-0' : String(value)
   }
+}
+
+function render(reply, api, value) {
+  const {type, element} = reply
+  if (!element) return {ok: true, type, value: display(type, api, value)}
+  const length = api.size(value)
+  const preview = {ok: true, type, length, truncated: length > maxItems}
+  const items = []
+  for (let i = 0; i < Math.min(length, maxItems); i++) {
+    items.push(display(element, api, api.item(value, i), preview))
+  }
+  if (length > maxItems) items.push('… ' + (length - maxItems) + ' more')
+  return {...preview, value: '[' + items.join(' ') + ']'}
 }
 
 // The watchdog covers only the call into the compiled expression.
@@ -38,7 +59,7 @@ export function execute(reply, timeout) {
     const instance = new WebAssembly.Instance(module)
     const api = instance.exports
     const value = timeout ? timed(api.value, timeout) : api.value()
-    return {ok: true, type: reply.type, value: display(reply.type, api, value)}
+    return render(reply, api, value)
   } catch (error) {
     const diagnostic = error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT'
       ? 'execution timed out after ' + timeout + ' ms' : error.message

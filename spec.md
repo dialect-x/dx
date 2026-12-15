@@ -1819,12 +1819,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Display bounded previews of array results in the evaluator.
-Start with scalar and text elements, preserve inferred element types and show truncation explicitly.
-Keep the expression single-evaluation and avoid copying an entire array to display its prefix.
-Check empty arrays, escaped text, integer precision and recovery after an unsupported result.
+Support `bool/T` globals in the self-hosted compiler.
+Check constant initialization, mutation, aliases and type diagnostics.
+Preserve canonical booleans when a host supplies or mutates a Wasm i32 global.
+Exercise the boundary with noncanonical host values and keep unused globals removable.
 
 ### Recent progress
+
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews up to 16 scalar or text array elements and reports the original length and any truncation.
+It evaluates the expression once and uses [specialized accessors](.claude/skills/dx-compiler/references/tooling.md#evaluator-results) to read the visible prefix.
 
 [`dx eval --timeout MS`](.claude/skills/dx/references/commands.md#execution-deadlines) bounds execution independently for each expression.
 The [launcher tests](tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
@@ -1834,7 +1837,7 @@ The [benchmark](bench/eval.mjs) accepts the same timeout flag.
 The [reader tests](tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.
 The launcher tests exercise pasted input, cancellation, EOF and strict JSON request boundaries.
 
-The standalone [evaluator](tools/eval.mjs) displays typed scalar and text results in single requests and resident sessions.
+The standalone [evaluator](tools/eval.mjs) displays typed scalar, text and array results in single requests and resident sessions.
 The [launcher checks](tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.
 Compare fresh and resident latency with [the evaluation benchmark](bench/README.md#expression-evaluation).
 

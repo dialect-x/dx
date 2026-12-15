@@ -385,8 +385,9 @@
       (variant _ Ok (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
-        ((Compiled type bytes)
+        ((Compiled type element bytes)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
+            (match element ((Some item) (text/format ",\"element\":" (json/quote item))) ((None) ""))
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
       ((:array "build") (build-reply cache entry false))

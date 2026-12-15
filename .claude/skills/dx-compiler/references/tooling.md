@@ -78,6 +78,15 @@ Include a user import.
 Verify both files retain their positions and plain compilation emits no markers.
 For repeated calls, compare [compiler snapshots](../../../../bench/README.md#repeated-call-positions) with identical output options.
 
+## Evaluator results
+
+Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
+Infer the result type before generating accessors for text and array previews.
+Generate helpers only for supported concrete types and check them together with the expression before emission.
+Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
+The launcher test supplies a module that traps on a second evaluation or a read beyond the displayed prefix.
+Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a compiler built from the current sources.
+
 ## Source maps and runtime diagnostics
 
 For [source maps](../../dx/references/commands.md#source-maps), verify positions against runtime trap offsets.

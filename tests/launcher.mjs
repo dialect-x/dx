@@ -1,4 +1,5 @@
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
+import {execute} from '../tools/eval-runtime.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
@@ -72,6 +73,39 @@ async function checkExecutionLimits() {
   assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
 }
 
+function checkArrayPreviews() {
+  const prefix = 'x'.repeat(127)
+  const cases = [
+    ['(array/literal i32/T)', 'i32/T', 0, '[]'],
+    ['(array/literal _ true false)', 'bool/T', 2, '[true false]'],
+    ['(array/literal _ () ())', 'unit/T', 2, '[() ()]'],
+    ['(array/literal _ (i64/literal "9223372036854775807"))', 'i64/T', 1, '[9223372036854775807]'],
+    ['(array/literal _ (f32/literal "3.125"))', 'f32/T', 1, '[3.125]'],
+    ['(array/literal _ (f64/literal -0.0))', 'f64/T', 1, '[-0]'],
+    ['(array/literal _ "π🌱" "a\\nb")', 'text/T', 2, '["π🌱" "a\\nb"]'],
+    ['(array/literal _ "' + prefix + '!")', 'text/T', 1, '["' + prefix + '!"]'],
+    ['(array/literal _ "' + prefix + '🌱")', 'text/T', 1, '["' + prefix + '"…]', true],
+    ['(array/repeat 7 16)', 'i32/T', 16, '[' + Array(16).fill(7).join(' ') + ']'],
+    ['(array/repeat 7 123456)', 'i32/T', 123456, '[' + '7 '.repeat(16) + '… 123440 more]', true],
+  ]
+  const input = cases.map(([expr]) => expr).join('\n')
+  const results = invoke(['eval', '--timeout', '100', '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(results, cases.map(([, element, length, value, truncated = false]) =>
+    ({ok: true, type: '(array/T ' + element + ')', length, truncated, value})))
+  assert.equal(invoke(['eval', '(let a (array/literal _ 1 2) (do (array/set a 1 42) a))']), '[1 42] : (array/T i32/T)\n')
+
+  // A second evaluation or a read beyond the preview would trap.
+  const path = join(work, 'preview.dx')
+  writeFileSync(path, `(global (mut calls) i32/T 0)
+(fn value [] (array/T i32/T)
+  (if (!= (global/get calls) 0) (trap)
+    (do (global/set calls 1) (array/repeat 7 16))))
+(fn size [(a (array/T i32/T))] i32/T 123456)
+(fn item [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
+  const wasm = compileStandalone(compiler, path, 'module').toString('base64')
+  assert.deepEqual(execute({wasm, type: '(array/T i32/T)', element: 'i32/T'}), results.at(-1))
+}
+
 function checkEvaluation() {
   assert.equal(invoke(['eval', '(+ 20 22)'], {selected: ''}), '42 : i32/T\n')
   assert.equal(invoke(['eval', '--compiler', compiler], {input: 'true\n()\n'}), 'true : bool/T\n() : unit/T\n')
@@ -104,7 +138,7 @@ function checkEvaluation() {
     {ok: true, type: 'i32/T', value: '42'},
   ])
   const input = [
-    '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal i32/T 1)',
+    '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal _ (array/literal _ 1))',
     '(dx-eval-value)', '(import std/cli)', '(let x 42 x)', 'x',
     '(i64/literal "9223372036854775807")', '(f64/literal -0.0)', '(f32/literal "3.5")',
     '"π🌱\\n"', '(let f (lambda [(n i32/T)] (+ n 1)) (apply f 41)) ; done',
@@ -436,6 +470,7 @@ try {
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
   await checkExecutionLimits()
   checkEvaluation()
+  checkArrayPreviews()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')

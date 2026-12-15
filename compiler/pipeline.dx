@@ -1,3 +1,4 @@
+(import array-type)
 (import body)
 (import emit)
 (import effect)
@@ -161,7 +162,7 @@
         signature/format-error))))
 
 ; Distinguishes empty input and open groups from a complete expression ready to run.
-(enum Evaluation (Empty) (Incomplete text/T) (Compiled text/T byte-array/T))
+(enum Evaluation (Empty) (Incomplete text/T) (Compiled text/T (option/T text/T) byte-array/T))
 
 ; Keep synthetic bindings out of the expression's vocabulary.
 (fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
@@ -176,36 +177,57 @@
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
 
-(fn/private compile-expression [(expression text/T)] (result/T Evaluation text/T)
+; Only interpolate element types from the display whitelist below.
+(fn/private display-helpers [(prefix text/T) (strings bool/T) (element (option/T text/T))] text/T
+  (text/format
+    (if strings (text/format
+      "(fn " prefix "length [(s text/T)] i32/T (text/code-unit-length s))\n"
+      "(fn " prefix "unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))\n") "")
+    (match element
+      ((Some t) (text/format
+        "(fn " prefix "size [(a (array/T " t "))] i32/T (array/length a))\n"
+        "(fn " prefix "item [(a (array/T " t ")) (i i32/T)] " t " (array/get a i))"))
+      ((None) ""))))
+
+; Only request accessors for the checked result and keep ordinary numbers on a single pass.
+(fn/private compile-expression [(expression text/T) (helpers text/T :default "")] (result/T Evaluation text/T)
   (let/* [
     (prefix (fresh-prefix expression "dx-eval-"))
     (name (text/format prefix "value"))
-    (length (text/format prefix "length"))
-    (unit (text/format prefix "unit"))
     (header (text/format "(fn/private " name " [] _ :effects []\n"))
-    (wrapper (text/format header expression "\n)\n"
-      "(fn " length " [(s text/T)] i32/T (text/code-unit-length s))\n"
-      "(fn " unit " [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))"))
+    (wrapper (text/format header expression "\n)\n" helpers))
     (report (lambda [(problem signature/Error)] text/T
       (let at (- (get (get problem token) start) (text/code-unit-length header))
         (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
     (input (try/result (source/single (new source/Source "<eval>" wrapper)) :map-error source/format-error))
     (prepared (try/result (prepare input "function" name)))
     (index (get prepared index))
-    (checked (try/result (graph/check (get prepared graph) index) :map-error report))
     (target (try/result (symbol/lookup index "" (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
     (type (signature/render-type (get sig result)))
-    (main (new emit/Export "value" target false))
-    (exports (match type
-      ("text/T" (array/literal _ main
-        (new emit/Export "length" (try/result (export-target index "" length)) false)
-        (new emit/Export "unit" (try/result (export-target index "" unit)) false)))
-      ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T") (array/literal _ main))
+    (element (option/map (array-type/element (get sig result)) signature/render-type))
+    (leaf (option/value-or element type))
+    (strings (text/= leaf "text/T"))
+    (_ (match leaf
+      ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T" "text/T") ())
       (_ (raise (text/format "cannot display evaluation result of type " type)))))
-    (bytes (try/result (emit/module "" index checked exports) :map-error report))]
-    (variant _ Ok (variant _ Compiled type bytes))))
+    (_ (if (and (text/= helpers "") (or strings (match element ((Some _) true) (_ false))))
+      (return (compile-expression expression (display-helpers prefix strings element))) ()))
+    (checked (try/result (graph/check (get prepared graph) index) :map-error report))
+    (exports ((vector/create emit/Export)))]
+    (do
+      (vector/push exports (new emit/Export "value" target false))
+      (if strings (do
+        (vector/push exports (new emit/Export "length" (try/result (export-target index "" (text/format prefix "length"))) false))
+        (vector/push exports (new emit/Export "unit" (try/result (export-target index "" (text/format prefix "unit"))) false))) ())
+      (match element
+        ((Some _) (do
+          (vector/push exports (new emit/Export "size" (try/result (export-target index "" (text/format prefix "size"))) false))
+          (vector/push exports (new emit/Export "item" (try/result (export-target index "" (text/format prefix "item"))) false))))
+        ((None) ()))
+      (let bytes (try/result (emit/module "" index checked (array/of-vector exports)) :map-error report)
+        (variant _ Ok (variant _ Compiled type element bytes))))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 (fn command [(input source/Program) (index symbol/T)
