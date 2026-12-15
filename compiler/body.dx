@@ -2633,10 +2633,13 @@
     ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
     (_ (raise (error scope token "expected a numeric array element type")))))
 
+(fn/private packed-type [(name text/T)] text/T
+  (if (text/starts-with name "u16-array/") "u16-array/T" "byte-array/T"))
+
 (fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (numeric (! (text/= name "byte-array/from-data")))
+    (numeric (match name ((:or "byte-array/from-data" "u16-array/from-data") false) (_ true)))
     (slot (if numeric 2 1))
     (_ (try/result (check-count scope items 1 name (+ slot 2))))
     (type (if numeric
@@ -2645,7 +2648,7 @@
         (element (try/result (signature/annotation (get scope context) token)))]
         (do (try/result (numeric-element scope token element))
           (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-data"))))
-      (builtin scope form "byte-array/T")))
+      (builtin scope form (packed-type name))))
     (data (try/result (memory-name scope (array/get items slot) true)))
     (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ Bytes data) true args) args))))
@@ -2694,31 +2697,33 @@
         ((Bytes _) :when (text/= name "array/init-data")
           (try/result (numeric-element scope token
             (try/result (array-type/require-element type (get scope source) token)))))
-        (_ (try/result (check-argument scope name 0 (builtin scope token "byte-array/T") target))))))
+        (_ (try/result (check-argument scope name 0 (builtin scope token (packed-type name)) target))))))
     (indices (try/result (arguments scope items 3 name 3 (lambda [_] (builtin scope form "i32/T")))))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
 
-(fn/private byte-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private packed-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (arity (match name
-      ("byte-array/literal" (- (array/length items) 1))
-      ("byte-array/length" 1)
-      ("byte-array/set" 3)
-      ("byte-array/fill" 4)
-      ("byte-array/copy" 5)
+    (type (packed-type name))
+    (op (text/format "packed-array/" (text/slice name (- (text/code-unit-length type) 1) (text/code-unit-length name))))
+    (arity (match op
+      ("packed-array/literal" (- (array/length items) 1))
+      ("packed-array/length" 1)
+      ("packed-array/set" 3)
+      ("packed-array/fill" 4)
+      ("packed-array/copy" 5)
       (_ 2)))
-    (output (match name
-      ((:or "byte-array/literal" "byte-array/repeat") "byte-array/T")
-      ((:or "byte-array/set" "byte-array/fill" "byte-array/copy") "unit/T")
+    (output (match op
+      ((:or "packed-array/literal" "packed-array/repeat") type)
+      ((:or "packed-array/set" "packed-array/fill" "packed-array/copy") "unit/T")
       (_ "i32/T")))
     (args (try/result (arguments scope items 1 name arity (lambda [i]
-      (builtin scope form (match name
-        ((:or "byte-array/literal" "byte-array/repeat") "i32/T")
-        ("byte-array/copy" :when (= i 2) "byte-array/T")
-        (_ (if (= i 0) "byte-array/T" "i32/T"))))))))]
-    (variant _ Ok (strict form (builtin scope form output) name args))))
+      (builtin scope form (match op
+        ((:or "packed-array/literal" "packed-array/repeat") "i32/T")
+        ("packed-array/copy" :when (= i 2) type)
+        (_ (if (= i 0) type "i32/T"))))))))]
+    (variant _ Ok (strict form (builtin scope form output) op args))))
 
 ; Text indexing and slicing check operands independently.
 ; In particular, from-code-units cannot supply the element of an empty inferred array.
@@ -4267,14 +4272,16 @@
             (variant _ Ok (literal scope form "unit/T" (variant Op DropElements segment))))))
       ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
-      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data") (from-data scope form items name))
+      ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data") (from-data scope form items name))
       ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name))
-      ((:or "array/init-elements" "array/init-data" "byte-array/init-data") (init-array scope form items name))
+      ((:or "array/init-elements" "array/init-data" "byte-array/init-data" "u16-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
       ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
-        "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy")
-        (byte-operation scope form items name))
+        "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy"
+        "u16-array/literal" "u16-array/repeat" "u16-array/length" "u16-array/get"
+        "u16-array/get-signed" "u16-array/set" "u16-array/fill" "u16-array/copy")
+        (packed-operation scope form items name))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
       ((:or "array/new-default" "immutable-array/new-default")

@@ -2799,7 +2799,7 @@
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
 (struct/private Visibility [(mut exposed bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (packed bool/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3053,15 +3053,15 @@
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
   (let/* [
     (layouts (get bindings aggregates))
-    ; Packed bytes have i32 operands but a distinct heap and read instructions.
-    (packed (and is-array (match fields
-      ((Link field _) (match (get field storage) ((I8) true) (_ false)))
-      (_ false))))
+    ; Packed slots share i32 operands but have distinct heap types.
+    (storage (if is-array (match fields
+      ((Link field _) (match (get field storage) ((I8) "byte-array") ((I16) "u16-array") (_ "array")))
+      (_ "array")) ""))
     (writable ((set/create i32/T)))
     (widths ((map/create i32/T i32/T)))
     (params (try/result (aggregate-fields bindings group fields is-array 0 (map/create) writable widths fail)))
     (key (text/builder))
-    (_ (if packed (text/append key "byte-array/T")
+    (_ (if (and is-array (! (text/= storage "array"))) (text/append key (text/format storage "/T"))
       (if is-array
         (write-array-type key params (set/contains writable 0) (variant option/T Some group))
         (write-record-fields key params writable widths 0 (variant option/T Some group)))))
@@ -3082,7 +3082,7 @@
                 (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
         (_ true))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array packed shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array storage shape abi-stable visibility slots writable widths))))
 
 ; A later signature can expose a layout seen earlier in a body.
 ; Propagate visibility from parents to children before writing declarations in reverse.
@@ -3112,7 +3112,7 @@
               (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
               (if is-array
-                (if (get layout packed) (text/append out "byte-array/T")
+                (if (! (text/= (get layout storage) "array")) (text/append out (get layout shape))
                   (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
               (text/append out (if is-array ")\n" "])\n")))))))))
@@ -3125,7 +3125,7 @@
     ((Link field more)
       (let slot (match (get field storage)
         ((I8) (do (if is-array () (map/put widths i 8)) (variant SlotType Word)))
-        ((I16) :when (! is-array) (do (map/put widths i 16) (variant SlotType Word)))
+        ((I16) (do (if is-array () (map/put widths i 16)) (variant SlotType Word)))
         ((Value (Numeric n)) (numeric-slot n))
         ((Value (Vector)) (variant SlotType Vector))
         ((Value (Reference ref)) :when (gc-slot-type ref) (gc-slot ref))
@@ -3140,8 +3140,7 @@
                 (match (map/get (get bindings aggregates) child)
                   ((Some layout) (aggregate-slot layout (get ref nullable)))
                   (_ (try/result (entry-slot types ref fail)))))
-              (_ (try/result (entry-slot types ref fail))))))
-        (_ (return (variant _ Err fail))))
+              (_ (try/result (entry-slot types ref fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (if (get field mutable) (do (set/insert writable i) ()) ())
           (aggregate-fields bindings group more is-array (+ i 1) slots writable widths fail))))))
@@ -5292,7 +5291,8 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedAggregate position name))
     (layout (try/result (aggregate-layout ctx index true fail)))
-    (packed (get layout packed))
+    (storage (get layout storage))
+    (packed (! (text/= storage "array")))
     (element (parameter-type (get layout fields) 0))
     (invalid (variant ExpressionError UnsupportedOperandType position))
     (writable (set/contains (get layout writable) 0))
@@ -5321,7 +5321,7 @@
       ((ArrayFill _) (array/literal _ receiver word element word))
       ((ArrayCopy _ source)
         (let from (try/result (aggregate-layout ctx source true fail))
-          (if (and (bool/= packed (get from packed))
+          (if (and (text/= storage (get from storage))
             (or (= (get from index) (get layout index))
               (try/result (array-copy-fits ctx element (parameter-type (get from fields) 0) position))))
             (array/literal _ receiver word (aggregate-slot from false) word word)
@@ -5331,13 +5331,14 @@
       ((ArrayNewFixed _ n) (if (< n 0) (return (variant _ Err (variant _ MissingOperand position))) n))
       (_ (array/length params))))
     ([remaining args] (try/result (array-arguments ctx op position params count stack (list/empty))))
+    (prefix (text/format "(" storage "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
-      ((ArrayNew _) (if packed "(byte-array/repeat" (if writable "(array/repeat" "(immutable-array/repeat")))
-      ((ArrayInitData _ segment) (text/format (if packed "(byte-array/init-data " "(array/init-data ") (data-label ctx segment)))
-      ((ArrayNewDefault _) :when packed "(byte-array/repeat 0")
-      ((ArrayNewFixed _ _) :when packed "(byte-array/literal")
-      ((ArrayNewData _ segment) :when packed (text/format "(byte-array/from-data " (data-label ctx segment)))
+      ((ArrayNew _) (if writable (text/format prefix "repeat") "(immutable-array/repeat"))
+      ((ArrayInitData _ segment) (text/format prefix "init-data " (data-label ctx segment)))
+      ((ArrayNewDefault _) :when packed (text/format prefix "repeat 0"))
+      ((ArrayNewFixed _ _) :when packed (text/format prefix "literal"))
+      ((ArrayNewData _ segment) :when packed (text/format prefix "from-data " (data-label ctx segment)))
       ((:or (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayNewData _ _) (ArrayNewElem _ _))
         (let out (text/builder)
           (do (text/append out (if writable "(array/" "(immutable-array/"))
@@ -5353,11 +5354,11 @@
               (_ ()))
             (text/of-builder out))))
       ((ArrayGet _) "(array/get")
-      ((ArrayGetS _) "(byte-array/get-signed")
-      ((ArrayGetU _) "(byte-array/get")
-      ((ArraySet _) (if packed "(byte-array/set" "(array/set"))
-      ((ArrayFill _) (if packed "(byte-array/fill" "(array/fill"))
-      ((ArrayCopy _ _) (if packed "(byte-array/copy" "(array/copy"))
+      ((ArrayGetS _) (text/format prefix "get-signed"))
+      ((ArrayGetU _) (text/format prefix "get"))
+      ((ArraySet _) (text/format prefix "set"))
+      ((ArrayFill _) (text/format prefix "fill"))
+      ((ArrayCopy _ _) (text/format prefix "copy"))
       (_ (trap))))
     (value (capture ctx position (variant Expression Bulk head args)))]
     (reconstruct rest ctx (+ position 1)
@@ -5641,7 +5642,7 @@
                 ([value op-name] (match concrete
                   ((Some [index expr])
                     (let layout (try/result (aggregate-layout ctx index true (variant ExpressionError UnsupportedOperandType position)))
-                      (pair/make expr (if (get layout packed) "(byte-array/length " "(array/length "))))
+                      (pair/make expr (text/format "(" (get layout storage) "/length "))))
                   (_ (pair/make (try/result (slot-operand ctx ty operand position))
                     (match op ((ArrayLen) "(array/length ") ((I31GetS) "(i32/from-i31 ") (_ "(i32/from-i31-unsigned "))))))
                 (present (if nullable (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))

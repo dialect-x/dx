@@ -627,7 +627,7 @@ Keep the count bounded by the actual input stack when handling malformed binarie
 Use `array/length` directly on a concrete array or an abstract array reference.
 An immutable array can supply the source of a copy.
 Reject set, fill, copy destinations and segment initializations that write to immutable slots.
-Immutable packed arrays, i16 storage and self-referential array types remain unsupported.
+Immutable packed arrays and self-referential array types remain unsupported.
 
 Arrays and record fields accept `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 Resolve dependencies with an explicit work list.
@@ -656,11 +656,11 @@ Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value 
 Test both directions by linking original and rebuilt providers and consumers.
 Vary the type order across the boundary and isolate mismatches in each result of a two-result import.
 
-A mutable i8 array recovers as `byte-array/T`.
-Keep the storage type in the layout key even though both packed byte and word operations consume i32 values.
-Recover `array.get_s` as `byte-array/get-signed` and `array.get_u` as `byte-array/get`.
-Reject `array.get` on bytes and reject packed reads on words.
-Test both reads on the same allocation, with values outside 0 through 255.
+A mutable i8 array recovers as `byte-array/T` and a mutable i16 array as `u16-array/T`.
+Include storage width in the layout key even though both use i32 operands.
+Recover `array.get_s` as `get-signed` and `array.get_u` as `get` in the corresponding namespace.
+Reject plain reads on packed slots, packed reads on unpacked slots and copies across widths.
+Check truncation and both extensions on the same allocation.
 
 Arrays of `funcref`, `non-null-funcref` and [typed callbacks](#references-elements-and-calls) support `array.new_elem`.
 Only mutable arrays support `array.init_elem`.

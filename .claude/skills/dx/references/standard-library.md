@@ -1521,6 +1521,23 @@ For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is 
 All three searches use O(log n) comparisons.
 A clone has independent element slots and retains the original element references.
 
+### Packed 16-bit arrays
+
+Use `u16-array/T` for mutable 16-bit slots in the self-hosted compiler.
+Import the intrinsic namespace with `(import std/u16-array :as units)` or use the full name directly.
+Construct an array with `(units/literal 1 65535)` or `(units/repeat 0 count)`.
+Read with `units/get` for zero extension or `units/get-signed` for sign extension to `i32/T`.
+Both operations read the same bits.
+
+`units/set` and `units/fill` store the low 16 bits.
+`units/length` counts slots and `units/copy` supports overlapping ranges of the same storage width.
+For `(units/from-data segment offset count)` and `(units/init-data segment target start offset count)`, the segment offset counts bytes while the target index and count refer to 16-bit slots.
+Data is little-endian.
+
+The checker distinguishes arrays from text.
+[Wasm casts](wasm-interop.md#packed-references-across-modules) see the same layout for both.
+See the [packed array tests](../../../../tests/standalone/u16-array.test.dx) for examples.
+
 ### Array traversal
 
 `(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true.

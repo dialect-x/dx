@@ -522,7 +522,9 @@ Run `tests/run-wasm.sh extern-refs arrays` to check the host boundary and array 
 ### Packed references across modules
 
 dX emits `text/T` as a reference to `(array (mut i16))` and `byte-array/T` as a reference to `(array (mut i8))`.
-Each has its own singleton type.
+The self-hosted compiler uses the same heap type for `u16-array/T` and `text/T`.
+A Wasm cast or linked function can treat one as the other without copying.
+Never write through an alias of a text value because equal literals can share storage.
 Width and mutability both affect matching, even for empty arrays.
 A host can mutate shared bytes.
 It must preserve shared text.

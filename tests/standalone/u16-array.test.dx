@@ -1,0 +1,20 @@
+(import std/u16-array :as units)
+
+(test "packed copies preserve low bits and overlapping source ranges"
+  (let/* [
+    (xs (units/literal 65537 -1 32768 0))
+    (_ (units/copy xs 1 xs 0 3))]
+    (and
+      (= (units/length xs) 4)
+      (= (units/get xs 1) 1)
+      (= (units/get xs 2) 65535)
+      (= (units/get-signed xs 2) -1)
+      (= (units/get-signed xs 3) -32768))))
+
+(test "Wasm casts see the underlying storage width"
+  (let xs (units/repeat 65 1)
+    (and
+      (ref/test text/T xs)
+      (ref/test units/T "A")
+      (! (ref/test byte-array/T xs))
+      (! (ref/test (array/T i32/T) xs)))))

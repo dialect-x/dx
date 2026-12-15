@@ -1874,12 +1874,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend WasmGC recovery to packed 16-bit array storage.
-Preserve the storage width in signatures and heap identity even when both reads produce `i32/T`.
-Exercise signed and unsigned reads of the same bits, truncating writes, packed copies and interoperation with independently assembled modules.
-Check the existing text layout before choosing the surface type and keep immutable packed arrays distinct.
+Complete packed array recovery with immutable 8-bit and 16-bit storage.
+Keep width and mutability in type identity and allow a mutable destination to copy from an immutable source of the same width.
+Test signed reads, data segments, cross-module casts and rejection of writes and mixed-width copies even at length zero.
 
 ### Recent progress
+
+The self-hosted compiler and Wasm reader support [mutable 16-bit arrays](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays).
+The checker distinguishes `u16-array/T` from `text/T` while both use the same WasmGC heap type.
+The [recovery tests](tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules in both directions.
 
 The self-hosted compiler now builds and recovers immutable arrays with unpacked elements.
 Mutable and immutable arrays can coexist in one recursive group and the reader rejects instructions that would write to immutable slots.

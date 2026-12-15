@@ -41,6 +41,13 @@
       ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
       (_ false))))
 
+(test "packed array operations require matching source types"
+  (and
+    (result/is-ok (check "(fn read [(xs u16-array/T)] i32/T (u16-array/get xs 0))" ""))
+    (! (result/is-ok (check "(fn write [(xs text/T)] unit/T (u16-array/set xs 0 1))" "")))
+    (! (result/is-ok (check "(fn copy [(xs u16-array/T) (ys byte-array/T)] unit/T (u16-array/copy xs 0 ys 0 0))" "")))
+    (! (result/is-ok (check "(fn copy [(xs byte-array/T) (ys u16-array/T)] unit/T (byte-array/copy xs 0 ys 0 0))" "")))))
+
 (test "immutable arrays preserve their type through aliases and reject writes"
   (let/* [
     (prefix "(type/alias Items (immutable-array/T i32/T)) (fn edit [(xs Items)] unit/T (let ys xs ")

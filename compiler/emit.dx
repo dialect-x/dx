@@ -438,7 +438,7 @@
 ; Its operands still run left to right and can trap or exit.
 (fn/private total [(name text/T)] bool/T
   (match name
-    ((:or "array/literal" "byte-array/literal") true)
+    ((:or "array/literal" "packed-array/literal") true)
     (_ (match (opcode name)
       ((Some code) (! (can-trap code)))
       (_ false)))))
@@ -1039,25 +1039,25 @@
   (let/* [
     (out (get state out))
     (type (match name
-      ((:or "array/literal" "array/new-default" "array/repeat" "byte-array/literal" "byte-array/repeat") (get expr type))
+      ((:or "array/literal" "array/new-default" "array/repeat" "packed-array/literal" "packed-array/repeat") (get expr type))
       (_ (get (array/get args 0) type))))
     (index (try/result (array-index state type)))
-    (source (if (or (text/= name "array/copy") (text/= name "byte-array/copy"))
+    (source (if (or (text/= name "array/copy") (text/= name "packed-array/copy"))
       (try/result (array-index state (get (array/get args 2) type))) index))]
-    (if (and (or (text/= name "array/literal") (text/= name "byte-array/literal")) (> (array/length args) 10000))
+    (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (> (array/length args) 10000))
       (large-array state type index args)
       (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
         (variant _ Ok
           (match name
-            ((:or "array/literal" "byte-array/literal") (do (gc out 8 index) (binary/unsigned out (array/length args))))
+            ((:or "array/literal" "packed-array/literal") (do (gc out 8 index) (binary/unsigned out (array/length args))))
             ("array/new-default" (gc out 7 index))
-            ((:or "array/repeat" "byte-array/repeat") (gc out 6 index))
-            ((:or "array/length" "byte-array/length") (do (vector/push out 251) (vector/push out 15)))
+            ((:or "array/repeat" "packed-array/repeat") (gc out 6 index))
+            ((:or "array/length" "packed-array/length") (do (vector/push out 251) (vector/push out 15)))
             ("array/get" (indexed-access state expr 251 11 index))
-            ("byte-array/get-signed" (indexed-access state expr 251 12 index))
-            ("byte-array/get" (indexed-access state expr 251 13 index))
-            ((:or "array/set" "byte-array/set") (do (indexed-access state expr 251 14 index) (constant out 0)))
-            ((:or "array/fill" "byte-array/fill") (do (indexed-access state expr 251 16 index) (constant out 0)))
+            ("packed-array/get-signed" (indexed-access state expr 251 12 index))
+            ("packed-array/get" (indexed-access state expr 251 13 index))
+            ((:or "array/set" "packed-array/set") (do (indexed-access state expr 251 14 index) (constant out 0)))
+            ((:or "array/fill" "packed-array/fill") (do (indexed-access state expr 251 16 index) (constant out 0)))
             (_ (do (indexed-access state expr 251 17 index source) (constant out 0)))))))))
 
 (struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
@@ -2206,8 +2206,8 @@
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
         (text-operation state expr name args tail))
       ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
-        "array/set" "array/fill" "array/copy" "byte-array/literal" "byte-array/repeat" "byte-array/length"
-        "byte-array/get" "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy") name) args)
+        "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"
+        "packed-array/get" "packed-array/get-signed" "packed-array/set" "packed-array/fill" "packed-array/copy") name) args)
         (array-operation state expr name args))
       ((Primitive (:as (:or "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned") name) (:array arg))
         (do (try/result (expression state arg false))

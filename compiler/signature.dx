@@ -212,7 +212,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "eq/T" "structref"
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "eq/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 

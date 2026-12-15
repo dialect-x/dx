@@ -26,6 +26,7 @@
     ("non-null-funcref" 14)
     ("exception" 15)
     ("extern/T" 16)
+    ("u16-array/T" 17)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T

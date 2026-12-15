@@ -90,7 +90,9 @@
       "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
       "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
-      "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
+      "u16-array/literal" "u16-array/repeat" "u16-array/length" "u16-array/get"
+      "u16-array/get-signed" "u16-array/set" "u16-array/fill" "u16-array/copy"
+      "u16-array/from-data" "u16-array/init-data" "atomic/fence" "bool/&&" "bool/||" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
       "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
       "byte-array/repeat" "byte-array/set" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
@@ -113,7 +115,7 @@
 ; A local namespace sharing a standard name has a distinct identity.
 (fn/private member-reserved [(owner text/T) (name text/T)] bool/T
   (match owner
-    ((:or "array" "bool" "byte-array" "cont" "eq" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
+    ((:or "array" "bool" "byte-array" "u16-array" "cont" "eq" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
     (_ :when (text/starts-with owner "std/")
       (reserved (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
     (_ (reserved (text/format owner "/" name)))))
@@ -140,7 +142,7 @@
 ; Identifies built-in types with no type arguments.
 (fn primitive [(name text/T)] bool/T
   (match name
-    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T"
+    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T" "u16-array/T"
       "i31/T" "extern/T" "eq/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ false)))
 
