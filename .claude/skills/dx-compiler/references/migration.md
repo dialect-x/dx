@@ -86,7 +86,10 @@ Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursi
 
 For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
 Use a fresh environment for each call’s argument slots and type substitutions.
-Follow a final constructor through `Let` but stop before expanding another factory in its body.
+Follow a final constructor or named factory call through `Let`.
+Guard active expansions by declaration so a recursive call that swaps arguments still stops.
+Reuse completed field summaries only when concrete types and callback slots agree.
+Run `node verify/effect.mjs --model wrappers --mutate` to replay a host call hidden by ignoring the callback slots.
 Keep the ordinary call traversal for captures and initializer effects.
 Run `node verify/effect.mjs --model factories --mutate` to check that an early exit cannot hide a different callback.
 Keep the final field independent of the early exit in the counterexample so a second unresolved expression cannot mask the mutation.

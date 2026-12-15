@@ -199,6 +199,14 @@ ${helper}
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
+  yield* factoryCases(false)
+}
+
+function* wrappers() {
+  yield* factoryCases(true)
+}
+
+function* factoryCases(wrapped) {
   const bodies = {
     direct: '(new Hooks f)',
     alias: '(let alias f (new Hooks alias))',
@@ -206,22 +214,38 @@ function* factories() {
     eager: '(let x (f) (new Hooks (lambda [] x)))',
     early: '(let _ (if flag (return (new Hooks f)) ()) (new Hooks local))',
   }
+  if (wrapped) {
+    bodies.outerCapture = '(new Hooks f)'
+    bodies.outerEager = '(new Hooks f)'
+    bodies.outerEarly = '(new Hooks f)'
+  }
   for (const [mode, body] of Object.entries(bodies)) {
+    const wrapper = {
+      outerCapture: '(inner flag (lambda [] (f)))',
+      outerEager: '(let x (f) (inner flag (lambda [] x)))',
+      outerEarly: '(let _ (if flag (return (new Hooks f)) ()) (inner flag local))',
+    }[mode] ?? '(let alias f (inner flag alias))'
+    const signature = '[(flag bool/T) (f (-> i32/T))] Hooks'
+    const definitions = wrapped
+      ? `(fn inner ${signature} ${body})\n(fn make ${signature} ${wrapper})`
+      : `(fn make ${signature} ${body})`
     for (const first of ['read', 'local']) for (const second of targets) {
       for (const direct of [false, true]) {
         const use = name => direct ? `(apply (get (make true ${name}) run))` : `(invoke (make true ${name}))`
         const text = `(import/fn read "env" "read" [] i32/T)
 (struct Hooks [(run (-> i32/T))])
 (fn local [] i32/T 42)
-(fn make [(flag bool/T) (f (-> i32/T))] Hooks ${body})
+${definitions}
 (fn invoke [(h Hooks)] i32/T (apply (get h run)))
 (fn root [] i32/T :effects []
   (+ (* 2 ${use(first)}) ${use(second)}))`
         const calls = Number(first === 'read') + Number(second === 'read')
         const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
         const consumer = direct ? ['root'] : ['root', 'invoke']
-        const site = mode === 'capture' || mode === 'eager' ? ['root', 'make'] : consumer
-        const unresolved = mode === 'early'
+        const inner = wrapped ? ['root', 'make', 'inner'] : ['root', 'make']
+        const site = mode === 'capture' || mode === 'eager' ? inner
+          : mode === 'outerCapture' || mode === 'outerEager' ? ['root', 'make'] : consumer
+        const unresolved = mode === 'early' || mode === 'outerEarly'
         const path = unresolved ? consumer : calls ? [...site, 'read'] : null
         yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result}
       }
@@ -424,6 +448,7 @@ function* delegation() {
 }
 
 const models = [
+  [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(if (array/get early 0)', '(if false'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
@@ -563,7 +588,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, factories].includes(source)) await replayFields(selected, source)
+    if ([fields, records, factories, wrappers].includes(source)) await replayFields(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

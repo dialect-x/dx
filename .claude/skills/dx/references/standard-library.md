@@ -1358,6 +1358,7 @@ Later cursors remain untouched.
 Use `(iter/chain first second)` to visit what remains of two cursors in order.
 Construction pulls from neither cursor.
 A direct pull from either input advances the position shared with the chain.
+Once an input returns `None`, the chain never pulls from it again.
 
 Use `(iter/flat-map rows iter/of-array)` to visit the elements of successive arrays in order.
 Construction leaves `rows` untouched.

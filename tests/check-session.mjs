@@ -2399,6 +2399,24 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Each level uses the same summary twice, so naive expansion doubles at every step.
+    // Only query effects here because executing the program really would do that work.
+    const depth = 24
+    const wrappers = Array.from({length: depth}, (_, i) =>
+      `(fn make${i + 1} [(f (-> i32/T))] Hooks (let a (make${i} f) (make${i} (get a run))))`)
+    for (const callback of ['local', 'read', 'local']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (-> i32/T))])
+(fn local [] i32/T 42)
+(fn make0 [(f (-> i32/T))] Hooks (new Hooks f))
+${wrappers.join('\n')}
+(fn run [] i32/T (apply (get (make${depth} ${callback}) run)))`)
+      assert.deepEqual(await request('effects run'), {
+        ok: true,
+        effects: callback === 'local' ? '(effects)' : '(effects\n  (import/fn "env" "read" (path "run" "read")))'
+      })
+    }
+
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T (api/helper))`)
     for (const host of [false, true, false]) {

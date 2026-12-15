@@ -297,10 +297,25 @@
   (let cursor (new (FlatCursor B) (variant option/T None))
     (new T (lambda [] (pull-flat items transform cursor)))))
 
+(struct/private ChainCursor [(mut left-done bool/T) (mut right-done bool/T)])
+
+(fn/private (pull-right Item) [(right (T Item)) (cursor ChainCursor)] (option/T Item)
+  (let item (next right)
+    (match item
+      ((None) (do (set cursor right-done true) item))
+      ((Some _) item))))
+
 ; Concatenates two streams.
-; Yields all remaining left items before pulling from the right.
+; Starts the right stream when the left first returns None and stops permanently when both are exhausted.
 (fn (chain Item) [(left (T Item)) (right (T Item))] (T Item)
-  (flat-map (of-array (array/literal (T Item) left right)) (lambda [cursor] cursor)))
+  (let cursor (new ChainCursor false false)
+    (new T (lambda []
+      (if (get cursor right-done) (variant option/T None)
+        (if (get cursor left-done) (pull-right right cursor)
+          (let item (next left)
+            (match item
+              ((Some _) item)
+              ((None) (do (set cursor left-done true) (pull-right right cursor)))))))))))
 
 (struct/private (ScanState Acc) [(mut value Acc)])
 

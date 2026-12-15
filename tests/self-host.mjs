@@ -143,17 +143,23 @@ function checkScripts(command, cwd) {
   const range = `(import std/iter)
 (fn sum [] i32/T :effects []
   (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))`
-  write('range.dx', range)
-  write('plain-range.dx', range.replace(' :effects []', ''))
-  assert.equal(invoke('effects', ['plain-range.dx', 'sum'], 0).stdout, '(effects)\n')
-  for (const name of ['range', 'plain-range']) {
-    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  const scan = `(import std/iter)
+(fn sum [] i32/T :effects []
+  (let items (iter/scan (iter/range 1 5) 0 (lambda [total n] (+ total n)))
+    (iter/fold items 0 (lambda [total n] (+ total n)))))`
+  for (const [base, source, expected] of [['range', range, 45], ['scan', scan, 20]]) {
+    write(base + '.dx', source)
+    write('plain-' + base + '.dx', source.replace(' :effects []', ''))
+    assert.equal(invoke('effects', ['plain-' + base + '.dx', 'sum'], 0).stdout, '(effects)\n')
+    for (const name of [base, 'plain-' + base]) {
+      invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+    }
+    const bytes = readFileSync(join(script, base + '.wasm'))
+    assert.deepEqual(bytes, readFileSync(join(script, 'plain-' + base + '.wasm')))
+    const sumModule = new WebAssembly.Module(bytes)
+    assert.deepEqual(WebAssembly.Module.imports(sumModule), [])
+    assert.equal(new WebAssembly.Instance(sumModule).exports.sum(), expected)
   }
-  const bytes = readFileSync(join(script, 'range.wasm'))
-  assert.deepEqual(bytes, readFileSync(join(script, 'plain-range.wasm')))
-  const sumModule = new WebAssembly.Module(bytes)
-  assert.deepEqual(WebAssembly.Module.imports(sumModule), [])
-  assert.equal(new WebAssembly.Instance(sumModule).exports.sum(), 45)
   const ordered = `(import std/array)
 (import std/cli)
 (import std/order)

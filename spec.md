@@ -1420,7 +1420,8 @@ For a locally constructed record the checker follows immutable callback fields t
 It revisits a helper when a field changes targets, including when two fields exchange callbacks.
 It selects the field by declaration and checks every initializer in the construction.
 Invoking a callback from a mutable field or an unknown record remains unresolved.
-A named factory can return a record directly through a final constructor and enclosing local bindings.
+A named factory can return a record through a final constructor or a call to another named factory under local bindings.
+Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
@@ -1519,7 +1520,8 @@ They check the reports and caller verdicts with and without callback declaration
 The record model compares 144 field selections with the return values and host calls of the emitted modules.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay thirteen unsound checker changes against a Wasm host.
+Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay fourteen unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1649,18 +1651,21 @@ The report follows the same paths as explicit bounds before tree shaking.
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
-The report still includes unresolved calls through iterator and CLI records.
+Two unresolved paths remain in `argument/describe` and `argument/record`.
+Both call function references stored in enum payloads inside argument specifications.
+Preserve tree shaking for unused argument conversions when investigating these paths.
 
-The checker follows immutable callbacks through record arguments, including the pull field of a generic opaque cursor constructed in its own namespace.
+The checker follows immutable callbacks through record arguments and chains of named factories.
+It resolves `iter/scan` through `iter/map` and CLI parser constructors through `field`.
+The self-host suite checks that summing a range and folding its running totals produce the same import-free Wasm with and without host bounds.
+The two examples return 45 and 20 respectively.
+`iter/chain` pulls directly from its two inputs and never revisits an exhausted cursor.
 
-The checker follows factory results from `iter/range` and `iter/map`.
-The self-host suite sums the integers from 0 through 9 and checks that declaring host independence leaves the import-free module byte-identical.
-
-Next, follow a named factory that returns a call to another named factory.
-Start with `iter/scan`, which returns `iter/map` after allocating local state.
-Folding the running totals of 1 through 4 currently reports an unresolved call through `iter/next` even though the emitted Wasm has no imports and returns 20.
-Check callback captures and host paths at both levels, guard against recursive factories and avoid repeated expansion on long chains.
-Recheck `dx effects app/serve.dx main` for the CLI parser factories that return `field`.
+Next, follow immutable callback fields nested in other immutable records.
+Start with `(apply (get (get wrapper hooks) run))` in a helper that receives a fresh wrapper.
+Both local and host-backed callbacks currently report an unresolved indirect call.
+Check which field is selected, separate calls with different targets and stop at a mutable link.
+Ensure recursion cannot grow the field summaries without bound.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1778,7 +1783,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to chains of factories returning records with callback fields.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to immutable records nested inside other records.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

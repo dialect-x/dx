@@ -161,3 +161,32 @@
       (match (iter/next lines) ((None) true) (_ false))
       (match (iter/next lines) ((None) true) (_ false))
       (match (iter/next chunks) ((Some (Ok s)) (text/= s "tail")) (_ false)))))
+
+(test "chain switches once without reading ahead or restarting either input"
+  (let/* [
+    (left (new Countdown 1 0))
+    (right (new Countdown 2 0))
+    (items (iter/chain (iter/of-cursor left) (iter/of-cursor right)))]
+    (and
+      (= (get left pulls) 0)
+      (= (option/value-or (iter/next items) 0) 1)
+      (= (get right pulls) 0)
+      (= (option/value-or (iter/next items) 0) 2)
+      (= (get right pulls) 1)
+      (do (set left remaining 4) true)
+      (= (option/value-or (iter/next items) 0) 1)
+      (match (iter/next items) ((None) true) (_ false))
+      (do (set right remaining 4) true)
+      (match (iter/next items) ((None) true) (_ false))
+      (= (get left pulls) 2)
+      (= (get right pulls) 3))))
+
+(test "chain exhausts two empty cursors on the first pull"
+  (let/* [
+    (cursor (new Countdown 0 0))
+    (items (iter/of-cursor cursor))
+    (both (iter/chain items items))]
+    (and
+      (match (iter/next both) ((None) true) (_ false))
+      (match (iter/next both) ((None) true) (_ false))
+      (= (get cursor pulls) 2))))

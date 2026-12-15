@@ -1395,3 +1395,29 @@
         "(fn bad [] i32/T :effects [] (use (" name " true)))") "")
         ((Err {message "cannot verify :effects []: bad -> use -> indirect call"}) true)
         (_ false))))))
+
+(test "host effects follow generic factory chains and rebind the selected slot"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hooks A) [(run (-> A))]) "
+    "(fn (make A) [(f (-> A))] (Hooks A) (new Hooks f)) "
+    "(fn (pick A) [(a (-> A)) (b (-> A))] (Hooks A) (let alias b (make alias))) "
+    "(fn wrap [(f (-> i32/T))] (Hooks i32/T) (pick :b f :a read)) "
+    "(fn use [(h (Hooks i32/T))] i32/T (apply (get h run))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (use (wrap local))) "
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (use (wrap f)))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (do (use (wrap local)) (use (wrap read))))") "")
+        ((Err {message "cannot verify :effects []: host -> use -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects stop mutually recursive factory calls even when slots swap"
+  (match (check (text/format
+    "(struct Hooks [(run (-> i32/T))]) (fn local [] i32/T 42) (fn other [] i32/T 0) "
+    "(fn one [(a (-> i32/T)) (b (-> i32/T))] Hooks (two b a)) "
+    "(fn two [(a (-> i32/T)) (b (-> i32/T))] Hooks (one a b)) "
+    "(fn bad [] i32/T :effects [] (apply (get (one local other) run)))") "")
+    ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+    (_ false)))

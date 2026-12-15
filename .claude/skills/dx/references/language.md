@@ -319,8 +319,9 @@ Putting `(do (read) local)` in either initializer also requires `read` because c
 Calling a mutable field or a field of an unknown record still leaves an unresolved call.
 
 A named factory can return a record with an immutable callback field.
-The checker follows a final `new` through enclosing `let` bindings and resolves callback arguments separately at each call site.
-This works with the opaque iterators returned by `iter/range` and `iter/map`.
+The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
+It resolves callback arguments separately at each call site.
+For example, `iter/scan` allocates an accumulator and returns the iterator produced by `iter/map`.
 
 ```dx
 (import std/iter)
@@ -340,7 +341,28 @@ This works with the opaque iterators returned by `iter/range` and `iter/map`.
 Here `local` returns 90 without calling the host.
 The transform in `host` calls `read` once per element.
 The checker still inspects initializers and captured lambda bodies.
-An early return, a choice of returned records or a factory that returns another factory’s call can leave the field unresolved.
+An early return, a choice of returned records or a cycle of factory calls can leave the field unresolved.
+
+A helper can pass its callback through a chain of iterator factories.
+This one sums the running totals of two consecutive ranges.
+
+```dx
+(import std/iter)
+(import/fn read "env" "read" [] i32/T)
+
+(fn joined [(step (-> i32/T i32/T i32/T))] i32/T :effects [(call step)]
+  (let/* [
+    (first (iter/range 1 3))
+    (second (iter/range 3 5))
+    (totals (iter/scan (iter/chain first second) 0 step))]
+    (iter/fold totals 0 (lambda [sum item] (+ sum item)))))
+
+(fn local [] i32/T :effects [] (joined (lambda [sum n] (+ sum n))))
+(fn host [] i32/T :effects [read] (joined (lambda [sum n] (+ (+ sum n) (read)))))
+```
+
+The local sum is 20.
+When `read` returns 1 on each of four calls, the running totals are 2, 5, 9 and 14 so the host-backed sum is 30.
 
 For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
 It also tracks callbacks passed as method arguments.

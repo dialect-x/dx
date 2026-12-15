@@ -73,6 +73,10 @@ The consumer reads the field directly or through a named helper.
 The model checks the reported path and bound, then executes each unbounded module to verify the result and number of host calls.
 The early return cases require an unresolved call even when a particular execution only invokes a local function.
 
+Run `node verify/effect.mjs --model wrappers --mutate` for 64 more programs where the outer factory calls an inner factory.
+Vary which factory captures a callback, invokes it eagerly or returns early.
+Compare both calls with the executed Wasm even when their arguments have the same types.
+
 The conditional callback model checks 324 programs.
 A helper takes two callbacks by label in reverse order and invokes neither, either or both.
 Each callback chooses between two branches using the same flag.
@@ -132,6 +136,8 @@ A twelfth ignores field identity when comparing visits.
 The resulting executable reaches the forbidden import after a recursive swap.
 A thirteenth trusts the last record constructor despite an early return.
 The replay takes the early exit and invokes the import instead of the final local callback.
+A fourteenth caches a factory result by type alone.
+The replay invokes the host through a record that the checker confused with a local one.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

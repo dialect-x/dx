@@ -33,7 +33,9 @@
 (enum/private Known (Direct Targets) (Fields (list/T Field)))
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-(type/alias/private Factories (-> symbol/Definition (option/T body/Function)))
+(struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (fields (list/T Field))])
+(struct/private Factories [(lookup (-> symbol/Definition (option/T body/Function)))
+  (active (set/T Key)) (results (map/T Key (list/T Summary)))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
@@ -125,10 +127,31 @@
 (fn/private constructed [(bindings inference/T) (scope Scope) (expr body/Expr)] (list/T Field)
   (match (get expr op)
     ((Let entries value) (do (learn bindings scope entries) (constructed bindings scope value)))
-    ((New _) (fields bindings scope expr))
+    ((:or (New _) (Call _ _)) (fields bindings scope expr))
     (_ (list/empty))))
 
-; Rebind each call separately and stop at another factory boundary.
+; Stop cycles by declaration even if recursive calls change their arguments.
+; Share completed results only when both types and callback slots agree.
+(fn/private expand [(factory Factories) (item symbol/Definition) (sig function/T) (expr body/Expr)
+  (types (array/T signature/Type)) (args Callbacks)] (list/T Field)
+  (let/* [
+    (key (symbol/result-key item))
+    (results (get factory results))
+    (prior (option/value-or (map/get results key) (list/empty)))
+    (active (get factory active))]
+    (match (list/find prior (lambda [entry]
+      (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
+      ((Some entry) (get entry fields))
+      (_ :when (set/insert active key)
+        (let/* [
+          (inner (environment factory (get sig parameters) args))
+          (found (constructed (substitutions sig types) inner expr))]
+          (do
+            (set/remove active key)
+            (map/put results key (list/prepend (new Summary types args found) prior))
+            found)))
+      (_ (list/empty)))))
+
 ; The ordinary walk still visits the call, initializers and captured lambda bodies.
 (fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
   (match (get value op)
@@ -136,14 +159,13 @@
       :when (match (signature/underlying (get value type))
         ({head (Named _)} (! (variant/is-enum (get value type))))
         (_ false))
-      (match (apply (get scope factory) item)
-        ((Some {signature sig body (Some expr)})
-          (let/* [
-            (actual (callbacks bindings scope args))
-            (inner (environment (lambda [_] (variant _ None)) (get sig parameters) actual))
-            (concrete (array/map types (lambda [type] (specialize bindings type))))]
-            (constructed (substitutions sig concrete) inner expr)))
-        (_ (list/empty))))
+      (let factory (get scope factory)
+        (match (apply (get factory lookup) item)
+          ((Some {signature sig body (Some expr)})
+            (expand factory item sig expr
+              (array/map types (lambda [type] (specialize bindings type)))
+              (callbacks bindings scope args)))
+          (_ (list/empty)))))
     (_ (list/empty))))
 
 ; Initializers appear in evaluation order, which can differ from field order.
@@ -533,17 +555,17 @@
       (_ (let fresh (try/result (apply resolve index item))
         (do (map/put cache key fresh) (variant _ Ok fresh)))))))
 
-(fn/private constructor-tail [(expr body/Expr)] bool/T
+(fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get expr op)
-    ((Let _ value) (constructor-tail value))
-    ((New _) true)
+    ((Let _ value) (factory-tail value))
+    ((:or (New _) (Call {op (Function _ _)} _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.
 ; Conservatively include nested lambdas when ruling out early exits.
 (fn/private factory-body [(item body/Function)] (option/T body/Function)
   (match (get item body)
-    ((Some expr) :when (constructor-tail expr)
+    ((Some expr) :when (factory-tail expr)
       (let early (array/literal bool/T false)
         (do
           (demand/inspect expr (lambda [node]
@@ -553,10 +575,10 @@
           (if (array/get early 0) (variant _ None) (variant _ Some item)))))
     (_ (variant _ None))))
 
-; Cache only the checked shape, never the targets supplied by a particular caller.
+; Check eligibility once per declaration in this walk.
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
   (let plans ((map/create Key (option/T body/Function)))
-    (lambda [item]
+    (new Factories (lambda [item]
       (let key (symbol/result-key item)
         (match (map/get plans key)
           ((Some plan) plan)
@@ -564,7 +586,8 @@
             ((Ok checked) (factory-body checked))
             ; The normal call walk propagates any error.
             (_ (variant _ None)))
-            (do (map/put plans key plan) plan))))))))
+            (do (map/put plans key plan) plan))))))
+      (set/create) (map/create))))
 
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
