@@ -1627,6 +1627,8 @@ For a generic factory, apply the rule after substituting the call’s type argum
 Keep the declaration conservative when its error is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
+For a named `:map-error` function, use the original error as its input and the mapper’s return value as the propagated payload.
+Invoking the original callback in the mapper still contributes to construction even if the caller discards the result.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1852,12 +1854,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track a callable error returned by a named `:map-error` function.
-Start with a mapper returning its input or a named replacement and distinguish effects during conversion from invocation of the returned callback.
-Check that a mapper replacing a local function with a host import cannot hide that import.
+Extend error callback tracking to inline `:map-error` lambdas.
+Check a lambda returning its input, a captured callback and a choice between them.
+Compare the effects of invoking the input during conversion with invoking the mapped error at the caller.
 Keep unknown mapper results conservative.
 
 ### Recent progress
+
+The checker follows the error argument into a named mapper or its local alias.
+It distinguishes calls made by the mapper from calls through its returned value.
+Known host imports remain visible alongside unresolved alternatives.
 
 Factory summaries now merge unchanged errors from multiple `try/result` sites with the final result.
 Matching an error can recover a callback even when the operand and factory have different success types.

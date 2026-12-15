@@ -2123,6 +2123,33 @@ function* propagatedResults() {
   }
 }
 
+// The mapper may invoke the original callback before returning a different target.
+function* mappedResults() {
+  for (const source of ['local', 'read']) for (const replacement of ['f', 'local', 'read']) {
+    for (const eager of [false, true]) for (const use of [true, false]) for (const alias of [false, true]) {
+      const body = eager ? `(do (f) ${replacement})` : replacement
+      const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn convert [(f (-> i32/T))] (-> i32/T) ${body})
+(fn make [(flag bool/T) (g (-> i32/T))] (result/T i32/T (-> i32/T))
+  (let/* [
+    ${alias ? '(mapper convert)' : ''}
+    (n (try/result (if flag (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err g))
+      :map-error ${alias ? 'mapper' : 'convert'}))]
+    (variant _ Ok n)))
+(fn root [(flag bool/T)] i32/T :effects []
+  (match (make flag ${source}) ((Ok n) n) ((Err h) ${use ? '(h)' : '0'})))`
+      const construction = eager && source === 'read'
+      const invocation = use && (replacement === 'f' ? source : replacement) === 'read'
+      const path = invocation ? ['root', 'read'] : construction ? ['root', 'make', 'convert', 'read'] : null
+      const runs = [{input: 0, calls: Number(construction) + Number(invocation), result: invocation ? 7 : use ? 3 : 0},
+        {input: 1, calls: 0, result: 1}]
+      yield {text, runs, path, expected: !!path}
+    }
+  }
+}
+
 // Each early failure can independently produce the callback invoked by the caller.
 // An intermediate success carrying read never escapes through the final Ok.
 function* failureResults() {
@@ -2512,7 +2539,8 @@ ${wrap}
 }
 
 const models = [
-  [failureResults, 24, '(set view errors (list/prepend operand (get view errors)))', '()'],
+  [mappedResults, 48, '(new Exit operand mapper)', '(new Exit operand (variant _ None))'],
+  [failureResults, 24, '(set view errors (list/prepend (new Exit operand mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
   [enumResults, 128, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
@@ -2845,7 +2873,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

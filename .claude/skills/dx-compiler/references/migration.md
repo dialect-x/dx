@@ -177,6 +177,9 @@ Keep the original checked body when a transformation depends on type arguments.
 Use the same specialization for the effect walk, factory eligibility and type queries.
 Test scalar and callback errors in both orders and execute an early failure that invokes the error payload.
 For an unmapped `try/result`, merge only the operand’s `Err` slots into the enclosing result under its specialized type.
+Pass an error mapper the same slot in the effect walk and in result analysis.
+When a mapper lacks a summary, keep an explicit unknown for a callable error so a sibling failure can still contribute a named target.
+Check the full report for both findings as well as the rejection.
 Test with a host callback in the discarded intermediate success and distinct callbacks at multiple failure sites.
 Use the function’s checked body context to inspect specialized enum cases for both optional callback inputs and result errors.
 Test a dependency edit that adds an unused callback-bearing case and then removes it.

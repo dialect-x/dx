@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model mappedResults --mutate` for 48 programs with named and aliased error mappers.
+Check both outcomes when a mapper invokes or ignores its argument and returns the input, a local function or a host import.
+Compare invocation with discarding the mapped error.
+Treating every mapper as the identity must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
 Execute all three paths while invoking only the success callback, only the error callback or neither.
 The first operand also carries a host callback in its intermediate success case that must never reach the caller.

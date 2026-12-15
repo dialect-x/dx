@@ -464,7 +464,10 @@ A callback can also arrive in `Err`.
 When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
 Only the error escapes early.
 An intermediate success carries no obligation for the caller unless the function returns it.
-A mapper that replaces the error can leave the target unresolved.
+A named `:map-error` function can return the original callback or replace it.
+Calling the input during conversion requires permission even when the caller discards the result.
+For example, if `convert` returns `read` without calling it, the caller needs permission for `read` when invoking the error callback.
+If the mapper returns an unknown target, the checker still reports an indirect call.
 
 In `(let h (try/result (make flag f)) (variant _ Ok h))`, the returned callback keeps its invocation row.
 The same rule applies to `try/option` when forwarding a callback in `Some` or converting absence to an eligible error with `:error`.

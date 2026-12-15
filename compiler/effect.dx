@@ -28,8 +28,9 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
+(struct/private Exit [(operand body/Expr) (mapper (option/T body/Expr))])
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (mut eligible (option/T bool/T)) (mut errors (list/T body/Expr))])
+  (mut eligible (option/T bool/T)) (mut errors (list/T Exit))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
@@ -300,7 +301,7 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(struct/private Invocation [(sig function/T) (expr body/Expr) (errors (list/T body/Expr))
+(struct/private Invocation [(sig function/T) (expr body/Expr) (errors (list/T Exit))
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
 ; A checked expression can be visited first as an argument and again as a call.
@@ -349,14 +350,20 @@
       (resume-value bindings scope (producer-stack rest args prior stack)
         (variant _ Some (variant _ Direct items))))
     ((Link (Named item types) rest)
-      (match (apply (get (get scope factory) lookup) item types)
-        ((Some {checked {signature sig body (Some expr)} errors errors})
-          (let next (producer-stack rest args prior stack)
-            (match (signature/permissions (get sig result))
-              ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
-              (_ (arguments bindings scope (new Invocation sig expr errors types args) 0 (list/empty) next)))))
-        (_ (resume-value bindings scope stack (variant _ None)))))
+      (named-result bindings scope item types args (list/empty) (producer-stack rest args prior stack)))
     ((Empty) (resume-value bindings scope stack prior))
+    (_ (resume-value bindings scope stack (variant _ None)))))
+
+; A mapper receives the already evaluated error in slot zero.
+; Share the same bounds, specialization and cycle checks as an ordinary call.
+(fn/private named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
+  (types (array/T signature/Type)) (args (array/T body/Argument)) (supplied Callbacks)
+  (stack (list/T Parent))] (option/T Known)
+  (match (apply (get (get scope factory) lookup) item types)
+    ((Some {checked {signature sig body (Some expr)} errors errors})
+      (match (signature/permissions (get sig result))
+        ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
+        (_ (arguments bindings scope (new Invocation sig expr errors types args) 0 supplied stack))))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
 ; An effect dependency carries neither the consumer’s arguments nor the producer’s return value.
@@ -524,8 +531,9 @@
   (Success)
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
-  (Exits signature/Type (list/T body/Expr))
-  (Failure signature/Type (list/T body/Expr) Known)
+  (Exits signature/Type (list/T Exit))
+  (Failure signature/Type (option/T body/Expr) Known)
+  (Mapped signature/Type variant/Case Known)
   (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
@@ -536,6 +544,15 @@
   (match prior
     ((None) value)
     ((Some left) (option/and-then value (lambda [right] (merge-known left right (vector/create)))))))
+
+(fn/private error-case [(cases Cases)] (option/T Payload)
+  (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err"))))
+
+(fn/private merge-error [(type signature/Type) (normal Known) (tag variant/Case) (args Callbacks)] (option/T Known)
+  (let/* [
+    (slots (list/filter args (lambda [slot] (! (repeats (get slot value) type)))))
+    (cases (list/prepend (new Payload tag slots) (list/empty)))]
+    (merge-result (variant _ Some normal) (aggregate type (variant _ Choices cases)))))
 
 ; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
 (fn/private resume-value [(bindings inference/T) (scope Scope) (stack (list/T Parent)) (value (option/T Known))]
@@ -550,24 +567,37 @@
           (factory-argument args arg value) rest)))
     ((Link (Exits type errors) rest)
       (match errors
-        ((Link operand more)
+        ((Link {operand operand mapper mapper} more)
           (match value
-            ((Some normal) (descend bindings scope operand (list/prepend (variant _ Failure type more normal) rest)))
+            ((Some normal) (descend bindings scope operand
+              (list/prepend (variant _ Failure type mapper normal) (list/prepend (variant _ Exits type more) rest))))
             (_ (resume-value bindings scope rest value))))
         (_ (resume-value bindings scope rest value))))
-    ; A propagated operand can have a different success type from the enclosing result.
-    ; Only its Err slots reach this exit, with the original case identity.
-    ((Link (Failure type more normal) rest)
+    ; The operand's success never reaches the caller through this exit.
+    ((Link (Failure type mapper normal) rest)
       (match value
         ((Some (Aggregate {partial false content (Choices cases)}))
-          (let combined (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err")))
-            ((None) (variant _ Some normal))
-            ((Some entry)
-              (let slots (list/filter (get entry slots) (lambda [slot] (! (repeats (get slot value) type))))
-                (merge-result (variant _ Some normal)
-                  (aggregate type (variant _ Choices (list/prepend (with entry {:slots}) (list/empty))))))))
-            (resume-value bindings scope (list/prepend (variant _ Exits type more) rest) combined)))
+          (match (error-case cases)
+            ((None) (resume-value bindings scope rest (variant _ Some normal)))
+            ((Some {tag tag slots slots})
+              (match mapper
+                ((None) (resume-value bindings scope rest (merge-error type normal tag slots)))
+                ((Some target)
+                  (match (targets bindings scope target)
+                    ((Link (Named item types) (Empty))
+                      (named-result bindings scope item types (array/literal body/Argument) slots
+                        (list/prepend (variant _ Mapped type tag normal) rest)))
+                    (_ (resume-value bindings scope rest (variant _ None)))))))))
         (_ (resume-value bindings scope rest (variant _ None)))))
+    ((Link (Mapped type tag normal) rest)
+      ; Preserve explicit unknowns so merging another Err keeps its known targets too.
+      (let slots (match value
+        ((Some child) (list/prepend (new Callback 0 child) (list/empty)))
+        (_ (match (propagation/parts type)
+          ((Some {failure error}) :when (callable error)
+            (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
+          (_ (list/empty)))))
+        (resume-value bindings scope rest (merge-error type normal tag slots))))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -1091,7 +1121,14 @@
     ((Let entries _) (learn bindings scope entries))
     ((Match subject arms) (unpack bindings scope subject arms))
     ((Call target args) (call search work bindings scope target args))
-    ((TryResult _ _ (Some target)) (call search work bindings scope target (array/literal body/Argument)))
+    ((TryResult _ operand (Some target))
+      (let args (match (known-value bindings scope operand)
+        ((Some (Aggregate {partial false content (Choices cases)}))
+          (match (error-case cases)
+            ((Some entry) (get entry slots))
+            (_ (list/empty))))
+        (_ (list/empty)))
+        (invoke search work (targets bindings scope target) args)))
     ((Method decl name receiver extra inputs args)
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
@@ -1722,11 +1759,11 @@
           (match (get node op)
             ; Neither absence nor a checked data error can contribute a successful callback.
             ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
-            ((TryResult _ operand (None))
+            ((TryResult _ operand mapper)
               (match collect
-                ((Some view) (set view errors (list/prepend operand (get view errors))))
+                ((Some view) (set view errors (list/prepend (new Exit operand mapper) (get view errors))))
                 (_ (array/set early 0 true))))
-            ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
+            ((:or (Return _) (Raise _ _) (TryOption _ _ _)) (array/set early 0 true))
             (_ ()))) :nested false)
         (! (array/get early 0))))))
 
