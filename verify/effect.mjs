@@ -584,11 +584,40 @@ function* higher() {
   }
 }
 
+// Count evaluation separately from invoking the resulting callback.
+function* eager() {
+  const values = ['local', 'read', 'prepare']
+  for (const native of [false, true]) for (const strict of [true, false]) {
+    const ref = name => native ? `(ref/func ${name})` : name
+    const value = name => name === 'prepare' ? `(do (read) ${ref('local')})` : ref(name)
+    for (const left of values) for (const right of values) {
+      for (const test of [false, true]) for (const call of [true, false]) {
+        const flag = test ? '(do (read) flag)' : 'flag'
+        const choice = strict ? `(select ${value(left)} ${value(right)} ${flag})`
+          : `(if ${flag} ${value(left)} ${value(right)})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn root [(flag bool/T)] i32/T :effects []
+  ${call ? `(apply ${choice})` : `(do ${choice} 0)`})`
+        const runs = [right, left].map((name, input) => {
+          const evaluated = strict ? [left, right] : [name]
+          const calls = Number(test) + evaluated.filter(item => item === 'prepare').length
+            + Number(call && name === 'read')
+          return {input, calls, result: call ? (name === 'read' ? 7 : 42) : 0}
+        })
+        const expected = runs.some(run => run.calls > 0)
+        yield {text, runs, expected, input: Number(runs[0].calls === 0),
+          replay: expected ? text.replace(' :effects []', '') : text, path: expected ? ['root', 'read'] : null}
+      }
+    }
+  }
+}
+
 // The helper can access the host even though its argument must be independent.
 function* selection() {
   const names = ['invoke', 'loose', 'host']
   for (const left of names) for (const right of names) {
-    for (const choice of [`(if flag ${left} ${right})`, `(if/let true flag ${left} ${right})`,
+    for (const choice of [`(if flag ${left} ${right})`, `(select ${left} ${right} flag)`, `(if/let true flag ${left} ${right})`,
       `(match flag (true ${left}) (false ${right}))`, `(match flag (_ :when flag ${left}) (_ ${right}))`]) {
       for (const apply of [false, true]) {
         const text = `(import/fn read "env" "read" [] i32/T)
@@ -935,7 +964,9 @@ function* delegation() {
 }
 
 const models = [
-  [selection, 72, '(union (targets bindings scope yes) (targets bindings scope no))',
+  [eager, 144, '(union (targets bindings scope yes) (targets bindings scope no))',
+    '(targets bindings scope yes)'],
+  [selection, 90, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
   [higher, 48, '(vector/push pending (new Obligation (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
@@ -1119,7 +1150,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

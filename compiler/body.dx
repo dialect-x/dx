@@ -4532,7 +4532,7 @@
     ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest))
       (descend-value scope form expected guide (list/empty)))
     ((Group 40 (:array {value (Symbol "select")} yes no condition))
-      (conditional scope form condition yes no expected guide true))
+      (conditional scope form condition yes no expected guide true recipient))
     ((Group 40 (:as (:array (:as {value (Symbol "select")} token) :rest) items))
       (raise (error scope token (text/format "'select' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:as (:array {value (Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))} :rest) items))

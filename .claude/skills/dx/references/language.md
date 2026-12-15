@@ -234,6 +234,12 @@ A `match` expression can also select a callback.
 The checker follows each arm’s result through local bindings and the last expression in a `do` sequence.
 It checks the input, guards and earlier expressions for host calls even if the selected callback is never invoked.
 
+Use `(select left right flag)` when both expressions should run before testing the flag.
+For example, `(apply (select (make-left) (make-right) flag))` calls both constructors in order and then invokes one callback.
+Discarding the selection still calls both constructors.
+Use `(apply (if flag (make-left) (make-right)))` to run only the selected constructor.
+Both forms check the possible host access of either callback when invoked.
+
 Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
 A helper can accept a function without invoking it.
 

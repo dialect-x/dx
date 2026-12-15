@@ -2430,7 +2430,7 @@ async function checkAnnotations() {
     }
 
     // Only the imported arm changes which callback it relies on.
-    for (const choice of ['(if flag left dep/pick)', '(match flag (true left) (_ dep/pick))']) {
+    for (const choice of ['(if flag left dep/pick)', '(select left dep/pick flag)', '(match flag (true left) (_ dep/pick))']) {
       writeFileSync(file, `(import dep)
 (fn local [] i32/T 42)
 (fn/private left [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f))

@@ -492,7 +492,7 @@
       (returned bindings scope value item types args stack))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
-    ((If _ yes no) :when (aggregate-result bindings value)
+    ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
       (branches bindings scope (array/literal _ yes no) stack))
     ((Match subject arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
       (do (unpack bindings scope subject arms)
@@ -548,7 +548,9 @@
         ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
         (_ (single (variant _ Unknown)))))
-    ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
+    ; Eager evaluation visits all three operands but only the first two supply targets.
+    ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+      (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
     ((Match subject arms) :when (> (array/length arms) 0)
       (do
@@ -1058,7 +1060,7 @@
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
-      (Call {op (Function _ _)} _) (If _ _ _) (Match _ _)) true)
+      (Call {op (Function _ _)} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

@@ -2064,6 +2064,7 @@
       (result/is-ok (choice "(if flag left loose)"))
       (result/is-ok (choice "(match flag (_ :when flag loose) (_ (if flag left loose)))"))
       (bad "(if true left right)")
+      (bad "(select left right true)")
       (bad "(if false right loose)")
       (bad "(match flag (_ :when false right) (_ left))")
       (bad "(keep (if flag left loose))")
@@ -2086,3 +2087,38 @@
     (and
       (text/= (report-effects code "root") expected)
       (text/= (report-effects (text/replace code "(if flag first second)" "(match flag (true first) (_ second))") "root") expected))))
+
+(test "host effects follow eager callback choices through factories and immutable fields"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(struct (Box A) [(run (-> A)) (unused (-> A))]) "
+      "(fn/private (pick A) [(a A) (b A) (flag bool/T)] A (select a b flag)) "
+      "(fn/private choose [(flag bool/T)] (-> i32/T) (select local read flag)) "))
+    (box (text/format helpers
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "(let box (pick (new Box local read) (new Box local read) flag) (apply (get box run))))"))]
+    (and
+      (result/is-ok (check box ""))
+      (match (check (text/replace box "(new Box local read) flag" "(new Box read local) flag") "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))
+      (text/= (report-effects (text/format helpers
+        "(fn root [(flag bool/T)] i32/T (apply (choose flag)))") "root")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"))))
+
+(test "host effects check both eager operands even when the callback is discarded"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn root [] i32/T :effects [] (do (select local read true) 0))"))
+    (bad (lambda [(choice text/T)] bool/T
+      (match (check (text/replace helpers "local read true" choice) "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check helpers ""))
+      (bad "(do (read) local) read false")
+      (bad "local (do (read) read) true")
+      (bad "local read (do (read) true)"))))

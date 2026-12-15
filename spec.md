@@ -1430,7 +1430,7 @@ Use `:effects [(call k)]` when the receiving function delegates host access to t
 A named helper can be passed directly if each slot it restricts is also restricted by the receiving parameter.
 An ordinary helper can accept the same checked arguments.
 Forwarding a helper parameter uses the same rule.
-A checked argument can select a helper with `if`, `if/likely`, `if/unlikely`, `if/let` or `match`.
+A checked argument can select a helper with `if`, `if/likely`, `if/unlikely`, `if/let`, `match` or `select`.
 Check each result arm against the receiving slot before joining types, including arms behind constant conditions.
 Only the result arms inherit that slot.
 Conditions, scrutinees, guards, casts and generic identities cannot use it to erase a requirement.
@@ -1462,6 +1462,9 @@ It tracks known callback arguments through generic helpers, named arguments and 
 For example, a bounded caller can use `array/map` with a text transformation chosen by `if` or `match`.
 The checker follows arm results through local bindings and the final expression of `do`.
 It checks the match input, guards and intermediate expressions independently.
+For `(select a b flag)`, evaluation proceeds through `a`, `b` and `flag` in order even when the result is discarded.
+Only `a` and `b` supply possible callbacks.
+A later invocation depends on both possible targets while executing only the chosen one.
 A direct `Some` pattern on `option/T` carries known callback targets through aliases and forwarding calls.
 Omission and explicit `None` contribute no target, while an unknown payload leaves an unresolved call.
 For a locally constructed record the checker follows immutable callback fields through direct reads, local aliases and named helper arguments.
@@ -1483,7 +1486,7 @@ The checker continues to inspect every initializer, guard and arm body.
 A named factory can return a callback, record or enum through local bindings, the final expression of a `do` or a call to another named factory.
 Calling a returned function or native reference follows the target at the point of invocation.
 A generic identity function preserves the caller’s callback dependency, including when the caller passes the result to another helper.
-For an `if` or a `match`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
+For `if`, `match` and `select`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
 A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a branch that constructs `Use` with an unknown payload prevents a proof about that payload.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
@@ -1597,7 +1600,8 @@ Another 128 programs exercise recursive forwarding of record arguments through c
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
-The selection model checks 72 helper choices and executes both outcomes of each choice.
+The selection model checks 90 helper choices and executes both outcomes of each choice.
+The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1805,10 +1809,13 @@ Checked arguments now preserve helper requirements through conditional and patte
 The [selection model](verify/README.md#host-access-through-callbacks) compares both outcomes with executable Wasm.
 The editor invalidates a choice when an imported arm changes the slot it restricts.
 
-Next, handle eager `select` for callback values and checked helper arguments.
-Visit both operands and the condition for evaluation effects even when the selected function is never called.
-Track both potential calls when the result is invoked.
-Compare a conditional and an eager choice with a host counter so the test distinguishes constructing a callback from calling it.
+Eager `select` now tracks both callback targets through helpers, factories and immutable fields.
+The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/self-host.mjs) checks operand order with both flag values.
+
+Next, carry a checked helper slot through the result of `do`, `let` and `let/*`.
+Allow a checked call such as `(pass (do (log) invoke))` and retain the host effect of `log`.
+Restrict the slot to the final result so initializers and discarded values cannot erase a requirement.
+Check nested choices, shadowing, explicit aliases and deep binding chains.
 Keep ordinary results, generic identities, native references and exports closed to constrained helpers.
 
 ## Design goals
