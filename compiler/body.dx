@@ -3972,17 +3972,34 @@
     (scalar-operator (text/slice resolved 0 3) resolved)
     resolved))
 
-; Instance methods take Self first while a static factory returns Self.
-(fn/private reference-receiver [(factory bool/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
-  (option/T signature/Type)
-  (let hints (match expected
-    ((Some _) (callback-hints expected (variant _ None)))
-    (_ (match guide
-      ((Some plan) (callback-hints (variant _ Some (get plan type)) (variant _ Some (inference/of-binders (get plan variables)))))
-      (_ (return (variant _ None))))))
-    (if factory
-      (if (> (array/length hints) 0) (array/get hints (- (array/length hints) 1)) (variant _ None))
-      (if (> (array/length hints) 1) (array/get hints 0) (variant _ None)))))
+; A static factory infers Self only from its result, even when its first input has the same type.
+(fn/private reference-receiver [(factory (option/T signature/Constructor)) (direct bool/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (option/T signature/Type)
+  (let/* [
+    (context (match expected
+      ((Some type) type)
+      (_ (match guide ((Some plan) (get plan type)) (_ (return (variant _ None)))))))
+    (open (match expected
+      ((Some _) (variant option/T None))
+      (_ (option/map guide (lambda [plan] (inference/of-binders (get plan variables)))))))
+    (args (if direct (array/literal signature/Type context)
+      (match (signature/underlying context)
+        ({head (Builtin) name "->" :args} args)
+        (_ (return (variant _ None))))))]
+    (match factory
+      ((Some plan)
+        (let/* [
+          (state (inference/of-binders (get plan variables)))
+          (result (array/get args (- (array/length args) 1)))]
+          (do
+            (inference/collect state (get plan type) result open)
+            (inference/argument state 0))))
+      (_ (if (> (array/length args) 1)
+        (let receiver (array/get args 0)
+          (match open
+            ((Some state) (inference/hint state receiver))
+            (_ (variant _ Some receiver))))
+        (variant _ None))))))
 
 ; Immediate application keeps the original call span and supplies arguments from the outer form.
 (fn/private method-call [(scope Scope) (form reader/Form) (header (array/T reader/Form)) (items (array/T reader/Form))
@@ -3997,19 +4014,21 @@
         (callback (and (! applied) (or (text/= kind "method/bind") (text/= kind "method/ref"))))
         (_ (if callback (try/result (check-count scope items 1 name 3)) ()))
         (typed (or (text/= kind "method/static") (text/= kind "method/ref")))
-        (hole (and (text/= kind "method/ref") (match (get first value) ((Symbol "_") true) (_ false))))
+        (hole (and typed (match (get first value) ((Symbol "_") true) (_ false))))
         (factory (if hole
           (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method first))
             (do
+              (if (and (text/= kind "method/static") (match (get shape factory) ((None) true) (_ false)))
+                (raise (error scope site "use method for a receiver method")) ())
               (if applied (try/result (check-count scope items call-start name (get shape arity))) ())
-              (get shape factory))) false))
-        (take-first (and applied hole (! factory)))
+              (get shape factory))) (variant _ None)))
+        (take-first (and applied hole (match factory ((None) true) (_ false))))
         (arg (if take-first (variant option/T Some (try/result (infer scope (array/get items call-start))))
           (if typed (variant _ None) (variant _ Some (try/result (infer scope first))))))
         (receiver (match arg
           ((Some value) (get value type))
           ((None) :when hole
-            (match (if applied expected (reference-receiver factory expected guide))
+            (match (reference-receiver factory (! callback) expected guide)
               ((Some type) type)
               (_ (raise (unresolved scope (variant _ Sibling) first "cannot infer method receiver type")))))
           ((None) (try/result (signature/annotation (get scope context) first)))))

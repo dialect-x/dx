@@ -637,10 +637,12 @@ A concrete key needs an implementation of each required trait, including parents
 The checker uses `ref/same` to compare declaration identities.
 For methods, inspect `trait/method-signature` for the specialized inputs and result and `trait/resolve-method` for the concrete implementation.
 For `method`, the first parameter is `Self`.
-For `method/static`, a written type selects the implementation and all declared parameters are ordinary arguments.
+For `method/static`, a written type or an inferred `_` selects the implementation and all declared parameters are ordinary arguments.
 Both forms store the receiver type separately in the typed call.
 For `method/ref` with an inferred receiver, follow `trait/reference-shape` and `body.dx`’s `method-call`.
-An instance method takes its receiver from the first input while a static factory returning `Self` takes it from the result.
+An instance method takes its receiver from the first input while a static factory takes it from the expected result.
+For either static form, resolve the result constructor in the declaring trait’s namespace and collect the `Self` slot with `inference/collect`.
+Test an imported alias alongside an unrelated constructor with the same spelling to catch accidental name matching.
 Test zero arguments and an input whose type has its own implementation so accidentally consuming the input as a receiver is observable.
 Run `node tests/packed-view.mjs --compiler FILE.wasm` to check executable references, diagnostics and imported source positions.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body decode` to check a generic static call.

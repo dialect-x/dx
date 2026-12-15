@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -12,7 +12,7 @@ const fixtures = ['packed-view', 'bound-method', 'method-reference', 'persistent
   fileURLToPath(new URL(`./fixtures/${name}.dx`, import.meta.url)))
 const suite = spawnSync(launcher, ['test', '--compiler', compiler, ...fixtures], {encoding: 'utf8'})
 assert.equal(suite.status, 0, suite.stderr)
-assert.match(suite.stdout, /36 passed, 0 failed/)
+assert.match(suite.stdout, /41 passed, 0 failed/)
 
 const cwd = mkdtempSync(join(tmpdir(), 'dx packed view '))
 try {
@@ -33,7 +33,10 @@ try {
 (trait Read :extends Step (type Item) (read [Self] Item))
 (trait/view (Cursor A) :of (Read (Item A)) :pack cursor)
 (trait Keep ((keep A) [Self A] A))
-(trait Make (make [] Self :static))`, {flag: 'wx'})
+(trait Make (make [] Self :static))
+(import std/option :as o)
+(trait Parse (maybe-parse [i32/T] (o/T Self) :static))
+(trait Child :extends Parse)`, {flag: 'wx'})
   const client = join(cwd, 'main.dx')
   writeFileSync(client, `(import api :as c)
 (fn increment [(n i32/T)] i32/T (+ n 1))
@@ -96,13 +99,24 @@ try {
 (test "a shadowed result alias resolves in the declaring trait"
   (match (method trail/Trail try-step (view/pack 41))
     ((Ok (Some entry)) (= (method view/Read read (get entry second)) 42))
-    (_ false)))`, {flag: 'wx'})
+    (_ false)))
+(import other :as o)
+(impl c/Parse i32/T (maybe-parse next))
+(impl c/Child i32/T)
+(fn parser [] (-> i32/T (maybe/T i32/T)) (method/ref c/Child maybe-parse _))
+(test "static result aliases resolve in the declaring trait"
+  (let parse (parser)
+    (= (maybe/value-or (parse 41) 0) 42)))`, {flag: 'wx'})
   function query(mode, ...args) {
     const result = spawnSync(launcher, [mode, '--compiler', compiler, client, ...args], {encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     return result.stdout.trimEnd()
   }
-  assert.match(query('test'), /11 passed, 0 failed/)
+  assert.match(query('test'), /12 passed, 0 failed/)
+  const factory = readFileSync(client, 'utf8').indexOf('maybe-parse _)')
+  assert.ok(factory >= 0)
+  assert.equal(query('type', '--offset', String(factory + 'maybe-parse '.length)), 'i32/T')
+  assert.equal(query('definition', '--offset', String(factory)), join(cwd, 'api.dx') + ':7:15')
   assert.equal(query('type', '60', '32'),
     '(-> (view/Cursor i32/T) (result/T (maybe/T (pair/T i32/T (view/Cursor i32/T))) bool/T))')
   assert.equal(query('type', '51', '32'), '(-> (view/Cursor i32/T) (maybe/T (pair/T i32/T (view/Cursor i32/T))))')
@@ -151,9 +165,29 @@ try {
 (impl Make i32/T (make wrap))
 (fn bad [] unit/T (let value (apply (method/ref Make make _) 42) ()))`,
     /cannot infer method receiver type/)
+  reject('factory-wrong-wrapper', `(import api)
+(import other :as o)
+(fn bad [] (-> i32/T (o/T i32/T)) (method/ref api/Child maybe-parse _))`,
+    /cannot infer method receiver type/)
+  reject('factory-missing-result', `(import api)
+(fn bad [] unit/T (let parse (method/ref api/Child maybe-parse _) ()))`,
+    /cannot infer method receiver type/)
+  reject('factory-conflicting-results', `(import std/pair)
+(trait Make (make [] (pair/T Self Self) :static))
+(fn twice [] (pair/T i32/T i32/T) (pair/make 1 2))
+(impl Make i32/T (make twice))
+(fn bad [] (-> (pair/T i32/T bool/T)) (method/ref Make make _))`,
+    /function result expects .*bool\/T.*got .*i32\/T i32\/T/)
+  reject('static-wrong-wrapper', `(import api)
+(import other :as o)
+(fn bad [] (o/T i32/T) (method/static api/Child maybe-parse _ 42))`,
+    /cannot infer method receiver type/)
+  reject('static-instance-hole', `(trait Step (step [Self] Self))
+(fn bad [] i32/T (method/static Step step _ 42))`,
+    /use method for a receiver method/)
   reject('factory-fixed-result', `(trait Make (make [i32/T] i32/T :static))
 (fn bad [] (-> i32/T i32/T) (method/ref Make make _))`,
-    /static method reference without a Self result requires an explicit type/)
+    /static method without Self in its result requires an explicit type/)
   reject('factory-arity', `(trait Make (make [i32/T] Self :static))
 (fn bad [] i32/T (apply (method/ref Make make _)))`,
     /'apply' expects 1 argument, got 0/)

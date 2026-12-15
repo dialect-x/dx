@@ -555,9 +555,9 @@ Immediate application emits a direct call and generic references share the infer
 An [instance reference](tests/fixtures/method-reference.dx) such as `(method/ref order/Ord compare _)` infers its receiver from the first callback input or the first argument of an application.
 A local reference can wait for a later call and shares the resulting signature with its aliases.
 The compiler checks fixed annotation slots after specialization and reports the inferred receiver at the underscore.
-A static method returning `Self` can infer its implementation type from the expected callback result or the expected result of an immediate application.
+A static method can infer its implementation type from the expected callback or call result when the declaration returns `Self` directly or inside a type such as `(option/T Self)`.
 The first argument of a static method is always an ordinary argument.
-Write the type explicitly for other static results or when the result context is unknown.
+Write the type explicitly when the result context leaves `Self` unknown.
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
@@ -1823,14 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer the implementation type of a static factory returning `(option/T Self)` from a known option result.
-Match the declared constructor by identity in the defining namespace.
-Test imported aliases, a mismatched constructor and a missing result hint.
-Keep unrelated static results explicit.
+Make one [host effect row](#row-polymorphic-host-effects) explicit in a higher-order helper signature.
+Check that the same variable connects the callback to the helper’s requirements across a library boundary.
+Call the helper with two different callbacks and reject a caller whose bound omits one required import.
+Compare the explicit signature with the inferred one in `dx type` and check that emitted code stays unchanged.
 
 ### Recent progress
 
-Static factories returning `Self` accept an inferred receiver in `method/ref`.
+Static factories accept `_` in both `method/ref` and `method/static` when the expected result identifies `Self` even through nested constructors.
+For example, `json/read-with` can select the integer decoder from the expected read result.
+Constructor identity comes from the declaring namespace so an unrelated type with the same name cannot supply the receiver.
 The [method reference fixture](tests/fixtures/method-reference.dx) covers inherited defaults, immediate calls, delayed aliases and two implementations sharing an input type.
 The [position tests](compiler/position.test.dx) check the inferred type at the underscore and the declaring trait at the method name.
 
@@ -3158,7 +3160,7 @@ The checker visits later bounds first so that a chain of equalities can supply e
 An earlier callback can wait for a later receiver without changing the order of evaluation.
 
 A `method` call can use a declared or inherited trait member with a `Self` receiver and associated types in subsequent parameters or the result.
-A `method/static` call selects a declared or inherited static method using a written type or a bounded type parameter.
+A `method/static` call selects a declared or inherited static method using a written type, a bounded type parameter or `_` inferred from the expected result.
 The type selects the implementation without occupying an argument slot.
 The checker distinguishes the two call forms even when a static method takes no arguments.
 For [inherited methods](tests/default-method.test.dx), the most specific declaration determines which implementation supplies the method.

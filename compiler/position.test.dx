@@ -214,6 +214,16 @@
       (at code 3 59 "(-> i32/T A)" false)
       (at code 3 59 "sample.dx:1:17"))))
 
+(test "the receiver inside a wrapped factory result retains the caller binder"
+  (let code (text/format
+    "(struct (Wrap Item) [(value Item)])\n"
+    "(trait Make (make [] (Wrap Self) :static))\n"
+    "(fn (factory (A Make)) [] (-> (Wrap A)) (method/ref Make make _))\n"
+    "(fn (build (A Make)) [] (Wrap A) (method/static Make make _))")
+    (and (at code 3 63 "A" false)
+      (at code 3 58 "(-> (Wrap A))" false)
+      (at code 4 59 "A" false))))
+
 (test "an inherited call names the child trait and the parent method"
   (let code "(trait Read (read [Self] i32/T))\n(trait Child :extends Read)\n(fn (run (T Child)) [(x T)] i32/T (method Child read x))"
     (and (at code 1 20 "sample.dx:1:8")

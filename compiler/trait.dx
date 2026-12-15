@@ -684,26 +684,32 @@
           (_ (raise (signature/problem source site
             (text/format "method '" name "' is ambiguous in trait '" (symbol/display-name index owner trait) "'")))))))))))
 
-; Describes the callback arity and whether its result determines the receiver.
-(struct ReferenceShape [(arity i32/T) (factory bool/T)])
+; Describes the callback arity and the optional result pattern with Self as its only inference slot.
+(struct ReferenceShape [(arity i32/T) (factory (option/T signature/Constructor))])
 
-; Finds the source of receiver evidence before specializing a method reference.
+; Finds the source of receiver evidence for a method reference or static call.
 (fn reference-shape [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
   (name text/T) (hole reader/Form)] (result/T ReferenceShape signature/Error)
   (let/* [
     (source (get (get caller definition) source))
     (trait (try/result (declaring-trait index (get (get caller definition) owner) requested name source site)))]
     (match (member (get trait form) name)
-      ((Some {value (Group 40 (:as (:array _ {value (Group 91 params)} output :rest) parts))})
+      ((Some {value (Group 40 (:as (:array head {value (Group 91 params)} output :rest) parts))})
         (let/* [
           (options (try/result (modifiers source site parts)))
           (arity (- (array/length params) 1))]
           (if (get options static)
-            (match (get output value)
-              ((Symbol "Self") (variant _ Ok (new ReferenceShape arity true)))
-              (_ (raise (signature/problem source hole "a static method reference without a Self result requires an explicit type"))))
+            ; Resolve the result in the declaring namespace before comparing any type constructors.
+            (let/* [
+              (members (try/result (abstract-members index trait)))
+              (method (try/result (resolve-header index trait (get members receiver) (get members items) head params output)))
+              (pattern (get method result))
+              (slots (array/literal reader/Form (get trait token)))]
+              (if (= (array/length (inference/open-slots (inference/of-binders slots) pattern)) 0)
+                (raise (signature/problem source hole "a static method without Self in its result requires an explicit type"))
+                (variant _ Ok (new ReferenceShape arity (variant _ Some (new signature/Constructor pattern slots))))))
             (match params
-              ((:array _ {value (Symbol "Self")} :rest) (variant _ Ok (new ReferenceShape arity false)))
+              ((:array _ {value (Symbol "Self")} :rest) (variant _ Ok (new ReferenceShape arity (variant _ None))))
               (_ (raise (signature/problem source site "expected a Self receiver")))))))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
 

@@ -3105,7 +3105,7 @@ With the self-hosted compiler, use `(method/ref Trait label Type)` to select an 
 For an instance method the callback takes the receiver first.
 Write `_` for the implementation type when the first callback input is known.
 For a static method it takes only the declared arguments, which can be empty.
-If a static method returns `Self`, write `_` when the expected callback result or the result of an immediate application determines the implementation type.
+Write `_` when the expected callback result or the result of an immediate application determines `Self`, including inside a wrapper like `(option/T Self)`.
 Otherwise supply that type explicitly.
 
 ```lisp
@@ -3220,6 +3220,20 @@ A bounded type parameter can select an implementation, as in `zero`.
 Static methods share implementation checks, inherited methods, generic specialization and defaults with receiver methods.
 A static method can mention `Self` inside a result such as `(result/T Self Error)`.
 The explicit type adds no runtime operand.
+In either form below the expected result selects the implementation for `i32/T`.
+All occurrences of `Self` must agree and a static method’s first argument supplies no receiver information.
+
+```lisp
+(import std/json)
+(import std/result)
+
+(fn parse-number [(input text/T)] (result/T i32/T json/ReadError)
+  (json/read-with input (method/ref json/Decode decode _)))
+
+(fn decode-number [(value json/T)] (result/T i32/T json/DecodeError)
+  (method/static json/Decode decode _ value))
+```
+
 Use `method` for receiver calls and `method/static` for static calls.
 A packed object or view requires receiver methods throughout its parent traits.
 

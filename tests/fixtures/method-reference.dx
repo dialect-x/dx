@@ -2,7 +2,9 @@
 (import std/default)
 (import std/order)
 (import std/option)
+(import std/result)
 (import std/iter)
+(import std/json)
 
 (test "an unbound comparator supplies both operands to sort and search"
   (let/* [
@@ -74,6 +76,76 @@
   (let empty (default-ref)
     (and (= (read (empty)) 0)
       (= (read (apply (method/ref Child zero _))) 0))))
+
+(trait Parse
+  (maybe-parse [i32/T] (option/T Self) :static)
+  (try-parse [i32/T] (result/T (option/T Self) bool/T) :static))
+
+(fn/private maybe-box [(n i32/T)] (option/T Box)
+  (if (< n 0) (variant _ None) (variant _ Some (new Box n))))
+
+(fn/private try-box [(n i32/T)] (result/T (option/T Box) bool/T)
+  (variant _ Ok (maybe-box n)))
+
+(impl Parse Box (maybe-parse maybe-box) (try-parse try-box))
+
+(fn/private parse-box [(n i32/T)] (option/T Box)
+  (apply (method/ref Parse maybe-parse _) n))
+
+(fn/private (parser (A Parse)) [] (-> i32/T (option/T A))
+  (method/ref Parse maybe-parse _))
+
+(test "an option result selects the factory through a bound or an immediate call"
+  (let parse ((parser Box))
+    (and
+      (match (parse 42) ((Some {value 42}) true) (_ false))
+      (match (parse-box -1) ((None) true) (_ false)))))
+
+(fn/private delayed-parse [(n i32/T)] (result/T (option/T Box) bool/T)
+  (let/* [
+    (parse (method/ref Parse try-parse _))
+    (alias parse)]
+    (alias n)))
+
+(test "a delayed factory finds Self inside a nested result"
+  (match (delayed-parse 42)
+    ((Ok (Some {value 42})) true)
+    (_ false)))
+
+(fn/private (from-input (A Parse)) [(n i32/T)] (option/T A)
+  (method/static Parse maybe-parse _ n))
+
+(test "direct static calls retain their arguments and infer through the result"
+  (let/* [
+    ((n i32/T) (method/static Factory make _ 17))
+    ((box Box) (method/static Factory make _ 17))
+    ((zero Box) (method/static Child zero _))
+    ((parsed (option/T Box)) (method/static Parse maybe-parse _ 42))]
+    (and (= n 18) (= (read box) 17) (= (read zero) 0)
+      (match parsed ((Some {value 42}) true) (_ false))
+      (match ((from-input Box) 23) ((Some {value 23}) true) (_ false)))))
+
+(fn/private parse-number [(input text/T)] (result/T i32/T json/ReadError)
+  (json/read-with input (method/ref json/Decode decode _)))
+
+(test "a decoder callback uses the result type supplied by the reader"
+  (and
+    (match (parse-number "42") ((Ok 42) true) (_ false))
+    (match (parse-number "true") ((Err (Decode _)) true) (_ false))))
+
+(trait Recover
+  ((recover E) [E] (result/T Self E) :static))
+
+(fn/private (recover-box E) [(error E)] (result/T Box E)
+  (variant _ Ok (new Box 42)))
+
+(impl Recover Box (recover recover-box))
+
+(test "a partial result can determine Self independently of the method parameter"
+  (let (recover (-> bool/T (result/T Box _))) (method/ref Recover recover _)
+    (match (recover false)
+      ((Ok {value 42}) true)
+      (_ false))))
 
 (trait Choose ((choose A) [Self A A] A))
 (fn/private (pick A) [(first bool/T) (a A) (b A)] A (if first a b))
