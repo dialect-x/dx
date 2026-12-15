@@ -3,6 +3,8 @@
 (import std/equal)
 (import std/gen)
 (import std/iter)
+(import std/list)
+(import std/queue)
 (import std/shrink)
 
 (fn/private round-trip [(items (array/T i32/T))] (array/T i32/T)
@@ -72,3 +74,107 @@
 (test "accepting the final candidate does not start another search"
   (let r (shrink/check 4 (lambda [n] (if (= n 4) (iter/range 0 5) (trap))) (lambda [n] (< n 2)) 3)
     (and (= (get r attempts) 3) (= (get r value) 2))))
+
+(enum/private Command (Push i32/T) (Pop) (Reset) (Unused))
+(enum/private Fault (Order) (Singleton) :derive [equal/Eq])
+(struct/private Model [(fifo (queue/T i32/T)) (stack (list/T i32/T))])
+
+(fn/private fresh [] Model
+  (new Model (queue/empty) (list/empty)))
+
+; The faulty implementation pops the newest item and rejects a singleton.
+(fn/private advance [(state Model) (op Command)] (shrink/Step Model Fault)
+  (match op
+    ((Unused) (trap))
+    ((Reset) (variant _ Next (fresh)))
+    ((Push n)
+      (variant _ Next (new Model (queue/push (get state fifo) n) (list/prepend n (get state stack)))))
+    ((Pop)
+      (match (queue/pop (get state fifo))
+        ((None) (variant _ Invalid))
+        ((Some [first rest])
+          (match (get state stack)
+            ((Link top tail)
+              (match (queue/peek rest)
+                ((None) (variant _ Fail (variant Fault Singleton)))
+                ((Some _)
+                  (if (= first top) (variant _ Next (new Model rest tail))
+                    (variant _ Fail (variant Fault Order))))))
+            (_ (trap))))))))
+
+(fn/private simpler [(op Command)] (iter/T Command)
+  (match op
+    ((Push n) (iter/map (shrink/integer n) (variant/fn Command Push)))
+    (_ (shrink/unchanged op))))
+
+(fn/private sample-trace [(n i32/T)] (array/T Command)
+  (array/literal Command (variant _ Push 7) (variant _ Reset)
+    (variant _ Push 0) (variant _ Push n) (variant _ Pop) (variant _ Unused)))
+
+(test "trace removes setup and simplifies operations without changing the queue fault" [seed]
+  (let/* [
+    (ops (sample-trace (gen/sample (gen/integer 1 1024) seed)))
+    (r (shrink/trace ops fresh advance simpler))]
+    (and
+      (ref/same (get r original) ops)
+      (match (get r value) ((:array (Push 0) (Push 1) (Pop)) true) (_ false))
+      (match (get r outcome) ((Failed 2 (Order)) true) (_ false))
+      (match (shrink/replay (get r value) fresh advance) ((Failed 2 (Order)) true) (_ false))
+      (<= (get r attempts) 256))))
+
+(test "trace rejects invalid deletions and earlier failures of another kind"
+  (let/* [
+    (ops (array/literal Command (variant _ Push 0) (variant _ Push 1) (variant _ Pop)))
+    (r (shrink/trace ops fresh advance shrink/unchanged))]
+    (and
+      (match (shrink/replay (array/literal Command (variant _ Pop)) fresh advance)
+        ((Invalid 0) true) (_ false))
+      (match (shrink/replay (array/literal Command (variant _ Push 1) (variant _ Pop)) fresh advance)
+        ((Failed 1 (Singleton)) true) (_ false))
+      (ref/same (get r value) ops)
+      (= (get r attempts) 4))))
+
+(fn/private never [(op Command)] (iter/T Command) (trap))
+
+(test "passing and invalid traces are distinct and disabled searches preserve the suffix"
+  (let/* [
+    (pass (shrink/trace (array/literal Command) fresh advance never))
+    (invalid (shrink/trace (array/literal Command (variant _ Reset) (variant _ Pop) (variant _ Unused))
+      fresh advance never))
+    (ops (sample-trace 99))
+    (off (shrink/trace ops fresh advance never :budget 0))]
+    (and
+      (match pass ({outcome (Passed) attempts 0} true) (_ false))
+      (match invalid ({outcome (Invalid 1) attempts 0} true) (_ false))
+      (match off ({outcome (Failed 4 (Order)) attempts 0} true) (_ false))
+      (ref/same ops (get off value)))))
+
+(fn/private update [(cell (array/T i32/T)) (op i32/T)] (shrink/Step (array/T i32/T) i32/T)
+  (if (= op 0)
+    (if (= (array/get cell 0) 0) (variant _ Invalid) (variant _ Fail 1))
+    (do (array/set cell 0 op) (variant _ Next cell))))
+
+(test "one fresh model per replay and no hidden last replay after a successful cut"
+  (let/* [
+    (calls (array/literal _ 0))
+    (initial (lambda []
+      (do
+        (array/set calls 0 (+ (array/get calls 0) 1))
+        (array/literal _ 0))))
+    (ops (array/literal _ 4 3 7 0 9 9))
+    (r (shrink/trace ops initial update unused :budget 2))]
+    (and
+      (= (array/get calls 0) 3)
+      (= (get r attempts) 2)
+      (match (get r outcome) ((Failed 1 1) true) (_ false))
+      (equal/same (get r value) (array/literal _ 7 0))
+      (equal/same ops (array/literal _ 4 3 7 0 9 9)))))
+
+(test "an invalid candidate consumes the replay budget without replacing the failure"
+  (let/* [
+    (ops (array/literal _ 7 0 99))
+    (r (shrink/trace ops (lambda [] (array/literal _ 0)) update unused :budget 2))]
+    (and
+      (= (get r attempts) 2)
+      (match (get r outcome) ((Failed 1 1) true) (_ false))
+      (equal/same (get r value) (array/literal _ 7 0)))))

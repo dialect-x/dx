@@ -1810,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Shrink failing sequences of stateful operations while preserving the failure kind.
-Start with a deterministic collection model and a replayable failing trace.
-Check that reductions can remove irrelevant operations without accepting a different failure or an invalid setup.
+Connect deterministic repository traversal to typed JSON decoding.
+Build a command that validates configuration files in stable path order and identifies the file and field for each failure.
+Test pruning, unreadable inputs and malformed data with in-memory readers and a real directory.
 
 ### Recent progress
+
+[`shrink/trace`](.claude/skills/dx/references/standard-library.md#shrinking-operation-traces) reduces failing operation sequences with a fresh model per replay.
+The [queue model](tests/shrink.test.dx) rejects invalid operations and distinguishes two failures.
+The [runner check](tests/dx-test.mjs) reproduces a lossy store and load with the reported seed.
 
 `json/decode-parsed` lifts a string parser into typed JSON decoding.
 UUIDs, calendar dates, local date-times and timestamps support both JSON traits.
@@ -2200,7 +2204,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Reduce stateful failure traces while preserving the kind of failure.
    Combine deterministic file traversal with typed readers and writers.
    Keep structured logs and progress events independent of terminal rendering.
    Use resident compiler sessions for interactive evaluation.

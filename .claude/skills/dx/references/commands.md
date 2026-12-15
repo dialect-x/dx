@@ -1030,6 +1030,8 @@ Other tests continue.
 To rerun just one seed, use the reported flags with the file and a name filter.
 For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random.test.dx`.
 Reproduction assumes the same code and deterministic inputs.
+For stateful failures, [shrink the operation trace](standard-library.md#shrinking-operation-traces) inside the seeded test.
+Use the reported seed to regenerate the original and repeat the same reductions.
 See the [generated array property](../../../../tests/random.test.dx).
 
 ## Declaring a CLI

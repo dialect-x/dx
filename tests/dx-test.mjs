@@ -233,6 +233,32 @@ try {
   assert.match(shrunk.stderr, /case 1 of 100, replay with --seed 0 --cases 1/)
   assert.equal(run(1, '--seed', '0', '--cases', '1', 'a.test.dx').stderr,
     shrunk.stderr.replace('case 1 of 100', 'case 1 of 1'))
+  write('a.test.dx', `(import std/array)
+(import std/equal)
+(import std/gen)
+(import std/shrink)
+(import std/text)
+
+(fn/private empty [] i32/T -1)
+(fn/private step [(stored i32/T) (op i32/T)] (shrink/Step i32/T text/T)
+  (if (>= op 0) (variant _ Next op)
+    (if (< stored 0) (variant _ Invalid)
+      (if (= stored (i32/& stored 255)) (variant _ Next stored)
+        (variant _ Fail "byte loss")))))
+
+(test "store and load" [seed]
+  (let/* [
+    (ops (array/literal _ 7 (gen/sample (gen/integer 256 4096) seed) -1 4))
+    (r (shrink/trace ops empty step shrink/integer))
+    (failure (match (get r outcome)
+      ((Passed) (array/literal i32/T))
+      (_ (get r value))))]
+    (equal/same failure (array/literal i32/T))))`)
+  const trace = run(1, '--seed', '37', 'a.test.dx')
+  assert.ok(trace.stderr.includes('expected: "[]"\n    actual: "[256 -1]"'), trace.stderr)
+  assert.match(trace.stderr, /case 1 of 100, replay with --seed 37 --cases 1/)
+  assert.equal(run(1, '--seed', '37', '--cases', '1', 'a.test.dx').stderr,
+    trace.stderr.replace('case 1 of 100', 'case 1 of 1'))
   // Force cold misses on both runs, including a second batch.
   // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))

@@ -819,6 +819,54 @@ Use `shrink/integer` for ranges containing zero or `(shrink/toward 10)` for a ra
 Use `shrink/array` to remove chunks before shrinking individual elements and `shrink/fixed` to preserve length.
 For custom shrinkers, make each iterator step terminate even if the candidate sequence is infinite.
 
+### Shrinking operation traces
+
+Use `shrink/trace` when a failure depends on earlier operations.
+Supply an array of operations, a fresh state factory, a single transition and an operation shrinker.
+Return `Next` with the next state, `Invalid` for a missing prerequisite or `Fail` with a stable failure kind.
+Choose a kind implementing `equal/Eq` that distinguishes defects without including incidental details like the operation index.
+
+This example checks a store that promises to read back a full integer but only retains eight bits.
+A negative operation reads the stored value.
+Reading before writing makes a trace invalid.
+
+```dx
+(import std/array)
+(import std/equal)
+(import std/shrink)
+(import std/text)
+
+(fn empty [] i32/T -1)
+
+(fn step [(stored i32/T) (op i32/T)] (shrink/Step i32/T text/T)
+  (if (>= op 0) (variant _ Next op)
+    (if (< stored 0) (variant _ Invalid)
+      (if (= stored (i32/& stored 255)) (variant _ Next stored)
+        (variant _ Fail "byte loss")))))
+
+(test "isolate the smallest lossy write and its read"
+  (let/* [
+    (ops (array/literal _ 7 1024 -1 4))
+    (report (shrink/trace ops empty step shrink/integer))]
+    (and
+      (equal/same (get report value) (array/literal _ 256 -1))
+      (match (shrink/replay (get report value) empty step)
+        ((Failed 1 "byte loss") true)
+        (_ false)))))
+```
+
+`shrink/replay` returns `Passed`, `Invalid` with the zero-based index or `Failed` with the index and kind.
+It stops at the first invalid operation or failure.
+Only an original failure starts a search.
+The report contains `original`, `value`, the `outcome` of that value and the number of additional replay `attempts`.
+A positive budget removes the unreached suffix and tries chunk deletions before simplifying individual operations.
+Use `shrink/unchanged` for deletion alone.
+Passing traces, invalid traces and failures of a different kind count against the budget but never replace the current failure.
+The default budget is 256 replays.
+A nonpositive budget keeps the entire input.
+Create fresh mutable state for each replay and leave the shared operations unchanged.
+When cross-checking a trace, replay each operation in the reference model and include a successful read followed by a later failure.
+
 ## Arrays
 
 `(array/T T)` is a mutable fixed-length WasmGC array.

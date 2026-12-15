@@ -1,4 +1,5 @@
 (import std/array)
+(import std/equal)
 (import std/gen)
 (import std/iter)
 (import std/option)
@@ -75,3 +76,66 @@
             (array/init (- n width) (lambda [i]
               (array/get items (if (< i start) i (+ i width)))))))))))]
       (iter/chain cuts (apply (fixed item) items)))))
+
+; Advances a model, rejects an operation with unmet preconditions or identifies a failure.
+(enum (Step State Kind) (Next State) (Invalid) (Fail Kind))
+
+; Describes the first invalid or failing operation by zero-based index.
+(enum (Outcome Kind) (Passed) (Invalid i32/T) (Failed i32/T Kind))
+
+; Keeps the input trace, the best replay and the number of additional replays.
+; The outcome refers to the operations in value.
+(struct (Trace Op Kind) [(original (array/T Op)) (value (array/T Op)) (outcome (Outcome Kind)) (attempts i32/T)])
+
+(fn/private (run Op State Kind) [(input (array/T Op)) (at i32/T) (state State)
+  (step (-> State Op (Step State Kind)))] (Outcome Kind)
+  (if (= at (array/length input)) (variant _ Passed)
+    (match (step state (array/get input at))
+      ((Next next) (run input (+ at 1) next step))
+      ((Invalid) (variant _ Invalid at))
+      ((Fail kind) (variant _ Failed at kind)))))
+
+; Replays operations from a fresh state and stops at the first invalid operation or failure.
+(fn (replay Op State Kind) [(input (array/T Op)) (initial (-> State))
+  (step (-> State Op (Step State Kind)))] (Outcome Kind)
+  (run input 0 (initial) step))
+
+; Supplies no simpler operations when only deletions make sense.
+(fn (unchanged A) [(value A)] (iter/T A)
+  (iter/of-array (array/literal A)))
+
+(fn/private (prefix Op) [(items (array/T Op)) (at i32/T)] (array/T Op)
+  (if (= (+ at 1) (array/length items)) items
+    (match (array/slice items 0 (+ at 1))
+      ((Some kept) kept)
+      ((None) (trap)))))
+
+(struct/private (Trial Op Kind) [(items (array/T Op)) (outcome (Outcome Kind))])
+
+(fn/private (reached Op Kind) [(trial (Trial Op Kind))] (array/T Op)
+  (match (get trial outcome)
+    ((Failed at _) (prefix (get trial items) at))
+    (_ (get trial items))))
+
+; Shrinks an operation sequence while preserving the first failure kind.
+; Each candidate starts from fresh state and invalid sequences count against the replay budget.
+; A positive budget also drops operations after the failure without another replay.
+(fn (trace Op State (Kind equal/Eq)) [(input (array/T Op)) (initial (-> State))
+  (step (-> State Op (Step State Kind))) (simplify (T Op)) (budget i32/T :default 256)] (Trace Op Kind)
+  (let outcome (replay input initial step)
+    (match outcome
+      ((Failed _ kind) :when (> budget 0)
+        (let/* [
+          (start (new Trial input outcome))
+          (reduce (array simplify))
+          (candidates (lambda [(trial (Trial Op Kind))]
+            (iter/map (reduce (reached trial)) (lambda [items]
+              (new Trial items (replay items initial step))))))
+          (reject (lambda [(trial (Trial Op Kind))]
+            (match (get trial outcome)
+              ((Failed _ cause) (! (equal/same kind cause)))
+              (_ true))))
+          (best (search start start (candidates start) candidates reject 0 budget))
+          (trial (get best value))]
+          (new Trace input (reached trial) (get trial outcome) (get best attempts))))
+      (_ (new Trace input input outcome 0)))))
