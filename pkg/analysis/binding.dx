@@ -1,0 +1,95 @@
+; @module
+; Reads checked local names and their uses from a versioned compiler snapshot.
+
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Identifies one written token by its half-open UTF-16 range.
+(struct Span [(start i32/T) (end i32/T)])
+
+; Associates a snapshot-local ID with the name and location of its declaration.
+(struct Local [(id i32/T) (name text/T) (span Span)])
+
+; Links a source occurrence to the declaration selected by the checker.
+(struct Read [(id i32/T) (span Span)])
+
+; Groups declarations and reads for one checked revision of the entry file.
+(struct T [(path text/T) (revision text/T) (locals (array/T Local)) (reads (array/T Read))])
+
+(struct/private State [(tokens (map/T i32/T reader/Form)) (ids (map/T i32/T Local))
+  (sites (set/T i32/T)) (locals (vector/T Local)) (reads (vector/T Read))])
+
+(fn/private number [(form reader/Form)] (result/T i32/T text/T)
+  (match (get form value)
+    ((Number digits _)
+      (match (text/parse-i32 digits)
+        ((Some n) :when (>= n 0) (variant _ Ok n))
+        (_ (raise "expected a nonnegative i32"))))
+    (_ (raise "expected a nonnegative i32"))))
+
+(fn/private site [(state State) (first reader/Form) (last reader/Form)] (result/T Span text/T)
+  (let/* [
+    (start (try/result (number first)))
+    (end (try/result (number last)))]
+    (if (set/insert (get state sites) start) (variant _ Ok (new Span start end))
+      (raise (text/format "duplicate occurrence at " start)))))
+
+(fn/private verify [(state State) (span Span) (name text/T)] (result/T unit/T text/T)
+  (match (map/get (get state tokens) (get span start))
+    ((Some token) :when (and (= (get token end) (get span end))
+      (match (get token value)
+        ((:or (Symbol s) (Keyword s)) (text/= name s))
+        (_ false)))
+      (variant _ Ok ()))
+    (_ (raise (text/format "source token mismatch at " (get span start))))))
+
+(fn/private collect [(state State) (row reader/Form)] (result/T unit/T text/T)
+  (match (get row value)
+    ((Group 40 (:array {value (Symbol "bind")} key {value (Text name)} first last))
+      (let/* [
+        (id (try/result (number key)))
+        (span (try/result (site state first last)))
+        (_ (try/result (verify state span name)))
+        (local (new Local id name span))]
+        (if (map/contains (get state ids) id) (raise (text/format "duplicate binding " id))
+          (do (map/put (get state ids) id local)
+            (variant _ Ok (vector/push (get state locals) local))))))
+    ((Group 40 (:array {value (Symbol "read")} key first last))
+      (let/* [
+        (id (try/result (number key)))
+        (span (try/result (site state first last)))]
+        (variant _ Ok (vector/push (get state reads) (new Read id span)))))
+    (_ (raise (text/format "invalid binding row at " (get row start))))))
+
+; Checks the source digest, row shapes, declaration identities and exact token ranges.
+; Accepts reads before declarations and preserves the compiler's snapshot-local IDs.
+(fn try-parse [(source text/T) (report text/T)] (result/T T text/T)
+  (let input (try/result (reader/read-one report) :map-error (lambda [_] "invalid snapshot syntax"))
+    (match input
+      ((Some {value (Group 40 (:as (:array {value (Symbol "bindings")} {value (Number "1" _)}
+        {value (Group 40 (:array {value (Symbol "file")} {value (Text path)} {value (Text revision)}))} :rest) rows))})
+        (let/* [
+          (bytes (try/result (utf8/encode source) :map-error (lambda [_] "invalid source encoding")))
+          (_ (if (text/= revision (text/format "sha256:" (sha256/hex bytes))) () (raise "source revision mismatch")))
+          (doc (try/result (reader/read source) :map-error (lambda [_] "invalid source syntax")))
+          (state (new State (map/create) (map/create) (set/create) (vector/create) (vector/create)))
+          (_ (array/for-each (get doc written) (lambda [token]
+            (map/put (get state tokens) (get token start) token))))
+          (_ (try/result (iter/try-for-each (iter/range 3 (array/length rows))
+            (lambda [i] (collect state (array/get rows i))))))
+          (reads (array/of-vector (get state reads)))
+          (_ (try/result (array/try-for-each reads (lambda [(use Read)] (result/T unit/T text/T)
+            (match (map/get (get state ids) (get use id))
+              ((Some local) (verify state (get use span) (get local name)))
+              (_ (raise (text/format "unknown binding " (get use id)))))))))]
+          (variant _ Ok (new T path revision (array/of-vector (get state locals)) reads))))
+      (_ (raise "expected a bindings version 1 snapshot")))))

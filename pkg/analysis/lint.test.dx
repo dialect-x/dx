@@ -1,0 +1,64 @@
+(import binding)
+(import lint)
+(import std/text)
+
+(fn/private sample [] text/T
+  "; 🙂\n(import std/cli)\n(fn sample [(x i32/T)] i32/T\n  (let/* [\n    (log (cli/println \"observed\"))\n    (f (lambda [] i32/T x))\n    (x 9)]\n    (f)))\n")
+
+; Captured from dx bindings on the exact source above.
+(fn/private report [] text/T
+  "(bindings 1 (file \"sample.dx\" \"sha256:ae7771188587d5bbdf398c13571cdf6eaae14eb53623901da4b347bda644a24d\") (bind 0 \"x\" 35 36) (bind 1 \"log\" 67 70) (bind 2 \"f\" 102 103) (bind 3 \"x\" 130 131) (read 2 141 142) (read 0 121 122))")
+
+(fn/private rejects [(before text/T) (after text/T)] bool/T
+  (match (binding/try-parse (sample) (text/replace (report) before after))
+    ((Err _) true)
+    (_ false)))
+
+(test "a closure captures the outer x and an unread effectful initializer gets no removal advice"
+  (match (binding/try-parse (sample) (report))
+    ((Ok facts)
+      (match (lint/unused facts)
+        ((:array {rule "unused-local" severity "warning" span {start 67 end 70} message "No read of 'log' in this snapshot."}
+          {span {start 130 end 131} message "No read of 'x' in this snapshot."}) true)
+        (_ false)))
+    (_ false)))
+
+(test "source order and binding identity are independent of row order"
+  (let/* [
+    (moved (text/replace (report) "(read 0 121 122)" ""))
+    (rows (text/replace moved "(bind 3 \"x\" 130 131)" ""))
+    (input (text/replace rows "(bind 0" "(read 0 121 122) (bind 3 \"x\" 130 131) (bind 0"))]
+    (match (binding/try-parse (sample) input)
+      ((Ok facts) (match (lint/unused facts) ((:array {span {start 67}} {span {start 130}}) true) (_ false)))
+      (_ false))))
+
+(test "even a trailing newline invalidates the source revision"
+  (match (binding/try-parse (text/format (sample) "\n") (report)) ((Err "source revision mismatch") true) (_ false)))
+
+(test "rejects unknown versions, unknown rows and trailing input"
+  (and (rejects "bindings 1" "bindings 2")
+    (rejects "(read " "(call ")
+    (rejects "bindings 1" "bindings 1.0")
+    (rejects "122))" "122)) ()")))
+
+(test "rejects repeated identities, duplicate sites and dangling reads"
+  (and (rejects "(bind 3" "(bind 2")
+    (rejects "121 122" "35 36")
+    (rejects "(read 0" "(read 9")
+    (rejects "(read 0" "(read 2147483648")))
+
+(test "rejects truncated names, wrong spellings and ranges outside the source"
+  (and (rejects "67 70" "67 69")
+    (rejects "67 70" "68 70")
+    (rejects "121 122" "-1 0")
+    (rejects "121 122" "500 501")
+    (rejects "(read 0" "(read 1")
+    (rejects "\"log\"" "\"bog\"")))
+
+(test "shorthand field construction and destructuring both count as uses"
+  (let/* [
+    (source "(struct Entry [(count i32/T)])\n(fn read [(e Entry)] i32/T (let {:count} e count))\n(fn make [(count i32/T)] Entry (new Entry {:count}))\n")
+    (snapshot "(bindings 1 (file \"field.dx\" \"sha256:f06c3253db3bb4953e0e37f1bef7d4e3bff149273b86781e51ee459d272d132f\") (bind 0 \"e\" 42 43) (bind 1 \"count\" 64 70) (read 0 72 73) (read 1 74 79) (bind 2 \"count\" 93 98) (read 2 125 131))")]
+    (match (binding/try-parse source snapshot)
+      ((Ok facts) (match (lint/unused facts) ((:array) true) (_ false)))
+      (_ false))))

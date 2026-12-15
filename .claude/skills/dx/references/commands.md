@@ -961,6 +961,7 @@ Record shorthand such as `{:count}` includes the colon in the local span.
 A disjunction uses the first alternative's binders.
 Generated temporaries, imports and erased compile-time aliases are outside this view.
 A missing read does not prove that evaluating the initializer has no effects.
+Use the [analysis package](../../../../pkg/analysis) to validate a snapshot and report unread names in source order.
 
 ## Running tests
 

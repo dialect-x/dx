@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Read the versioned binding snapshot in a pure analysis package.
-Check IDs and ranges against the source revision before reporting unused explicit locals.
-Distinguish an unread binding from permission to remove its initializer.
-Include shadowing, closure captures and an effectful initializer in regression tests.
+Expose checked direct calls with their defining declarations, result sites and formal argument slots on demand.
+Keep source argument order separate from parameter order and preserve the distinction between explicit and defaulted arguments.
+Test a reordered named call, two calls to the same helper, a shadowed name and an unresolved callback.
+Keep the binding query independent of call extraction.
 
 ### Recent progress
+
+The [analysis package](pkg/analysis) validates binding snapshots and reports unread names in source order.
+Closure captures count as reads.
+An unused name never justifies an automatic deletion of its initializer.
 
 `dx bindings FILE` exposes explicit local declarations and resolved reads on demand before optimization.
 The report includes the entry file revision and half-open UTF-16 spans.

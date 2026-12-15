@@ -796,7 +796,7 @@
 ; Defines a command without local arguments.
 ; @returns a parser with no declarations that produces unit.
 (fn empty [] (Parser unit/T)
-  (new Parser (array/literal argument/Spec) (lambda [opts] ())))
+  (new Parser (array/literal argument/Spec) (lambda [_] ())))
 
 ; Offers a named option with a fixed set of spellings.
 ; Decodes the selected value or returns None when omitted.
