@@ -65,7 +65,7 @@
 (fn/private arrow [(src source/Source) (token reader/Form) (params (array/T signature/Type))
   (output signature/Type)] signature/Type
   (let count (array/length params)
-    (new signature/Type src token "->" (variant _ Builtin)
+    (signature/make src token "->" (variant _ Builtin)
       (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get params i)))))))
 
 ; Rebuild returned arrows from the inside out without changing capture boundaries.
@@ -112,7 +112,7 @@
         (j (root parents i))
         (token (array/get tokens j))]
         (do (if (= i j) (vector/push variables token) ())
-          (new signature/Type src token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))))
+          (signature/make src token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))))
     (params (array/init count (lambda [i]
       (let output (array/get types i)
         (match (array/get roles i)

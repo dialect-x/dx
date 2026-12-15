@@ -75,7 +75,7 @@
     (native (text/= op "export/values"))]
     (do
       (if (function/restricted sig)
-        (raise "cannot export a function requiring a host-independent callback") ())
+        (raise "cannot export a function requiring a bounded callback") ())
       (if (> (array/length (get sig variables)) 0)
         (raise (text/format "cannot export generic function " name)) ())
       (if native (do (try/result (signature/native-parts (body/arrow sig) op)

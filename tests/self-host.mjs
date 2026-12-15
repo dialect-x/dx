@@ -196,13 +196,27 @@ function checkScripts(command, cwd) {
   const helperBytes = readFileSync(join(script, 'higher.wasm'))
   assert.deepEqual(helperBytes, readFileSync(join(script, 'plain-higher.wasm')))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(helperBytes)).exports.run(41), 42)
+  const permitted = `(import/fn read "env" "read" [] i32/T)
+(fn/private use [(f (-> i32/T :effects [read]))] i32/T :effects [read] (f))
+(fn run [] i32/T :effects [read] (use read))`
+  write('permitted.dx', permitted)
+  write('plain-permitted.dx', permitted.replaceAll(' :effects [read]', ''))
+  for (const name of ['permitted', 'plain-permitted']) {
+    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  }
+  const permittedBytes = readFileSync(join(script, 'permitted.wasm'))
+  assert.deepEqual(permittedBytes, readFileSync(join(script, 'plain-permitted.wasm')))
+  const permittedModule = new WebAssembly.Module(permittedBytes)
+  assert.equal(new WebAssembly.Instance(permittedModule, {env: {read: () => 42}}).exports.run(), 42)
+  write('export-permitted.dx', permitted + '\n(export "use" use)')
+  assert.match(invoke('check', ['export-permitted.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
   write('export-helper.dx', higher + '\n(export "pass" pass)')
-  assert.match(invoke('check', ['export-helper.dx'], 1).stderr, /cannot export a function requiring a host-independent callback/)
+  assert.match(invoke('check', ['export-helper.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
   write('public.dx', constrained.replace('fn/private', 'fn'))
   assert.match(invoke('build', ['--module', 'public.dx', '-o', 'public.wasm'], 1).stderr,
-    /cannot export a function requiring a host-independent callback/)
+    /cannot export a function requiring a bounded callback/)
   write('explicit.dx', constrained + '\n(export "call" invoke)')
-  assert.match(invoke('check', ['explicit.dx'], 1).stderr, /cannot export a function requiring a host-independent callback/)
+  assert.match(invoke('check', ['explicit.dx'], 1).stderr, /cannot export a function requiring a bounded callback/)
   write('bad-callback.test.dx', `(import/fn read "env" "read" [] i32/T)
 ${constrained}
 (test "unsafe" (= (invoke read) 42))`)

@@ -16,7 +16,10 @@ Generated WAT uses WebAssembly’s native type names.
 ## Callback requirements
 
 In a required parameter, `(-> i32/T :effects [])` promises a callback can run without host access.
+In `(-> i32/T :effects [read])` the callback can use `read` or run without host access.
 In `(-> (-> i32/T :effects []) i32/T)` the promise applies to the argument supplied to the helper.
+A helper that accepts `[read write]` callbacks can be used where the caller supplies only `[read]` callbacks.
+A helper that requires `[read]` cannot accept the reverse assignment.
 A helper that accepts any callback can fill this slot.
 A helper requiring a checked callback cannot fill the unrestricted slot `(-> (-> i32/T) i32/T)`.
 See the [language guide](language.md) for direct calls and forwarding.
@@ -1504,7 +1507,7 @@ Each call, `apply` or callback use chooses its own types.
 The alias retains the declaration it referred to when bound, even across shadowing and nested lambdas.
 An alias of an alias works the same way.
 
-If a declaration requires a [host-independent callback](language.md#host-access-bounds), use the alias for direct calls or `apply`.
+If a declaration requires a [bounded callback](language.md#host-access-bounds), use the alias for direct calls or `apply`.
 Every alias retains the requirement, including inside a lambda.
 Such helpers cannot be passed on as unrestricted function values.
 

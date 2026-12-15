@@ -149,7 +149,7 @@
           ((Substitution value) (variant signature/Head Substitution (substitute state value)))
           (_ (get type head))))
         (args (array/map (get type args) (lambda [arg] (substitute state arg))))]
-        (new signature/Type (get type source) (get type token) (get type name) head args)))))
+        (with type {head head args args})))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T
   (let type (signature/underlying pattern)

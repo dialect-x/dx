@@ -278,7 +278,7 @@
     (element (if bytes
       (match (signature/underlying type)
         ({head (Builtin) name "byte-array/T"}
-          (new signature/Type (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
+          (signature/make (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
         (_ (raise (error scope form "expected byte-array/T"))))
       (try/result (array-type/require-element type (get scope source) form))))
     (local (with scope {limit (if bytes 255 0)}))
@@ -330,7 +330,7 @@
       (:as {value (Symbol _)} child))) :when (text/= (reference/kind type) "eq/T")
       (let/* [
         (name (match tag ("struct" "structref") ("array" "arrayref") (_ "i31/T")))
-        (target (new signature/Type (get scope source) token name (variant _ Builtin) (array/literal signature/Type)))]
+        (target (signature/make (get scope source) token name (variant _ Builtin) (array/literal signature/Type)))]
         (narrow scope type form target child)))
     ((Null)
       (match (signature/underlying type)

@@ -1415,10 +1415,20 @@ A named function can satisfy the requirement by its body without an explicit ann
 Captured callbacks retain their defining bindings and a forwarded unrestricted parameter fails the proof.
 No `(call f)` permission is needed or accepted for such a parameter.
 
+A nonempty callback bound such as `(f (-> i32/T :effects [read clock/tick]))` permits a subset of the named host imports.
+Each name must resolve to a distinct `import/fn` or `import/values` in the declaring namespace.
+Two declarations of the same host module and field are distinct permissions.
+Inside the helper, calling `f` requires accounting for its entire allowance.
+A caller supplying a known callback can rely on its narrower effects.
+The argument must meet its bound even when the helper never calls it.
+Use `(call f)` only for an unrestricted callback.
+The inner bound checks the callback independently of the outer function’s own host access.
+
 The guarantee applies to a required parameter of a named declaration or a local alias of that declaration.
 An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
 A local alias of a nongeneric helper can explicitly require host independence in additional callback slots.
-Each slot must retain the declared type and each existing requirement must be preserved.
+Each slot must retain the declared type.
+An alias can narrow a permission list and cannot widen or remove it.
 The checker uses the alias selected at that call, so a stricter alias has no effect on other uses of the same helper.
 It reports the first failing callback argument in source order.
 
@@ -1428,6 +1438,8 @@ The inner guarantee says nothing about host access by `k` itself.
 Use `:effects [(call k)]` when the receiving function delegates host access to that helper.
 
 A named helper can be passed directly if each slot it restricts is also restricted by the receiving parameter.
+A helper accepting callbacks with `[read write]` can fill a slot whose caller promises to supply only `[read]` callbacks.
+The reverse would let the caller pass `write` to a helper that excludes it.
 An ordinary helper can accept the same checked arguments.
 Forwarding a helper parameter uses the same rule.
 A checked argument can select a helper with `if`, `if/likely`, `if/unlikely`, `if/let`, `match` or `select`.
@@ -1603,6 +1615,7 @@ Another 128 programs exercise recursive forwarding of record arguments through c
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
+The permissions model checks 108 named callback bounds against direct and captured choices with two independent host counters.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
@@ -1818,13 +1831,15 @@ The [eager model](verify/README.md#host-access-through-callbacks) counts host ca
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
 The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.
 
-Next, allow a required callback parameter to name a bounded set of host functions, starting with `(f (-> i32/T :effects [read]))`.
-Resolve each permission where the parameter was declared and compare imported functions by declaration identity.
-Reject an extra dependency even if the caller may use it or the callee ignores its callback.
-Check that a helper invoking the parameter accounts for its permitted effects and that an empty bound still accepts only host-independent callbacks.
-Start with direct calls and reject any unsupported form that could erase or widen a bound.
-Exercise same-spelling imports from separate namespaces, aliases, captured callbacks and changes to dependency signatures.
-Compare accepted calls and denied counterexamples with executed Wasm.
+Required callback parameters now accept named host permissions through direct calls, aliases and checked helper arguments.
+The [permissions model](verify/README.md#host-access-through-callbacks) compares both branch outcomes and executes a counterexample after weakening the import check.
+Editor queries qualify permission names in the caller’s namespace and invalidate a call when its dependency changes its bound.
+
+Next, extend empty and named callback bounds to required native function references such as `(f (FnRef i32/T :effects [read]))`.
+Check calls via `apply`, direct native references and choices that preserve the same signature.
+Reject erased references, nullable values and unsupported conversions that cannot establish the bound.
+Keep constrained helpers themselves out of raw function references and Wasm exports.
+Verify exact host paths and compare the Wasm bytes with the unannotated equivalent.
 
 ## Design goals
 
@@ -1928,8 +1943,8 @@ General effect inference remains planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Extend function types with effect sets so those guarantees can travel with function values.
-Required callbacks already support an empty effect bound without knowing their callers.
-Extend this to named permissions and preserve those bounds through higher-order arguments.
+Required callbacks support empty and named effect bounds without knowing their callers.
+Extend those guarantees to stored and returned functions with explicit checks at each boundary.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

@@ -8,7 +8,7 @@
 ; Constructs an array type.
 ; Wraps the element type and preserves the expression location.
 (fn of-element [(source source/Source) (token reader/Form) (element signature/Type)] signature/Type
-  (new signature/Type source token "array/T" (variant _ Builtin) (array/literal signature/Type element)))
+  (signature/make source token "array/T" (variant _ Builtin) (array/literal signature/Type element)))
 
 ; Inspects a possible array.
 ; @returns the element type after following aliases.

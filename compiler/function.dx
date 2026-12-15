@@ -7,6 +7,7 @@
 (import trait)
 (import std/array)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -49,43 +50,75 @@
     (_ false)))
 
 (fn/private restricted-input [(type signature/Type)] bool/T
-  (or (signature/independent type) (helper type)))
+  (or (signature/bounded type) (helper type)))
 
 ; Identifies declarations whose callback requirements must survive at each call site.
 (fn restricted [(sig T)] bool/T
   (array/any (get sig parameters) (lambda [param] (restricted-input (get param type)))))
 
+; Resolves a host permission in its declaration namespace and records editor references.
+(fn host-import [(index symbol/T) (ctx signature/Context) (token reader/Form) (name text/T)]
+  (result/T symbol/Definition signature/Error)
+  (let/* [
+    (file (signature/source ctx))
+    (owner (signature/owner ctx))
+    (item (try/result (symbol/lookup index owner (variant _ Function) name)
+      :map-error (lambda [_] (signature/problem file token (text/format "unknown host function " name)))))]
+    (do
+      (match (get (get item form) value)
+        ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest)) ())
+        (_ (raise (signature/problem file token (text/format name " is not a host function import")))))
+      (symbol/refer index file token (get item source) (get item token))
+      (match (symbol/cursor-at index file token false)
+        ((Some cursor) (set cursor answer (render (try/result (check-in index item owner)))))
+        (_ ()))
+      (variant _ Ok item))))
+
+(fn/private permissions [(index symbol/T) (ctx signature/Context) (entries (array/T reader/Form))]
+  (result/T (array/T symbol/Definition) signature/Error)
+  (let seen ((set/create (pair/T text/T text/T)))
+    (array/try-init (- (array/length entries) 1) (lambda [(i i32/T)] (result/T symbol/Definition signature/Error)
+      (let entry (array/get entries (+ i 1))
+        (match (get entry value)
+          ((Symbol name)
+            (let item (try/result (host-import index ctx entry name))
+              (if (set/insert seen (symbol/result-key item))
+                (variant _ Ok item)
+                (raise (signature/error ctx entry (text/format "duplicate host function " name))))))
+          (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
+
 ; Resolve the ordinary arrow first and retain the guarantee on its outermost annotation.
-(fn/private input-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
       (let end (signature/callback-bound written)
         (if (> end 0)
           (match (get (array/get parts (+ end 1)) value)
-            ((Group 91 (:array _))
+            ((Group 91 entries)
               (let/* [
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
-                (type (try/result (signature/annotation ctx plain)))]
-                (variant _ Ok (with type {token written}))))
-            (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected [] for a host-independent callback"))))
+                (type (try/result (signature/annotation ctx plain)))
+                (allowed (try/result (permissions index ctx entries)))]
+                (variant _ Ok (with type {token written permissions (variant _ Some allowed)}))))
+            (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects"))))
           (signature/annotation ctx written))))
     (_ (signature/annotation ctx written))))
 
 ; Only direct inputs of a required helper can carry a guarantee.
-(fn/private parameter-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
       (let/* [
         (count (- (array/length parts) 1))
         (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
           (let site (array/get parts (+ i 1))
-            (if (= (+ i 1) count) (signature/annotation ctx site) (input-type ctx site)))))))]
-        (variant _ Ok (new signature/Type (signature/source ctx) written "->" (variant _ Builtin) types))))
-    (_ (input-type ctx written))))
+            (if (= (+ i 1) count) (signature/annotation ctx site) (input-type index ctx site)))))))]
+        (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
+    (_ (input-type index ctx written))))
 
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
-(fn alias [(ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
+(fn alias [(index symbol/T) (ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
   (let/* [
     (parts (match (get written value)
       ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
@@ -102,14 +135,16 @@
       (let/* [
         (param (array/get params i))
         (site (array/get parts (+ i 1)))
-        (type (try/result (input-type ctx site)))
+        (type (try/result (input-type index ctx site)))
         (actual (get param type))]
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
-          (if (or (helper actual) (and (signature/independent actual) (! (signature/independent type))))
-            (raise (signature/error ctx site "alias drops a host-independent callback requirement")) ())
-          (if (and (signature/independent type) (match (get param presence) ((Required) false) (_ true)))
-            (raise (signature/error ctx site "a host-independent callback must be a required parameter")) ())
+          (if (or (helper actual) (and (signature/bounded actual) (! (signature/bounded type))))
+            (raise (signature/error ctx site "alias drops a bounded callback requirement")) ())
+          (if (! (signature/accepts-bound actual type))
+            (raise (signature/error ctx site "alias widens the permitted callback effects")) ())
+          (if (and (signature/bounded type) (match (get param presence) ((Required) false) (_ true)))
+            (raise (signature/error ctx site "a bounded callback must be a required parameter")) ())
           (variant _ Ok (with param {type type}))))))))
     (output (try/result (signature/annotation ctx (array/get parts (+ count 1)))))]
     (if (signature/same output (get sig result))
@@ -118,7 +153,7 @@
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
-(fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
+(fn parameter [(index symbol/T) (ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Group _ _)} token) written)) :when (pattern/binding-form token)
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
@@ -126,9 +161,9 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (parameter-type ctx written)))
+          (type (try/result (parameter-type index ctx written)))
           (_ (if (and (restricted-input type) (> (array/length parts) 2))
-            (raise (signature/error ctx token "a host-independent callback must be a required parameter")) ()))
+            (raise (signature/error ctx token "a bounded callback must be a required parameter")) ()))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
@@ -211,7 +246,7 @@
           (vars (try/result (signature/variables ctx header (variant _ Some bounds))))
           (seen ((set/create text/T)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
-            (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
+            (lambda [i] (parameter index ctx seen (array/get params (+ i 1)))))))
           (_ (try/result (array/try-fold inputs false
             (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signature/Error)
               (match (get param presence)

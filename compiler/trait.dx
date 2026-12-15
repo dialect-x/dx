@@ -51,7 +51,7 @@
     (params (match (get head value) ((Group _ params) params) (_ (trap))))
     (tokens (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
     (variables (array/map tokens (lambda [token]
-      (new signature/Type (get impl source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
+      (signature/make (get impl source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
     (ctx (try/result (signature/member-context (signature/context index item (get impl owner)) item head variables false)))
     (pattern (try/result (signature/annotation ctx (get impl receiver))))
     (count (try/result (parameter-order pattern tokens 0 ((set/create text/T)))))]
@@ -133,7 +133,7 @@
   (bounds (array/T signature/Bound))] (array/T signature/Type)
   (array/map tokens (lambda [binder]
     (let own (array/filter bounds (lambda [bound] (ref/same binder (get bound binder))))
-      (new signature/Type (get trait source) binder (match (get binder value) ((Symbol n) n) (_ "_"))
+      (signature/make (get trait source) binder (match (get binder value) ((Symbol n) n) (_ "_"))
         (variant _ Variable binder own) (array/literal signature/Type))))))
 
 ; A method can require a stronger bound than its implementation, including inherited bounds.
@@ -284,9 +284,9 @@
     (ctx (signature/for-body (signature/context index item (get impl owner))))]
     (match (get site value)
       ((Symbol "array/T")
-        (let param (new signature/Type (get impl source) site "Item" (variant _ Variable site (array/literal signature/Bound))
+        (let param (signature/make (get impl source) site "Item" (variant _ Variable site (array/literal signature/Bound))
           (array/literal signature/Type))
-          (variant _ Ok (new signature/Type (get impl source) site "array/T" (variant _ Builtin) (array/literal signature/Type param)))))
+          (variant _ Ok (signature/make (get impl source) site "array/T" (variant _ Builtin) (array/literal signature/Type param)))))
       ((Symbol _)
         (let pattern (get (try/result (signature/constructor ctx site)) type)
           (match (get pattern head)
@@ -357,7 +357,7 @@
     (definition (try/result (symbol/lookup index owner (variant _ Function) target)
       :map-error (lambda [_] (apply failure "unknown function"))))
     (sig (try/result (body/resolve index definition)))
-    (_ (if (function/restricted sig) (raise (apply failure "method requires a host-independent callback")) ()))
+    (_ (if (function/restricted sig) (raise (apply failure "method requires a bounded callback")) ()))
     (method (try/result (inspect-method index trait members name)))
     (prefix (get members prefix))
     (extra (method-types trait (get method variables) (get method bounds)))
@@ -786,7 +786,7 @@
     (traits (array/init (+ 1 (array/length parents)) (lambda [i] (if (= i 0) trait (array/get parents (- i 1))))))
     (bounds (array/map traits (lambda [item]
       (new signature/Bound 0 token token item (array/literal signature/Associated)))))
-    (self (new signature/Type (get trait source) token "Self" (variant _ Variable token bounds) (array/literal signature/Type)))
+    (self (signature/make (get trait source) token "Self" (variant _ Variable token bounds) (array/literal signature/Type)))
     (out ((vector/create signature/Associated)))]
     (do
       (array/for-each traits (lambda [item]
@@ -882,14 +882,14 @@
       :map-error (lambda [_] (apply failure "unknown function"))))
     (_ (symbol/refer index (get trait source) target (get definition source) (get definition token)))
     (sig (try/result (function/check index definition)))
-    (_ (if (function/restricted sig) (raise (apply failure "method requires a host-independent callback")) ()))
+    (_ (if (function/restricted sig) (raise (apply failure "method requires a bounded callback")) ()))
     (parents (try/result (signature/parents index trait)))
     (count (match (get head value) ((Group 40 parts) (array/length parts)) (_ 1)))
     (actual (array/length (get sig variables)))
     (_ (if (= actual count) () (raise (apply failure (count-message "type parameter" count actual)))))
     (binder (array/get (get sig variables) 0))
     (bounds (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0))))
-    (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder bounds) (array/literal signature/Type)))]
+    (self (signature/make (get trait source) binder "Self" (variant _ Variable binder bounds) (array/literal signature/Type)))]
     (do
       (try/result (array/try-for-each bounds (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
         (let required (get bound trait)

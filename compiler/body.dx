@@ -132,7 +132,7 @@
   (new signature/Error (get scope source) site message demand))
 
 (fn/private builtin [(scope Scope) (form reader/Form) (name text/T)] signature/Type
-  (new signature/Type (get scope source) form name (variant _ Builtin) (array/literal signature/Type)))
+  (signature/make (get scope source) form name (variant _ Builtin) (array/literal signature/Type)))
 
 (fn/private literal [(scope Scope) (form reader/Form) (name text/T) (op Op)] Expr
   (new Expr form (builtin scope form name) op))
@@ -695,7 +695,7 @@
     (args (match (get site value)
       ((Group _ (:array _ dst _ src _ _)) (array/literal reader/Form dst src))
       (_ (return (variant _ None)))))
-    (element (new signature/Type (get scope source) site "_" (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type)))
+    (element (signature/make (get scope source) site "_" (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type)))
     (items (array-type/of-element (get scope source) site element))
     (params (array/init (- (array/length tokens) 1) (lambda [i]
       (let name (match (lambda-type/binder (array/get tokens (+ i 1))) ((Some label) label) (_ (trap)))
@@ -751,7 +751,7 @@
         (slots (get plan variables))
         (vars (array/init (array/length slots) (lambda [i]
           (let site (array/get slots i)
-            (new signature/Type (get scope source) site (text/format "T" i)
+            (signature/make (get scope source) site (text/format "T" i)
               (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type))))))]
         (inference/substitute (inference/of-arguments slots vars) (get plan type))))))
     (pattern (signature/underlying output))
@@ -767,7 +767,7 @@
         (token (array/get items 2))
         (name (match (get token value) ((Symbol name) name) (_ (trap))))
         (payload (get (try/result (case-at scope head token name pattern label)) payload))]
-        (do (signature/report ctx token (new signature/Type (get scope source) token "->" (variant _ Builtin)
+        (do (signature/report ctx token (signature/make (get scope source) token "->" (variant _ Builtin)
           (array/init (+ 1 (array/length payload)) (lambda [i]
             (if (= i (array/length payload)) output (array/get payload i))))))
           (array/init (array/length payload) (lambda [i]
@@ -813,7 +813,7 @@
         ((Projection slot)
           (let params (array/init arity (lambda [i]
             (let binder (array/get tokens (+ i 1))
-              (new signature/Type (get scope source) binder (text/format "T" (text/of-i32 i))
+              (signature/make (get scope source) binder (text/format "T" (text/of-i32 i))
                 (variant _ Variable binder (array/literal signature/Bound)) (array/literal signature/Type)))))
             (array/init (+ arity 1) (lambda [i] (array/get params (if (= i arity) slot i))))))
         ((Forward _)
@@ -1006,7 +1006,7 @@
 
 (fn/private function [(scope Scope) (token reader/Form) (signature function/T)
   (types (array/T signature/Type)) (instances (array/T signature/Type))] Expr
-  (let type (new signature/Type (get scope source) token "->" (variant _ Builtin) types)
+  (let type (signature/make (get scope source) token "->" (variant _ Builtin) types)
     (new Expr token type (variant Op Function (get signature definition) instances))))
 
 ; Collects the parameter types followed by the result for a function reference.
@@ -1145,7 +1145,7 @@
       (or (= (+ i 1) (array/length types))
         (let input (array/get types i)
           (and (! (function/helper input))
-            (or (! (signature/independent input)) (signature/independent (array/get (get type args) i)))
+            (signature/accepts-bound input (array/get (get type args) i))
             (accepts-helper types recipient (+ i 1))))))
     (_ false)))
 
@@ -1156,12 +1156,12 @@
   (let/* [
     (types (arrow sig))
     (_ (if (and (function/restricted sig) (! (accepts-helper types recipient)))
-      (raise (error scope form "a function requiring a host-independent callback must be called directly or passed to a matching helper parameter")) ()))
+      (raise (error scope form "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")) ()))
     (value (if (= (array/length (get sig variables)) 0)
       (function scope form sig types (array/literal signature/Type))
       (let/* [
         (state (inference/create sig))
-        (pattern (new signature/Type (get scope source) form (if native "FnRef" "->") (variant _ Builtin) types))
+        (pattern (signature/make (get scope source) form (if native "FnRef" "->") (variant _ Builtin) types))
         (expected (match expected
           ((Some type) :when values (variant option/T Some (try/result (packed-hint scope type))))
           (_ expected)))
@@ -1287,7 +1287,7 @@
           ((None) ())))
         (types (array/init (+ count 1) (lambda [i]
           (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
-        (type (new signature/Type (get scope source) form "->" (variant _ Builtin) types))]
+        (type (signature/make (get scope source) form "->" (variant _ Builtin) types))]
         (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
 
 (fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)
@@ -1466,7 +1466,7 @@
           (new Argument slot (get input label)
             (if (optional-input params slot direct)
               (new Expr (get value form) type (variant Op Present value)) value)
-            (if (signature/independent (get param type))
+            (if (signature/bounded (get param type))
               (do (set (get scope caller) contracts true) (variant _ Some param))
               (variant _ None))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
@@ -1481,7 +1481,7 @@
   (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
     (_ (if (and native (function/restricted signature))
-      (raise (error scope form "a function requiring a host-independent callback cannot be a native reference")) ()))
+      (raise (error scope form "a function requiring a bounded callback cannot be a native reference")) ()))
     ; Native references are invoked through apply, but specialization still belongs to the declaration.
     (label (if native "apply" name))
     (written (array/get items (- start 1)))
@@ -1572,7 +1572,7 @@
     (new Expr form (array/get types count) (variant Op Call target
       (array/init count (lambda [i]
         (new Argument i (variant _ None) (array/get args i)
-          (if (signature/independent (array/get types i))
+          (if (signature/bounded (array/get types i))
             (do (set (get scope caller) contracts true)
               (variant _ Some (new function/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
             (variant _ None)))))))))
@@ -1920,7 +1920,7 @@
                 (lambda [i] (array/get items (+ i 2))) (lambda [i] (array/get types i)) :guide guide :receiver true)))
               (_ (inference/collect-result state output expected guide))
               (_ (if (function/restricted sig)
-                (raise (error scope token "a function requiring a host-independent callback cannot be a continuation")) ()))
+                (raise (error scope token "a function requiring a bounded callback cannot be a continuation")) ()))
               (callee (try/result (specialize scope token id sig types state)))
               (native (try/result (native-reference callee values)))
               (type (with (get native type) {name "cont/T"}))
@@ -2229,7 +2229,7 @@
           (match (get entry value)
             ((Group 40 (:array {value (Symbol (:or "ref/null" "ref/null-func" "global/get"))} :rest)) true)
             (_ false))))
-          (new signature/Type (get item source) form (if nullable "funcref" "non-null-funcref")
+          (signature/make (get item source) form (if nullable "funcref" "non-null-funcref")
             (variant _ Builtin) (array/literal signature/Type))))))
     (scope (table-scope index item ctx type))]
     (variant _ Ok (new Passive (get item token) type (try/result (entries scope items type))))))
@@ -2342,7 +2342,7 @@
           (_ (if (or multiple (function/abi-value entry result true)) ()
             (raise (error scope form "invalid table call result"))))
           (expected (if unit (try/result (signature/native-parts parts)) native))]
-          (variant _ Ok (new signature/Type (get scope source) form "FnRef" (variant _ Builtin) expected))))
+          (variant _ Ok (signature/make (get scope source) form "FnRef" (variant _ Builtin) expected))))
       (_ (raise (error scope form "expected a function table"))))))
 
 (fn/private table-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -3208,11 +3208,11 @@
       (new Expr token (get param type) (variant Op Local (get param token))))))
     (value (new Expr form result (variant Op Variant token (with item {:payload}) args)))
     (parts (array/init (+ count 1) (lambda [i] (if (= i count) result (array/get payload i)))))
-    (type (new signature/Type (get scope source) form "->" (variant _ Builtin) parts))]
+    (type (signature/make (get scope source) form "->" (variant _ Builtin) parts))]
     (variant _ Ok (new Expr form type (variant Op Lambda params value)))))
 
 (fn/private exit-type [(scope Scope) (form reader/Form)] signature/Type
-  (new signature/Type (get scope source) form "never" (variant _ Exit (builtin scope form "unit/T")) (array/literal signature/Type)))
+  (signature/make (get scope source) form "never" (variant _ Exit (builtin scope form "unit/T")) (array/literal signature/Type)))
 
 (fn/private standard-label [(scope Scope) (path text/T) (fallback text/T)] text/T
   (match (symbol/lookup (get scope index) path (variant _ Type) "T")
@@ -3228,7 +3228,7 @@
     ((None) (variant _ None))
     ((Some item)
       (match (symbol/lookup (get scope index) "std/option" (variant _ Type) "T")
-        ((Ok def) (variant _ Some (new signature/Type (get scope source) site
+        ((Ok def) (variant _ Some (signature/make (get scope source) site
           (symbol/spelling (get scope index) (get scope owner) def) (variant _ Named def)
           (array/literal signature/Type item))))
         (_ (variant _ None))))))
@@ -3282,7 +3282,7 @@
   (let/* [
     (def (try/result (symbol/lookup (get scope index) "std/result" (variant _ Type) "T")
       :map-error (lambda [_] (error scope form "cannot infer result without std/result"))))
-    (type (new signature/Type (get scope source) form (standard-label scope "std/result" "result/T")
+    (type (signature/make (get scope source) form (standard-label scope "std/result" "result/T")
       (variant _ Named def) (array/literal signature/Type)))
     (guide (try/result (propagation/partial type failure form (variant _ None))))]
     (variant _ Ok (set probe failure (variant _ Some guide)))))
@@ -3311,7 +3311,7 @@
             " returns errors of type " (signature/render-type output))))))
     ((Some token)
       (let/* [
-        (arrow (new signature/Type (get scope source) token "->" (variant _ Builtin)
+        (arrow (signature/make (get scope source) token "->" (variant _ Builtin)
           (array/literal signature/Type input output)))
         (callback (try/result (infer scope token (variant _ Some arrow))))]
         (do (try/result (require-type scope arrow callback "argument :map-error of 'try/result'"))
@@ -3334,8 +3334,8 @@
 (fn/private mapped-failure [(scope Scope) (mapper reader/Form) (failure signature/Type)]
   (result/T signature/Type signature/Error)
   (let/* [
-    (slot (new signature/Type (get scope source) mapper "_" (variant _ Variable mapper (array/literal signature/Bound)) (array/literal signature/Type)))
-    (arrow (new signature/Type (get scope source) mapper "->" (variant _ Builtin)
+    (slot (signature/make (get scope source) mapper "_" (variant _ Variable mapper (array/literal signature/Bound)) (array/literal signature/Type)))
+    (arrow (signature/make (get scope source) mapper "->" (variant _ Builtin)
       (array/literal signature/Type failure slot)))
     (state (inference/of-binders (array/literal reader/Form mapper)))
     (value (try/result (generic-argument scope mapper state arrow)))]
@@ -3806,7 +3806,7 @@
 (fn/private method-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type))
   (output signature/Type) (offset i32/T)] signature/Type
   (let count (- (array/length inputs) offset)
-    (new signature/Type (get scope source) form "->" (variant _ Builtin)
+    (signature/make (get scope source) form "->" (variant _ Builtin)
       (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get inputs (+ i offset))))))))
 
 ; A bound receiver runs once outside the lambda.
@@ -4362,7 +4362,7 @@
       ((Ok (Declared sig)) sig)
       (_ (return (variant _ Ok (variant _ None))))))
     (alias (match (get binder value)
-      ((Group 40 (:array _ written)) (try/result (function/alias ctx decl written)))
+      ((Group 40 (:array _ written)) (try/result (function/alias (get scope index) ctx decl written)))
       (_ :when (or (> (array/length (get decl variables)) 0) (function/restricted decl)) (variant _ Some decl))
       (_ (variant _ None))))]
     (variant _ Ok (option/map alias (lambda [sig]
@@ -4373,8 +4373,8 @@
           (symbol/refer (get scope index) file token file token)
           (if (symbol/wants-type (get scope index))
             (do
-              (signature/report ctx token (new signature/Type file token "->" (variant _ Builtin) (arrow sig)))
-              (signature/report ctx init (new signature/Type file init "->" (variant _ Builtin) (arrow decl)))) ())
+              (signature/report ctx token (signature/make file token "->" (variant _ Builtin) (arrow sig)))
+              (signature/report ctx init (signature/make file init "->" (variant _ Builtin) (arrow decl)))) ())
           (with scope {locals (list/prepend entry (get scope locals))}))))))))
 
 (fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
@@ -4500,7 +4500,7 @@
         ((Bound expr)
           (let type (get expr type)
             (if (and (function/helper type) (! (accepts-helper (get type args) recipient)))
-              (raise (error scope form "a helper requiring a host-independent callback must be called directly or passed to a matching helper parameter"))
+              (raise (error scope form "a helper requiring a bounded callback must be called directly or passed to a matching helper parameter"))
               (variant _ Ok expr))))
         ((Declared sig) (reference scope form name sig expected guide :recipient recipient))
         ((Missing) (raise (unbound-local scope form name (variant _ Value))))))

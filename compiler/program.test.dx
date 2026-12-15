@@ -1951,11 +1951,11 @@
     (and
       (bad (text/format helper "(fn escape [] (-> (-> i32/T) i32/T) use)") "must be called directly")
       (bad (text/format helper "(fn escape [] (FnRef (-> i32/T) i32/T) (ref/func use))") "must be called directly")
-      (bad "(fn use [(f (-> i32/T :effects [read]))] i32/T (f))" "expected []")
+      (bad "(fn use [(f (-> i32/T :effects [read]))] i32/T (f))" "unknown host function read")
       (bad "(fn use [(f (-> i32/T :effects []) :optional)] i32/T (f))" "required parameter")
       (bad "(fn use [(f (-> i32/T :effects []))] i32/T :effects [(call f)] (f))" "needs no call permission")
       (bad (text/format "(trait Apply (run [Self (-> i32/T)] i32/T)) (impl Apply i32/T (run use)) "
-        "(fn use [(x i32/T) (f (-> i32/T :effects []))] i32/T (f))") "method requires a host-independent callback"))))
+        "(fn use [(x i32/T) (f (-> i32/T :effects []))] i32/T (f))") "method requires a bounded callback"))))
 
 (test "host effects preserve constrained helpers through aliases and apply"
   (let/* [
@@ -2002,7 +2002,7 @@
     (and
       (rejected "(keep alias)" "must be called directly")
       (rejected "(as (-> (-> i32/T) (-> i32/T) i32/T) alias)" "must be called directly")
-      (rejected "(let (other (-> (-> i32/T) (-> i32/T :effects []) i32/T)) alias ())" "drops a host-independent")
+      (rejected "(let (other (-> (-> i32/T) (-> i32/T :effects []) i32/T)) alias ())" "drops a bounded")
       (rejected "(let (other (-> (-> bool/T :effects []) (-> i32/T) i32/T)) alias ())" "alias parameter type")
       (rejected "(let (other (-> (-> i32/T :effects []) (-> i32/T) bool/T)) alias ())" "alias result type")
       (rejected "(let (other (-> (-> i32/T :effects []) i32/T)) alias ())" "alias parameter count"))))
@@ -2145,3 +2145,64 @@
       (bad "(do invoke loose)")
       (bad "(let (alias (-> (-> i32/T) i32/T)) invoke alias)")
       (bad "(let/* [(alias (if true invoke loose)) (n (alias read))] alias)"))))
+
+(test "host effects resolve callback permissions in the declaring namespace"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn invoke [(f (-> i32/T :effects [read]))] i32/T :effects [read] (f))"))
+    (input (text/format
+      "(import dep :as d) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn run [] i32/T :effects [d/read read] (let use d/invoke (apply use d/read)))"))]
+    (and
+      (result/is-ok (check input dep))
+      (match (check (text/replace input "apply use d/read" "apply use read") dep)
+        ((Err {message message}) (text/contains message "cannot verify :effects [d/read]: run -> read -> env.read"))
+        (_ false))
+      (match (check input (text/replace dep ":effects [read] (f)" ":effects [] (f)"))
+        ((Err {message message}) (text/contains message "cannot verify :effects []"))
+        (_ false)))))
+
+(test "host effects distinguish abstract callback permissions from concrete targets"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn write \"env\" \"write\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private use [(f (-> i32/T :effects [read write]))] i32/T :effects [read write] (f)) "
+      "(fn/private relay [(g (-> i32/T :effects [read]))] i32/T :effects [read] (use (lambda [] (g)))) "
+      "(fn run [] i32/T :effects [] (relay local))"))]
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") "(effects)")
+      (text/= (report-effects input "use")
+        (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"use\" \"read\"))"
+          "\n  (import/fn \"env\" \"write\" (path \"use\" \"write\")))"))
+      (match (check (text/replace input ":effects [read write] (f)" ":effects [read] (f)") "")
+        ((Err {message message}) (text/contains message "use -> write -> env.write"))
+        (_ false))
+      (match (check (text/replace input "(relay local)" "(relay read)") "")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
+
+(test "host effects enforce permission subsets through aliases and helper parameters"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+      "(fn/private (use A) [(f (-> A :effects [write read]))] A (f)) "
+      "(fn/private first [(f (-> i32/T :effects [read]))] i32/T (f)) "
+      "(fn/private pass [(k (-> (-> i32/T :effects [read]) i32/T))] i32/T :effects [(call k)] (k read)) "
+      "(fn run [] i32/T :effects [read] (pass (if true use first)))"))
+    (bad (lambda [(from text/T) (value text/T) (reason text/T)] bool/T
+      (match (check (text/replace input from value) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (bad "(k read)" "(k write)" "callback argument 'k' exceeds its permitted effects")
+      (bad "(if true use first)" "(let (wider (-> (-> i32/T :effects [read write]) i32/T)) first wider)" "alias widens")
+      (bad "write read" "write" "must be called directly")
+      (bad "write read" "read read" "duplicate host function read")
+      (bad "write read" "first" "is not a host function import")
+      (bad "write read" "(call f)" "expected a host function name")
+      (bad "write read" "absent" "unknown host function absent"))))

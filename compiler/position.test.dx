@@ -213,3 +213,11 @@
     (type "(-> (-> i32/T :effects []) i32/T)")
     (code (text/format "(fn local [] i32/T 42)\n(fn/private pass [(k " type ")] i32/T\n  (apply k local))"))]
     (and (at code 3 10 type false) (at code 3 10 "sample.dx:2:20"))))
+
+(test "callback effect names navigate to their host declarations"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn use [(f (-> i32/T :effects [read]))] i32/T (f))")
+    (and (at code 2 33 "sample.dx:1:12")
+      (at code 2 33 "(-> i32/T)" false)
+      (at code 2 11 "(-> i32/T :effects [read])" false))))

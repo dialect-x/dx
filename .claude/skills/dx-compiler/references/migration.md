@@ -77,6 +77,12 @@ The same source expression can capture different targets and repeated calls to t
 Run `node verify/effect.mjs --model contracts --mutate` and the standalone annotation session after changes.
 When allowing a new use of a constrained helper, verify that no unchecked caller can supply an ordinary callback through a native reference, trait or export.
 
+Resolve host names in the declaring namespace and retain declaration identities on `signature/Type` through substitution.
+Render those identities in the caller’s namespace and test with a same-spelling import that points to the same host field.
+An absent bound permits arbitrary host access while an empty bound forbids it.
+Seed an abstract callback with its permissions and retain narrower known targets at concrete calls.
+Run `node verify/effect.mjs --model permissions --mutate` after changing this distinction.
+
 Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.
 Collect obligations during the demand walk and check them by source position because the traversal can visit later arguments first.
 Use `node verify/effect.mjs --model aliases --mutate` to exercise both call orders and compare the selected parameter with the diagnostic.

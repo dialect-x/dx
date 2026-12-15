@@ -18,7 +18,14 @@
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
-(struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
+(struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
+  (permissions (option/T (array/T symbol/Definition)))])
+
+; Constructs a type without a callback requirement.
+; A checked arrow can add a bound without changing its Wasm representation.
+(fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
+  (new Type file token name head args (variant _ None)))
+
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
 (struct Associated [(name text/T) (type Type)])
@@ -193,7 +200,7 @@
 ; Rejects scalar types and nested nullable types.
 (fn nullable [(src source/Source) (token reader/Form) (type Type)] (result/T Type Error)
   (if (reference type)
-    (variant _ Ok (new Type src token "Nullable" (variant _ Builtin) (array/literal Type type)))
+    (variant _ Ok (make src token "Nullable" (variant _ Builtin) (array/literal Type type)))
     (raise (problem src token (text/format "expected a GC reference, got " (render-type type))))))
 
 (fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
@@ -247,7 +254,7 @@
     (display (match head
       ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))
       (_ name)))]
-    (variant _ Ok (new Type (get (get ctx item) source) token display head args))))
+    (variant _ Ok (make (get (get ctx item) source) token display head args))))
 
 ; Checks a written type without holes.
 ; Resolves names and arguments in the current scope.
@@ -269,7 +276,7 @@
       (match holes
         ((None) (raise (error ctx form "unsupported annotation: _")))
         ((Some open)
-          (let slot (new Type (get (get ctx item) source) form (get open parameter)
+          (let slot (make (get (get ctx item) source) form (get open parameter)
             (variant Head Variable form (array/literal Bound)) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type)))
@@ -318,7 +325,7 @@
                   (lambda [j] (type-form ctx (array/get slots (+ j 1)) holes))))
                   (if (= (array/length values) 1)
                     (raise (error ctx part "write a single native result without brackets"))
-                    (variant _ Ok (new Type (source ctx) part "[values]" (variant _ Builtin) values)))))
+                    (variant _ Ok (make (source ctx) part "[values]" (variant _ Builtin) values)))))
               (_ (type-form ctx part holes))))))))]
         (make-type ctx token kind args)))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
@@ -379,7 +386,7 @@
         (array/find (get bound items) (lambda [entry] (text/= name (get entry name))))
         (variant _ None))))
       ((Some entry) (get entry type))
-      (_ (new Type (get receiver source) (get receiver token)
+      (_ (make (get receiver source) (get receiver token)
         (text/format "type/of " (symbol/spelling index (symbol/entry index) item) " " name)
         (variant _ Projection index item name) (array/literal Type receiver))))))
 
@@ -482,7 +489,7 @@
       (if (map/contains (get ctx variables) name)
         (raise (error ctx token (text/format "duplicate type parameter '" name "'")))
         (do
-          (map/put (get ctx variables) name (new Type (get (get ctx item) source) token name
+          (map/put (get ctx variables) name (make (get (get ctx item) source) token name
             (variant Head Variable token bounds) (array/literal Type)))
           (variant _ Ok token))))
     (_ (raise (error ctx token "unsupported generic parameter")))))
@@ -551,14 +558,14 @@
                 (match (get binder value)
                   ((Symbol param)
                     (do (vector/push open binder)
-                      (variant _ Ok (new Type (get (get ctx item) source) site param
+                      (variant _ Ok (make (get (get ctx item) source) site param
                         (variant Head Variable binder (array/literal Bound)) (array/literal Type)))))
                   (_ (trap)))
                 (let nested (try/result (open-type ctx site))
                   (do (array/for-each (get nested variables) (lambda [slot] (vector/push open slot)))
                     (variant _ Ok (get nested type))))))))))
           (resolved (try/result (named ctx token name args)))
-          (type (new Type (get (get ctx item) source) token
+          (type (make (get (get ctx item) source) token
             (symbol/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
           (variant _ Ok (new Constructor type (array/of-vector open)))))
       (_ (raise (error ctx token "invalid constructor declaration"))))))
@@ -696,13 +703,33 @@
     (_ 0)))
 
 ; Recognizes a callback guarantee retained on a checked parameter annotation.
-(fn independent [(type Type)] bool/T
-  (match type
-    ({head (Builtin) name "->"} (> (callback-bound (get type token)) 0))
-    (_ false)))
+(fn bounded [(type Type)] bool/T
+  (match (get type permissions) ((Some _) true) (_ false)))
 
-(fn/private suffix [(type Type)] text/T
-  (if (independent type) " :effects [])" ")"))
+; Checks whether a receiving slot promises every restriction needed by a helper.
+(fn accepts-bound [(required Type) (offered Type)] bool/T
+  (match (get required permissions)
+    ((None) true)
+    ((Some allowed)
+      (match (get offered permissions)
+        ((Some actual) (array/all actual (lambda [item]
+          (array/any allowed (lambda [other] (ref/same item other))))))
+        (_ false)))))
+
+; Renders the permitted imports in the namespace of the caller.
+(fn effect-entries [(index symbol/T) (owner text/T) (imports (array/T symbol/Definition))] (array/T reader/Form)
+  (array/map imports (lambda [item]
+    (with (get item token) {value (variant _ Symbol (symbol/spelling index owner item))}))))
+
+(fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
+  (match (get type permissions)
+    ((None) ")")
+    ((Some imports)
+      (let names (array/map imports (lambda [item]
+        (match display
+          ((Some show) (apply show item))
+          (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
+        (text/format " :effects [" (text/join names " ") "])")))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
@@ -728,7 +755,7 @@
         (if (= (array/length args) 0) name
           (let parts (text/join (array/map args (lambda [arg] (render-in index owner arg))) " ")
             (if (text/= name "[values]") (text/format "[" parts "]")
-              (text/format "(" name " " parts (suffix type)))))))))
+              (text/format "(" name " " parts (suffix type (variant _ Some (lambda [item] (symbol/spelling index owner item))))))))))))
 
 ; Records an inferred type before checking erases its written placeholder.
 (fn report [(ctx Context) (token reader/Form) (type Type)] unit/T

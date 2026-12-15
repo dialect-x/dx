@@ -154,6 +154,12 @@ Require the first failing argument in source order to name the correct parameter
 Run accepted modules with both requirements intact and remove them for the rejected cases.
 Check the weighted result and exact number of host invocations.
 
+Run `node verify/effect.mjs --model permissions --mutate` for 108 programs with a named callback allowance.
+The caller may use both imports while the callback may use one or both.
+Vary the two possible targets, closure capture and whether the helper calls its argument.
+Remove only the callback bound for rejected programs and count reads and ticks separately for both flag values.
+Allowing any import under a nonempty bound must execute a denied host call.
+
 Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
 Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.
 Check accepted modules unchanged and remove the requirements from denied modules before replay.

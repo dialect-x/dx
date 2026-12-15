@@ -2357,7 +2357,7 @@
     (target (get sig definition))
     (parts (body/arrow sig))
     (slots (if native (try/result (signature/native-parts parts)) parts))
-    (type (new signature/Type (get target source) (get target token) "FnRef" (variant _ Builtin) slots))]
+    (type (signature/make (get target source) (get target token) "FnRef" (variant _ Builtin) slots))]
     (match (try/result (storage/value (get plan types) type))
       ((Ref index) (variant _ Ok index))
       (_ (trap)))))
@@ -2779,7 +2779,7 @@
     (sig (get (try/result (checked plan target 0)) signature))
     (_ (if (function/restricted sig)
       (raise (signature/problem (get target source) (get target token)
-        "cannot export a function requiring a host-independent callback")) ()))
+        "cannot export a function requiring a bounded callback")) ()))
     (host-procedure (match (get (get target form) value)
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))
         (text/= (get (signature/underlying (get sig result)) name) "unit/T"))
@@ -2797,7 +2797,7 @@
         (_ (if (= (array/length (get sig variables)) 0) ()
           (raise (signature/problem source token "unsupported generic function"))))
         (parts (try/result (signature/native-parts (body/arrow sig) "export/values")))
-        (type (new signature/Type source token "FnRef" (variant _ Builtin) parts))
+        (type (signature/make source token "FnRef" (variant _ Builtin) parts))
         (base (match (try/result (storage/value (get plan types) type))
           ((Ref base) base)
           (_ (trap))))

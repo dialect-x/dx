@@ -260,6 +260,28 @@ A function that reads a clock would fail at the call to `twice`, even if its cal
 The checker also rejects an unrestricted callback parameter whose target is unknown.
 An argument expression can read a value from the host before constructing a callback if the caller has that permission.
 
+To let a callback use specific imports, list them on its arrow.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(fn/private invoke [(f (-> i32/T :effects [read]))] i32/T :effects [read]
+  (f))
+
+(fn from-host [] i32/T :effects [read]
+  (invoke read))
+
+(fn local [] i32/T :effects []
+  (invoke (lambda [] 42)))
+```
+
+The inner `[read]` limits what `f` can call.
+The outer `[read]` accounts for invoking `f` in `invoke`.
+The concrete call in `local` needs no host access.
+A callback using another import fails even when the caller can use that import or the helper ignores the callback.
+Import the same declaration to share a permission across files.
+Declaring the same host module and field again creates a separate permission.
+
 Use this guarantee on the outer arrow of a required parameter of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
