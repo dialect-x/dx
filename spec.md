@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support fixed-length array literals in WasmGC global initializers.
-Start with `array.new_fixed` and verify that shared mutable entries, empty arrays and separate instances round-trip correctly.
-Reject nonconstant inputs and incompatible element types.
+Support record and array construction in WasmGC table defaults and element segments.
+Show that a default object is shared by all initial slots in one instance.
+Check independent allocations in separate segment entries and reject a table default that reads a local global.
 
 ### Recent progress
+
+[Array global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) support literals, repetition and default values.
+The reader preserves packed and immutable storage, empty arrays and shared references.
+Recovery follows callbacks in aggregate initializers and retains each reachable function and global once, including cycles.
 
 A [record global initializer](.claude/skills/dx/references/wasm-interop.md#module-globals) can allocate a fresh object with constant fields.
 The self-hosted compiler places named fields in declaration order without local variables.

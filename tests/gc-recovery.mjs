@@ -227,7 +227,9 @@ function checkRecordInitializers(compile, recover, recoverAll) {
     (func $callback)
     (global (ref $box) (struct.new $box (ref.func $callback)))
     (global (export "answer") i32 (i32.const 42)))`)
-  const answer = compile(recover(skipped, 'answer'))
+  const selected = recover(skipped, 'answer')
+  assert.doesNotMatch(selected, /ref\/func|fn\/private/)
+  const answer = compile(selected)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(answer)).exports.answer.value, 42)
   for (const input of ['i64.const 1', 'i32.const 1 i32.const 2', '', 'global.get 0', 'global.get 1']) {
     const invalid = assemble(`(module (type $s (struct (field i32)))
@@ -238,7 +240,106 @@ function checkRecordInitializers(compile, recover, recoverAll) {
   }
 }
 
+function checkArrayInitializers(compile, recover, recoverAll) {
+  for (const [type, literal, length] of [
+    ['(array/T i32/T)', 'array/literal i32/T', 'array/length'],
+    ['byte-array/T', 'byte-array/literal', 'byte-array/length'],
+  ]) {
+    const source = n => `(global items ${type} (${literal} ${'1 '.repeat(n)}))
+      (fn size [] i32/T (${length} (global/get items)))`
+    assert.throws(() => compile(source(10001)), /global array literal exceeds 10000 elements/)
+    const full = compile(source(10000))
+    for (const bytes of [full, compile(recover(full, 'size'))]) {
+      assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.size(), 10000)
+    }
+  }
+  const raw = compile(`
+    (struct Cell [(mut value i32/T)])
+    (import/global seed "env" "seed" i32/T)
+    (global empty (array/T i32/T) (array/literal i32/T))
+    (global root Cell (new Cell (global/get seed)))
+    (global cells (array/T Cell) (array/literal Cell (global/get root) (global/get root) (new Cell 1)))
+    (global rows (array/T (array/T Cell)) (array/repeat (global/get cells) 2))
+    (global steps (immutable-array/T i32/T) (immutable-array/literal i32/T 1 2))
+    (fn run [] i32/T
+      (let/* [
+        (first (array/get (global/get rows) 0))
+        (last (array/get (global/get rows) 1))
+        (cell (array/get first (array/length (global/get empty))))]
+        (do
+          (set cell value (+ (get cell value) (array/get (global/get steps) 1)))
+          (array/set first 2 cell)
+          (+ (get (array/get last 1) value) (get (array/get last 2) value)))))`)
+  for (const bytes of [raw, compile(recover(raw, 'run')), compile(recoverAll(raw))]) {
+    const module = new WebAssembly.Module(bytes)
+    const make = seed => new WebAssembly.Instance(module, {env: {seed}}).exports
+    const a = make(19)
+    const b = make(19)
+    assert.equal(a.run(), 42)
+    assert.equal(a.run(), 46)
+    assert.equal(b.run(), 42)
+    assert.equal(make(7).run(), 18)
+  }
+  const packed = assemble(`(module
+    (type $bytes (array (mut i8)))
+    (type $words (array i16))
+    (type $floats (array (mut f64)))
+    (global $zeros (ref $bytes) i32.const 3 array.new_default $bytes)
+    (global $items (ref $words) i32.const 65578 i32.const 99 array.new_fixed $words 2)
+    (global $bits (export "bits") arrayref f64.const -0 i32.const 2 array.new $floats)
+    (func (export "read") (result i32)
+      global.get $zeros i32.const 2 array.get_u $bytes
+      global.get $items i32.const 0 array.get_u $words i32.add))`)
+  for (const bytes of [packed, compile(recoverAll(packed)), compile(recover(packed, 'read'))]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.read(), 42)
+  }
+  for (const init of ['i32.const 1 array.new_fixed $a 2', 'i64.const 1 array.new_fixed $a 1',
+    'i32.const 1 array.new_fixed $a 0', 'i64.const 1 array.new_default $a',
+    'i32.const 0 global.get 0 array.new $a']) {
+    const invalid = assemble(`(module (type $a (array i32)) (global (mut i32) (i32.const 1))
+      (global (export "bad") (ref $a) ${init}))`)
+    assert.equal(WebAssembly.validate(invalid), false, init)
+    assert.equal(recover(invalid, 'bad'), 'unsupported global type', init)
+  }
+}
+
+function checkInitializerCallbacks(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $step (func (param i32) (result i32)))
+    (type $list (array (ref $step)))
+    (type $box (struct (field (ref $step))))
+    (import "env" "bump" (func $bump (type $step)))
+    (global $boxCell (ref $box) ref.func $bump struct.new $box)
+    (global $hooks (ref $list) ref.func $inc ref.func $inc array.new_fixed $list 2)
+    (global $alias (export "alias") (ref $list) global.get $hooks)
+    (global $unused (ref $list) ref.func $other i32.const 1 array.new $list)
+    (func $other (type $step) i32.const -1)
+    (func $inc (type $step)
+      local.get 0 global.get $alias array.len i32.add
+      global.get $boxCell struct.get $box 0 call_ref $step)
+    (func (export "run") (result i32)
+      i32.const 39 global.get $alias i32.const 1 array.get $list call_ref $step))`)
+  for (const name of ['run', 'alias']) {
+    const source = recover(raw, name)
+    assert.doesNotMatch(source, /other|unused/)
+    assert.equal(source.match(/\(fn\/private inc /g)?.length, 1, source)
+    const exports = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {env: {bump: n => n + 1}}).exports
+    if (name === 'run') assert.equal(exports.run(), 42)
+    else assert.notEqual(exports.alias.value, null)
+  }
+  for (const bytes of [raw, compile(recoverAll(raw))]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {bump: n => n + 1}}).exports.run(), 42)
+  }
+  const bad = assemble(`(module (type $f (func (result i32))) (type $a (array (ref $f)))
+    (func $wrong (result i64) i64.const 0)
+    (global (export "bad") (ref $a) ref.func $wrong array.new_fixed $a 1))`)
+  assert.equal(WebAssembly.validate(bad), false)
+  assert.equal(recover(bad, 'bad'), 'unsupported global type')
+}
+
 function checkAggregateGlobals(compile, recover, recoverAll) {
+  checkInitializerCallbacks(compile, recover, recoverAll)
+  checkArrayInitializers(compile, recover, recoverAll)
   checkRecordInitializers(compile, recover, recoverAll)
   for (const [layout, make, read, write] of [
     ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
@@ -266,7 +367,7 @@ function checkAggregateGlobals(compile, recover, recoverAll) {
         i32.const 0 table.get $rows ${write}
         global.get $saved ${read}
         global.get $cell ${read} i32.add))`)
-    const providers = heap === 'struct' ? [producer, compile(recoverAll(producer))] : [producer]
+    const providers = [producer, compile(recoverAll(producer))]
     for (const bytes of [client, compile(recover(client, 'run')), compile(recoverAll(client))]) {
       for (const source of providers) {
         const env = new WebAssembly.Instance(new WebAssembly.Module(source)).exports

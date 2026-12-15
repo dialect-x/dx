@@ -99,6 +99,22 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "array global initializers check each value and length as constants"
+  (let/* [
+    (accept (lambda [(input text/T)] (result/is-ok (check input ""))))]
+    (and
+      (accept "(global empty (array/T i32/T) (array/literal i32/T))")
+      (accept "(global items (immutable-array/T i32/T) (immutable-array/literal i32/T 1 (+ 1 1)))")
+      (accept "(import/global n \"env\" \"n\" i32/T) (global items (array/T i32/T) (array/repeat (global/get n) (+ 1 2)))")
+      (accept "(global rows (array/T (array/T i32/T)) (array/literal _ (array/new-default i32/T 2)))")
+      (accept "(global bytes byte-array/T (byte-array/literal 0 42 255))")
+      (! (accept "(fn f [] i32/T 1) (global items (array/T i32/T) (array/literal i32/T (f)))"))
+      (! (accept "(global (mut n) i32/T 2) (global items (array/T i32/T) (array/new-default i32/T (global/get n)))"))
+      (! (accept "(global items (array/T i32/T) (array/literal i32/T false))"))
+      (! (accept "(global items (array/T i32/T) (immutable-array/literal i32/T 1))"))
+      (! (accept "(global items (array/T text/T) (array/new-default text/T 1))"))
+      (! (accept "(global bytes byte-array/T (byte-array/repeat 1 (/ 4 2)))")))))
+
 (test "record global initializers check each field as a constant"
   (let/* [
     (prefix "(struct Cell [(mut value i32/T) (flag bool/T)]) (struct Box [(cell Cell)]) ")

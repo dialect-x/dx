@@ -1104,7 +1104,10 @@ A read of a mutable global captures the reference at the instruction, even if a 
 The standalone `gc-recovery` checks compare sharing through table defaults, global aliases and selected exports.
 The reader recovers `struct.new` and `struct.new_default` in global initializers, including nested records, integer arithmetic and exact floating-point bits.
 It checks field types and retains earlier immutable dependencies when selecting one export.
-Array allocation and direct `ref.func` fields in record initializers remain unsupported.
+Global initializers also support `array.new_fixed`, `array.new` and `array.new_default`.
+Repeated reference values retain their identity and empty literals keep their element type.
+When a record or array contains `ref.func`, selecting an export follows the callback and the globals it reads.
+A callback can read the global that contains it without duplicating the function or the global.
 
 ## Concrete record and array tables
 

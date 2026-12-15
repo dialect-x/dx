@@ -633,6 +633,26 @@ Copying the reference into a second global preserves identity.
 Successive calls return 42 and 44.
 A fresh instance starts again at 42.
 
+Use `array/literal`, `array/repeat` or `array/new-default` to allocate an array in a global initializer.
+The values and length must be constant expressions.
+The same rules apply to immutable arrays and packed byte and 16-bit arrays where the operation exists.
+A global literal accepts up to 10,000 elements, including zero.
+Larger literals require runtime initialization.
+
+```dx
+(global values (array/T i32/T) (array/literal i32/T 40))
+(global rows (array/T (array/T i32/T)) (array/repeat (global/get values) 2))
+
+(fn run [] i32/T
+  (let rows (global/get rows)
+    (do
+      (array/set (array/get rows 0) 0 42)
+      (array/get (array/get rows 1) 0))))
+```
+
+The result is 42 because both rows refer to the same array.
+Use distinct nested literals when each row needs its own storage.
+
 Start a nullable global with a typed null or read an earlier immutable global.
 An imported immutable global can also supply a table default.
 Mutating a field changes the shared object, while replacing a global leaves other references intact.
