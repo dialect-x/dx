@@ -171,7 +171,8 @@ Constant initializers require constant operations.
 ### Host-access bounds
 
 In the self-hosted compiler, put `:effects []` between the result type and the body of a named `fn` or `fn/private` to require host-independent execution.
-The only supported bound so far is the empty list.
+To allow specific host calls, list the names of their `import/fn` or `import/values` declarations.
+An empty list disallows all host calls.
 An unannotated function can call the host and is checked transitively when a bounded caller uses it.
 
 ```dx
@@ -189,7 +190,25 @@ Here `main` can print the result while `edit` must stay independent of the host.
 Moving a file read into a helper called by `edit` fails both `dx check` and `dx build`.
 The diagnostic points to `:effects` and shows a path such as `edit -> helper -> cli/read-file-text -> cli/read-file-text-at -> cli/open-file -> cli/path-open -> wasi_snapshot_preview1.path_open`.
 
+For example, this command allows the monotonic clock import reached through `timer/now`.
+
+```dx
+(import std/clock :as timer)
+
+(fn main [] unit/T :effects [timer/read-nanoseconds]
+  (do (timer/now) ()))
+```
+
+Save it as `timer.dx` and run `./dx run --allow-clock timer.dx`.
+The launcher still requires the runtime grant.
+The bound names the imported operation, so listing the ordinary helper `timer/now` is an error.
+Qualify names through the same namespace aliases used in the body.
+Two declarations with the same external module and field are distinct.
+Each declaration can appear only once in a bound.
+Unused entries do not keep imports alive in a command.
+
 The checker follows resolved calls across namespaces, immutable aliases and recursive groups.
+A caller must allow the imports its callees actually reach, even when a callee declares a wider bound.
 When a helper calls a callback parameter, passing a known function lets the checker follow that function through the helper.
 An `if` expression can choose between callbacks at runtime.
 Here `array/map` can call either `clean` or `keep` because the checker can verify both functions.
@@ -263,7 +282,7 @@ Derived display and JSON methods also inherit host access from the methods they 
 A derived enum value list only constructs cases, while an explicit implementation must pass the same checks as any other method.
 
 The checker inspects branches and nested lambda bodies before dead code elimination, even when they might never execute.
-It rejects access to imported functions and resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
+It rejects unlisted host calls, access to imported resources, unresolved callback calls, indirect table calls, unresolved trait methods and continuation transfers.
 A callback extracted from an enum payload or another data structure may still be unresolved.
 Local mutation, traps and nontermination are allowed.
 The bound covers the named function's body and its calls.

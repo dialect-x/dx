@@ -1398,7 +1398,12 @@ The [file access guide](.claude/skills/dx/references/commands.md#arguments-strea
 Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
 
 The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/references/language.md#host-access-bounds) on public and private named functions.
-`:effects []` checks resolved calls across helpers and recursive groups before tree shaking.
+`:effects []` requires host independence across helpers and recursive groups before tree shaking.
+A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls to the listed `import/fn` or `import/values` declarations.
+Entries resolve in the declaring namespace and must be unique by declaration identity.
+An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
+Each caller must cover the reachable imports even when another caller allows more.
+Bounds neither retain unused imports in a command nor grant access at runtime.
 The checker follows immutable aliases and diagnoses a path to an imported operation or an unresolved call.
 It tracks known callback arguments through generic helpers, named arguments and recursive calls.
 For example, a bounded caller can use `array/map` with a text transformation chosen by `if` or `match`.
@@ -1614,13 +1619,14 @@ It retains indexed documents in WasmGC across session requests.
 The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now follow callbacks chosen by `if` and guarded `match` expressions through aliases and recursive helpers.
-The [effect model](verify/README.md#host-access-through-callbacks) checks the guard and the selected callback independently.
+[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support explicit sets of imported functions.
+The [effect model](verify/README.md#host-access-through-callbacks) checks all subsets of three imports across callers that share a helper.
 
-Next, let a plugin declare a finite set of host functions using `:effects [read]` where `read` resolves to an `import/fn` declaration.
-Reject unknown names, duplicate entries, ordinary functions and unlisted imports.
-Check each root against its own bound even when a more permissive root already visited the same helper.
-Compare allowed builds with unannotated Wasm and verify that runtime grants remain independent.
+Next, let a higher-order helper declare the effects of a callback parameter with `:effects [(call f)]`.
+Resolve the parameter by binder identity and reject unrelated host calls in the helper.
+At a bounded call site follow the actual callback through aliases and forwarding helpers.
+Test a host-independent callback, an allowed import, a disallowed import and an unknown callback.
+Keep function types and Wasm signatures unchanged in this step.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1719,7 +1725,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 ### Typed effects
 
 Typed errors and runtime host grants already cover parts of the problem.
-The static check follows named calls and known callbacks and rejects foreign calls in functions declaring `:effects []`.
+The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 General effect inference remains planned.
 

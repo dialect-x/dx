@@ -15,7 +15,7 @@ The clean native bootstrap runs the standalone checks without a MoonBit installa
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
 The [checker comparison](effect.mjs) generates every program in a small language and sends each one through `dx check --stdio`.
-It requires a host-access diagnostic for every reachable call to `env.read`.
+It requires a host-access diagnostic naming a reachable import outside the declared bound.
 A syntax error or unrelated type error fails the comparison.
 
 Each program has two helpers that take one callback.
@@ -52,6 +52,12 @@ Each root uses one of the seven nonempty subsets of operations.
 The expected result is rejection exactly when the two subsets intersect.
 Each operation reaches the key because the test uses a single field and compares the value with itself.
 
+The import allowance model checks 64 programs with three host functions.
+The same helper first runs through the checker with exactly the imports it uses and then with all three allowed.
+The final caller independently chooses one of the eight possible bounds.
+For each of the eight subsets of calls, the checker must accept exactly when the final bound contains every used import.
+A rejection must identify a missing import and the path through the helper.
+
 Another 36 programs construct a record through a generic wrapper’s derived default.
 Each of two enum fields is required, optional or initialized with a written case.
 For each pair of choices the model checks all four subsets of default methods that can call the host.
@@ -63,10 +69,11 @@ A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
 A fourth drops the false branch when combining callback targets.
 A fifth omits the result of the guarded match arm.
-A sixth hides record fields from the checker while leaving the emitted default intact.
+A sixth shares successful checks across distinct bounds of equal size.
+A seventh hides record fields from the checker while leaving the emitted default intact.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
-The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with a host stub that throws a unique exception on the first read.
+The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.
 The replay must observe that exception.
 
 This checks the real standalone checker over the finite language above.

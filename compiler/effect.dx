@@ -17,6 +17,7 @@
 (import std/option)
 (import std/pair)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -32,6 +33,9 @@
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
 (type/alias/private Visits (map/T Key (list/T Work)))
+(struct/private Annotation [(site reader/Form) (entries (array/T reader/Form))])
+(type/alias/private Imports (array/T symbol/Definition))
+(struct/private Proof [(imports Imports) (seen Visits)])
 (struct/private Search [(queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
 
@@ -276,21 +280,75 @@
       ((Some parent) (path parent items))
       ((None) items))))
 
-(fn/private problem [(index symbol/T) (root symbol/Definition) (site reader/Form) (work Work) (reason text/T)] signature/Error
-  (let names (array/map (array/of-list (path (get work origin) (list/empty)))
-    (lambda [item] (symbol/display-name index (get root owner) item)))
-    (signature/problem (get root source) site
-      (text/format "cannot verify :effects []: " (text/join names " -> ") " -> " reason))))
+(fn/private annotation [(item symbol/Definition)] (option/T Annotation)
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _
+      (:as {value (Keyword "effects")} site) {value (Group 91 entries)} _))
+      (variant _ Some (new Annotation site entries)))
+    (_ (variant _ None))))
+
+; Only resolved declarations can authorize an edge, including across namespace aliases.
+(fn/private resolve-imports [(index symbol/T) (root symbol/Definition) (bound Annotation)]
+  (result/T Imports signature/Error)
+  (let/* [
+    (entries (get bound entries))
+    (owner (get root owner))
+    (file (get root source))
+    (seen ((set/create Key)))]
+    ; The first element is the reader's synthetic list head.
+    (array/try-init (- (array/length entries) 1) (lambda [(i i32/T)] (result/T symbol/Definition signature/Error)
+      (let/* [
+        (token (array/get entries (+ i 1)))
+        (name (match (get token value)
+          ((Symbol name) name)
+          (_ (raise (signature/problem file token "expected a host function name")))))
+        (item (try/result (symbol/lookup index owner (variant _ Function) name)
+          :map-error (lambda [_] (signature/problem file token (text/format "unknown host function " name)))))]
+        (do
+          (match (get (get item form) value)
+            ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest)) ())
+            (_ (raise (signature/problem file token (text/format name " is not a host function import")))))
+          (if (set/insert seen (symbol/result-key item)) ()
+            (raise (signature/problem file token (text/format "duplicate host function " name))))
+          (symbol/refer index file token (get item source) (get item token))
+          (match (symbol/cursor-at index file token false)
+            ((Some cursor) (set cursor answer (function/render (try/result (function/check-in index item owner)))))
+            (_ ()))
+          (variant _ Ok item)))))))
+
+(fn/private permits [(imports Imports) (item symbol/Definition)] bool/T
+  (array/any imports (lambda [allowed] (ref/same allowed item))))
+
+; A proof under a wider allowance cannot discharge a stricter caller's obligation.
+(fn/private proof-for [(proofs (vector/T Proof)) (imports Imports)] Proof
+  (match (vector/find proofs (lambda [prior]
+    (and (= (array/length imports) (array/length (get prior imports)))
+      (array/all imports (lambda [item] (permits (get prior imports) item))))))
+    ((Some prior) prior)
+    ((None)
+      (let fresh (new Proof imports (map/create))
+        (do (vector/push proofs fresh) fresh)))))
+
+(fn/private problem [(index symbol/T) (root symbol/Definition) (bound Annotation) (work Work) (reason text/T)] signature/Error
+  (let/* [
+    (names (array/map (array/of-list (path (get work origin) (list/empty)))
+      (lambda [item] (symbol/display-name index (get root owner) item))))
+    (entries (get bound entries))
+    (labels (array/init (- (array/length entries) 1) (lambda [i]
+      (match (get (array/get entries (+ i 1)) value) ((Symbol name) name) (_ (trap))))))]
+    (signature/problem (get root source) (get bound site)
+      (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join names " -> ") " -> " reason))))
 
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
-  (root symbol/Definition) (site reader/Form)
+  (root symbol/Definition) (bound Annotation) (imports Imports)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let item (get (get work origin) target)
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
         :when (text/starts-with kind "import/")
-        (raise (problem index root site work (text/format module "." field))))
+        (if (permits imports item) (variant _ Ok ())
+          (raise (problem index root bound work (text/format module "." field)))))
       (_
         (let/* [
           (key (symbol/result-key item))
@@ -304,18 +362,18 @@
           (bindings (if (= (array/length types) 0) (inference/create sig)
             (inference/of-arguments (get sig variables) types)))]
           (match (get checked body)
-            ((None) (raise (problem index root site work "host import")))
+            ((None) (raise (problem index root bound work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings expr (get sig parameters))))))))))
 
 ; Standard library bodies are normally checked on demand.
 ; A failed search stops the pass, so earlier searches have proved every node they visited.
-; Share the visited set across roots with the same empty bound.
-(fn/private verify [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition) (site reader/Form)
+; Share the visited set across roots with the same resolved bound.
+(fn/private verify [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition) (bound Annotation)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let/* [
-    (search (new Search (vector/create) seen (variant _ None) ""))
+    (search (new Search (vector/create) (get proof seen) (variant _ None) ""))
     (queue (get search queue))
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
@@ -326,9 +384,9 @@
         (match (get work derived)
           ((Some derived) (inspect-derived index search work derived))
           ((None)
-            (inspect-function index cache search work root site resolve))))))
+            (inspect-function index cache search work root bound (get proof imports) resolve))))))
       (match (get search unknown)
-        ((Some work) (raise (problem index root site work (get search reason))))
+        ((Some work) (raise (problem index root bound work (get search reason))))
         ((None) (variant _ Ok ()))))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.
@@ -336,17 +394,18 @@
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let bounded (array/any items (lambda [item]
-    (match (function/effect-site (get (get item signature) definition)) ((Some _) true) (_ false))))
+    (match (annotation (get (get item signature) definition)) ((Some _) true) (_ false))))
     (if (! bounded) (variant _ Ok ())
       (let/* [
         (cache ((map/create Key body/Function)))
-        (seen ((map/create Key (list/T Work))))]
+        (proofs ((vector/create Proof)))]
         (do
           (array/for-each items (lambda [item]
             (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
           (array/try-for-each items (lambda [item]
             (let root (get (get item signature) definition)
-              (match (function/effect-site root)
-                ((Some site)
-                  (verify index cache seen root site resolve))
+              (match (annotation root)
+                ((Some bound)
+                  (let imports (try/result (resolve-imports index root bound))
+                    (verify index cache (proof-for proofs imports) root bound resolve)))
                 (_ (variant _ Ok ())))))))))))

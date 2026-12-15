@@ -404,8 +404,31 @@ ${ordered}
   for (const output of ['main.dx', command, '.']) invoke('build', ['main.dx', '-o', output], 2)
   invoke('build', ['main.dx', '--format', 'wat'], 0)
   assert.equal(invoke('run', ['--source-map', 'main.dx', 'mapped'], 17).stdout, 'mapped\nstream\n')
-  write('timer.dx', '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
+  const timer = `(import std/clock :as timer)
+(fn main [] unit/T :effects [timer/read-nanoseconds]
+  (do (timer/now) ()))`
+  write('timer.dx', timer)
+  write('plain-timer.dx', timer.replace(' :effects [timer/read-nanoseconds]', ''))
+  assert.equal(invoke('type', ['timer.dx', '2', '35'], 0).stdout, '(-> i64/T)\n')
+  assert.match(invoke('definition', ['timer.dx', '2', '35'], 0).stdout, /std\/clock\.dx:\d+:12\n$/)
   assert.match(invoke('run', ['timer.dx'], 1).stderr, /requires --allow-clock/)
+  invoke('run', ['--allow-clock', 'timer.dx'], 0)
+  for (const name of ['timer', 'plain-timer']) invoke('build', [name + '.dx'], 0)
+  assert.deepEqual(readFileSync(join(script, 'timer.wasm')), readFileSync(join(script, 'plain-timer.wasm')))
+  // An unused allowance must not keep the imported clock in the command.
+  write('unused-timer.dx', timer.replace('(do (timer/now) ())', '()'))
+  invoke('build', ['unused-timer.dx'], 0)
+  const unused = new WebAssembly.Module(readFileSync(join(script, 'unused-timer.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(unused), [])
+  write('unlisted.dx', `(import/fn read "env" "read" [] i32/T)
+(import/fn write "env" "write" [] i32/T)
+(fn helper [] i32/T (read))
+(fn wide [] i32/T :effects [read write] (helper))
+(fn main [] unit/T :effects [write] (do (helper) ()))`)
+  for (const mode of ['check', 'build']) {
+    assert.match(invoke(mode, ['unlisted.dx'], 1).stderr,
+      /cannot verify :effects \[write\]: main -> helper -> read -> env\.read/)
+  }
 }
 
 const bootstrap = createCompilerSession(readFile)

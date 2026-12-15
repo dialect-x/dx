@@ -183,6 +183,25 @@ function* matches() {
   }
 }
 
+// A permissive caller visits the same helper before the root with the tested bound.
+function* allowances() {
+  const names = ['read', 'write', 'tick']
+  for (let used = 0; used < 8; used++) for (let allowed = 0; allowed < 8; allowed++) {
+    const exact = names.filter((_, i) => used & (1 << i))
+    const bound = names.filter((_, i) => allowed & (1 << i))
+    const denied = names.filter((_, i) => (used & ~allowed) & (1 << i))
+    const text = [
+      ...names.map(name => `(import/fn ${name} "env" "${name}" [] i32/T)`),
+      '(fn helper [] i32/T',
+      '  (do ' + names.map((name, i) => used & (1 << i) ? `(${name})` : '0').join(' ') + '))',
+      `(fn exact [] i32/T :effects [${exact.join(' ')}] (helper))`,
+      `(fn wide [] i32/T :effects [${names.join(' ')}] (helper))`,
+      `(fn root [] i32/T :effects [${bound.join(' ')}] (helper))`,
+    ].join('\n')
+    yield {text, expected: denied.length > 0, denied, bound}
+  }
+}
+
 const models = [
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
@@ -191,6 +210,7 @@ const models = [
     '(targets bindings scope yes)'],
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
+  [allowances, 64, '(permits (get prior imports) item)', 'true'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]
@@ -206,7 +226,7 @@ async function verify(args, source, count, witness = false) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, input = 0} of cases) {
+    for (const {text, expected, input = 0, denied: forbidden = ['read'], bound} of cases) {
       writeFileSync(file, text)
       proc.stdin.write('check\n')
       const reply = await lines.next()
@@ -214,19 +234,30 @@ async function verify(args, source, count, witness = false) {
       const {ok, diagnostic} = JSON.parse(reply.value)
       if (ok) {
         if (witness && expected) {
-          // Stop at the first host call, even if the program would recurse forever.
+          // Stop at the first disallowed host call, even if the program would recurse forever.
           const wasm = join(work, 'witness.wasm')
           execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
-          const reached = new Error('Reached env.read')
+          const reached = new Error('Reached a disallowed import')
           const module = new WebAssembly.Module(readFileSync(wasm))
-          const instance = new WebAssembly.Instance(module, {env: {read() { throw reached }}})
+          const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({name}) =>
+            [name, () => {
+              if (forbidden.includes(name)) throw reached
+              return 0
+            }]))
+          const instance = new WebAssembly.Instance(module, {env})
           assert.throws(() => instance.exports.root(input), error => error === reached)
           console.log('Mutation accepted and executed a reachable import:\n' + text)
           return
         }
         accepted++
       } else {
-        assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
+        if (bound) {
+          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> helper -> `
+          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
+            text + '\n' + diagnostic)
+        } else {
+          assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
+        }
         denied++
       }
       assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))

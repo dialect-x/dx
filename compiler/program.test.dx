@@ -785,13 +785,22 @@
       "(fn run [] i32/T (read))")
     "")))
 
-(test "host effects reject unknown callback calls and unsupported bounds"
+(test "host effects reject unknown callback calls and invalid bounds"
   (and
     (match (check "(fn run [(f (-> i32/T))] i32/T :effects [] (apply f))" "")
       ((Err {message "cannot verify :effects []: run -> indirect call"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [io] 1)" "")
-      ((Err {message "expected an empty host effect list []"}) true)
+      ((Err {message "unknown host function io"}) true)
+      (_ false))
+    (match (check "(fn run [] i32/T :effects () 1)" "")
+      ((Err {message "expected a host effect list in brackets"}) true)
+      (_ false))
+    (match (check "(fn run [] i32/T :effects [1] 1)" "")
+      ((Err {message "expected a host function name"}) true)
+      (_ false))
+    (match (check "(fn run [] i32/T :effects [run] 1)" "")
+      ((Err {message "run is not a host function import"}) true)
       (_ false))))
 
 (test "host effects distinguish local storage from imported resources"
@@ -1055,3 +1064,47 @@
         "(invoke (match (read) (0 one) (_ two))))") "")
         ((Err {message "cannot verify :effects []: edit -> read -> env.read"}) true)
         (_ false)))))
+
+(test "host effects resolve imports by declaration through namespace aliases"
+  (let dep "(import/fn read \"env\" \"read\" [] i32/T) (fn helper [] i32/T (read))"
+    (and
+      (result/is-ok (check
+        "(import dep :as d) (fn run [] i32/T :effects [d/read] (d/helper))" dep))
+      (match (check
+        "(import dep :as d) (fn run [] i32/T :effects [d/read d/read] (d/helper))" dep)
+        ((Err {message "duplicate host function d/read"}) true)
+        (_ false))
+      (match (check (text/format
+        "(import dep :as d) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn run [] i32/T :effects [read] (d/helper))") dep)
+        ((Err {message "cannot verify :effects [read]: run -> d/helper -> d/read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects separate proofs by the complete set of allowed imports"
+  (let base (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+    "(fn invoke [(f (-> i32/T))] i32/T (f)) "
+    "(fn/private wide [] i32/T :effects [read write] (invoke read)) "
+    "(fn reversed [] i32/T :effects [write read] (invoke read)) ")
+    (and
+      (result/is-ok (check (text/format base "(fn safe [] i32/T :effects [read] (wide))") ""))
+      (match (check (text/format base "(fn strict [] i32/T :effects [] (invoke read))") "")
+        ((Err {message "cannot verify :effects []: strict -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format base "(fn strict [] i32/T :effects [write] (invoke read))") "")
+        ((Err {message "cannot verify :effects [write]: strict -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format base "(fn strict [(f (-> i32/T))] i32/T :effects [read] (invoke f))") "")
+        ((Err {message "cannot verify :effects [read]: strict -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects allow multi-result functions without permitting imported memory"
+  (and
+    (result/is-ok (check (text/format
+      "(import std/pair) (import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i32/T)) "
+      "(fn run [] (pair/T i32/T i32/T) :effects [fetch] (fetch))") ""))
+    (match (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/memory m \"env\" \"data\" 1) "
+      "(fn run [] i32/T :effects [read] (memory/load-i32 m 0))") "")
+      ((Err {message "cannot verify :effects [read]: run -> m -> env.data"}) true)
+      (_ false))))

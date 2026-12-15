@@ -2383,6 +2383,22 @@ async function checkGrowth() {
   }
 }
 async function checkAnnotations() {
+  // Reuse a checked caller while the dependency switches between identically typed imports.
+  if (standalone && !reference) {
+    writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T :effects [api/read] (api/helper))`)
+    for (const name of ['read', 'tick', 'read']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn helper [] i32/T (${name}))`)
+      await compare(name === 'read')
+      if (name === 'read') {
+        assert.deepEqual(await request('type 2 31'), {ok: true, type: '(-> i32/T)'})
+      } else {
+        assert.match((await request()).diagnostic, /run -> api\/helper -> api\/tick -> env\.tick$/)
+      }
+    }
+  }
   // Only the closest ascription supplies the literal's element.
   for (const [inner, element, inferred] of [
     ['_', '_', null], ['_', 'bool/T', 'bool/T'], ['_', '_', null], ['i32/T', '_', 'i32/T'],

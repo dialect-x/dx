@@ -41,7 +41,10 @@ Collect callback targets from the results of `if`, `match`, `let` and `do` in `e
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
-All roots with the empty bound share a visited set in one pass.
+Resolve each entry to a visible host function declaration in the root’s namespace.
+Keep annotation references available to type and definition queries without adding edges to the emitter.
+Share checked bodies across roots, but share visits only for the same set of resolved imports.
+Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.
 Reuse a visit only when the function, concrete type arguments and known callback bindings including their type arguments match.
 Substitute type arguments at the call site and check expanding recursion before following a new specialization.
