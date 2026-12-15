@@ -1351,6 +1351,13 @@ Each call supplies its own input.
 For example, passing the same identity mapper a local function and then a host import preserves two distinct returned targets.
 If the mapper escapes, the checker cannot assume that later calls will receive the same argument.
 
+A lambda can also return an enum containing callbacks.
+For example, `(result/or-else value (lambda [f] (do (f) (variant _ Err saved))))` invokes `f` during recovery and returns `saved` in the new error.
+The caller needs permission for `saved` when it invokes the error callback.
+The same analysis works with `result/and-then` and with a user-defined generic helper.
+Matching a case selects the callbacks at the corresponding payload positions.
+The checker can lose precision for early returns and nested callback containers.
+
 A parameterized helper can choose which factory to call.
 The checker follows a zero-argument factory through the helper’s parameters and aliases.
 

@@ -2182,6 +2182,87 @@ function* mapperCases(library, binding) {
   }
 }
 
+// Reordering the callbacks must also reorder the effects of the two payload positions.
+function* caseResults() {
+  for (const generic of [false, true]) for (const source of ['read', 'local']) {
+    for (const capture of ['local', 'read']) for (const swap of [false, true]) {
+      for (const use of ['x', 'y', null]) {
+        const decl = generic ? '(enum (Choice A) (Both A A) (Skip))'
+          : '(enum Choice (Both (-> i32/T) (-> i32/T)) (Skip))'
+        const pair = swap ? 'saved f' : 'f saved'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+${decl}
+(fn (visit A B) [(item A) (k (-> A B))] B (k item))
+(fn root [(flag bool/T)] i32/T :effects []
+  (let saved ${capture}
+    (match (visit ${source} (lambda [f]
+      (if flag (variant Choice Both ${pair}) (variant _ Skip))))
+      ((Both x y) ${use ? `(${use})` : '0'})
+      ((Skip) 1))))`
+        const target = (use === 'x') !== swap ? source : capture
+        const expected = !!use && target === 'read'
+        const runs = [{input: 0, calls: 0, result: 1},
+          {input: 1, calls: Number(expected), result: expected ? 7 : use ? 3 : 0}]
+        yield {text, runs, path: expected ? ['root', 'read'] : null, expected, input: 1}
+      }
+    }
+  }
+}
+
+// The two helpers run on opposite tags and return the lambda's entire result.
+function* chainedResults() {
+  for (const recover of [true, false]) {
+    const helper = recover ? 'result/or-else' : 'result/and-then'
+    const tag = recover ? 'Err' : 'Ok'
+    const other = recover ? 'Ok' : 'Err'
+    const type = recover ? '(result/T i32/T (-> i32/T))' : '(result/T (-> i32/T) i32/T)'
+    const wrap = value => `(variant ${type} ${tag} ${value})`
+    const done = `(variant ${type} ${other} 5)`
+    for (const source of ['local', 'read']) for (const capture of ['local', 'read']) {
+      for (const result of ['f', 'h', 'done', 'choice']) for (const saved of [false, true]) {
+        for (const eager of [false, true]) for (const use of [true, false]) {
+          const output = result === 'done' ? done : result === 'choice'
+            ? `(if (= n 0) ${wrap('f')} ${done})` : wrap(result)
+          const body = eager ? `(do (f) ${output})` : output
+          const value = `(if (= n 2) (variant ${type} ${other} 1) ${wrap('g')})`
+          const lambda = `(lambda [(f (-> i32/T))] ${body})`
+          const call = `(${helper} ${value} ${saved ? 'alias' : lambda})`
+          const make = saved ? `(let/* [
+    (saved ${lambda})
+    (alias saved)]
+    ${call})` : call
+          const replay = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] ${type}
+  ${make})
+(fn root [(n i32/T)] i32/T
+  (match (make n ${source} ${capture}) ((${other} x) x) ((${tag} h) ${use ? '(h)' : '0'})))`
+          const text = replay.replace('root [(n i32/T)] i32/T', 'root [(n i32/T)] i32/T :effects []')
+          const setup = eager && source === 'read'
+          const runs = [0, 1].map(input => {
+            const finished = result === 'done' || (result === 'choice' && input === 1)
+            const invoke = !finished && use && (result === 'h' ? capture : source) === 'read'
+            return {input, calls: Number(setup) + Number(invoke), result: finished ? 5 : invoke ? 7 : use ? 3 : 0}
+          })
+          runs.push({input: 2, calls: 0, result: 1})
+          const hit = runs.find(run => run.result === 7)
+          const path = hit ? ['root', 'read'] : setup ? ['root', 'make', helper, 'read'] : null
+          const returned = recover || result === 'done' ? 0 : result === 'h' ? 2 : 1
+          const row = slot => slot ? ` :effects [(row ${slot})]` : ''
+          const g = row(eager || returned === 1 ? 1 : 0)
+          const h = row(returned === 2 ? 2 : 0)
+          const outputType = returned ? `(result/T (-> i32/T${row(returned)}) i32/T)` : type
+          const effects = eager ? row(1) : returned ? ' :effects []' : ''
+          const queries = [['4 5', `(-> i32/T (-> i32/T${g}) (-> i32/T${h}) ${outputType}${effects})`]]
+          yield {text, replay, runs, path, queries, expected: !!path}
+        }
+      }
+    }
+  }
+}
+
 // The mapper may invoke the original callback before returning a different target.
 function* mappedResults() {
   for (const source of ['local', 'read']) for (const replacement of ['f', 'local', 'read']) {
@@ -2598,6 +2679,9 @@ ${wrap}
 }
 
 const models = [
+  [caseResults, 48, '(new Callback (get slot slot) (variant _ Direct (mapped-targets items actual)))',
+    '(new Callback (- 1 (get slot slot)) (variant _ Direct (mapped-targets items actual)))'],
+  [chainedResults, 256, '(mapped-targets items actual)', '(list/empty)'],
   [savedPropagation, 96, '(mapped-targets items slots)', '(list/empty)'],
   [savedMappers, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [libraryMappers, 48, '(single (variant _ Produced (targets bindings scope (get arg value))))', '(single (variant _ Produced (list/empty)))'],
@@ -2936,7 +3020,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -4117,6 +4117,30 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "a generic helper preserves distinct callbacks in both result cases across imports"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")
+    (prefix (text/format
+      "(import dep :as api) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 1) (fn root [(flag bool/T)] i32/T :effects [] (let/* [\n"
+      "  (choose (lambda [(f (-> i32/T))] (if flag "
+      "    (variant (result/T (-> i32/T) (-> i32/T)) Ok f) (variant _ Err read)))) "))
+    (local "(a (api/visit local choose)) ")
+    (host "(b (api/visit read choose)) ")
+    (denied (lambda [(code text/T) (path text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (array/all (array/literal text/T (text/format local host) (text/format host local))
+      (lambda [calls]
+        (let code (text/format prefix calls "] (match a ((Ok h) (h)) ((Err _) 0))))")
+          (and
+            (result/is-ok (check code dep))
+            (denied (text/replace code "match a" "match b") "root -> read -> env.read")
+            (denied (text/replace code "((Err _) 0)" "((Err h) (h))") "root -> read -> env.read")
+            (denied (text/replace code "visit local" "visit (array/get (array/literal (-> i32/T) read) 0)")
+              "root -> indirect call")))))))
+
 (test "generic helpers bind each inline mapper to its own callback across imports"
   (let/* [
     (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")

@@ -164,6 +164,15 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model chainedResults --mutate` for 256 programs chaining `result/and-then` or recovering with `result/or-else`.
+Each program exercises two lambda inputs and a branch that skips the lambda.
+Compare calls during transformation with later calls through the payload and check the inferred invocation row for eligible success callbacks.
+Dropping the returned targets must expose an unpermitted host call.
+
+Run `node verify/effect.mjs --model caseResults --mutate` for 48 programs returning a fixed or generic enum through a user-defined helper.
+Swap two callback payloads and check both positions independently.
+A checker that reverses the positions must accept a program that invokes a forbidden import.
+
 Use `node verify/effect.mjs --model savedMappers --mutate` and `node verify/effect.mjs --model savedPropagation --mutate` for saved mappers.
 Each model runs 96 programs with a local binding or an alias.
 Compare the same rows, host calls and results as the inline forms.

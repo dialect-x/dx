@@ -1634,6 +1634,9 @@ The checker retains eager inspection for helpers containing nested lambdas, unus
 A mapper returning its callback input preserves the supplied target without invoking it.
 When all uses permit deferral, a locally bound mapper and its immutable aliases retain these properties.
 The checker supplies each invocation with its own callback argument and keeps setup effects at the binding site.
+A lambda with a single analyzable exit can return an enum carrying callbacks directly in its payload slots.
+Substitute symbolic inputs separately at each call and retain the declaring case and slot index through a match.
+Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1859,12 +1862,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track callbacks inside a result returned by a recovery lambda passed to `result/or-else`.
-For `(lambda [f] (do (f) (variant _ Err saved)))` the checker sees the invocation of `f` but loses `saved` at the caller.
-Compare the same flow through a user-defined generic helper.
-Exercise a successful recovery, a forwarded error and a replacement callback without depending on the name of the helper.
+Track callbacks in immutable record fields returned by a lambda passed through a generic helper.
+For `(visit read (lambda [f] (new Pair f local)))` the checker currently loses the target when the caller invokes the first field.
+Compare both fields, swap their initializers and preserve the conservative fallback for mutable fields.
+Keep comparisons and specialization shared with enum payloads where possible.
 
 ### Recent progress
+
+Lambdas passed to generic helpers can return callbacks inside enum cases.
+The checker follows a forwarded or replacement callback through `result/or-else` and `result/and-then` and distinguishes multiple slots in a user-defined enum.
 
 Saved callback mappers and their aliases now retain the inline form’s effects with both `result/map-error` and `try/result`.
 The checker accounts for escaping reads before deferring a lambda and distinguishes different inputs to the same mapper.

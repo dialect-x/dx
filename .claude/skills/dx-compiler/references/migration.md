@@ -180,6 +180,9 @@ For an unmapped `try/result`, merge only the operand’s `Err` slots into the en
 When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
 Test a helper that calls its mapper and also returns it.
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
+For a lambda returning an enum, compare case identities and payload positions before sharing a summary.
+Use a user-defined enum with two different callbacks in one case to catch accidental reordering.
+Keep symbolic parameter slots scoped to their declaring lambda and reject recursively growing summaries.
 For a saved mapper, classify all alias reads before deferring its initializer.
 Test escape by adding a single stored alias to an otherwise accepted program.
 Calling the stored value through an unknown lookup can cause an independent rejection and mask an escape bug.
