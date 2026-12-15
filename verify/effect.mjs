@@ -117,6 +117,41 @@ ${functions.join('\n')}
   }
 }
 
+// A read in an initializer always runs, even when the other field supplies the callback.
+function* fields() {
+  const values = ['read', 'local', 'eager']
+  for (const native of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const call = native ? '(apply f)' : '(f)'
+    const reference = name => native ? `(ref/func ${name})` : name
+    const value = name => name === 'eager' ? `(do (read) ${reference('local')})` : reference(name)
+    for (const first of values) for (const second of values) {
+      for (const field of ['first', 'second']) for (const reversed of [false, true]) {
+        const inputs = reversed
+          ? `{second ${value(second)} first ${value(first)}}`
+          : `${value(first)} ${value(second)}`
+        const selected = field === 'first' ? first : second
+        const calls = [first, second].filter(name => name === 'eager').length + Number(selected === 'read')
+        for (const alias of [false, true]) {
+          const record = `(new Hooks ${inputs})`
+          const bindings = alias
+            ? `(hooks ${record}) (other hooks) (f (get other ${field}))`
+            : `(f (get ${record} ${field}))`
+          const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(first ${type}) (second ${type})])
+(fn local [] i32/T 42)
+(fn root [] i32/T :effects []
+  (let/* [
+    ${bindings}]
+    ${call}))`
+          yield {text, expected: calls > 0, path: calls ? ['root', 'read'] : null,
+            calls, result: selected === 'read' ? 7 : 42}
+        }
+      }
+    }
+  }
+}
+
 // Each invocation chooses one of two optional values, then forwards it to a consumer.
 function* optional() {
   for (const declared of [true, false]) {
@@ -312,6 +347,7 @@ function* delegation() {
 }
 
 const models = [
+  [fields, 144, '(= (get (get item field) index) (get field index))', 'true'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
@@ -335,6 +371,37 @@ if (!chosen.length) throw new Error('Expected --model ' + models.map(([source]) 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
+
+// Execute the same programs without their bounds so rejected cases also have a runtime oracle.
+async function replayFields(args) {
+  const output = join(work, 'fields.wasm')
+  const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
+    {stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  let executed = 0
+  try {
+    for (const {text, calls, result} of fields()) {
+      writeFileSync(file, text.replace(' :effects []', ''))
+      proc.stdin.write('build\n')
+      const reply = JSON.parse((await lines.next()).value)
+      assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
+      let reads = 0
+      const module = new WebAssembly.Module(readFileSync(output))
+      const instance = new WebAssembly.Instance(module, {env: {read() {
+        reads++
+        return 7
+      }}})
+      assert.equal(instance.exports.root(), result, text)
+      assert.equal(reads, calls, text)
+      executed++
+    }
+    console.log(`Matched field results and host calls in ${executed} Wasm modules`)
+  } finally {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+}
 
 async function verify(args, source, count, mutation = null) {
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
@@ -413,7 +480,10 @@ async function verify(args, source, count, mutation = null) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  for (const [source, count] of chosen) await verify(selected, source, count)
+  for (const [source, count] of chosen) {
+    await verify(selected, source, count)
+    if (source === fields) await replayFields(selected)
+  }
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})

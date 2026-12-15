@@ -292,6 +292,29 @@ Passing a host import requires covering it in the caller’s bound.
 An unknown payload still leaves an unresolved call.
 The checker visits guards and other operations in every arm even when the callback is absent.
 
+The checker follows an immutable callback field when it can see the record’s construction directly or through local aliases.
+It uses the field’s declaration even when named initializers appear in a different order.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(struct Hooks [(first (-> i32/T)) (second (-> i32/T))])
+
+(fn local [] i32/T 42)
+
+(fn run [] i32/T :effects []
+  (let/* [
+    (hooks (new Hooks {second read first local}))
+    (alias hooks)
+    (f (get alias first))]
+    (f)))
+```
+
+Here `run` calls `local`.
+Selecting `second` instead would require `:effects [read]`.
+Putting `(do (read) local)` in either initializer also requires `read` because construction evaluates both fields.
+Calling a mutable field or a field of an unknown record still leaves an unresolved call.
+
 For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
 It also tracks callbacks passed as method arguments.
 

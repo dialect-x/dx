@@ -1416,6 +1416,9 @@ The checker follows arm results through local bindings and the final expression 
 It checks the match input, guards and intermediate expressions independently.
 A direct `Some` pattern on `option/T` carries known callback targets through aliases and forwarding calls.
 Omission and explicit `None` contribute no target, while an unknown payload leaves an unresolved call.
+For a locally constructed record the checker follows immutable callback fields through direct reads and local aliases.
+It selects the field by declaration and checks every initializer in the construction.
+Invoking a callback from a mutable field or an unknown record remains unresolved.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
@@ -1509,7 +1512,8 @@ Another 2,048 programs vary the written order of named arguments independently o
 The model checks the exact path in the report and the bound diagnostic, including revisits with swapped callbacks.
 A further 144 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
 They check the reports and caller verdicts with and without callback declarations on the forwarding helpers.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay ten unsound checker changes against a Wasm host.
+The record model compares 144 field selections with the return values and host calls of the emitted modules.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay eleven unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1641,12 +1645,11 @@ Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
 The report still includes unresolved calls through iterator and CLI records.
 
-Next, follow a callback read from an immutable field of a locally constructed record.
-Start with a direct `get` and an immutable local alias of the record.
-Resolve initializers by field identity when named fields are written out of order.
-For `(new Hooks {second read first local})`, selecting `first` should yield no host dependency and selecting `second` should lead to `read`.
-Keep mutable fields and unknown records unresolved and inspect every initializer for host access.
-Compare the reported path and explicit bound with the host calls made by the emitted Wasm.
+Next, carry immutable callback fields through record arguments to named helpers.
+Start with a locally constructed record passed to a helper that reads one field.
+Keep visits distinct when two calls pass different callbacks in the same field or swap the fields.
+Check transitive forwarding, recursive calls and unknown records against the field model and executable Wasm.
+Exercise the `iter/next` pattern with an opaque iterator constructed inside its own namespace before tackling records returned by factories.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1764,7 +1767,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to field selection in records with two callbacks of the same type.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to record arguments forwarded through recursive helpers.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

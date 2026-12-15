@@ -53,6 +53,12 @@ The generator uses either explicit option constructors or optional arguments wri
 The selected value passes through a local binding to a helper that either calls the payload or ignores it.
 The model chooses an input that reaches the import whenever either slot carries it and the helper invokes it.
 
+Run `node verify/effect.mjs --model fields --mutate` for 144 programs that select one of two immutable callback fields.
+Each field holds a local function, a host import or a local function constructed after an immediate host call.
+The generator varies positional and reversed named initializers, direct and aliased receivers, the selected field and the function representation.
+The verifier removes the root bound and builds every case in a single `dx build --module --stdio` session.
+It compares both the return value and the number of host calls with the model, including for programs rejected under `:effects []`.
+
 The conditional callback model checks 324 programs.
 A helper takes two callbacks by label in reverse order and invokes neither, either or both.
 Each callback chooses between two branches using the same flag.
@@ -93,7 +99,7 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
-Ten checker mutations exercise enforcement.
+Eleven checker mutations exercise enforcement.
 The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
@@ -106,6 +112,8 @@ A ninth compares callback targets without checking their parameter slots.
 It can skip a second visit to the first helper when the same two callbacks arrive in opposite slots.
 The replay reaches `read` on that second visit.
 A tenth treats every present callback as absent, so the replay can invoke an import through a supplied optional argument.
+An eleventh ignores the field index when selecting a callback from a record.
+The faulty checker accepts a local callback as evidence for a different field that invokes the host.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

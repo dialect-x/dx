@@ -11,7 +11,7 @@ const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx-effects-'))
 const entry = join(work, 'cycle.dx')
 const size = 500
-const modes = ['none', 'one', 'all', 'choices']
+const modes = ['none', 'one', 'all', 'choices', 'fields']
 
 // Each alias doubles the number of paths while the set of targets stays fixed.
 function choices(value, host) {
@@ -31,9 +31,29 @@ function choices(value, host) {
   return lines.join('\n')
 }
 
+// Both projections reuse the preceding record, so rewalking its construction would double work.
+function fields(value, host) {
+  const lines = [
+    '(import/fn read "host" "read" [] i32/T)',
+    '(struct Hooks [(first (-> i32/T)) (second (-> i32/T))])',
+    '(fn local [] i32/T ' + value + ')',
+    '(fn invoke [(f (-> i32/T))] i32/T (f))',
+    '(fn root [] i32/T :effects []',
+    '  (let/* [',
+    `    (h0 (new Hooks ${host ? 'local read' : 'read local'}))`,
+  ]
+  for (let i = 1; i <= size; i++) {
+    lines.push(`    (h${i} (new Hooks {second (get h${i - 1} first) first (get h${i - 1} second)}))`)
+  }
+  const selected = size % 2 ? 'first' : 'second'
+  lines.push('    ]', `    (invoke (get h${size} ${selected}))))`)
+  return lines.join('\n')
+}
+
 // Change a literal on every request to force a fresh check of the same graph.
 function program(mode, value, host) {
   if (mode === 'choices') return choices(value, host)
+  if (mode === 'fields') return fields(value, host)
   const lines = ['(import/fn read "host" "read" [] i32/T)']
   for (let i = 0; i < size; i++) {
     const bound = mode === 'all' || (mode === 'one' && i === 0) ? ' :effects []' : ''
@@ -58,7 +78,7 @@ async function check(mode, value, host = false) {
   const reply = JSON.parse(line)
   if (host && mode !== 'none') {
     assert.equal(reply.ok, false)
-    assert.match(reply.diagnostic, mode === 'choices'
+    assert.match(reply.diagnostic, mode === 'choices' || mode === 'fields'
       ? /cannot verify :effects \[\]: root -> invoke -> read -> host\.read$/
       : /cannot verify :effects \[\]: f0 -> f1 .* -> read -> host\.read$/)
   } else {

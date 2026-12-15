@@ -1272,3 +1272,38 @@
       "(import std/option) (fn (run A) [(o (option/T " inner ")) (x A)] A :effects [(call o)] x)") "")
       ((Err {message "o is not a callback parameter"}) true)
       (_ false)))))
+
+(test "host effects select immutable callback fields by declaration through aliases"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hooks A) [(first A) (second A)]) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] "
+        "  (let/* [(hooks (new Hooks {second read first local})) (alias hooks) (f (get alias first))] (f))) "
+        "(fn pass [(g (-> i32/T))] i32/T :effects [(call g)] "
+        "  (let f (get (new Hooks read g) second) (f)))") ""))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (let f (get (new Hooks {second read first local}) second) (f)))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (let f (get (new Hooks local (do (read) local)) first) (f)))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects keep mutable and unknown record callbacks unresolved"
+  (let helpers (text/format
+    "(fn local [] i32/T 42) "
+    "(struct Hooks [(first (-> i32/T)) (mut second (-> i32/T))]) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (let f (get (new Hooks local local) first) (f)))") ""))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (let f (get (new Hooks local local) second) (f)))") "")
+        ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(hooks Hooks)] i32/T :effects [] (let f (get hooks first) (f)))") "")
+        ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+        (_ false)))))

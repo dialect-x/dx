@@ -29,7 +29,9 @@
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (targets Targets)])
 (type/alias/private Callbacks (list/T Callback))
-(struct/private Alias [(token reader/Form) (targets Targets)])
+(struct/private Field [(field record/Field) (targets Targets)])
+(enum/private Known (Direct Targets) (Fields (list/T Field)))
+(struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Scope (map/T i32/T (list/T Alias)))
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
@@ -70,7 +72,7 @@
   (list/prepend target (list/empty)))
 
 ; Generated binders can share a source position, so resolve names by token identity.
-(fn/private bind [(scope Scope) (token reader/Form) (items Targets)] unit/T
+(fn/private bind [(scope Scope) (token reader/Form) (items Known)] unit/T
   (let start (get token start)
     (map/put scope start (list/prepend (new Alias token items)
       (option/value-or (map/get scope start) (list/empty))))))
@@ -103,20 +105,39 @@
         ((Case _ {name "Some"} _ (:array {op (Bind) form token}))
           (match (lookup scope token)
             ((Some _) ())
-            (_ (bind scope token (targets bindings scope subject)))))
+            (_ (bind scope token (variant _ Direct (targets bindings scope subject))))))
         (_ ()))))
     ()))
+
+; Initializers appear in evaluation order, which can differ from field order.
+; Cache only immutable callback fields and leave every initializer in the ordinary walk.
+(fn/private fields [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
+  (match (get value op)
+    ((New items)
+      (array/fold items ((list/empty Field)) (lambda [known item]
+        (let field (get item field)
+          (if (and (! (get field mutable)) (tracked (get item value)))
+            (list/prepend (new Field field (targets bindings scope (get item value))) known)
+            known)))))
+    ((Local token)
+      (match (lookup scope token)
+        ((Some {value (Fields known)}) known)
+        (_ (list/empty))))
+    (_ (list/empty))))
 
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
 ; Resolve each initializer once, including unknown results, in declaration order.
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
-    (let token (get entry token)
-      (if (tracked (get entry value))
-        (match (lookup scope token)
-          ((Some _) ())
-          (_ (bind scope token (targets bindings scope (get entry value)))))
-        ())))))
+    (let/* [
+      (token (get entry token))
+      (value (get entry value))]
+      (match (lookup scope token)
+        ((Some _) ())
+        (_ :when (tracked value) (bind scope token (variant _ Direct (targets bindings scope value))))
+        (_ (match (fields bindings scope value)
+          ((Empty) ())
+          ((:as (Link _ _) known) (bind scope token (variant _ Fields known))))))))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
@@ -130,7 +151,13 @@
       :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
       (match (lookup scope token)
-        ((Some entry) (get entry targets))
+        ((Some {value (Direct items)}) items)
+        (_ (single (variant _ Unknown)))))
+    ((Get receiver _ field)
+      (match (list/find (fields bindings scope receiver) (lambda [item]
+        (and (ref/same (get (get item field) record) (get field record))
+          (= (get (get item field) index) (get field index)))))
+        ((Some item) (get item targets))
         (_ (single (variant _ Unknown)))))
     ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
@@ -299,7 +326,7 @@
   (let scope ((map/create i32/T (list/T Alias)))
     (do
       (list/for-each (get work callbacks) (lambda [arg]
-        (bind scope (get (array/get parameters (get arg slot)) token) (get arg targets))))
+        (bind scope (get (array/get parameters (get arg slot)) token) (variant _ Direct (get arg targets)))))
       (demand/inspect expr (lambda [node] (observe index search work bindings scope node))))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)

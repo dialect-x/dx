@@ -72,6 +72,13 @@ Handle both implicit `Present` and `Absent` arguments and explicit `Variant` nod
 Learn the `Some` binder before inspecting a guard or a match used as a callback argument.
 Use `node verify/effect.mjs --model optional --mutate` to exercise both representations and replay a dropped payload.
 
+Use `effect/fields` to track immutable callback fields through local aliases.
+Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
+Keep the full initializer walk even when the selected callback is independent of the host.
+Cache resolved targets on each binding so reading both fields of an earlier record shares work.
+Use the `fields` case in `node bench/effect.mjs` to exercise 500 successive swaps.
+Run `node verify/effect.mjs --model fields --mutate` to compare reports with executed Wasm and replay an incorrect field selection.
+
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.
