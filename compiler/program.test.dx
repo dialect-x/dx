@@ -3929,3 +3929,34 @@
       (match (check (text/replace input "(match (choose" ":effects [read] (match (choose") "")
         ((Err {message message}) (text/contains message "run -> indirect call"))
         (_ false)))))
+
+(test "saved closure aliases distinguish shadowing and calls before return"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 0) "
+    "(fn make [(f (-> i32/T))] (-> i32/T) "
+    "  (let/* [(h (lambda [] (f))) (saved h)] (let h local (do (h) saved)))) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
+    "(fn run [] i32/T (apply (make read)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (match (check (text/replace input "(do (h)" "(do (saved)") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false)))))
+
+(test "saved closure aliases retain construction obligations on unsupported escapes"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(struct Box [(mut saved (-> i32/T))]) "
+    "(fn invoke [(h (-> i32/T))] i32/T (h)) "
+    "(fn make [(f (-> i32/T))] (-> i32/T) "
+    "  (let/* [(h (lambda [] (f))) (alias h) (_ (invoke alias))] h)) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0))")
+    (and
+      (match (check input "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace input "(invoke alias)" "(new Box alias)") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false)))))

@@ -2033,7 +2033,8 @@ function* genericRows() {
 
 // A result row is instantiated anew even when an alias is reused at two calls.
 function* resultRows() {
-  for (const body of ['f', '(let g f g)', '(lambda [] (f))', '(let g f (lambda [] (g)))', '(do (return f) f)']) {
+  for (const body of ['f', '(let g f g)', '(lambda [] (f))', '(let g f (lambda [] (g)))',
+    '(let h (lambda [] (f)) h)', '(let/* [(h (lambda [] (f))) (j h) (k j)] k)', '(do (return f) f)']) {
     for (const x of ['local', 'read']) for (const y of ['local', 'read']) {
       for (const alias of [false, true]) for (const discard of [false, true]) for (const allow of [false, true]) {
         const name = alias ? 'via' : 'keep'
@@ -2070,10 +2071,11 @@ function* optionalResults() {
     const type = `(${kind} i32/T)`
     const marked = `(${kind} i32/T :effects [(row 1)])`
     const argument = name => kind === '->' ? name : `(ref/func ${name})`
-    const some = `(variant _ Some ${kind === '->' ? '(lambda [] (f))' : 'f'})`
+    const choices = kind === '->' ? ['(variant _ Some (lambda [] (f)))',
+      '(let h (lambda [] (f)) (variant _ Some h))'] : ['(variant _ Some f)']
     const none = '(variant _ None)'
     const match = value => `(match ${value} ((Some h) (apply h)) ((None) 0))`
-    for (const present of [false, true]) for (const setup of [false, true]) {
+    for (const some of choices) for (const present of [false, true]) for (const setup of [false, true]) {
       const yes = present ? some : none
       const choice = `(if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})`
       const body = setup ? `(do (tick) ${choice})` : choice
@@ -2272,14 +2274,14 @@ ${wrap}
 }
 
 const models = [
-  [optionalResults, 192, '(optional-callback (get expr type)) (targets bindings scope value)',
+  [optionalResults, 288, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
   [resultSequences, 64, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
   [resultChoices, 208, '(array/of-vector continuing)',
     '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
-  [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
+  [resultRows, 640, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],

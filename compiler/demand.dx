@@ -191,6 +191,51 @@
           (iter/fold (iter/range 0 last) rest (lambda [stack i] (need (array/get steps i) stack))) capture)))
     (_ (local-use uses value rest true))))
 
+; Finds bindings returned directly or through immutable aliases without other escaping reads.
+(fn result-uses [(expr body/Expr)] T
+  (result-steps (new T (map/create) false) (list/prepend (variant _ Visit expr false) (list/empty))))
+
+; Tests whether replacing a saved closure can preserve all its uses in the effect view.
+(fn returned [(uses T) (token reader/Form)] bool/T
+  (match (lookup uses token)
+    ((Some {read false forward true}) true)
+    (_ false)))
+
+; A false visit flag denotes a result position here.
+; All other reads escape unless they invoke the local directly.
+(fn/private result-steps [(uses T) (steps (list/T Step))] T
+  (match steps
+    ((Empty) uses)
+    ((Link (Define binding) rest)
+      (let value (get binding value)
+        (result-steps uses
+          (match (get value op)
+            ((Local _) :when (local-only uses (get binding token))
+              (local-use uses value rest (returned uses (get binding token))))
+            (_ (need value rest))))))
+    ((Link (Visit expr ordinary) rest)
+      (result-steps uses
+        (match (get expr op)
+          ((Local token) (if ordinary (do (record uses token) rest) (local-use uses expr rest true)))
+          ((Call target args)
+            (local-use uses target (array/fold args rest (lambda [stack arg] (need (get arg value) stack)))))
+          ((Let entries value)
+            (list/prepend (variant _ Visit value ordinary)
+              (array/fold entries rest (lambda [stack binding] (list/prepend (variant _ Define binding) stack)))))
+          ((Do values)
+            (let last (- (array/length values) 1)
+              (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
+                (list/prepend (variant _ Visit (array/get values i) (or ordinary (!= i last))) stack)))))
+          ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (! ordinary)
+            (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest))))
+          ((Match subject arms) :when (! ordinary)
+            (need subject (array/fold arms rest (lambda [stack arm]
+              (list/prepend (variant _ Visit (get arm body) false)
+                (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
+          ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
+            (list/prepend (variant _ Visit value false) rest))
+          (_ (children uses expr true (lambda [_] false) rest true)))))))
+
 ; Find the delayed body without discarding earlier effects in an initializer.
 (fn/private helper-value [(value body/Expr)] (option/T body/Expr)
   (let tail (match (get value op)

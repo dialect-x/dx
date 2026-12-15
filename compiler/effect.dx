@@ -1295,11 +1295,11 @@
   (CaseBody body/Expr i32/T (array/T body/Arm)))
 
 ; Only rebuild changed result paths, keeping conditions, guards and setup intact.
-(fn/private restore-result [(value body/Expr) (parents (list/T ResultFrame))] body/Expr
+(fn/private restore-result [(uses demand/T) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match parents
     ((Empty) value)
     ((Link (Setup parent old) rest)
-      (restore-result (if (ref/same old value) parent
+      (restore-result uses (if (ref/same old value) parent
         (match (get parent op)
           ((Present _) (with parent {op (variant _ Present value)}))
           ((Variant token item _) (with parent {op (variant _ Variant token item (array/literal body/Expr value))}))
@@ -1310,9 +1310,9 @@
                 (with parent {op (variant _ Do copy)}))))
           (_ (trap)))) rest))
     ((Link (First parent no) rest)
-      (forwarding-result no (list/prepend (variant _ Second parent value) rest)))
+      (forwarding-result uses no (list/prepend (variant _ Second parent value) rest)))
     ((Link (Second parent first) rest)
-      (restore-result (match (get parent op)
+      (restore-result uses (match (get parent op)
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           :when (and (ref/same first yes) (ref/same value no)) parent)
         ((If condition _ _) (with parent {op (variant _ If condition first value)}))
@@ -1327,9 +1327,9 @@
             (do (array/set copy i (with arm {body value})) copy))))
         (next (+ i 1))]
         (if (< next (array/length arms))
-          (forwarding-result (get (array/get arms next) body)
+          (forwarding-result uses (get (array/get arms next) body)
             (list/prepend (variant _ CaseBody parent next updated) rest))
-          (restore-result (if (ref/same updated original) parent
+          (restore-result uses (if (ref/same updated original) parent
             (with parent {op (variant _ Match subject updated)})) rest))))
     (_ (trap))))
 
@@ -1410,12 +1410,12 @@
             (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))
 
-(fn/private forwarding-sequence [(expr body/Expr) (end i32/T) (last body/Expr)
+(fn/private forwarding-sequence [(uses demand/T) (expr body/Expr) (end i32/T) (last body/Expr)
   (parents (list/T ResultFrame))] body/Expr
   (let guarded (guarded-result expr (- end 1) end last)
     (if (ref/same guarded expr)
-      (forwarding-result last (list/prepend (variant _ Setup expr last) parents))
-      (forwarding-result guarded parents))))
+      (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))
+      (forwarding-result uses guarded parents))))
 
 ; Forward only the original parameters in their checked slot order.
 (fn/private forwarding-target [(params (array/T function/Parameter)) (expr body/Expr)] (option/T body/Expr)
@@ -1528,24 +1528,37 @@
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 
+; Preserve the original checked bindings for code generation.
+(fn/private saved-results [(uses demand/T) (expr body/Expr) (entries (array/T body/Binding)) (body body/Expr)] body/Expr
+  (let updated (iter/fold (iter/range 0 (array/length entries)) entries (lambda [items i]
+    (let entry (array/get entries i)
+      (match (get (get entry value) op)
+        ((Lambda params value) :when (demand/returned uses (get entry token))
+          (let target (forwarding-lambda (get entry value) params value)
+            (if (ref/same target (get entry value)) items
+              (let copy (if (ref/same items entries) (array/clone entries) items)
+                (do (array/set copy i (with entry {value target})) copy)))))
+        (_ items)))))
+    (if (ref/same updated entries) expr (with expr {op (variant _ Let updated body)}))))
+
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
-(fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
+(fn/private forwarding-result [(uses demand/T) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type))
-      (forwarding-result value (list/prepend (variant _ Setup expr value) parents)))
-    ((Return value) (forwarding-result value parents))
-    ((Let entries body) (forwarding-sequence expr (array/length entries) body parents))
+      (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
+    ((Return value) (forwarding-result uses value parents))
+    ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) (array/length entries) body parents))
     ((Do steps) :when (> (array/length steps) 0)
       (let end (- (array/length steps) 1)
-        (forwarding-sequence expr end (array/get steps end) parents)))
+        (forwarding-sequence uses expr end (array/get steps end) parents)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-      (forwarding-result yes (list/prepend (variant _ First expr no) parents)))
+      (forwarding-result uses yes (list/prepend (variant _ First expr no) parents)))
     ((Match _ arms) :when (> (array/length arms) 0)
-      (forwarding-result (get (array/get arms 0) body)
+      (forwarding-result uses (get (array/get arms 0) body)
         (list/prepend (variant _ CaseBody expr 0 arms) parents)))
-    ((Lambda params value) (restore-result (forwarding-lambda expr params value) parents))
-    (_ (restore-result expr parents))))
+    ((Lambda params value) (restore-result uses (forwarding-lambda expr params value) parents))
+    (_ (restore-result uses expr parents))))
 
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
@@ -1554,7 +1567,7 @@
     ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
       (match (get checked body)
         ((Some expr)
-          (let value (forwarding-result expr (list/empty))
+          (let value (forwarding-result (demand/result-uses expr) expr (list/empty))
             (if (ref/same expr value) checked
               ; When every arm returns, the original expression has the exit type.
               (let result (if (signature/exits (get value type))

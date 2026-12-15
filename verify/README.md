@@ -159,7 +159,7 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
-Run `node verify/effect.mjs --model optionalResults --mutate` for 96 pairs of inferred and explicitly bounded optional callbacks.
+Run `node verify/effect.mjs --model optionalResults --mutate` for 144 pairs of inferred and explicitly bounded optional callbacks.
 Compare type queries and Wasm bytes for closures and native references.
 Execute each pair with both branches selected to check setup, discarded options, pattern extraction and calls through a helper.
 The mutation ignores a present callback and must expose an undeclared host call.
@@ -181,10 +181,11 @@ Compare inferred construction and invocation rows with host calls for both value
 Discarding the callback preserves setup, including both operands of a strict `select`.
 The mutation keeps only the first continuing match arm and misses a possible host call.
 
-Run `node verify/effect.mjs --model resultRows --mutate` for 448 programs with declared and inferred callback dependencies.
-Compare 160 pairs using `(call f)` and a named `(row E)` on the returned callback.
-Check that removing the result and construction annotations produces identical Wasm in 128 pairs.
+Run `node verify/effect.mjs --model resultRows --mutate` for 640 programs with declared and inferred callback dependencies.
+Compare 224 pairs using `(call f)` and a named `(row E)` on the returned callback.
+Check that removing the result and construction annotations produces identical Wasm in 192 pairs.
 These pairs cover direct returns, local aliases and lambdas forwarding the original or aliased callback.
+Return the lambda directly, through a local binding and through a chain of aliases.
 Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
 Discard the first result in half the cases and count actual reads in every replay.
 

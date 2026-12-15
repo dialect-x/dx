@@ -1841,13 +1841,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow locally bound forwarding closures into a direct or optional return.
-Start with `(let h (lambda [] (f)) (variant _ Some h))` and a chain of immutable aliases.
-Account for calls to the local during construction as well as calls after extraction.
-Check shadowing, a local passed to another consumer and escapes through unsupported containers.
-Keep the conservative walk wherever delaying an effect would lose an obligation.
+Follow a forwarding closure at the end of a binding initializer that also runs setup.
+Start with `(let h (do (tick) (lambda [] (f))) h)` and its optional counterpart.
+Charge setup once, including when the result is discarded.
+Test eager invocation, aliases, an early exit in setup and a closure stored in a mutable field.
 
 ### Recent progress
+
+The checker follows a locally saved forwarding closure into a direct or optional result through immutable aliases.
+Calling an alias before returning the closure charges construction as well.
+Passing an alias to another consumer or storing it in a mutable field keeps the conservative construction check.
 
 The checker infers invocation rows for a closure or native reference returned inside one standard option.
 The type query puts the row on the payload and preserves the option around it.

@@ -430,6 +430,12 @@ Otherwise the checker can conservatively count calls in those wrappers during co
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])
 ```
 
+A factory can save a forwarding closure before returning it directly or inside an option.
+For example, `(let h (lambda [] (f)) (variant _ Some h))` delays the call to `f` until the caller invokes the payload.
+Immutable aliases preserve this behavior.
+Calling an alias before returning also requires permission in the factory.
+Passing the saved closure to another function or storing it in a record can make the checker require that permission conservatively.
+
 The checker can infer the same dependency inside one standard option.
 For example, `(variant _ Some (lambda [] (f)))` can return a callback that uses the row of `f`.
 The row appears inside `option/T` on the callback arrow or native `FnRef`.
