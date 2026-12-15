@@ -119,6 +119,16 @@
     (let step (try/result (read p source at depth))
       (variant _ Ok (new Step (get step value) at))))))
 
+; Pairs a parsed value with its half-open UTF-16 range in the original source.
+(struct (Located A) [(value A) (start i32/T) (end i32/T)])
+
+; Records the input consumed by a successful parser without copying the source.
+; A zero-width success has equal start and end offsets.
+(fn (located A) [(p (T A))] (T (Located A))
+  (new T (lambda [source at depth]
+    (let step (try/result (read p source at depth))
+      (variant _ Ok (new Step (new Located (get step value) at (get step next)) (get step next)))))))
+
 ; Returns the exact text consumed by a successful parser.
 (fn (capture A) [(p (T A))] (T text/T)
   (new T (lambda [source at depth]

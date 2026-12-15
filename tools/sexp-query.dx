@@ -1,3 +1,4 @@
+(import std/array)
 (import std/cli)
 (import std/iter)
 (import std/sexp)
@@ -6,20 +7,37 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-; Prints each matching node in preorder, one serialized subtree per line.
+(fn/private records [(source text/T) (name text/T)] unit/T
+  (match (sexp/try-read-many-located source)
+    ((Err error) (fail (text/of error)))
+    ((Ok roots)
+      (array/for-each roots (lambda [root]
+        (match (get root value)
+          ((Node tag _) :when (text/= name tag)
+            (cli/println (text/slice source (get root start) (get root end))))
+          (_ ())))))))
+
+(fn/private subtrees [(source text/T) (name text/T)] unit/T
+  (match (sexp/try-read-many source)
+    ((Err error) (fail (text/of error)))
+    ((Ok trees)
+      (iter/for-each (iter/flat-map (iter/of-array trees) sexp/walk) (lambda [value]
+        (match value
+          ((Node tag _) :when (text/= name tag)
+            (match (sexp/write value)
+              ((Ok line) (cli/println line))
+              ((Err _) (fail "invalid subtree"))))
+          (_ ())))))))
+
+(fn/private run [(original bool/T) (name text/T)] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (fail "cannot read UTF-8 input"))
+    ((Ok source) (if original (records source name) (subtrees source name)))))
+
+; Prints matching nodes in preorder or preserves the source of matching top-level records.
 (fn main [] unit/T
-  (let name (cli/parse-as "sexp-query" "Read tagged trees on stdin and select nodes by tag."
-    (cli/required "tag" "Node name to select."))
-    (match (cli/read-stdin-text)
-      ((Err _) (fail "cannot read UTF-8 input"))
-      ((Ok source)
-        (match (sexp/try-read-many source)
-          ((Err error) (fail (text/of error)))
-          ((Ok trees)
-            (iter/for-each (iter/flat-map (iter/of-array trees) sexp/walk) (lambda [value]
-              (match value
-                ((Node tag _) :when (text/= name tag)
-                  (match (sexp/write value)
-                    ((Ok line) (cli/println line))
-                    ((Err _) (fail "invalid subtree"))))
-                (_ ()))))))))))
+  (cli/parse-as "sexp-query" "Read tagged trees on stdin and select nodes by tag."
+    (cli/combine
+      (cli/flag "records" :help "Print only matching top-level records, preserving their original spelling.")
+      (cli/required "tag" "Node name to select.")
+      run)))

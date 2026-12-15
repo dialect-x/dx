@@ -67,6 +67,14 @@ try {
   assert.match(cmd(['select', '(form number)', '-'], tree), /9007199254740993/)
   assert.equal(cmd(['run', 'tools/sexp-query.dx', 'number'], tree),
     '(number "1.00")\n(number "9007199254740993")\n')
+  const records = ['run', 'tools/sexp-query.dx', '--records', 'entry']
+  const first = '(entry  "a\\u0062"\r\n  (entry "nested"))'
+  const second = '(entry\t"🙂")'
+  assert.equal(cmd(records, ' "🙂" ' + first + '\n(skip (entry)) ' + second + '\r\n'), first + '\n' + second + '\n')
+  const partial = spawnSync('./dx', records, {cwd, input: '(entry) (bad', encoding: 'utf8'})
+  assert.equal(partial.status, 1)
+  assert.equal(partial.stdout, '')
+  assert.match(partial.stderr, /at offset 12/)
   const badTree = spawnSync('./dx', ['run', 'tools/sexp-query.dx', 'field'],
     {cwd, input: '(field "x"', encoding: 'utf8'})
   assert.equal(badTree.status, 1)

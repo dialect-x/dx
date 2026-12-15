@@ -107,17 +107,32 @@
       (p/right (p/literal "(") (p/commit node))
       (p/right (p/peek (p/literal "\"")) (p/commit leaf)))))
 
-; Parses one tagged tree or quoted leaf with optional surrounding whitespace.
-; Uses JSON string escapes and requires whitespace before each child.
-(fn try-read [(source text/T)] (result/T T p/Error)
+(fn/private (single A) [(source text/T) (item (p/T A))] (result/T A p/Error)
   (let ws (p/take-while space)
-    (p/run (p/between ws (p/recursive grammar) ws) source)))
+    (p/run (p/between ws item ws) source)))
 
-; Parses zero or more whitespace-separated trees or quoted leaves in source order.
-; Reports offsets in the complete input and rejects malformed trailing data.
-(fn try-read-many [(source text/T)] (result/T (array/T T) p/Error)
+(fn/private (batch A) [(source text/T) (item (p/T A))] (result/T (array/T A) p/Error)
   (let/* [
     (ws (p/take-while space))
     (next (p/peek (p/satisfy "tree" (lambda [c] (! (space c))))))
     (gap (p/left (p/take-while1 "whitespace" space) next))]
-    (p/run (p/between ws (p/separated (p/recursive grammar) gap) ws) source)))
+    (p/run (p/between ws (p/separated item gap) ws) source)))
+
+; Parses one tagged tree or quoted leaf with optional surrounding whitespace.
+; Uses JSON string escapes and requires whitespace before each child.
+(fn try-read [(source text/T)] (result/T T p/Error)
+  (single source (p/recursive grammar)))
+
+; Parses one value and locates its exact spelling, excluding surrounding whitespace.
+(fn try-read-located [(source text/T)] (result/T (p/Located T) p/Error)
+  (single source (p/located (p/recursive grammar))))
+
+; Parses zero or more whitespace-separated trees or quoted leaves in source order.
+; Reports offsets in the complete input and rejects malformed trailing data.
+(fn try-read-many [(source text/T)] (result/T (array/T T) p/Error)
+  (batch source (p/recursive grammar)))
+
+; Locates each top-level value in a batch, excluding whitespace between records.
+; Rejects the entire batch on a malformed record.
+(fn try-read-many-located [(source text/T)] (result/T (array/T (p/Located T)) p/Error)
+  (batch source (p/located (p/recursive grammar))))

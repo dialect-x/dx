@@ -273,3 +273,28 @@
 
 (test "the depth guard runs before the dependent builder"
   (fatal (guarded 0) ""))
+
+(test "located values keep absolute UTF-16 offsets through mapping and backtracking"
+  (let/* [
+    (choice (p/or-else (p/literal "🍋!") (p/literal "🍋")))
+    (item (p/located (p/map choice (lambda [_] 42))))
+    (field (p/between (p/literal "🙂=") item (p/literal ";")))]
+    (match (p/run field "🙂=🍋;")
+      ((Ok {value 42 start 3 end 5}) true)
+      (_ false))))
+
+(test "located lookahead records only what its wrapped parser consumes"
+  (let/* [
+    (word (p/literal "🙂"))
+    (probe (p/pair (p/located (p/peek word)) (p/peek (p/located word))))
+    (parser (p/right (p/literal ":") (p/left probe word)))]
+    (match (p/run parser ":🙂")
+      ((Ok [{value "🙂" start 1 end 1} {value "🙂" start 1 end 3}]) true)
+      (_ false))))
+
+(test "located parsers preserve committed failures and reject repetition without progress"
+  (let branch (p/right (p/literal "a") (p/commit (p/literal "bc")))
+    (and
+      (match (p/run (p/located (p/or-else branch (p/literal "ab"))) "ab")
+        ((Err {offset 2 fatal true}) true) (_ false))
+      (fatal (p/many (p/located (p/literal ""))) ""))))

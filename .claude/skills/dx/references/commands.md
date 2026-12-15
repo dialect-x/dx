@@ -1808,6 +1808,9 @@ It prints the exact matched forms separated by newlines and quotes file paths as
 A form can span several lines.
 Pipe arbitrary dX syntax into another selector on `-`.
 For tagged trees with string leaves, use [`sexp/try-read-many`](standard-library.md#s-expression-adapters) to consume the batch in dX.
+Pipe the batch into `./dx run tools/sexp-query.dx --records TAG` to keep matching roots with their original source spelling.
+Each selected root gets one trailing LF.
+A malformed batch produces a diagnostic before any output.
 Patch previews and `--json` cannot be combined with `--forms`.
 
 ### Structural queries in dX

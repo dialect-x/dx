@@ -3444,6 +3444,23 @@ Fatal failures propagate through alternatives, optional parsing and repetition.
 A separator requires another item.
 `p/peek` checks without consuming, `p/capture` keeps the consumed text and `p/verify` checks the result against a predicate.
 
+Use `(p/located parser)` to retain the decoded value and its original spelling without copying the input.
+The result `(p/Located A)` holds `value`, `start` and `end`.
+Offsets count UTF-16 code units from zero and exclude the end position.
+Wrapping a lookahead gives an empty range because it consumes nothing.
+Putting `p/located` inside `p/peek` instead keeps the range the inner parser would consume.
+
+```dx
+(import std/parser :as p)
+(import std/text)
+
+(test "keep the numeric value and the original digits"
+  (let source "🙂=007"
+    (match (p/run (p/right (p/literal "🙂=") (p/located (p/natural))) source)
+      ((Ok {value 7 start a end b}) (text/= (text/slice source a b) "007"))
+      (_ false))))
+```
+
 Wrap an existing scanner with `(p/token "number" json/try-read-number-at)` or `(p/token "string" json/try-read-string-at)`.
 A scanner takes the original source and absolute offset and returns either a value paired with the next offset or a failure offset.
 The wrapper checks that the scanned span contains complete Unicode scalars.
@@ -3456,6 +3473,9 @@ A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an ar
 This data representation deliberately covers a subset of dX syntax.
 Use `sexp/try-read` to parse one tree with optional surrounding whitespace and JSON string escapes.
 Use `sexp/try-read-many` to parse zero or more whitespace-separated trees in order, including multiline records.
+Use `sexp/try-read-located` or `sexp/try-read-many-located` for a `(parser/Located sexp/T)` per top-level value.
+Each range includes the original quotes or parentheses and excludes surrounding whitespace.
+Nested values remain ordinary trees.
 A malformed record rejects the batch with an offset into the original input.
 Separate each child from the preceding tag or child with whitespace.
 The reader accepts up to 128 child edges and reports a `parser/Error` on failure.

@@ -221,6 +221,12 @@ Pipe a tree into the [query command](tools/sexp-query.dx) to print every matchin
 printf '%s\n' '{"prices":[1.00,2.50]}' | ./dx run tools/json-sexp.dx | ./dx run tools/sexp-query.dx number
 ```
 
+Use `--records` to select only top-level records and preserve their exact spelling, including escapes and internal line breaks.
+
+```sh
+printf '%s\n' '(item  "a\u0062") (skip (item "nested"))' | ./dx run tools/sexp-query.dx --records item
+```
+
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries) for the traversal rules and JSON adapter.
 
 ## Typed tables and reports

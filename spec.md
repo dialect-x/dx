@@ -1809,12 +1809,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add source spans to parser combinators for tools that need the decoded value and original spelling together.
-Track zero-based half-open UTF-16 offsets so callers can slice the source directly.
-Use the same grammar for ordinary and located top-level S-expressions.
-Check quoted escapes, supplementary characters, lookahead, backtracking and exact error parity.
+Add `parser/label` for human-readable expectations at the start of a production.
+Preserve deeper failures, offsets and commitment through backtracking.
+Use it in a concrete grammar and check exact diagnostics and failure recovery.
 
 ### Recent progress
+
+[`parser/located`](std/parser.dx) pairs a decoded value with its half-open UTF-16 source range.
+The [S-expression reader](std/sexp.dx) shares one grammar across ordinary and located reads.
+[`sexp-query --records`](tools/sexp-query.dx) selects matching top-level records with their original spelling after validating the entire input.
 
 The [ASCII helpers](std/ascii.dx) convert ASCII letter case and compare text without folding non-ASCII characters.
 The [HTTP reader and writer](std/http.dx) use that comparison for field names.
@@ -2176,7 +2179,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
-   Extend grammars with source spans, labels, longest matches and bounded scans.
+   Extend grammars with labels, longest matches and bounded scans.
    Reuse typed validation paths in assertions and structured diagnostics.
    Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**

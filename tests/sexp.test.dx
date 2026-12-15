@@ -1,4 +1,7 @@
 (import std/array)
+(import std/bool)
+(import std/parser)
+(import std/result)
 (import std/json)
 (import std/sexp)
 (import std/text)
@@ -60,3 +63,42 @@
     (match (sexp/try-read-many "(a)(b)") ((Err e) (= (get e offset) 3)) (_ false))
     (match (sexp/try-read-many "(a) junk") ((Err e) (= (get e offset) 4)) (_ false))
     (match (sexp/try-read-many "\"🙂\"\n(b") ((Err e) (= (get e offset) 7)) (_ false))))
+
+(test "located roots keep escapes and exclude surrounding whitespace"
+  (let/* [
+    (spelling "\"a\\u0062🙂\"")
+    (source (text/format " \t" spelling "\r\n"))]
+    (match (sexp/try-read-located source)
+      ((Ok {value (String "ab🙂") start a end b})
+        (and (= a 2) (= b 13) (text/= (text/slice source a b) spelling)))
+      (_ false))))
+
+(test "located batches preserve a nested root as one range"
+  (let/* [
+    (node "(entry  \r\n (key \"a\\nb\")  )")
+    (source (text/format "\t\"🙂\"\r\n" node "  "))]
+    (and
+      (match (sexp/try-read-many-located " \r\n\t") ((Ok (:array)) true) (_ false))
+      (match (sexp/try-read-many-located source)
+        ((Ok (:array {value (String "🙂") start 1 end 5}
+          {value (Node "entry" (:array (Node "key" (:array (String "a\nb"))))) start a end b}))
+          (and (= a 7) (text/= (text/slice source a b) node)))
+        (_ false)))))
+
+(fn/private (same-error A B) [(plain (result/T A parser/Error)) (located (result/T B parser/Error))] bool/T
+  (match plain
+    ((Err a)
+      (match located
+        ((Err b)
+          (and (= (get a offset) (get b offset))
+            (text/= (get a expected) (get b expected))
+            (bool/= (get a fatal) (get b fatal))))
+        (_ false)))
+    (_ false)))
+
+(test "located and ordinary S-expression failures agree on offsets, expectations and commitment"
+  (array/all (array/literal _ "(" "(true)" "(bad \"\\x\")" "\"🙂\" (x" "(one)(two)" "(a) junk")
+    (lambda [source]
+      (and
+        (same-error (sexp/try-read source) (sexp/try-read-located source))
+        (same-error (sexp/try-read-many source) (sexp/try-read-many-located source))))))
