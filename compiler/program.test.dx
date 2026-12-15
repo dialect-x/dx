@@ -2607,3 +2607,62 @@
       (bad "(variant _ None)" "(variant _ Some true)")
       (bad "run [] i32/T :effects [read]" "run [] i32/T :effects []")
       (bad "(-> i32/T :effects [read])" "(-> i32/T :effects [])"))))
+
+(test "host effects enforce enum payload bounds through matching and imported constructors"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(enum (Event A) (Run A (-> i32/T :effects [read])) (Idle)) "
+      "(enum/opaque Hidden (Secret (FnRef i32/T :effects []))) "
+      "(enum Plain (PlainValue i32/T))"))
+    (valid (lambda [(source text/T)] bool/T
+      (result/is-ok (check (text/format "(import dep :as d) " source) dep))))
+    (use (lambda [(allowed text/T)] bool/T
+      (apply valid (text/format "(fn/private invoke [(e (d/Event i32/T))] i32/T :effects [" allowed "] "
+        "(match e ((Run n f) (+ n (f))) ((Idle) 0)))"))))]
+    (and
+      (use "d/read")
+      (! (use "d/tick"))
+      (valid "(fn/private make [] (d/Event i32/T) :effects [] (variant _ Run 3 (lambda [] (d/read))))")
+      (valid "(fn/private make [] (d/Event i32/T) (apply (variant/fn d/Event Run) 3 d/read))")
+      (! (valid "(fn/private make [] (d/Event i32/T) (apply (variant/fn d/Event Run) 3 d/tick))"))
+      (! (valid "(fn run [] i32/T (do (variant d/Event Run 3 d/tick) 0))"))
+      (! (valid "(fn/private make [] (d/Event i32/T) :effects [] (variant _ Run (d/tick) d/read))"))
+      (valid "(import/fn fetch \"env\" \"fetch\" [] d/Plain)")
+      (! (valid "(import/fn fetch \"env\" \"fetch\" [] (d/Event i32/T))"))
+      (! (valid "(import/fn fetch \"env\" \"fetch\" [] d/Hidden)"))
+      (! (valid "(fn/private cast [(x eq/T)] (d/Event i32/T) (ref/cast (d/Event i32/T) x))")))))
+
+(test "host effects restrict constructor values to helpers that prove each callback slot"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(enum Event (Run (-> i32/T :effects [read]) (FnRef i32/T :effects [tick]))) "
+      "(fn/private make [(k (-> (-> i32/T :effects [read]) (FnRef i32/T :effects [tick]) Event))] Event "
+      "(k read (ref/func tick))) (fn run [] i32/T (do (make (variant/fn Event Run)) 0))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (bad "(k read" "(k tick" "make -> tick -> env.tick")
+      (bad "(ref/func tick)" "(ref/func read)" "make -> read -> env.read")
+      (bad "[tick]) Event" "[read tick]) Event" "matching helper parameter")
+      (bad "[read]) (FnRef i32/T :effects [tick]) Event" "[read]) (FnRef i32/T) Event" "matching helper parameter"))))
+
+(test "host effects recover optional callback bounds inside nested case patterns"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Event (Run (option/T (-> i32/T :effects [read]))) (Idle)) "
+      "(fn/private make [] Event :effects [] (variant _ Run (variant _ Some (lambda [] (read))))) "
+      "(fn/private use [(e Event)] i32/T :effects [read] "
+      "(match e ((Run (Some f)) (f)) ((Run (None)) 0) ((Idle) 0))) "
+      "(fn run [] i32/T :effects [read] (use (make)))"))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"use\" \"read\")))")
+      (! (result/is-ok (check (text/replace source "i32/T :effects [read])))" "i32/T :effects [])))") "")))
+      (! (result/is-ok (check (text/replace source "(variant _ Some (lambda [] (read)))" "(do (read) (variant _ None))") ""))))))

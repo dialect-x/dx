@@ -1,3 +1,4 @@
+(import function)
 (import std/reader)
 (import signature)
 (import source)
@@ -12,7 +13,11 @@
 ; Inspects a resolved enum constructor.
 ; Keeps its declaration order and specialized payload types.
 (struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (payload (array/T signature/Type))])
+  (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T))])
+
+; Reports whether a payload slot has its own written bound before generic substitution.
+(fn bounded [(item Case) (slot i32/T)] bool/T
+  (and (> (array/length (get item checked)) 0) (array/get (get item checked) slot)))
 
 ; Distinguishes enum receivers.
 ; Checks the underlying declaration after alias expansion.
@@ -26,13 +31,19 @@
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
       (if (set/insert seen name)
-        (let payload (try/result (array/try-init (- (array/length items) 1)
-          (lambda [i] (signature/annotation ctx (array/get items (+ i 1))))))
-          (variant _ Ok (new Case item token name index payload)))
+        (let/* [
+          (count (- (array/length items) 1))
+          (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any items signature/written-bound))
+            (array/init count (lambda [i] (signature/written-bound (array/get items (+ i 1)))))
+            (array/literal bool/T)))
+          (payload (try/result (array/try-init count (lambda [i]
+            (let written (array/get items (+ i 1))
+              (if (and (> (array/length checked) 0) (array/get checked i))
+                (function/contract-type (signature/index ctx) ctx written)
+                (signature/annotation ctx written)))))))]
+          (variant _ Ok (new Case item token name index payload checked)))
         (raise (signature/problem (get item source) token (text/format "duplicate case '" name "'")))))
     (_ (raise (signature/problem (get item source) form "invalid enum case")))))
-
-; Check access before inspecting case names, including spelling suggestions.
 
 ; Enumerates the constructors of a specialized enum.
 ; Resolves payload types in the defining namespace.

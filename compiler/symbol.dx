@@ -33,7 +33,7 @@
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (cursor (option/T Cursor)) (mut checked-fields bool/T)
+  (projections (array/T reader/Form)) (cursor (option/T Cursor)) (mut checked-storage bool/T)
   (results (map/T (pair/T text/T text/T) signature/Type))])
 
 ; Shares declarations while isolating inferred results and the cursor for one checking pass.
@@ -155,8 +155,8 @@
 ; @returns the name of the program’s entry namespace.
 (fn entry [(index T)] text/T (get index root))
 
-; Reports whether any loaded record declares a callback requirement.
-(fn has-checked-fields [(index T)] bool/T (get index checked-fields))
+; Reports whether a record field or enum payload declares a callback requirement.
+(fn has-checked-storage [(index T)] bool/T (get index checked-storage))
 
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
@@ -178,7 +178,13 @@
                     ((Group 40 (:array {value (Symbol "mut")} _ written :rest)) (signature/written-bound written))
                     ((Group 40 (:array _ written :rest)) (signature/written-bound written))
                     (_ false))))
-                  (set index checked-fields true) ()))
+                  (set index checked-storage true) ()))
+              ((Group 40 (:as (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} _ :rest) forms))
+                (if (array/any forms (lambda [form]
+                  (match (get form value)
+                    ((Group 40 items) (array/any items signature/written-bound))
+                    (_ false))))
+                  (set index checked-storage true) ()))
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
                   ((Ok item) (vector/push (get index instances) (new Implementation (get unit source) owner item receiver form)))

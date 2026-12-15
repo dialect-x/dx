@@ -218,6 +218,12 @@ Read the field directly, destructure it or discard the write result without invo
 Include clearing an optional field and assigning closures and native references.
 Removing just the assignment check must expose a forbidden host call even with construction checks intact.
 
+Run `node verify/effect.mjs --model payloadBounds --mutate` for 224 enum constructions.
+Place a closure or native reference in either slot directly or inside one standard option.
+Use `variant` or immediate `apply` and either match the result in a helper or discard it.
+Check the case name and one-based position in each rejection.
+The mutation skips the payload proof and must execute a forbidden callback through a match.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.

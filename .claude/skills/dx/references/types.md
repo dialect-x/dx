@@ -839,6 +839,11 @@ Write `(variant/fn Owner Case)` to get a function that accepts the payloads in o
 A case with no payload gives a zero-argument function.
 Use `variant` for a value and `variant/fn` for a callback.
 
+For a case with [checked callback payloads](language.md#host-access-bounds), apply the constructor immediately or pass it directly to a matching helper parameter.
+The helper must enforce at least the restrictions of each checked slot.
+A plain arrow type loses those requirements.
+Local constructor aliases below apply to cases without these bounds.
+
 ```dx
 (import std/array)
 (import std/option :as o)

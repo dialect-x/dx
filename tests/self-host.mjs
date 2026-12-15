@@ -372,6 +372,36 @@ function checkScripts(command, cwd) {
   assert.equal(writtenHooks.run(), 25)
   assert.deepEqual(writeEvents, ['read', 'tick'])
 
+  const payloadSource = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(enum Event (Run (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])) (Idle))
+(fn/private make [(n i32/T)] Event :effects []
+  (variant _ Run (lambda [] (+ n (read))) (ref/func tick)))
+(fn/private pass [(k (-> (-> i32/T :effects [read]) (FnRef i32/T :effects [tick]) Event))] Event
+  (k read (ref/func tick)))
+(fn/private use [(e Event)] i32/T :effects [read tick]
+  (match e
+    ((Run f g) (+ (f) (apply g)))
+    ((Idle) 0)))
+(fn skip [] i32/T :effects [] (do (make 3) 0))
+(fn run [] i32/T :effects [read tick] (use (make 3)))
+(fn forward [] i32/T :effects [read tick] (use (pass (variant/fn Event Run))))`
+  const payloadEvents = []
+  const payloadHooks = new WebAssembly.Instance(producerModule('payload', payloadSource), {env: {
+    read() { payloadEvents.push('read'); return 7 },
+    tick() { payloadEvents.push('tick'); return 11 },
+  }}).exports
+  assert.equal(payloadHooks.skip(), 0)
+  assert.deepEqual(payloadEvents, [])
+  assert.equal(payloadHooks.run(), 21)
+  assert.equal(payloadHooks.forward(), 18)
+  assert.deepEqual(payloadEvents, ['read', 'tick', 'read', 'tick'])
+  write('export-payload.dx', payloadSource + '\n(export "use" use)')
+  assert.match(invoke('check', ['export-payload.dx'], 1).stderr, /cannot export a function with checked callback fields or payloads/)
+  write('public-payload.dx', payloadSource.replace('fn/private use', 'fn use'))
+  assert.match(invoke('build', ['--module', 'public-payload.dx', '-o', 'payload-export.wasm'], 1).stderr,
+    /cannot export a function with checked callback fields or payloads/)
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

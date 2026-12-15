@@ -61,7 +61,7 @@
     (_ false)))
 
 ; Inspect each declaration once, including opaque records and enum payloads.
-; Visit arguments first so repeated generic applications cannot conceal a checked field.
+; Visit arguments first so repeated generic applications cannot conceal a checked field or payload.
 (fn/private contains-checked [(index symbol/T) (raw signature/Type) (seen (set/T (pair/T text/T text/T)))] bool/T
   (let type (signature/underlying raw)
     (or (array/any (get type args) (lambda [arg] (contains-checked index arg seen)))
@@ -75,7 +75,8 @@
             (if (variant/is-enum type)
               (match (variant/cases ctx type file token)
                 ((Ok cases) (array/any cases (lambda [entry]
-                  (array/any (get entry payload) (lambda [arg] (contains-checked index arg seen))))))
+                  (or (> (array/length (get entry checked)) 0)
+                    (array/any (get entry payload) (lambda [arg] (contains-checked index arg seen)))))))
                 (_ true))
               (match (record/fields ctx owner type file token)
                 ((Ok fields) (array/any fields (lambda [field]
@@ -83,10 +84,10 @@
                 (_ true)))))
         (_ false)))))
 
-; Detects records whose callback guarantees require checked dX construction.
+; Detects types whose callback guarantees require checked dX construction.
 (fn guarded [(ctx signature/Context) (type signature/Type)] bool/T
   (let index (signature/index ctx)
-    (and (symbol/has-checked-fields index)
+    (and (symbol/has-checked-storage index)
       (contains-checked (symbol/for-pass index (variant _ None)) type (set/create)))))
 
 ; Validates a concrete cast or a checked pattern.

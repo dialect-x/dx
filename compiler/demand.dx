@@ -1,6 +1,7 @@
 (import body)
 (import std/reader)
 (import std/array)
+(import std/iter)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -156,6 +157,9 @@
             ((Lambda _ _) :when (! nested) rest)
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))
+            ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))
+              (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
+                (field-step (array/get checked i) (array/get args i) stack))))
             ((New items) :when defer-fields (field-steps items rest))
             ((With base items) :when defer-fields (need base (field-steps items rest)))
             (_ (children live expr true (lambda [_] false) rest true)))

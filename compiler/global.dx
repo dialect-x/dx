@@ -40,7 +40,7 @@
       (_ (raise (signature/error ctx header "invalid global declaration")))))
     (type (try/result (signature/annotation ctx annotation)))
     (_ (if (reference/guarded ctx type)
-      (raise (signature/error ctx annotation "global cannot contain checked callback fields")) ()))]
+      (raise (signature/error ctx annotation "global cannot contain checked callback fields or payloads")) ()))]
     (match (signature/underlying type)
       ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")}
         (do

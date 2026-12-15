@@ -1488,7 +1488,7 @@ For example, `(option/T (-> i32/T :effects [read]))` requires every possible `So
 Returning `None` requires no callback proof but still checks the expressions evaluated to construct it.
 A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
-Nested options and other containers cannot declare a payload bound.
+The result annotation cannot introduce a callback bound through a nested option or an arbitrary container.
 
 A record field can require a closure or native reference with a declared host bound.
 For example, `(struct Hooks [(run (-> i32/T :effects [read]))])` permits `read` when invoking `run`.
@@ -1516,7 +1516,22 @@ A read uses the declared bound because another reference may have replaced the i
 A callback bound to a local before a write retains the value read at that point.
 
 Checked fields exclude defaults other than absence and derived construction.
-Records with checked fields cannot cross a Wasm function boundary through an import or export.
+
+An enum case can require callback permissions independently at each payload position.
+For example, `(enum Event (Run i32/T (-> i32/T :effects [read])) (Idle))` requires the second payload of `Run` to use at most `read`.
+A slot accepts a closure or native reference directly or inside one standard option.
+The declaration determines which slots need proofs before generic substitution.
+Direct `variant` construction and immediate `apply` of `variant/fn` check the arguments even if the result is discarded.
+A directly stored lambda can capture values without invoking the host at construction.
+Matching a possible case supplies the declared bound even when the input comes from a parameter.
+The diagnostic identifies the case and its one-based payload position.
+
+A constructor with checked slots can be passed directly to a helper parameter that guarantees every callback the constructor requires.
+For example, a helper that supplies only host-independent callbacks can use a constructor permitting `read`.
+An unrestricted function value would lose the proof and is rejected.
+Use an immediate call or a matching helper instead of a local constructor alias for these cases.
+
+Records with checked fields and enums with checked payloads cannot cross a Wasm function boundary through an import or export.
 This restriction includes nested records, enum payloads and type arguments.
 The checker also excludes these types from globals, tables, tags and concrete cast targets.
 
@@ -1693,6 +1708,7 @@ The optionalProducers model checks 144 programs that match, forward or discard a
 The fieldBounds model checks 144 constructions and updates with direct reads, destructuring or discarded records.
 The optionalFields model checks 288 combinations of field presence, construction, replacement and invocation.
 The fieldWrites model checks 168 assignments through direct and aliased receivers with reads, destructuring or discarded writes.
+The payloadBounds model checks 224 direct and applied enum constructors with either payload position carrying the callback.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1944,12 +1960,16 @@ Mutable callback fields now check assignments through direct and aliased receive
 The [fieldWrites model](verify/README.md#host-access-through-callbacks) covers closures and native references with and without an option.
 The self-host suite checks that a callback read before reassignment still invokes the earlier value.
 
-Next, check direct callback bounds on enum payloads.
-Start with a case such as `(Run (-> i32/T :effects [read]))` and a second case with no callback.
-Check every construction site, including a constructor passed as a function value.
-Preserve the declared bound in a match even if the caller has no information about the original constructor.
-Cover multiple payload slots, imported cases, generic enums, native references and opaque types.
-Exclude unchecked host construction and compare emitted bytes and traces with the unannotated program.
+Enum cases now support callback bounds directly and inside one standard option.
+The [payloadBounds model](verify/README.md#host-access-through-callbacks) checks both payload positions and observes the results and host calls of each program.
+The self-host suite checks a constructor passed to a helper with two independently bounded callback parameters.
+
+Next, preserve constructor requirements through local `variant/fn` aliases.
+Check each call through a local name or `apply` and allow forwarding to compatible helper parameters.
+Keep the constructor’s declaration identity and payload positions across generic specializations.
+Reject a value escaping as an unrestricted callback even after aliasing.
+Compare emitted bytes with unannotated aliases and verify that an imported case edit invalidates the caller.
+Measure the cost of the focused checks and the full self-host run before expanding the matrix again.
 
 ## Design goals
 
@@ -2057,7 +2077,7 @@ Required callbacks and callbacks inside one standard option support empty and na
 Named functions can promise a checked closure or native callback result.
 A standard option can wrap either result.
 Record fields check direct and optional callback bounds at construction, replacement and assignment through aliases.
-Extend the same guarantee to enum payloads.
+Enum payloads check the same bounds at construction and carry them into case patterns.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

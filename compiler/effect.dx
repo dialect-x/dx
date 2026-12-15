@@ -183,6 +183,19 @@
     ((Bind) ())
     (_ (project scope part (variant _ Direct (single (variant _ Unknown)))))))
 
+; A case declaration supplies the bound even when the enclosing enum came from a parameter.
+(fn/private project-slots [(scope Scope) (item variant/Case) (parts (array/T pattern/T))
+  (slots Callbacks) (partial bool/T)] unit/T
+  (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
+    (let child (array/get parts i)
+      (if (variant/bounded item i)
+        (match (signature/permissions (array/get (get item payload) i))
+          ((Some allowed) (project scope child (permitted-targets allowed)))
+          (_ (trap)))
+        (match (list/find slots (lambda [slot] (= i (get slot slot))))
+          ((Some slot) (project scope child (with-unknown (get slot value) partial)))
+          (_ (project-unknown scope child))))))))
+
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
 (fn/private project [(scope Scope) (part pattern/T) (source Known)] unit/T
@@ -210,18 +223,14 @@
       (match source
         ((Aggregate {content (Choices cases) partial partial})
           (match (find-case cases expected)
-            ((Some entry)
-              (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
-                (match (list/find (get entry slots) (lambda [slot] (= i (get slot slot))))
-                  ((Some slot) (project scope (array/get parts i) (with-unknown (get slot value) partial)))
-                  (_ (project-unknown scope (array/get parts i)))))))
-            ((None) :when partial (array/for-each parts (lambda [child] (project-unknown scope child))))
+            ((Some entry) (project-slots scope expected parts (get entry slots) partial))
+            ((None) :when partial (project-slots scope expected parts (list/empty) true))
             ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
         ((Direct _) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
-        (_ (array/for-each parts (lambda [child] (project-unknown scope child))))))
+        (_ (project-slots scope expected parts (list/empty) true))))
     (_ ())))
 
 ; Learn bindings before inspecting guards or collecting callbacks returned by the match.
@@ -1278,6 +1287,11 @@
                 (array/for-each items (lambda [input]
                   (field-proof pending (get input field) (get input value)))))
               ((Set _ _ field value) (field-proof pending field value))
+              ((Variant _ item args) :when (> (array/length (get item checked)) 0)
+                (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
+                  (if (variant/bounded item i)
+                    (vector/push pending (new Obligation (array/get args i) (array/get (get item payload) i)
+                      (text/format "callback payload '" (get item name) "[" (+ i 1) "]'"))) ()))))
               ((Call _ args)
                 (array/for-each args (lambda [arg]
                   (match (get arg contract)

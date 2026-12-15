@@ -459,6 +459,35 @@ An expression that calls the host to compute the receiver or replacement needs p
 For an optional field, assign `(variant _ Some callback)` or clear it with `(variant _ None)`.
 A local that already holds the previous callback keeps it after assignment.
 
+An enum can store a callback in one case and have no callback in another.
+Declare the bound on the payload that carries it.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(enum Event
+  (Run i32/T (-> i32/T :effects [read]))
+  (Idle))
+
+(fn/private make [(k (-> i32/T (-> i32/T :effects [read]) Event))] Event
+  (k 3 read))
+
+(fn/private handle [(event Event)] i32/T :effects [read]
+  (match event
+    ((Run offset f) (+ offset (f)))
+    ((Idle) 0)))
+
+(fn run [] i32/T :effects [read]
+  (handle (make (variant/fn Event Run))))
+```
+
+Here the second payload of `Run` may call `read`.
+The helper `make` must check what it supplies to the constructor.
+For direct construction, write `(variant Event Run 3 read)` or `(apply (variant/fn Event Run) 3 read)`.
+The checker verifies the payload even if the program never calls `handle`.
+You can also use a `FnRef` or wrap either callback in one `option/T`.
+Keep these enums inside dX and expose entry points that take and return ordinary values.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.

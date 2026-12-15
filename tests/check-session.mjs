@@ -2490,6 +2490,28 @@ async function checkAnnotations() {
       }
     }
 
+    // Changing a case annotation invalidates both the construction proof and the pattern binder.
+    writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T :effects [api/read]
+  (match (variant api/Event Run 1 api/read)
+    ((Run _ f) (f))
+    ((Idle) 0)))`)
+    for (const bound of ['read', 'tick', 'read tick', 'read']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(enum Event (Run i32/T (-> i32/T :effects [${bound}])) (Idle))`)
+      if (bound === 'tick') {
+        assert.match((await request()).diagnostic, /callback payload 'Run\[2\]' exceeds .*run -> api\/read -> env.read/)
+      } else if (bound === 'read tick') {
+        assert.match((await request()).diagnostic, /run -> api\/tick -> env.tick/)
+      } else {
+        assert.deepEqual(await request('type 4 13'), {ok: true, type: '(-> i32/T :effects [api/read])'})
+        assert.deepEqual(await request('effects run'), {
+          ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
+        })
+      }
+    }
+
     // Return permissions belong to the producer and must refresh in the importing namespace.
     for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
       const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'

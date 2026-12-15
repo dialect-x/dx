@@ -77,7 +77,7 @@
       (if (function/restricted sig)
         (raise "cannot export a function requiring a bounded callback") ())
       (if (function/guarded sig)
-        (raise "cannot export a function with checked callback fields") ())
+        (raise "cannot export a function with checked callback fields or payloads") ())
       (if (> (array/length (get sig variables)) 0)
         (raise (text/format "cannot export generic function " name)) ())
       (if native (do (try/result (signature/native-parts (body/arrow sig) op)

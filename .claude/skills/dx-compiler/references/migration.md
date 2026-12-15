@@ -145,6 +145,16 @@ Handle both implicit `Present` and `Absent` arguments and explicit `Variant` nod
 Learn the `Some` binder before inspecting a guard or a match used as a callback argument.
 Use `node verify/effect.mjs --model optional --mutate` to exercise both representations and replay a dropped payload.
 
+For a case with bounded callback payloads, keep the written slot flags on `variant/Case` across specialization.
+Use `effect/project-slots` to recover each declared bound even when the enum has no known constructor.
+Keep excluded cases separate from unknown inputs.
+Require a matching helper recipient before discharging the synthetic lambda’s obligations in `body/variant-function`.
+Check a concrete owner and a generic owner separately for local `variant/fn` bindings.
+A generic constructor can go through `body/local-callback` and delayed specialization instead of `body/variant-function`.
+Test a permitted and a forbidden call on both paths because rejecting a synthetic parameter as unknown can hide a missing use-site check.
+Exercise direct construction and immediate application with `node verify/effect.mjs --model payloadBounds --mutate`.
+Check type and effect invalidation with the imported case edit in the annotation session.
+
 Use `effect/known-value` to collect an enum constructor and its payload slots.
 Keep the original payload indices even when some arguments carry no callback.
 Match the enum declaration and case index in both `effect/project` and `effect/same-content`.

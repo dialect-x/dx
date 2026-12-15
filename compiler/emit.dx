@@ -2782,7 +2782,7 @@
         "cannot export a function requiring a bounded callback")) ()))
     (_ (if (function/guarded sig)
       (raise (signature/problem (get target source) (get target token)
-        "cannot export a function with checked callback fields")) ()))
+        "cannot export a function with checked callback fields or payloads")) ()))
     (host-procedure (match (get (get target form) value)
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))
         (text/= (get (signature/underlying (get sig result)) name) "unit/T"))

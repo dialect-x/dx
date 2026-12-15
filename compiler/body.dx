@@ -2207,7 +2207,7 @@
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
-      (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields")))
+      (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
       ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
@@ -3095,7 +3095,8 @@
                   (_ problem))))))))
           (payload (array/map types (lambda [type] (inference/substitute state type))))
           (_ (try/result (validate scope operation payload args 0)))
-          (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
+          (_ (if (> (array/length (get item checked)) 0) (set (get scope caller) contracts true) ()))
+          (resolved (with item {:payload}))
           (result (inference/substitute state (get ctor type)))]
           (variant _ Ok (new Expr form result (variant Op Variant token resolved args))))))))
 
@@ -3189,7 +3190,8 @@
 ; A constructor callback is a lambda whose parameters are the payload slots.
 ; Give each slot a distinct binder even when two slots have the same type and source span.
 (fn/private variant-function [(scope Scope) (form reader/Form) (head reader/Form) (token reader/Form)
-  (name text/T) (hints (array/T (option/T signature/Type))) (guide (option/T signature/Constructor))]
+  (name text/T) (hints (array/T (option/T signature/Type))) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))]
   (result/T Expr signature/Error)
   (let/* [
     (last (- (array/length hints) 1))
@@ -3214,8 +3216,11 @@
       (new function/Parameter (new reader/Form (get token start) (get token end) (get token value)) type (variant _ Required) (variant _ None)))))
     (args (array/map params (lambda [param]
       (new Expr token (get param type) (variant Op Local (get param token))))))
-    (value (new Expr form result (variant Op Variant token (with item {:payload}) args)))
     (parts (array/init (+ count 1) (lambda [i] (if (= i count) result (array/get payload i)))))
+    ; A matching helper checks every argument before invoking this synthetic lambda.
+    (_ (if (and (> (array/length (get item checked)) 0) (! (accepts-helper parts recipient)))
+      (raise (error scope token "a constructor requiring a bounded callback must be applied directly or passed to a matching helper parameter")) ()))
+    (value (new Expr form result (variant Op Variant token (with item {payload payload checked (array/literal bool/T)}) args)))
     (type (signature/make (get scope source) form "->" (variant _ Builtin) parts))]
     (variant _ Ok (new Expr form type (variant Op Lambda params value)))))
 
@@ -3412,7 +3417,7 @@
 (fn/private tag-type [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx token))
     (match (reference/heap type)
-      (_ :when (reference/guarded ctx type) (raise (signature/error ctx token "tag cannot contain checked callback fields")))
+      (_ :when (reference/guarded ctx type) (raise (signature/error ctx token "tag cannot contain checked callback fields or payloads")))
       ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid tag value type")))
       (_ (variant _ Ok type)))))
 
@@ -4522,7 +4527,7 @@
     ((Group 40 (:as (:array {value (Symbol "if/let")} :rest) items))
       (if-let scope form items expected guide recipient))
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
-      (variant-function scope form head token name (callback-hints expected context) guide))
+      (variant-function scope form head token name (callback-hints expected context) guide recipient))
     ((Group 40 (:array {value (Symbol "variant/fn")} :rest))
       (raise (error scope form "expected an enum type and a case name")))
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
