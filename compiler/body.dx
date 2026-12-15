@@ -2207,6 +2207,7 @@
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
+      (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields")))
       ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
@@ -2849,8 +2850,10 @@
     (type (input-type (get field type) wrap))
     (site (option/value-or (get input label) (get value form)))]
     (if (signature/accepts type (get value type))
-      (variant _ Ok (new Initializer field (get input label)
-        (if wrap (new Expr (get value form) (get field type) (variant Op Present value)) value)))
+      (do
+        (if (get field checked) (set (get scope caller) contracts true) ())
+        (variant _ Ok (new Initializer field (get input label)
+          (if wrap (new Expr (get value form) (get field type) (variant Op Present value)) value))))
       (do (match guide
         ((Some {type pattern})
           (try/result (inference/check-shape state type (get value type) true (variant _ Some pattern))))
@@ -3409,6 +3412,7 @@
 (fn/private tag-type [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx token))
     (match (reference/heap type)
+      (_ :when (reference/guarded ctx type) (raise (signature/error ctx token "tag cannot contain checked callback fields")))
       ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid tag value type")))
       (_ (variant _ Ok type)))))
 

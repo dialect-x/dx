@@ -145,6 +145,9 @@
 ; @returns the entry namespace of the current program.
 (fn entry [(ctx Context)] text/T (symbol/entry (get ctx index)))
 
+; Returns the symbol table used to resolve declarations in this context.
+(fn index [(ctx Context)] symbol/T (get ctx index))
+
 ; Resolves names in the defining namespace.
 ; @returns the owner of the declaration under inspection.
 (fn owner [(ctx Context)] text/T
@@ -713,7 +716,7 @@
       (get item permissions))
     (_ (get type permissions))))
 
-; Recognizes a callback guarantee retained on a checked parameter annotation.
+; Recognizes a callback guarantee retained on a checked annotation.
 (fn bounded [(type Type)] bool/T
   (match (permissions type) ((Some _) true) (_ false)))
 

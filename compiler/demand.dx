@@ -130,24 +130,37 @@
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
 
-(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T)) (nested bool/T)] unit/T
+; Directly stored lambdas are proved at the field boundary.
+; Other expressions, including initializers that produce a callback, still run during construction.
+(fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step))] (list/T Step)
+  (array/fold items rest (lambda [stack item]
+    (match item
+      ({field {checked true} value {op (Lambda _ _)}} stack)
+      (_ (need (get item value) stack))))))
+
+(fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
+  (nested bool/T) (defer-fields bool/T)] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
-      (inspect-steps live (need (get binding value) rest) visit nested))
+      (inspect-steps live (need (get binding value) rest) visit nested defer-fields))
     ((Link (Visit expr _) rest)
       (do
         (apply visit expr)
         (inspect-steps live
           (match (get expr op)
             ((Lambda _ _) :when (! nested) rest)
+            ((New items) :when defer-fields (field-steps items rest))
+            ((With base items) :when defer-fields (need base (field-steps items rest)))
             (_ (children live expr true (lambda [_] false) rest true)))
-          visit nested)))))
+          visit nested defer-fields)))))
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
-(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)] unit/T
-  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit nested))
+; Use defer-fields only for invocation analysis after collecting all callback obligations.
+(fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
+  (defer-fields bool/T :default false)] unit/T
+  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit nested defer-fields))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

@@ -387,6 +387,29 @@ The `None` branch can still perform work that needs permission from the producer
 Forward the entire option to a required option parameter with the same or a broader allowance.
 Matching and invoking a possible payload requires its declared permissions.
 
+A record can keep a callback for later use.
+Put the bound on the immutable field and supply its value explicitly.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(struct Hooks [(run (-> i32/T :effects [read]))])
+
+(fn/private make [(offset i32/T)] Hooks :effects []
+  (new Hooks (lambda [] (+ offset (read)))))
+
+(fn/private invoke [(hooks Hooks)] i32/T :effects [read]
+  (let {run f} hooks (f)))
+
+(fn run [] i32/T :effects [read]
+  (invoke (make 1)))
+```
+
+Here `make` captures the offset and `invoke` needs permission to call `read`.
+Writing `(apply (get hooks run))` has the same requirement.
+Replacing the field with `(with hooks {run read})` checks the new value even if nobody invokes it.
+Keep records with checked fields inside dX and export an entry point such as `run`.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.

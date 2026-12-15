@@ -1490,6 +1490,19 @@ A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
 Nested options and other containers cannot declare a payload bound.
 
+An immutable field can require a closure or native reference with a declared host bound.
+For example, `(struct Hooks [(run (-> i32/T :effects [read]))])` permits `read` when invoking `run`.
+Every explicit initializer in `new` and replacement in `with` must satisfy the field bound even when the record is discarded.
+A field read or pattern binding carries that upper bound across dX calls and namespace imports.
+The body of a directly stored lambda is checked separately from construction.
+Computing an initializer still counts toward the enclosing function’s effects.
+The checker can conservatively count a lambda bound to a local before storage.
+
+These fields require explicit values and exclude mutation, defaults and derived construction.
+Records with checked fields cannot cross a Wasm function boundary through an import or export.
+This restriction includes nested records, enum payloads and type arguments.
+The checker also excludes these types from globals, tables, tags and concrete cast targets.
+
 A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
 These checks prevent the requirement from being erased where callers cannot be checked.
@@ -1660,6 +1673,7 @@ The selection model checks 144 helper choices and executes both outcomes of each
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The producers and nativeProducers models each check 144 declared callback results and count construction and invocation separately.
 The optionalProducers model checks 144 programs that match, forward or discard an optional callback result.
+The fieldBounds model checks 144 constructions and updates with direct reads, destructuring or discarded records.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1899,13 +1913,15 @@ Named functions can now return a standard option containing a bounded closure or
 The [optionalProducers model](verify/README.md#host-access-through-callbacks) checks early returns, forwarding, invocation and discarded results.
 The self-host suite compares multi-result native references inside options with the same programs after removing annotations.
 
-Next, support a bounded callback stored in an immutable record field.
-Begin with a direct closure such as `(struct Hooks [(read (-> i32/T :effects []))])`.
-Prove each initializer in `new` and each replacement in `with`, even for unused records.
-Check field reads, destructuring and forwarding across namespaces.
-Keep mutable fields and unchecked construction paths out of this guarantee until writes and boundary values can be proved.
-Test a forbidden replacement, a captured callback and a caller that receives the record as an argument.
-Compare emitted bytes and host traces with the unannotated equivalent.
+Immutable record fields now support direct closure and native callback bounds.
+The [fieldBounds model](verify/README.md#host-access-through-callbacks) verifies initializers and replacements including discarded records.
+The self-host suite compares emitted bytes and checks the timing of host calls for captured and replaced callbacks.
+
+Next, allow one standard option around a checked callback in an immutable record field.
+Start with explicit `Some` and `None` in `new` and `with`.
+Check matching, forwarding, absent values and discarded records across namespace imports.
+Then cover `:optional` payloads and a default of `(variant _ None)` without allowing unchecked writes or host construction.
+Compare emitted bytes and host calls with the equivalent unannotated program.
 
 ## Design goals
 
@@ -2012,7 +2028,8 @@ Extend function types with effect sets so those guarantees can travel with funct
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
 A standard option can wrap either result.
-Extend those guarantees to stored functions with explicit checks at each boundary.
+Immutable record fields already check direct callback bounds at construction and replacement.
+Extend the same guarantee to optional fields and eventually to writes through aliases.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

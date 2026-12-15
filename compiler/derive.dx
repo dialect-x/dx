@@ -272,6 +272,10 @@
             (label (get field name))
             (trait (get rule trait))
             (_ (match trait
+              ((:or {owner "std/json" token {value (Symbol "Decode")}} {owner "std/default"})
+                :when (signature/bounded type)
+                (raise (signature/problem (get item source) (get type token)
+                  (text/format "cannot derive construction for checked callback field '" label "'"))))
               ({owner "std/json" token {value (Symbol "Decode")}} :when (get field packed)
                 (raise (signature/problem (get item source) (get type token)
                   (text/format "packed field '" label "' requires a custom JSON decoder to check its range"))))

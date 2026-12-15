@@ -1,4 +1,10 @@
 (import identity)
+(import record)
+(import symbol)
+(import variant)
+(import std/option)
+(import std/pair)
+(import std/set)
 (import signature)
 (import std/array)
 (import std/text)
@@ -54,10 +60,39 @@
     ({head (Builtin) args args} (array/all args (lambda [arg] (identifiable entry arg))))
     (_ false)))
 
+; Inspect each declaration once, including opaque records and enum payloads.
+; Visit arguments first so repeated generic applications cannot conceal a checked field.
+(fn/private contains-checked [(index symbol/T) (raw signature/Type) (seen (set/T (pair/T text/T text/T)))] bool/T
+  (let type (signature/underlying raw)
+    (or (array/any (get type args) (lambda [arg] (contains-checked index arg seen)))
+      (match (get type head)
+        ((Named item) :when (set/insert seen (symbol/result-key item))
+          (let/* [
+            (owner (get item owner))
+            (ctx (signature/context index item owner))
+            (file (get item source))
+            (token (get item token))]
+            (if (variant/is-enum type)
+              (match (variant/cases ctx type file token)
+                ((Ok cases) (array/any cases (lambda [entry]
+                  (array/any (get entry payload) (lambda [arg] (contains-checked index arg seen))))))
+                (_ true))
+              (match (record/fields ctx owner type file token)
+                ((Ok fields) (array/any fields (lambda [field]
+                  (or (get field checked) (contains-checked index (get field type) seen)))))
+                (_ true)))))
+        (_ false)))))
+
+; Detects records whose callback guarantees require checked dX construction.
+(fn guarded [(ctx signature/Context) (type signature/Type)] bool/T
+  (let index (signature/index ctx)
+    (and (symbol/has-checked-fields index)
+      (contains-checked (symbol/for-pass index (variant _ None)) type (set/create)))))
+
 ; Validates a concrete cast or a checked pattern.
 ; Requires runtime identity for each component of an array or function type.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "byte-array/T" "text/T")})
-      (identifiable (signature/entry ctx) type))
+      (and (identifiable (signature/entry ctx) type) (! (guarded ctx type))))
     (_ false)))

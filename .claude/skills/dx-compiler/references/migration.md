@@ -94,6 +94,12 @@ Use `--model nativeProducers --mutate` for typed reference results and keep the 
 Use `--model optionalProducers --mutate` for results inside one standard option.
 Check both the direct return and the early exit because they reach the proof separately.
 
+For checked fields, collect obligations from both `New` and `With` before pruning unused code.
+Only defer directly stored lambdas during invocation analysis and keep their bodies visible to the proof walk.
+When a pattern lacks a summary for its container, descend far enough to recover declared bounds on nested fields.
+Check the corresponding Wasm boundaries through `reference/guarded` including imported opaque records and enum payloads.
+Run `node verify/effect.mjs --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.
+
 Use `signature/permissions` to read a parameter or result bound and keep the annotation on the callback itself for rendering.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.
 Validate the resolved presence on declarations and aliases because omitted arguments bypass the proof for supplied values.

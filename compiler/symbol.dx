@@ -33,7 +33,7 @@
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (cursor (option/T Cursor))
+  (projections (array/T reader/Form)) (cursor (option/T Cursor)) (mut checked-fields bool/T)
   (results (map/T (pair/T text/T text/T) signature/Type))])
 
 ; Shares declarations while isolating inferred results and the cursor for one checking pass.
@@ -155,10 +155,13 @@
 ; @returns the name of the program’s entry namespace.
 (fn entry [(index T)] text/T (get index root))
 
+; Reports whether any loaded record declares a callback requirement.
+(fn has-checked-fields [(index T)] bool/T (get index checked-fields))
+
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (map/create))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) false (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.
@@ -168,6 +171,13 @@
           (owner (get body owner))]
           (array/for-each (get body declarations) (lambda [form]
             (match (get form value)
+              ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} _
+                {value (Group _ fields)} :rest))
+                (if (array/any fields (lambda [field]
+                  (match (get field value)
+                    ((Group 40 (:array _ written :rest)) (> (signature/callback-bound written) 0))
+                    (_ false))))
+                  (set index checked-fields true) ()))
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
                   ((Ok item) (vector/push (get index instances) (new Implementation (get unit source) owner item receiver form)))

@@ -1,4 +1,5 @@
 (import default)
+(import function)
 (import std/reader)
 (import signature)
 (import source)
@@ -15,7 +16,7 @@
 ; Identifies a resolved record field.
 ; Keeps the declaring record, field index, type, mutability, omission rule and packed width.
 (struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence) (width i32/T)])
+  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence) (width i32/T) (checked bool/T)])
 ; Tracks a field initializer.
 ; Pairs the destination field with its optional label and written expression.
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
@@ -70,13 +71,21 @@
           ((Symbol name)
             (if (set/insert seen name)
               (let/* [
-                (type (try/result (signature/annotation ctx (array/get parts (+ at 1)))))
+                (written (array/get parts (+ at 1)))
+                ; A generic substitution cannot add a guarantee to a field declaration.
+                (checked (> (signature/callback-bound written) 0))
+                (_ (if (and checked mutable)
+                  (raise (signature/error ctx token "a mutable field cannot require callback permissions")) ()))
+                (_ (if (and checked (!= (array/length parts) (+ at 2)))
+                  (raise (signature/error ctx token "a checked callback field requires an explicit initializer")) ()))
+                (type (try/result (if checked (function/callback-type (signature/index ctx) ctx written)
+                  (signature/annotation ctx written))))
                 (declared (if (= (array/length parts) (+ at 2)) type
                   (try/result (signature/annotation declaration (array/get parts (+ at 1))))))
                 (bits (try/result (width declaration name declared parts (+ at 2))))
                 (mode (try/result (default/presence declaration (get item source) name declared parts
                   (+ at (if (= bits 0) 2 4)) true)))]
-                (variant _ Ok (new Field item token name index mutable type mode bits)))
+                (variant _ Ok (new Field item token name index mutable type mode bits checked)))
               (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))

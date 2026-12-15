@@ -2436,6 +2436,23 @@ async function checkAnnotations() {
       }
     }
 
+    // A dependency edit changes both the field type and the proof required at construction.
+    writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T :effects [api/read] (apply (get (new api/Hooks api/read) run)))`)
+    for (const bound of ['read', 'tick', 'read']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Hooks [(run (-> i32/T :effects [${bound}]))])`)
+      if (bound === 'tick') {
+        assert.match((await request()).diagnostic, /callback field 'run' exceeds .*run -> api\/read -> env.read/)
+      } else {
+        assert.deepEqual(await request('type 2 76'), {ok: true, type: '(-> i32/T :effects [api/read])'})
+        assert.deepEqual(await request('effects run'), {
+          ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "api/read")))'
+        })
+      }
+    }
+
     // Return permissions belong to the producer and must refresh in the importing namespace.
     for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
       const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'

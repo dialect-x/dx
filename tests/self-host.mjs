@@ -291,6 +291,32 @@ function checkScripts(command, cwd) {
   assert.equal(optionalConsumer.run(1), 17)
   assert.deepEqual(nativeEvents, ['tick', 'fetch'])
 
+  const fieldProducer = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Hooks [(run (-> i32/T :effects [read]))])
+(fn/private make [] Hooks :effects [tick]
+  (let x (tick) (new Hooks (lambda [] (+ x (read))))))
+(fn/private invoke [(h Hooks)] i32/T :effects [read]
+  (let {run f} h (f)))
+(fn skip [] i32/T :effects [tick] (do (make) 0))
+(fn run [] i32/T :effects [read tick] (invoke (make)))
+(fn replace [] i32/T :effects [read tick] (invoke (with (make) {run read})))`
+  const fieldEvents = []
+  const hooks = new WebAssembly.Instance(producerModule('field-producer', fieldProducer), {env: {
+    read() { fieldEvents.push('read'); return 7 },
+    tick() { fieldEvents.push('tick'); return 11 },
+  }}).exports
+  assert.equal(hooks.skip(), 0)
+  assert.deepEqual(fieldEvents, ['tick'])
+  assert.equal(hooks.run(), 18)
+  assert.equal(hooks.replace(), 7)
+  assert.deepEqual(fieldEvents, ['tick', 'tick', 'read', 'tick', 'read'])
+  write('export-field.dx', fieldProducer + '\n(export "invoke" invoke)')
+  assert.match(invoke('check', ['export-field.dx'], 1).stderr, /cannot export a function with checked callback fields/)
+  write('public-field.dx', fieldProducer.replace('fn/private invoke', 'fn invoke'))
+  assert.match(invoke('build', ['--module', 'public-field.dx', '-o', 'field.wasm'], 1).stderr,
+    /cannot export a function with checked callback fields/)
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

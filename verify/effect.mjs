@@ -1011,6 +1011,33 @@ function* native() {
   yield* permissionCases(true)
 }
 
+// Construction and replacement require the same proof, including for discarded records.
+function* fieldBounds() {
+  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    const ref = name => raw ? `(ref/func ${name})` : name
+    for (const copy of [false, true]) for (const indirect of [false, true]) {
+      for (const mode of ['get', 'pattern', 'discard']) for (const name of ['local', 'read', 'tick']) {
+        const value = !indirect ? ref(name) : raw ? `(let g ${ref(name)} g)` : `(lambda [] (${name}))`
+        const make = copy ? `(with (new Hooks ${ref('local')}) {run ${value}})` : `(new Hooks ${value})`
+        const body = mode === 'get' ? '(apply (get h run))'
+          : mode === 'pattern' ? '(let {run f} h (apply f))' : '0'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(struct Hooks [(run (${raw ? 'FnRef' : '->'} i32/T${clause}))])
+(fn root [] i32/T :effects [read tick] (let h ${make} ${body}))`
+        const expected = name !== 'local' && !bound.includes(name)
+        const used = mode !== 'discard'
+        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
+          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
+        yield {text, bound, denied: expected ? [name] : [], expected, runs,
+          replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
+      }
+    }
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -1115,8 +1142,10 @@ const models = [
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [optionalBounds, 192, '(vector/push pending (new Obligation (get arg value) param))',
-    '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
+  [fieldBounds, 144, '(if (get field checked)\n                      (vector/push pending',
+    '(if false\n                      (vector/push pending'],
+  [optionalBounds, 192, '(vector/push pending (argument-proof (get arg value) param))',
+    '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
     '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],
   [permissions, 108, '(if (permits imports item) (variant _ Ok ())',
@@ -1125,10 +1154,10 @@ const models = [
     '(targets bindings scope yes)'],
   [selection, 144, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
-  [higher, 48, '(vector/push pending (new Obligation (get arg value) param))',
-    '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
+  [higher, 48, '(vector/push pending (argument-proof (get arg value) param))',
+    '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [aliases, 64, '(match (get arg contract)', '(match (if (= (get arg slot) 0) (get arg contract) (variant _ None))'],
-  [contracts, 48, '(vector/push pending (new Obligation (get arg value) param))', '()'],
+  [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
   [paths, 128, '(same-field (get x field) (get y field))',
@@ -1282,11 +1311,12 @@ async function verify(args, source, count, mutation = null) {
         accepted++
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
-        if (producer || source === permissions || source === native || source === optionalBounds) {
+        if (producer || source === fieldBounds || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
+          const label = source === fieldBounds ? "callback field 'run'" : "callback argument 'f'"
           const prefix = producer
             ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
-            : `callback argument 'f' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
+            : `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (source === contracts || source === aliases || source === higher) {
           assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
@@ -1318,7 +1348,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

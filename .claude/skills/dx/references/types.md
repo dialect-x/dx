@@ -33,6 +33,12 @@ A helper that accepts any callback can fill this slot.
 A helper requiring a checked callback cannot fill the unrestricted slot `(-> (-> i32/T) i32/T)`.
 See the [language guide](language.md) for direct calls and forwarding.
 
+Use an explicit `->` or `FnRef` bound directly on an immutable field.
+The field declaration determines the guarantee even when the surrounding record is generic.
+A type parameter alone does not establish a checked field.
+Supply the callback in `new` and check every replacement in `with` against the same permission list.
+Keep these records out of Wasm imports, exports, globals, tables, tags and concrete casts.
+
 ## Records
 
 In a named `new`, a missing required field points to the opening brace.

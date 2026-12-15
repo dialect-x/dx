@@ -94,8 +94,8 @@
                 (raise (signature/error ctx entry (text/format "duplicate host function " name))))))
           (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
 
-; Keep native result lists in the signature when stripping the trailing effect clause.
-(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+; Resolves a callback and its host permissions while preserving native result slots.
+(fn callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -195,6 +195,12 @@
 (fn check [(index symbol/T) (item symbol/Definition)] (result/T T signature/Error)
   (check-in index item (get item owner)))
 
+; Prevents external callers from supplying unchecked record fields through a Wasm signature.
+(fn guarded [(sig T)] bool/T
+  (let ctx (get sig body-context)
+    (or (array/any (get sig parameters) (lambda [param] (reference/guarded ctx (get param type))))
+      (reference/guarded ctx (get sig result)))))
+
 ; Checks whether a value can cross a Wasm function boundary.
 ; @param output Allows `unit/T` to stand for an empty result list.
 (fn abi-value [(entry text/T) (type signature/Type) (output bool/T)] bool/T
@@ -209,7 +215,7 @@
   (result/T signature/Type signature/Error)
   (let/* [
     (type (try/result (signature/annotation ctx written)))
-    (valid (abi-value (signature/entry ctx) type output))]
+    (valid (and (abi-value (signature/entry ctx) type output) (! (reference/guarded ctx type))))]
     (if valid (variant _ Ok type)
       (raise (signature/error ctx written "invalid host function type")))))
 
@@ -248,7 +254,9 @@
         (let/* [
           (output (if (imports-values item)
             (let pair (try/result (signature/annotation ctx result))
-              (do (try/result (import-results (signature/entry ctx) pair)) pair))
+              (do
+                (if (reference/guarded ctx pair) (raise (signature/error ctx result "invalid host function type")) ())
+                (try/result (import-results (signature/entry ctx) pair)) pair))
             (try/result (host-type ctx result true))))
           (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [(i i32/T)] (result/T Parameter signature/Error)

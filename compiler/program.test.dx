@@ -2463,3 +2463,57 @@
       (valid "(option/T (FnRef i32/T :effects []))")
       (! (valid "(Box (-> i32/T :effects []))"))
       (! (valid "(option/T (option/T (FnRef i32/T :effects [])))")))))
+
+(test "host effects retain checked fields through nested records and imported cases"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Hooks [(run (-> i32/T :effects [read]))]) "
+      "(struct Box [(h Hooks)]) (enum Envelope (Pack Box)) (struct Plain [(n i32/T)]) "
+      "(enum (Chain A) (End) (Next (Chain A) A))"))
+    (valid (lambda [(source text/T)] bool/T
+      (result/is-ok (check (text/format "(import dep :as d) " source) dep))))]
+    (and
+      (valid "(fn/private invoke [(box d/Box)] i32/T :effects [d/read] (let {h {run f}} box (f)))")
+      (valid "(fn/private invoke [(e d/Envelope)] i32/T :effects [d/read] (match e ((Pack {h {run f}}) (f))))")
+      (valid "(fn run [] i32/T :effects [d/read] (apply (get (new d/Hooks d/read) run)))")
+      (! (valid "(fn/private invoke [(h d/Hooks)] i32/T :effects [] (let {run f} h (f)))"))
+      (valid "(fn/private recover [(x eq/T)] d/Plain (ref/cast d/Plain x))")
+      (! (valid "(fn/private recover [(x eq/T)] d/Box (ref/cast d/Box x))"))
+      (valid "(import/fn make \"env\" \"make\" [] (d/Chain d/Plain))")
+      (! (valid "(import/fn make \"env\" \"make\" [] (d/Chain d/Hooks))"))
+      (valid "(import/fn make \"env\" \"make\" [] d/Plain)")
+      (! (valid "(import/fn make \"env\" \"make\" [] d/Hooks)"))
+      (! (valid "(import/fn make \"env\" \"make\" [] d/Envelope)")))))
+
+(test "host effects separate checked field construction from deferred access"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Hooks [(run (-> i32/T :effects [read]))]) "
+      "(fn/private make [] Hooks :effects [] (new Hooks (lambda [] (read)))) "
+      "(fn/private swap [(h Hooks)] Hooks (with h {run read})) "
+      "(fn skip [] i32/T :effects [] (do (make) 42))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "skip") "(effects)")
+      (bad "(lambda [] (read))" "tick" "callback field 'run' exceeds")
+      (bad "{run read}" "{run tick}" "callback field 'run' exceeds")
+      (bad "(lambda [] (read))" "(do (tick) read)" "make -> tick -> env.tick")
+      (bad "(run (->" "(mut run (->" "mutable field")
+      (bad "[read]))" "[read]) :default read)" "explicit initializer"))))
+
+(test "host effects reject unchecked derivation and keep ordinary field lambdas conservative"
+  (and
+    (! (result/is-ok (check (text/format "(import std/default) "
+      "(struct H [(f (-> i32/T :effects []))] :derive [default/T])") "")))
+    (match (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Hooks [(run (-> i32/T :effects [])) (other (-> i32/T))]) "
+      "(fn/private make [] Hooks :effects [] (new Hooks (lambda [] 42) (lambda [] (read))))") "")
+      ((Err {message message}) (text/contains message "make -> read -> env.read"))
+      (_ false))))

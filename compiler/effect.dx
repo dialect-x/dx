@@ -177,6 +177,12 @@
 (fn/private find-case [(cases Cases) (tag variant/Case)] (option/T Payload)
   (list/find cases (lambda [entry] (same-case (get entry tag) tag))))
 
+; Nested records keep their declared guarantees even without a summary of their container.
+(fn/private project-unknown [(scope Scope) (part pattern/T)] unit/T
+  (match (get part op)
+    ((Bind) ())
+    (_ (project scope part (variant _ Direct (single (variant _ Unknown)))))))
+
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
 (fn/private project [(scope Scope) (part pattern/T) (source Known)] unit/T
@@ -190,36 +196,40 @@
       (array/for-each members (lambda [member]
         (match source
           ((Excluded) (project scope (get member pattern) source))
+          (_ :when (get (get member field) checked)
+            (match (get (get (get member field) type) permissions)
+              ((Some allowed) (project scope (get member pattern) (permitted-targets allowed)))
+              (_ (trap))))
           ((Aggregate shape)
             (match (select-field shape (get member field) (get member label)
               (lambda [entry] (same-field (get entry field) (get member field))))
               ((Some value) (project scope (get member pattern) value))
-              (_ ())))
-          (_ ())))))
+              (_ (project-unknown scope (get member pattern)))))
+          (_ (project-unknown scope (get member pattern)))))))
     ((Case _ expected _ parts)
       (match source
         ((Aggregate {content (Choices cases) partial partial})
           (match (find-case cases expected)
             ((Some entry)
-              (list/for-each (get entry slots) (lambda [slot]
-                (project scope (array/get parts (get slot slot)) (with-unknown (get slot value) partial)))))
-            ((None) :when partial ())
+              (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
+                (match (list/find (get entry slots) (lambda [slot] (= i (get slot slot))))
+                  ((Some slot) (project scope (array/get parts i) (with-unknown (get slot value) partial)))
+                  (_ (project-unknown scope (array/get parts i)))))))
+            ((None) :when partial (array/for-each parts (lambda [child] (project-unknown scope child))))
             ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
         ((Direct _) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
-        (_ ())))
+        (_ (array/for-each parts (lambda [child] (project-unknown scope child))))))
     (_ ())))
 
 ; Learn bindings before inspecting guards or collecting callbacks returned by the match.
 (fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
   (match (get (signature/underlying (get subject type)) head)
     ((Named _)
-      (match (known-value bindings scope subject)
-        ((Some value)
-          (array/for-each arms (lambda [arm] (project scope (get arm pattern) value))))
-        (_ ())))
+      (let value (option/value-or (known-value bindings scope subject) (variant _ Direct (single (variant _ Unknown))))
+        (array/for-each arms (lambda [arm] (project scope (get arm pattern) value)))))
     (_ ())))
 
 ; A declared bound supplies a conservative set of targets even when the body has multiple exits.
@@ -503,6 +513,8 @@
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         (_ false))
       (returned bindings scope value item types args stack))
+    ((Get _ _ {checked true type {permissions (Some allowed)}})
+      (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
     ((Get receiver label field)
       (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
@@ -811,7 +823,7 @@
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
     (scope (environment active parameters (get work callbacks)))]
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer))))
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer) :defer-fields true)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr)] unit/T
@@ -948,6 +960,8 @@
         (match rest
           ((Empty)
             (do
+              (if (get field checked)
+                (raise (signature/problem file label "a bounded callback field needs no call permission")) ())
               (if (callback-parameter (get field type)) ()
                 (raise (signature/problem file label (text/format key " is not a callback field"))))
               (match previous
@@ -1149,7 +1163,7 @@
         (match job
           ((Inspect work body types outer)
             (let inner (with outer {factory (get search factory) calls (map/create)})
-              (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node))))))
+              (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node)) :defer-fields true))))
           ((Visit work)
             (match (get work derived)
               ((Some derived) (inspect-derived index search work derived))
@@ -1208,7 +1222,11 @@
     (variant _ Ok (if (= (array/length rows) 0) "(effects)"
       (text/format "(effects\n  " (text/join rows "\n  ") ")")))))
 
-(struct/private Obligation [(argument body/Expr) (parameter function/Parameter)])
+(struct/private Obligation [(argument body/Expr) (type signature/Type) (label text/T)])
+
+(fn/private argument-proof [(value body/Expr) (param function/Parameter)] Obligation
+  (let name (match (get (get param token) value) ((Symbol name) name) (_ "_"))
+    (new Obligation value (get param type) (text/format "callback argument '" name "'"))))
 
 ; Check invocation separately from evaluating the expression that produces the callback.
 ; A caller's own host permissions cannot discharge an argument's stronger requirement.
@@ -1248,10 +1266,16 @@
             (match (get node op)
               ((Let entries _) (learn bindings scope entries))
               ((Match subject arms) (unpack bindings scope subject arms))
+              ((:or (New items) (With _ items))
+                (array/for-each items (lambda [input]
+                  (let field (get input field)
+                    (if (get field checked)
+                      (vector/push pending (new Obligation (get input value) (get field type)
+                        (text/format "callback field '" (get field name) "'"))) ())))))
               ((Call _ args)
                 (array/for-each args (lambda [arg]
                   (match (get arg contract)
-                    ((Some param) (vector/push pending (new Obligation (get arg value) param)))
+                    ((Some param) (vector/push pending (argument-proof (get arg value) param)))
                     (_ ())))))
               (_ ()))))
           ; Demand analysis can visit later arguments first.
@@ -1259,12 +1283,8 @@
           (let ordered (array/sorted-by (array/of-vector pending) (lambda [entry]
             (get (get (get entry argument) form) start)))
             (try/result (array/try-for-each ordered (lambda [entry]
-              (let/* [
-                (param (get entry parameter))
-                (name (match (get (get param token) value) ((Symbol name) name) (_ "_")))
-                (allowed (match (signature/permissions (get param type)) ((Some imports) imports) (_ (trap))))]
-                (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed
-                  (text/format "callback argument '" name "'")))))))
+              (let allowed (match (signature/permissions (get entry type)) ((Some imports) imports) (_ (trap)))
+                (prove index cache resolve (get sig definition) scope bindings (get entry argument) allowed (get entry label)))))))
           (match (signature/permissions (get sig result))
             ((Some allowed)
               (let exits ((vector/create body/Expr))
