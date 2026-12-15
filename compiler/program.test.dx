@@ -3776,3 +3776,41 @@
         ((Err {message message}) (text/contains message "run -> read -> env.read"))
         (_ false))
       (result/is-ok (check (text/replace input "(lambda [] (read))" "(lambda [] (local))") "")))))
+
+(test "match exits retain callback payloads and charge the guard during construction"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(enum Pick (Stop (-> i32/T)) (Left (-> i32/T)) (Right (-> i32/T))) "
+      "(fn choose [(p Pick)] (-> i32/T) "
+      "  (let h (match p "
+      "    ((Stop f) :when (= (tick) 11) (return (lambda [] (f)))) "
+      "    ((Stop _) local) ((Left f) f) ((Right f) f)) "
+      "    (lambda [] (h)))) "))
+    (run (lambda [(payload text/T)] text/T
+      (text/format prefix "(fn run [(xs (array/T (-> i32/T)))] i32/T "
+        "(apply (choose (variant Pick " payload "))))")))
+    (known (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+      "\n  (import/fn \"env\" \"tick\" (path \"run\" \"choose\" \"tick\")))"))]
+    (and
+      (array/all (array/literal text/T "Stop read" "Left read" "Right read")
+        (lambda [payload] (text/= (report-effects (run payload) "run") known)))
+      (text/= (report-effects (run "Right local") "run")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"run\" \"choose\" \"tick\")))")
+      (array/all (array/literal text/T "Stop (array/get xs 0)" "Right (array/get xs 0)")
+        (lambda [payload] (text/contains (report-effects (run payload) "run") "(unresolved \"indirect call\""))))))
+
+(test "match exits share the sequence suffix across continuing arms"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 3) "
+    "(fn choose [(flag bool/T)] (-> i32/T) (do "
+    (text/join (array/repeat "(match flag (_ :when false (return local)) (true ()) (false ()))" 24) " ")
+    " (lambda [] (read)))) "
+    "(fn run [] i32/T (apply (choose false)))")
+    (and
+      (text/= (report-effects input "choose") "(effects)")
+      (text/= (report-effects input "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))

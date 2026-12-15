@@ -1359,6 +1359,26 @@
     ((Do _) (with parent {op (variant _ Do (array/literal body/Expr arm rest))}))
     (_ (trap))))
 
+; Split the effect view at the return boundary, keeping each pattern and guard with its body.
+; Bind the subject once so both groups project the same payloads.
+; Join continuing values before the suffix to avoid duplicating every later choice.
+(fn/private guarded-match [(parent body/Expr) (i i32/T) (step body/Expr) (subject body/Expr)
+  (arms (array/T body/Arm)) (rest body/Expr)] body/Expr
+  (let/* [
+    (token (with (get step form) {value (variant _ Symbol "_")}))
+    (saved (new body/Binding token subject))
+    (read (with subject {op (variant _ Local token)}))
+    (early ((vector/create body/Arm)))
+    (continuing ((vector/create body/Arm)))
+    (_ (array/for-each arms (lambda [arm]
+      (vector/push (if (returns-value (get arm body)) early continuing) arm))))
+    (join (with step {op (variant _ Match read (array/of-vector continuing))}))
+    (next (continue-arm parent i join rest))
+    (fallback (new pattern/T token (get subject type) (variant _ Wildcard)))
+    (_ (vector/push early (new body/Arm fallback (variant _ None) next)))
+    (choice (with parent {op (variant _ Match read (array/of-vector early))}))]
+    (with parent {op (variant _ Let (array/literal body/Binding saved) choice)})))
+
 (fn/private guarded-result [(parent body/Expr) (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (< i 0)
     (match (get parent op)
@@ -1377,6 +1397,11 @@
               (variant body/Op If condition yes (continue-arm parent i no rest))
               (variant body/Op If condition (continue-arm parent i yes rest) no)))]
             (guarded-result parent (- i 1) i (with step {type (get parent type) op choice}))))
+        ((Match subject arms)
+          :when (and (array/any arms (lambda [arm] (returns-value (get arm body))))
+            (array/any arms (lambda [arm] (! (returns-value (get arm body))))))
+          (let rest (sequence-result parent (+ i 1) end tail)
+            (guarded-result parent (- i 1) i (guarded-match parent i step subject arms rest))))
         (_ (guarded-result parent (- i 1) end tail))))))
 
 (fn/private forwarding-sequence [(expr body/Expr) (end i32/T) (last body/Expr)

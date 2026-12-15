@@ -2072,7 +2072,19 @@ function* resultChoices() {
       const yes = setup ? '(do (tick) (lambda [] (f)))' : '(lambda [] (f))'
       const no = setup ? '(let _ (tick) (lambda [] (g)))' : '(lambda [] (g))'
       const bind = name => setup ? `(do (tick) ${name})` : name
+      const guard = setup ? '(= (tick) 11)' : 'true'
       for (const [strict, choice] of [
+        [false, `(let h (match ${flag}
+          (true :when ${guard} (return (lambda [] (f))))
+          (true local)
+          (false ${bind('g')}))
+          (lambda [] (h)))`],
+        [false, `(let h (match ${flag}
+          (_ :when false (return local))
+          (true ${bind('f')})
+          (false ${bind('g')}))
+          (lambda [] (h)))`],
+        [false, `(do (match ${flag} (true ()) (false (return ${no}))) ${yes})`],
         [false, `(let h (if ${flag} (return ${yes}) ${bind('g')}) (lambda [] (h)))`],
         [false, `(let h (if ${flag} ${bind('f')} (return ${no})) (lambda [] (h)))`],
         [false, `(let/* [
@@ -2128,7 +2140,8 @@ ${wrap}
 }
 
 const models = [
-  [resultChoices, 160, '(union (targets bindings scope yes) (targets bindings scope no))', '(targets bindings scope yes)'],
+  [resultChoices, 208, '(array/of-vector continuing)',
+    '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
   [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],

@@ -2597,6 +2597,7 @@ async function checkAnnotations() {
         : '(-> bool/T (-> i32/T) (-> i32/T) (-> i32/T))'
       for (const body of [
         `(do (if flag (return ${early}) ()) (lambda [] (g)))`,
+        `(let h (match flag (true (return ${early})) (false g)) (lambda [] (h)))`,
         `(let h (if flag (return ${early}) g) (lambda [] (h)))`,
       ]) {
         writeFileSync(file, `(fn choose [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${body})`)

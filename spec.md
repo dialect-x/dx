@@ -1618,7 +1618,8 @@ For factories without a result bound the checker specializes each call separatel
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
 Other captured bodies can still contribute effects during construction.
-For callback results, the checker follows explicit returns in result positions and conditional returns in a `do` sequence or binding initializer.
+For callback results, the checker follows explicit returns in result positions and returns from `if` or `match` arms in a `do` sequence or binding initializer.
+When some arms return and others continue, only continuing arms supply a value to the binding.
 It conservatively skips target recovery for remaining early exits such as returns inside call arguments, propagation or an unsupported final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
@@ -1831,12 +1832,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track early callback returns in a `match` used as a binding initializer or a nonfinal sequence step.
-Preserve the scrutinee, guard effects and pattern bindings while sharing the continuation across arms.
-Test two continuing arms with different targets, a guarded return and an unknown payload.
-Avoid duplicating the suffix for every combination of nested choices.
+Separate construction from invocation for returned closures that call several captured callbacks.
+Start with `(lambda [] (do (f) (g)))` and track the union of both rows on invocation.
+Preserve eager setup outside the closure, reject an unknown invoked callback and keep distinct captures separate across factory calls.
+Check an unused result, repeated invocation and a consumer that accepts the closure as an argument.
 
 ### Recent progress
+
+A `match` in a binding initializer or an intermediate `do` step can return a callback from one arm and continue from several others.
+The effect checker joins the continuing values before inspecting the suffix once.
+Subject and guard calls contribute to construction and each arm retains its own payload bindings.
 
 An `if` in a `let` or `let/*` initializer can return a callback from either branch.
 Only the continuing arm supplies the binding and executes subsequent setup.

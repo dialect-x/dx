@@ -154,6 +154,8 @@ The outer expression can have the exit type even though the factory returns a ca
 Use `:nested false` when scanning for exits that bypass the current result.
 Test a nested return with an expected host path and a pure counterpart so an unresolved call cannot pass as a correct rejection.
 Keep all setup expressions in the effect pass and leave the emitted lambda intact.
+For a match with early exits, join the continuing values before analyzing the suffix.
+Test successive multi-arm choices to catch accidental expansion of every possible path.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.
 Test the same consumer with a substituted argument and with two swapped callbacks.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.

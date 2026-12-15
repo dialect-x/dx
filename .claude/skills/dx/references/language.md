@@ -410,6 +410,9 @@ The same result row is inferred for `(do (if flag (return (lambda [] (f))) ()) (
 A call between the guard and the final expression still contributes to construction effects.
 A binding can also return early, as in `(let h (if flag (return f) g) (lambda [] (h)))`.
 Only the continuing arm binds `h` and runs the remaining initializers of a `let/*`.
+For `(let h (match n (0 (return f)) (1 g) (_ k)) (lambda [] (h)))`, the possible values of `h` are `g` and `k`.
+The returned callback can invoke any of the three targets.
+Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
 Use an explicit result bound for more complex wrappers, including ones that reorder or replace arguments.
 Otherwise the checker can conservatively count calls in those wrappers during construction too.
