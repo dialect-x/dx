@@ -72,7 +72,15 @@ Handle both implicit `Present` and `Absent` arguments and explicit `Variant` nod
 Learn the `Some` binder before inspecting a guard or a match used as a callback argument.
 Use `node verify/effect.mjs --model optional --mutate` to exercise both representations and replay a dropped payload.
 
-Use `effect/fields` to track immutable callback fields through local aliases.
+Use `effect/known-value` to collect an enum constructor and its payload slots.
+Keep the original payload indices even when some arguments carry no callback.
+Match the enum declaration and case index in both `effect/unpack-case` and `effect/same-content`.
+Only a known different case rules out a target for a direct callback binder.
+Leave a missing slot in a matching case unknown.
+Bind before visiting guards and preserve the separate `option/T` callback handling.
+Run `node verify/effect.mjs --model payloads --mutate` to catch a missing second visit when only the case changes.
+
+Track immutable callback fields through local aliases.
 Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
 Keep the full initializer walk even when the selected callback is independent of the host.
 Cache resolved targets on each binding so reading both fields of an earlier record shares work.
@@ -475,6 +483,11 @@ For memory instructions, check a nonzero memory index, bounds and the host expor
 When removing recursive descent, test mixed operators, both nesting directions and early exits with the default stack limit.
 A deep expression can compile and still exhaust the stack during an editor query.
 Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deepest operand.
+
+For nested enum constructors, isolate checking from emission and both from the cursor walk.
+Use `./dx build --source-map compiler/lookup.dx -o "$work/named.wasm"` and pass the named compiler to the failing command to identify recursive frames.
+The unary `Chain` example in the next milestone reaches `body/infer-inputs` during checking and `emit/expression` for each payload during emission.
+After flattening those paths, check `effect/known-value` on the same expression passed to a bounded helper.
 
 For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.
 Small changes to the emitter can grow its own Wasm stack frames even for unrelated input.

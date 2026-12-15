@@ -1422,7 +1422,12 @@ It selects the field by declaration and checks every initializer in the construc
 A field can hold another record, including a different instantiation of the same generic record.
 The checker reuses comparisons of shared subtrees and stops at a repeated concrete type on a field path.
 Invoking a callback through a mutable link or an unknown record remains unresolved.
-A named factory can return a record through a final constructor or a call to another named factory under local bindings.
+For a known enum constructor the checker binds direct payload names before checking the guard and body of each matching case.
+The enum declaration, case index and original payload positions distinguish visits even when the callbacks are identical.
+An incompatible case supplies no target to a callback binder.
+A matching case with an unknown payload still leaves an unresolved call.
+The checker continues to inspect every initializer, guard and arm body.
+A named factory can return a record or enum through a final constructor or a call to another named factory under local bindings.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
@@ -1524,6 +1529,7 @@ Another 128 programs exercise recursive forwarding of record arguments through c
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
 Another 128 programs swap nested records and 16 replace a mutable link through an alias.
+The enum model compares 128 pairs of calls that vary case selection, callback representation, guard placement and record wrapping.
 Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay each unsound checker change against a Wasm host.
 
 ### Typed parser combinators
@@ -1669,11 +1675,17 @@ The session test checks two independent trees of 40 levels with shared children.
 It also checks `app/read-integers.dx`, where a line cursor holds the input iterator.
 The report resolves the pull callback and lists the same three imports as the compiled command.
 
-Next, follow a callback from a known enum constructor through a matching payload binder.
-Start with `(enum Convert (Skip) (Use (FnRef i32/T)))` stored in an immutable field of `Spec`.
-When a helper matches on the field and applies the payload, a local reference returns 42 without host access and a reference to `read` calls the host once.
-Both currently report an unresolved call in the helper.
-Compare the case identity and payload position, keep unknown inputs conservative and continue checking effects in guards and initializers.
+The checker follows a callback from a known enum constructor through a direct payload binder.
+For example, an immutable `Spec` can hold a `Convert` case carrying a native reference.
+The [language guide](.claude/skills/dx/references/language.md#host-access-bounds) shows how a helper invokes either a local function or a host import.
+Dynamically selected argument specifications still lack a known constructor.
+
+Next, make nested enum construction stack-safe.
+Use `(enum Chain (End) (Next Chain))` and a function returning `(variant Chain End)` inside repeated `(variant Chain Next …)` forms.
+On the default stack 512 levels pass checking and editor queries but exhaust the stack during emission.
+At 1,024 levels input inference exhausts the stack before emission.
+Handle explicit heads and inferred `_` heads, preserve payload order and source locations and exercise early exits.
+Verify the deepest type and definition, build the module and execute a consumer that checks the chain length.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1791,7 +1803,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to callbacks stored in enum payloads.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to nested patterns, including a record pattern inside an enum payload.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

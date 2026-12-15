@@ -30,11 +30,12 @@
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
 (struct/private Field [(field record/Field) (value Known)])
-(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (entries (list/T Field))])
-(enum/private Known (Direct Targets) (Fields Shape))
+(enum/private Content (Record (list/T Field)) (Choice variant/Case Callbacks))
+(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)])
+(enum/private Known (Direct Targets) (Aggregate Shape))
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-(struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (fields (list/T Field))])
+(struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (option/T body/Function)))
   (active (set/T Key)) (results (map/T Key (list/T Summary)))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)])
@@ -101,6 +102,29 @@
 (fn/private tracked [(expr body/Expr)] bool/T
   (or (callable (get expr type)) (optional-callback (get expr type))))
 
+(fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
+  (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
+
+; A different case cannot supply a callback to this arm.
+; Missing information about a matching slot still means unknown.
+(fn/private unpack-case [(scope Scope) (item variant/Case) (slots Callbacks) (arm body/Arm)] unit/T
+  (match (get (get arm pattern) op)
+    ((Case _ pattern _ parts)
+      (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
+        (match (array/get parts i)
+          ({op (Bind) form token type type}
+            (match (lookup scope token)
+              ((Some _) ())
+              (_ :when (same-case item pattern)
+                (match (list/find slots (lambda [slot] (= (get slot slot) i)))
+                  ((Some slot) (bind scope token (get slot value)))
+                  (_ ())))
+              (_ :when (or (callable type) (optional-callback type))
+                (bind scope token (variant _ Direct (list/empty))))
+              (_ ())))
+          (_ ())))))
+    (_ ())))
+
 ; A known None has no possible target, while an unknown option may still carry a host call.
 ; Learn the binder before inspecting a guard or collecting a callback returned by the match.
 (fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
@@ -112,7 +136,12 @@
             ((Some _) ())
             (_ (bind scope token (variant _ Direct (targets bindings scope subject))))))
         (_ ()))))
-    ()))
+    (if (variant/is-enum (get subject type))
+      (match (known-value bindings scope subject)
+        ((Some (Aggregate {content (Choice item slots)}))
+          (array/for-each arms (lambda [arm] (unpack-case scope item slots arm))))
+        (_ ()))
+      ())))
 
 (fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
   (let scope (new Scope (map/create) factory)
@@ -125,16 +154,16 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(fn/private constructed [(bindings inference/T) (scope Scope) (expr body/Expr)] (list/T Field)
+(fn/private constructed [(bindings inference/T) (scope Scope) (expr body/Expr)] (option/T Known)
   (match (get expr op)
     ((Let entries value) (do (learn bindings scope entries) (constructed bindings scope value)))
-    ((:or (New _) (Call _ _)) (fields bindings scope expr))
-    (_ (list/empty))))
+    ((:or (New _) (Variant _ _ _) (Call _ _)) (known-value bindings scope expr))
+    (_ (variant _ None))))
 
 ; Stop cycles by declaration even if recursive calls change their arguments.
 ; Share completed results only when both types and callback slots agree.
 (fn/private expand [(factory Factories) (item symbol/Definition) (sig function/T) (expr body/Expr)
-  (types (array/T signature/Type)) (args Callbacks)] (list/T Field)
+  (types (array/T signature/Type)) (args Callbacks)] (option/T Known)
   (let/* [
     (key (symbol/result-key item))
     (results (get factory results))
@@ -142,7 +171,7 @@
     (active (get factory active))]
     (match (list/find prior (lambda [entry]
       (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
-      ((Some entry) (get entry fields))
+      ((Some entry) (get entry value))
       (_ :when (set/insert active key)
         (let/* [
           (inner (environment factory (get sig parameters) args))
@@ -151,14 +180,14 @@
             (set/remove active key)
             (map/put results key (list/prepend (new Summary types args found) prior))
             found)))
-      (_ (list/empty)))))
+      (_ (variant _ None)))))
 
 ; The ordinary walk still visits the call, initializers and captured lambda bodies.
-(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
+(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
   (match (get value op)
     ((Call {op (Function item types)} args)
       :when (match (signature/underlying (get value type))
-        ({head (Named _)} (! (variant/is-enum (get value type))))
+        ({head (Named _)} true)
         (_ false))
       (let factory (get scope factory)
         (match (apply (get factory lookup) item)
@@ -166,8 +195,8 @@
             (expand factory item sig expr
               (array/map types (lambda [type] (specialize bindings type)))
               (callbacks bindings scope args)))
-          (_ (list/empty)))))
-    (_ (list/empty))))
+          (_ (variant _ None)))))
+    (_ (variant _ None))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
   (list/any types (lambda [item] (signature/same item type))))
@@ -176,41 +205,32 @@
   (if (has-type types type) types (list/prepend type types)))
 
 ; A shared child may be reachable by many paths, so keep its distinct types once.
-(fn/private nested-types [(entries (list/T Field))] (list/T signature/Type)
-  (list/fold entries ((list/empty signature/Type)) (lambda [types entry]
-    (match (get entry value)
-      ((Fields shape)
-        (list/fold (get shape nested) (include-type types (get shape type)) include-type))
-      (_ types)))))
+(fn/private include-child [(types (list/T signature/Type)) (child Known)] (list/T signature/Type)
+  (match child
+    ((Aggregate shape)
+      (list/fold (get shape nested) (include-type types (get shape type)) include-type))
+    (_ types)))
 
 ; Cut a recursive edge without losing callbacks on sibling fields.
 ; Compare specialized types so Box (Box Hooks) can still contain Box Hooks.
 (fn/private repeats [(child Known) (type signature/Type)] bool/T
   (match child
-    ((Fields shape) (or (signature/same (get shape type) type) (has-type (get shape nested) type)))
+    ((Aggregate shape) (or (signature/same (get shape type) type) (has-type (get shape nested) type)))
     (_ false)))
 
-; Initializers appear in evaluation order, which can differ from field order.
-; The ordinary walk still checks every initializer.
-(fn/private fields [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
-  (match (get value op)
-    ((New items)
-      (let type (specialize bindings (get value type))
-        (array/fold items ((list/empty Field)) (lambda [known item]
-          (let field (get item field)
-            (if (get field mutable) known
-              (match (known-value bindings scope (get item value))
-                ((Some child) :when (! (repeats child type))
-                  (list/prepend (new Field field child) known))
-                (_ known))))))))
-    ((Call _ _) (returned bindings scope value))
-    (_ (list/empty))))
+(fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
+  (let nested (match content
+    ((Record entries) (list/fold entries ((list/empty signature/Type)) (lambda [types item]
+      (include-child types (get item value)))))
+    ((Choice _ slots) (list/fold slots ((list/empty signature/Type)) (lambda [types slot]
+      (include-child types (get slot value))))))
+    (variant _ Some (variant _ Aggregate (new Shape type nested content)))))
 
 (fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
   (option/T Known)
   (match (known-value bindings scope receiver)
-    ((Some (Fields shape))
-      (option/map (list/find (get shape entries) (lambda [item]
+    ((Some (Aggregate {content (Record entries)}))
+      (option/map (list/find entries (lambda [item]
         (same-field (get item field) field))) (lambda [item] (get item value))))
     (_ (variant _ None))))
 
@@ -219,12 +239,30 @@
   (match (get value op)
     ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
     ((Get receiver _ field) (member bindings scope receiver field))
-    ((:or (New _) (Call _ _)) :when (! (tracked value))
-      (match (fields bindings scope value)
-        ((Empty) (variant _ None))
-        ((:as (Link _ _) entries)
-          (let shape (new Shape (specialize bindings (get value type)) (nested-types entries) entries)
-            (variant _ Some (variant _ Fields shape))))))
+    ((Call _ _) :when (! (tracked value)) (returned bindings scope value))
+    ; Initializers appear in evaluation order and remain part of the ordinary walk.
+    ((New items)
+      (let/* [
+        (type (specialize bindings (get value type)))
+        (entries (array/fold items ((list/empty Field)) (lambda [known item]
+          (let field (get item field)
+            (if (get field mutable) known
+              (match (known-value bindings scope (get item value))
+                ((Some child) :when (! (repeats child type))
+                  (list/prepend (new Field field child) known))
+                (_ known)))))))]
+        (match entries
+          ((Empty) (variant _ None))
+          (_ (aggregate type (variant _ Record entries))))))
+    ((Variant _ item args) :when (! (optional-callback (get value type)))
+      (let/* [
+        (type (specialize bindings (get value type)))
+        (slots (iter/fold (iter/range 0 (array/length args)) ((list/empty Callback)) (lambda [known i]
+          (match (known-value bindings scope (array/get args i))
+            ((Some child) :when (! (repeats child type))
+              (list/prepend (new Callback i child) known))
+            (_ known)))))]
+        (aggregate type (variant _ Choice item slots))))
     (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
     (_ (variant _ None))))
 
@@ -291,13 +329,22 @@
     (and (signature/same (get left type) (get right type))
       (or (vector/any seen (lambda [entry]
         (let [a b] entry (and (ref/same left a) (ref/same right b)))))
-        (and (same-fields (get left entries) (get right entries) seen)
+        (and (same-content (get left content) (get right content) seen)
           (do (vector/push seen (pair/make left right)) true))))))
 
 (fn/private same-known [(a Known) (b Known) (seen Comparisons)] bool/T
   (match a
     ((Direct left) (match b ((Direct right) (same-targets left right)) (_ false)))
-    ((Fields left) (match b ((Fields right) (same-shape left right seen)) (_ false)))))
+    ((Aggregate left) (match b ((Aggregate right) (same-shape left right seen)) (_ false)))))
+
+(fn/private same-content [(left Content) (right Content) (seen Comparisons)] bool/T
+  (match left
+    ((Record entries) (match right
+      ((Record other) (same-fields entries other seen))
+      (_ false)))
+    ((Choice item slots) (match right
+      ((Choice other args) (and (same-case item other) (same-slots slots args seen)))
+      (_ false)))))
 
 ; Swapping two fields changes the reachable calls even if the set of targets is unchanged.
 (fn/private same-fields [(left (list/T Field)) (right (list/T Field)) (seen Comparisons)] bool/T
@@ -309,10 +356,13 @@
 
 ; Named arguments and the alternatives in each slot can arrive in different orders.
 (fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
+  (same-slots a b (vector/create)))
+
+(fn/private same-slots [(a Callbacks) (b Callbacks) (seen Comparisons)] bool/T
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [x]
       (list/any b (lambda [y]
-        (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) (vector/create)))))))))
+        (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))))))))
 
 ; The same concrete type can have separate equality, ordering and hashing implementations.
 (fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T
@@ -599,7 +649,7 @@
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get expr op)
     ((Let _ value) (factory-tail value))
-    ((:or (New _) (Call {op (Function _ _)} _)) true)
+    ((:or (New _) (Variant _ _ _) (Call {op (Function _ _)} _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

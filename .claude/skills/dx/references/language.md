@@ -341,6 +341,35 @@ A mutable link can change through another reference, even if `run` never writes 
 Calling through such a link or an unknown record leaves an unresolved call.
 The checker also stops when a path repeats a concrete record type to keep recursive construction finite.
 
+A `match` can invoke a callback stored in a known enum case.
+The checker follows the case and payload position through immutable records and named factories.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(enum Convert (Skip) (Use (FnRef i32/T)))
+(struct Spec [(convert Convert)])
+
+(fn local [] i32/T 42)
+
+(fn invoke [(spec Spec)] i32/T
+  (match (get spec convert)
+    ((Skip) 0)
+    ((Use f) (apply f))))
+
+(fn clean [] i32/T :effects []
+  (invoke (new Spec (variant Convert Use (ref/func local)))))
+
+(fn host [] i32/T :effects [read]
+  (invoke (new Spec (variant Convert Use (ref/func read)))))
+```
+
+The same `invoke` helper calls `local` for `clean` and `read` for `host`.
+Querying `invoke` without a caller leaves the callback unresolved.
+A direct payload binding like `f` is available in the arm’s guard and body.
+A known `Skip` cannot supply a callback to `Use`.
+The checker still visits all initializers, guards and arm bodies for other effects.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

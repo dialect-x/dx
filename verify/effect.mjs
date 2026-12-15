@@ -232,6 +232,42 @@ function* mutable() {
   }
 }
 
+// Only the constructor changes between visits, so forgetting the case can hide the second call.
+// Separate the callbacks with an integer to distinguish payload indices from callback ordinals.
+function* payloads() {
+  for (const native of [false, true]) for (const boxed of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const subject = boxed ? '(get arg convert)' : 'arg'
+    for (const guarded of [false, true]) {
+      const action = guarded ? ':when (= (apply f) 7) 7' : '(apply f)'
+      for (const a of targets) for (const b of targets) {
+        const use = tag => {
+          const expr = `(variant Convert ${tag} ${ref(a)} 0 ${ref(b)})`
+          return `(invoke ${boxed ? `(new Spec ${expr})` : expr})`
+        }
+        const cases = ['First', 'Second']
+        for (const first of cases) for (const second of cases) {
+          const text = `(import/fn read "env" "read" [] i32/T)
+(enum Convert (First ${type} i32/T ${type}) (Second ${type} i32/T ${type}))
+(struct Spec [(convert Convert)])
+(fn local [] i32/T 42)
+(fn invoke [(arg ${boxed ? 'Spec' : 'Convert'})] i32/T
+  (match ${subject}
+    ((First f _ _) ${action})
+    ((Second _ _ f) ${action})${guarded ? '\n    (_ 42)' : ''}))
+(fn root [] i32/T :effects []
+  (+ (* 2 ${use(first)}) ${use(second)}))`
+          const selected = tag => tag === 'First' ? a : b
+          const calls = Number(selected(first) === 'read') + Number(selected(second) === 'read')
+          const result = 2 * (selected(first) === 'read' ? 7 : 42) + (selected(second) === 'read' ? 7 : 42)
+          yield {text, expected: calls > 0, path: calls ? ['root', 'invoke', 'read'] : null, calls, result}
+        }
+      }
+    }
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -484,6 +520,7 @@ function* delegation() {
 }
 
 const models = [
+  [payloads, 128, '(same-case item other)', 'true'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(if (array/get early 0)', '(if false'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
@@ -515,7 +552,7 @@ const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayFields(args, source) {
+async function replayValues(args, source) {
   const output = join(work, source.name + '-replay.wasm')
   const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
@@ -626,7 +663,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, factories, wrappers].includes(source)) await replayFields(selected, source)
+    if ([fields, records, nested, mutable, payloads, factories, wrappers].includes(source)) await replayValues(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

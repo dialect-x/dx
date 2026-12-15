@@ -1460,3 +1460,62 @@
     "(struct Node [(next Node) (run (-> i32/T))]) (fn local [] i32/T 42) "
     "(fn loop [(n Node)] i32/T :effects [] (let v (new Node n local) "
     "(+ (apply (get v run)) (loop v))))") "")))
+
+(test "host effects select payloads by case and slot through a record and a factory"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(enum Convert (Skip) (First (FnRef i32/T) (FnRef i32/T)) (Second (FnRef i32/T) (FnRef i32/T))) "
+    "(struct Spec [(convert Convert)]) "
+    "(fn make [] Convert (variant Convert First (ref/func local) (ref/func read))) "
+    "(fn invoke [(s Spec)] i32/T (match (get s convert) "
+    "  ((Skip) 0) ((First a _) (apply a)) ((Second _ b) (apply b)))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (do (invoke (new Spec (make))) "
+        "(invoke (new Spec (variant Convert Skip)))))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (do (invoke (new Spec (make))) "
+        "(invoke (new Spec (variant Convert Second (ref/func local) (ref/func read))))))") "")
+        ((Err {message "cannot verify :effects []: host -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn unknown [(x Convert)] i32/T :effects [] (invoke (new Spec x)))") "")
+        ((Err {message "cannot verify :effects []: unknown -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects bind generic payloads before guards and inspect every initializer"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(enum (Action A) (Use A i32/T) (Skip)) "
+    "(fn (make A) [(f A)] (Action A) (variant Action Use f 0)) "
+    "(fn guard [(x (Action (-> i32/T)))] i32/T "
+    "  (match x ((Use f _) :when (= (f) 42) 1) (_ 0))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (guard (make f)))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (guard (make read)))") "")
+        ((Err {message "cannot verify :effects []: host -> guard -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (guard (variant Action Use local (read))))") "")
+        ((Err {message "cannot verify :effects []: host -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects carry records in enum payloads and stop at mutable selectors"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hook [(run (-> i32/T))]) (enum Action (Use Hook)) (struct Cell [(mut action Action)]) "
+    "(fn run [(x Action)] i32/T (match x ((Use h) (apply (get h run))))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (run (variant Action Use (new Hook local))))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (run (variant Action Use (new Hook read))))") "")
+        ((Err {message "cannot verify :effects []: host -> run -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn unknown [] i32/T :effects [] (let c (new Cell (variant Action Use (new Hook local))) "
+        "(do (set c action (variant Action Use (new Hook read))) (run (get c action)))))") "")
+        ((Err {message "cannot verify :effects []: unknown -> run -> indirect call"}) true)
+        (_ false)))))

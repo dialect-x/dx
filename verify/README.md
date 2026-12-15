@@ -73,6 +73,13 @@ Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replac
 Every call through the mutable link must stay unresolved.
 The Wasm result and host call count depend on the replacement.
 
+Run `node verify/effect.mjs --model payloads --mutate` for 128 programs that select callbacks from an enum.
+Each case has the same two callbacks separated by an integer.
+One case invokes the first callback and the other invokes the last one.
+The callback can be an ordinary function or a native reference and the call can occur in the guard or body.
+The model varies the case on two visits and passes the enum directly or in an immutable record.
+Check the exact reported path, bound diagnostic, return value and number of host calls.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -146,6 +153,8 @@ A fourteenth caches a factory result by type alone.
 The replay invokes the host through a record that the checker confused with a local one.
 A fifteenth treats all nested record summaries as equal and misses a host call after a swap.
 A sixteenth trusts a mutable field’s initializer even after an alias replaces it with a host callback.
+A seventeenth ignores the enum case when comparing visits.
+The same payload now selects a different callback and the replay reaches the forbidden import.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.
