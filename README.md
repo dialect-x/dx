@@ -585,6 +585,9 @@ curl --http1.1 --data-binary 'hello' http://127.0.0.1:9000/echo
 ```
 
 The server returns `hello` and closes the connection.
+With `--count 3`, the HTTP server accepts up to three connections.
+A timeout or reset on an accepted connection consumes one slot and the server reports the failure on stderr before accepting the next peer.
+A timeout waiting for a connection ends the command.
 This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
 It returns 417 for requests with an Expect field.
 

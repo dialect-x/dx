@@ -1631,6 +1631,8 @@ The [chunked input API](.claude/skills/dx/references/standard-library.md#reading
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
 The [server](app/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](app/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
+An accept failure ends the listener.
+A timed-out or disconnected peer spends its slot and can yield to the next peer when the application opts in.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
 ### HTTP message framing
@@ -1819,12 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Allow a bounded HTTP listener to serve a second peer after the first peer times out.
-Keep the per-exchange deadline and connection budget intact.
-Distinguish a timeout waiting for a connection from one while reading or writing an accepted peer.
-Verify cleanup in one host instance and retain the existing single-peer timeout diagnostic.
+Infer host rows for optional callbacks that take a concrete enum like `tcp/Error` alongside scalar arguments.
+Start with non-generic enums whose variants contain only scalar payloads.
+Check a helper returning a scalar, preserve callback positions across imports and reject a denied host call through that callback.
+Keep enums containing closures, unresolved type variables or recursive payloads conservative.
 
 ### Recent progress
+
+The [HTTP listener](app/http-server.dx) now continues after an accepted peer times out or disconnects while other slots remain.
+Both [TCP server functions](.claude/skills/dx/references/standard-library.md#serving-requests) expose opt-in recovery through `:on-peer-error`.
+[Loopback tests](tests/listener.mjs) cover interrupted reads, late replies, connection resets, callback permissions and port reuse in one guest instance.
 
 The [HTTP header API](.claude/skills/dx/references/standard-library.md#http-requests) uses `http/Headers` for requests and responses.
 The [JSON media-type check](app/shared/json-http.dx) instantiates the same generic function on both sides of the exchange.

@@ -4322,14 +4322,22 @@ A blocked or nonterminating dX handler still needs an external execution limit.
 The same 65,536-byte bound applies in both directions.
 
 The result is `(result/T unit/T (tcp/ServeError E))`.
-The first failure stops the server and releases the listener and peer.
+By default the first failure stops the server and releases the listener and peer.
 Match `(Handler error)` to recover the application error or `(Transport error)` to inspect a `tcp/Error`.
 Only one listener can be active per command instance.
+
+Pass `:on-peer-error` to continue serving after a timeout or disconnect while reading or replying.
+The callback receives a `tcp/Error` of `Timeout` or `Disconnected` and the number of connections left to accept.
+It runs after closing the failed peer and only when at least one slot remains.
+The next peer gets fresh state and a fresh deadline.
+The failed connection consumes its slot and its handler is never retried.
+A final peer failure, a timeout during accept or an error from the handler still ends the call.
+Even if the handler returns a `tcp/Error` of its own, that value stays inside `Handler`.
 
 ### Reading a request in chunks
 
 Call `(tcp/serve-chunks-loopback port init step)` for a protocol that can identify a complete request before EOF.
-The same `:ready`, `:count` and `:timeout-ms` options and `tcp/ServeError` result apply.
+The same `:ready`, `:count`, `:timeout-ms` and `:on-peer-error` options and `tcp/ServeError` result apply.
 The [HTTP server](../../../../app/http-server.dx) passes `http/reader` as `init` so every accepted peer starts with fresh state.
 
 The callback type `(tcp/Step S E)` takes the state and a fresh byte array and returns `(result/T (option/T byte-array/T) E)`.

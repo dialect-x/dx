@@ -8,6 +8,7 @@ import {createConnection, createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
+import {setTimeout as delay} from 'node:timers/promises'
 import {promisify} from 'node:util'
 
 const work = mkdtempSync(join(tmpdir(), 'dx listener '))
@@ -28,8 +29,8 @@ async function check(program, args, status = 0, output = '', error = '') {
   else assert.equal(result.stderr, error)
 }
 
-function start(program, args) {
-  const proc = spawn(program, args, {timeout: 60000, stdio: ['ignore', 'pipe', 'pipe']})
+function start(program, args, stdin = 'ignore') {
+  const proc = spawn(program, args, {timeout: 60000, stdio: [stdin, 'pipe', 'pipe']})
   active.add(proc)
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let errors = ''
@@ -39,6 +40,7 @@ function start(program, args) {
     return {code, signal}
   })
   return {
+    input: proc.stdin,
     async ready(message) {
       const {value} = await lines.next()
       assert.equal(value, message, errors || 'missing readiness message')
@@ -131,6 +133,19 @@ try {
   const replayImports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(replayCommand)))
   assert.ok(replayImports.every(i => i.module !== 'dx_tcp_v1'))
   if (process.env.DX_COMPILER) {
+    // Opting into recovery must not grant any host calls made by the callback.
+    const effects = join(work, 'effects.dx')
+    const bounded = `(import std/tcp)
+(import std/result)
+(import/fn log "host" "log" [] unit/T)
+(fn echo [(data byte-array/T)] (result/T byte-array/T i32/T) (variant _ Ok data))
+(fn listen [] (result/T unit/T (tcp/ServeError i32/T))
+  :effects [tcp/listen tcp/accept tcp/read-chunk tcp/reply tcp/close]
+  (tcp/serve-loopback 9000 echo :count 2 :on-peer-error (lambda [_ _] (log))))`
+    writeFileSync(effects, bounded, {flag: 'wx'})
+    await check('./dx', ['check', effects], 1, '', /cannot verify :effects .*listen -> log -> host\.log/)
+    writeFileSync(effects, bounded.replace('tcp/close]', 'tcp/close log]'))
+    await check('./dx', ['check', effects])
     for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']]]) {
       const file = join(work, source.slice(4, -3) + '.wasm')
       await check('./dx', ['build', source, '-o', file])
@@ -219,6 +234,13 @@ try {
   assert.equal((await exchange(port, post + '20\r\n\r\n', false, true)).length, 0)
   await slow.finish(1, 'listener timed out\n')
 
+  // The first peer leaves a body unfinished. The second must get a new reader and deadline.
+  const resume = start('./dx', ['run', ...grant, httpServer, port, '--count', '2', '--timeout', '500'])
+  await resume.ready(ready)
+  assert.equal((await exchange(port, post + '10\r\n\r\npartial', false)).length, 0)
+  await echo(port, Buffer.from('fresh'))
+  await resume.finish(0, 'peer timed out\n')
+
   // Rebind inside the same Wasm instance so process exit cannot hide a leaked socket.
   const fixture = join(work, 'repeat.dx')
   const repeat = join(work, 'repeat')
@@ -242,8 +264,40 @@ try {
     (1 (raise 7))
     (2 (variant _ Ok (byte-array/repeat 0 65537)))
     (_ (variant _ Ok data))))
-(fn run [(budget i32/T)] i32/T
-  (match (tcp/serve-loopback ${port} handle :timeout-ms budget :ready (lambda [] (cli/println "ready")))
+(fn delayed [(data byte-array/T)] (result/T byte-array/T i32/T)
+  (do
+    (if (= (byte-array/length data) 1)
+      (do
+        (cli/println "handler")
+        (try/result (cli/read-bytes))
+        ()) ())
+    (variant _ Ok data)))
+(fn recover [(budget i32/T)] i32/T
+  (match (tcp/serve-loopback ${port} delayed :count 3 :timeout-ms budget
+    :ready (lambda [] (cli/println "recover"))
+    :on-peer-error (lambda [error remaining]
+      (match error ((Timeout) (cli/println remaining)) (_ (trap)))))
+    ((Ok _) 0)
+    ((Err (Transport (Timeout))) 4)
+    (_ (trap))))
+(fn handler-error [] bool/T
+  (match (tcp/serve-loopback ${port}
+    (lambda [_] (raise (variant tcp/Error Timeout))) :count 2 :timeout-ms 2000
+    :ready (lambda [] (cli/println "handler-error"))
+    :on-peer-error (lambda [_ _] (trap)))
+    ((Err (Handler (Timeout))) true) (_ false)))
+(fn reset-step [(_ unit/T) (chunk byte-array/T)] (result/T (option/T byte-array/T) i32/T)
+  (if (= (byte-array/length chunk) 0)
+    (variant _ Ok (variant _ Some (byte-array/literal 42)))
+    (do (cli/println "chunk") (variant _ Ok (variant _ None)))))
+(fn reset-peer [] bool/T
+  (match (tcp/serve-chunks-loopback ${port} (lambda [] ()) reset-step :count 2 :timeout-ms 2000
+    :ready (lambda [] (cli/println "reset"))
+    :on-peer-error (lambda [error remaining]
+      (match error ((Disconnected) (cli/println remaining)) (_ (trap)))))
+    ((Ok _) true) (_ false)))
+(fn run [(budget i32/T) (count i32/T :default 1)] i32/T
+  (match (tcp/serve-loopback ${port} handle :count count :timeout-ms budget :ready (lambda [] (cli/println "ready")))
     ((Ok _) 0)
     ((Err (Handler 7)) 1)
     ((Err (Transport (ReplyLimit))) 2)
@@ -252,10 +306,11 @@ try {
     (_ (trap))))
 (fn main [] unit/T
   (if (and (= (run 2000) 1) (= (run 2000) 2) (= (run 2000) 3)
-    (= (run 300) 4) (= (run 150) 4) (= (run 2000) 0)
+    (= (run 300 2) 4) (= (run 150) 4)
+    (= (recover 150) 4) (= (recover 500) 0) (handler-error) (reset-peer) (= (run 2000) 0)
     (= (stream 0) 1) (= (stream 1064961) 2) (= (stream 1) 3) (= (stream 1064960) 0)) () (trap)))`, {flag: 'wx'})
   await check('./dx', ['build', ...grant, fixture, '--format', 'native', '-o', repeat])
-  const retry = start(repeat, [])
+  const retry = start(repeat, [], 'pipe')
   for (const size of [1, 2, 65537]) {
     await retry.ready('ready')
     assert.equal((await exchange(port, Buffer.alloc(size))).length, 0)
@@ -263,6 +318,35 @@ try {
   await retry.ready('ready')
   assert.equal((await exchange(port, 'unfinished', false)).length, 0)
   await retry.ready('ready')
+  // No peer arrives during the first recovery run. An accept timeout still ends the run.
+  await retry.ready('recover')
+  await retry.ready('recover')
+  assert.equal((await exchange(port, 'partial', false)).length, 0)
+  await retry.ready('2')
+  // Block inside the handler until the original exchange deadline has expired.
+  const expired = exchange(port, 'x')
+  await retry.ready('handler')
+  await delay(600)
+  retry.input.end('release')
+  assert.equal((await expired).length, 0)
+  await retry.ready('1')
+  assert.deepEqual(await exchange(port, 'fresh'), Buffer.from('fresh'))
+  // A handler can return its own Timeout value without causing a transport retry.
+  await retry.ready('handler-error')
+  assert.equal((await exchange(port, 'x')).length, 0)
+  await retry.ready('reset')
+  const abandoned = createConnection({host, port})
+  try {
+    await once(abandoned, 'connect')
+    abandoned.write('x')
+    // Wait for the peer to be accepted and a read to complete before forcing a reset.
+    await retry.ready('chunk')
+    abandoned.resetAndDestroy()
+    await retry.ready('1')
+  } finally {
+    abandoned.destroy()
+  }
+  assert.deepEqual(await exchange(port, ''), Buffer.of(42))
   await retry.ready('ready')
   const full = Buffer.alloc(65536, 255)
   assert.deepEqual(await exchange(port, full), full)

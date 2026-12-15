@@ -176,6 +176,8 @@ For stateful host resources, retry in one Wasm instance so process exit cannot m
 Keep request handling separate from CLI and listener imports so pure tests can instantiate the module without WASI or TCP bindings.
 Check the handler with `dx effects` and run its `*.test.dx` file under both compilers when it belongs to the shared suite.
 Synchronize network tests on the listener’s ready callback instead of a fixed delay.
+For reset and deadline tests, wait for an acknowledgement from the handler before disconnecting or holding the handler past its deadline.
+Verify the next request and port reuse in the same instance.
 Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
 Check command import elimination with `command=true` or inspect the built command.
 Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.

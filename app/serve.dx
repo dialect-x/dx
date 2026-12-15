@@ -22,6 +22,7 @@
     ((Transport (RequestLimit)) "request exceeds the transport limit")
     ((Transport (ReplyLimit)) "reply exceeds the transport limit")
     ((Transport (Timeout)) "listener timed out")
+    ((Transport (Disconnected)) "peer disconnected")
     ((Transport (Host n)) (text/format "TCP error " n))))
 
 (fn/private serve [(port i32/T) (count i32/T) (timeout i32/T)] unit/T

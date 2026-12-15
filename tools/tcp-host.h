@@ -7,7 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_TIMEOUT = -5 };
+enum { TCP_PAGE = 65536, TCP_LIMIT = 1048576 + 16384, TCP_TIMEOUT = -5, TCP_DISCONNECTED = -6 };
 
 static int64_t tcp_millis(void) {
   struct timespec now;
@@ -120,10 +120,15 @@ typedef struct {
   int64_t deadline;
 } tcp_server_t;
 
-static void tcp_close(tcp_server_t *server) {
+static void tcp_release_peer(tcp_server_t *server) {
   if (server->peer >= 0) close(server->peer);
+  server->peer = -1;
+}
+
+static void tcp_close(tcp_server_t *server) {
+  tcp_release_peer(server);
   if (server->listener >= 0) close(server->listener);
-  server->peer = server->listener = -1;
+  server->listener = -1;
 }
 
 static int tcp_listen(tcp_server_t *server, int port, int count, int timeout) {
@@ -190,10 +195,7 @@ static int tcp_reply(tcp_server_t *server, uint8_t *buffer, int size, int last) 
   int status = tcp_send(server->peer, buffer, size, server->deadline, last);
   if (status) return status;
   server->sent += size;
-  if (last) {
-    close(server->peer);
-    server->peer = -1;
-  }
+  if (last) tcp_release_peer(server);
   return 0;
 }
 
@@ -214,12 +216,22 @@ static wasm_trap_t *accept_callback(void *data, wasmtime_caller_t *caller,
   return NULL;
 }
 
+// An accepted peer has spent its slot. Only the guest decides whether to accept the next one.
+static int tcp_finish_io(tcp_server_t *server, int status) {
+  if (status == -256 - ECONNRESET || status == -256 - EPIPE ||
+      status == -256 - ENOTCONN || status == -256 - ECONNABORTED)
+    status = TCP_DISCONNECTED;
+  if (status == TCP_TIMEOUT || status == TCP_DISCONNECTED) tcp_release_peer(server);
+  else if (status < 0) { tcp_close(server); return status; }
+  if (!server->remaining && server->peer < 0) tcp_close(server);
+  return status;
+}
+
 static wasm_trap_t *read_chunk_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *out, size_t nresults) {
   (void)args; (void)nargs; (void)nresults;
   out->kind = WASMTIME_I32;
-  out->of.i32 = tcp_read_chunk(data, tcp_buffer(caller));
-  if (out->of.i32 < 0) tcp_close(data);
+  out->of.i32 = tcp_finish_io(data, tcp_read_chunk(data, tcp_buffer(caller)));
   return NULL;
 }
 
@@ -228,8 +240,8 @@ static wasm_trap_t *reply_callback(void *data, wasmtime_caller_t *caller,
   (void)nargs; (void)nresults;
   tcp_server_t *server = data;
   out->kind = WASMTIME_I32;
-  out->of.i32 = tcp_reply(server, tcp_buffer(caller), args[0].of.i32, args[1].of.i32);
-  if (out->of.i32 < 0 || (!server->remaining && server->peer < 0)) tcp_close(server);
+  int status = tcp_reply(server, tcp_buffer(caller), args[0].of.i32, args[1].of.i32);
+  out->of.i32 = tcp_finish_io(server, status);
   return NULL;
 }
 

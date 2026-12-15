@@ -20,6 +20,8 @@
 
 (fn/private listen [(port i32/T) (count i32/T) (timeout i32/T)] unit/T
   (match (tcp/serve-chunks-loopback port http/reader receive count timeout
+    :on-peer-error (lambda [error _]
+      (cli/eprintln (match error ((Timeout) "peer timed out") (_ "peer disconnected"))))
     :ready (lambda [] (cli/println (text/format "listening on 127.0.0.1:" port))))
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (serve/describe port error)) (cli/exit 1)))))

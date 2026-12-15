@@ -2209,11 +2209,17 @@ After accepting a peer, read until the protocol has a complete request or the pe
 The host rejects reads after EOF or the first reply chunk.
 Only a final reply chunk can be empty.
 Each chunk fits one page and the host caps each direction at 1,064,960 bytes per accepted peer.
-A read or reply error closes both sockets.
+A read or reply timeout or connection reset releases the peer and leaves the listener available if the count allows another accept.
+The guest must then call `accept` or `close`.
+Other read or reply errors close both sockets.
+An accept failure always closes the listener.
 All chunks share the original peer deadline.
 
 Operations without a byte count return zero on success.
 Codes −1 through −5 mean denied access, invalid argument, oversized request, oversized reply and timeout respectively.
+For `read` and `reply`, code −6 reports a disconnected peer.
+The Linux host maps ECONNRESET, EPIPE, ENOTCONN and ECONNABORTED to this code.
+An orderly EOF still returns zero from `read`.
 Other OS failures return `-256 - errno`.
 Run `tests/commands.sh --native tcp listener` to exercise the library and direct host calls.
 

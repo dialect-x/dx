@@ -33,6 +33,7 @@
     ((RequestLimit) "request exceeds 65536 bytes")
     ((ReplyLimit) "reply exceeds 65536 bytes")
     ((Timeout) "exchange timed out")
+    ((Disconnected) "peer disconnected")
     ((Host n) (text/format "TCP error " n))))
 
 (fn/private post [(port i32/T) (body byte-array/T)] (result/T byte-array/T text/T)

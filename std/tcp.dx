@@ -22,7 +22,7 @@
 
 ; Describes a rejected or unsuccessful exchange.
 ; `Host` carries the operating system error number.
-(enum Error (Denied) (InvalidArgument) (RequestLimit) (ReplyLimit) (Timeout) (Host i32/T))
+(enum Error (Denied) (InvalidArgument) (RequestLimit) (ReplyLimit) (Timeout) (Disconnected) (Host i32/T))
 
 (fn/private store [(data byte-array/T) (at i32/T) (size i32/T) (i i32/T)] unit/T
   (if (= i size) ()
@@ -43,6 +43,7 @@
     (-3 (raise (variant Error RequestLimit)))
     (-4 (raise (variant Error ReplyLimit)))
     (-5 (raise (variant Error Timeout)))
+    (-6 (raise (variant Error Disconnected)))
     (_ (if (< code 0) (raise (variant Error Host (- -256 code)))
       (variant _ Ok code)))))
 
@@ -92,36 +93,49 @@
         (if (= size 0) (raise (variant _ Transport (variant Error InvalidArgument)))
           (receive state step (- room size)))))))
 
-(fn/private (serve S E) [(remaining i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)]
+(fn/private (serve-peer S E) [(state S) (step (Step S E)) (limit i32/T)]
+  (result/T unit/T (ServeError E))
+  (let output (try/result (receive state step limit))
+    (do
+      (if (> (byte-array/length output) limit) (raise (variant _ Transport (variant Error ReplyLimit))) ())
+      (result/map-error (send output 0) (variant/fn ServeError Transport)))))
+
+(fn/private (serve S E) [(remaining i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)
+  (on-peer-error (option/T (-> Error i32/T unit/T)))]
   (result/T unit/T (ServeError E))
   (if (= remaining 0) (variant _ Ok ())
     (do
       (try/result (checked (accept)) :map-error (variant/fn ServeError Transport))
-      (let output (try/result (receive (init) step limit))
-        (do
-          (if (> (byte-array/length output) limit) (raise (variant _ Transport (variant Error ReplyLimit))) ())
-          (try/result (send output 0) :map-error (variant/fn ServeError Transport))
-          (serve (- remaining 1) init step limit))))))
+      (match (serve-peer (init) step limit)
+        ((Ok _) ())
+        ((Err (Transport (:as (:or (Timeout) (Disconnected)) error))) :when (> remaining 1)
+          (match on-peer-error
+            ((Some notify) (notify error (- remaining 1)))
+            ((None) (raise (variant _ Transport error)))))
+        ((Err error) (raise error)))
+      (serve (- remaining 1) init step limit on-peer-error))))
 
 (fn/private (run S E) [(port i32/T) (init (-> S)) (step (Step S E)) (limit i32/T)
-  (count i32/T) (timeout-ms i32/T) (ready (option/T (-> unit/T)))]
+  (count i32/T) (timeout-ms i32/T) (ready (option/T (-> unit/T))) (on-peer-error (option/T (-> Error i32/T unit/T)))]
   (result/T unit/T (ServeError E))
   (do
     (if (or (! (valid port timeout-ms)) (< count 1) (> count 1024))
       (raise (variant _ Transport (variant Error InvalidArgument))) ())
     (try/result (checked (listen port count timeout-ms)) :map-error (variant/fn ServeError Transport))
     (match ready ((Some notify) (notify)) ((None) ()))
-    (let outcome (serve count init step limit)
+    (let outcome (serve count init step limit on-peer-error)
       (do (close) outcome))))
 
 ; Serves one framed request per peer with up to 1,064,960 bytes in each direction.
 ; Creates fresh state after each accept and calls step with successive chunks of up to 65,536 bytes.
 ; Return Some to reply immediately or None to read again.
 ; An empty chunk signals EOF and requires a reply or a handler error.
+; @param on-peer-error Resumes after Timeout or Disconnected and receives the error and remaining count before the next accept.
 (fn (serve-chunks-loopback S E) [(port i32/T) (init (-> S)) (step (Step S E))
-  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)]
+  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)
+  (on-peer-error (option/T (-> Error i32/T unit/T)) :optional)]
   (result/T unit/T (ServeError E))
-  (run port init step 1064960 count timeout-ms ready))
+  (run port init step 1064960 count timeout-ms ready on-peer-error))
 
 (struct/private Message [(data byte-array/T) (mut size i32/T)])
 
@@ -143,11 +157,13 @@
         (variant _ Ok (variant _ None))))))
 
 ; Serves one EOF-delimited exchange per connection on the granted loopback port.
-; Stops at the first error and releases both sockets before returning.
+; Releases both sockets before returning.
 ; @param count Number of sequential requests from 1 through 1,024.
 ; @param timeout-ms Budget for each accept and separately for each exchange from 1 through 30,000 milliseconds.
 ; @param ready Runs once after the bind succeeds and before waiting for the first client.
+; @param on-peer-error Resumes after Timeout or Disconnected and receives the error and remaining count before the next accept.
 (fn (serve-loopback E) [(port i32/T) (handle (-> byte-array/T (result/T byte-array/T E)))
-  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)]
+  (count i32/T :default 1) (timeout-ms i32/T :default 1000) (ready (option/T (-> unit/T)) :optional)
+  (on-peer-error (option/T (-> Error i32/T unit/T)) :optional)]
   (result/T unit/T (ServeError E))
-  (run port message (lambda [m chunk] (collect m chunk handle)) 65536 count timeout-ms ready))
+  (run port message (lambda [m chunk] (collect m chunk handle)) 65536 count timeout-ms ready on-peer-error))
