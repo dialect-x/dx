@@ -28,8 +28,12 @@ Use `"$root"` as the core import module and the WIT function name as the field.
 Check granted and denied calls with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-host`.
 When adding a host source directory, include it in the clean bootstrap copy and verify with `--commands-only component-host`.
 
-For UTF-8 string inputs and a scalar result, follow the [label component](../../../../wit/README.md#label).
+For UTF-8 string inputs and results, follow the [label component](../../../../wit/README.md#label).
 Reserve separate byte ranges for live arguments and check each length against the remaining capacity before adding it to an offset.
+For a string result, keep the descriptor and its bytes live until the runtime calls the post-return hook.
+Use `(export/values "cabi_post_initial" release)` to give the hook one descriptor argument and zero Wasm results.
+Check for `post-return` in the component with `wasm-tools print` and retain a lifted value across the next call in the host.
+Initialize C result slots with `{0}` before each call and delete each owned result once.
 Use `component-string` for Wasmtime calls and core boundary checks.
 Add `--native` to exercise repeated calls on one instance and isolate each expected trap in a fresh store.
 Check the trap reason so a failed instance cannot satisfy a later input rejection test.

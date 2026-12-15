@@ -1634,8 +1634,10 @@ The [viewport host](host/README.md#viewport) supplies a scalar WIT import only w
 The motion component still runs without any grants.
 
 The [label component](wit/README.md#label) accepts one or two UTF-8 strings through the canonical ABI.
-The `measure` and `starts-with` exports share a 64 KiB input page and reject calls exceeding that combined byte limit.
-The [host test](tests/component-string.c) alternates both exports on one instance and checks each allocation trap in a fresh store.
+The `measure`, `starts-with` and `initial` exports share a 64 KiB page and reject calls exceeding that combined input limit.
+The `initial` export returns the first Unicode scalar as text and retains the page until the component runtime calls its post-return hook.
+Both `measure` and `initial` use `utf8/scalar-count` to validate the complete buffer without constructing decoded text.
+The [host test](tests/component-string.c) alternates all three exports on one instance and checks each allocation trap in a fresh store.
 
 The [enclosing selector](.claude/skills/dx/references/commands.md#structural-editing) returns the nearest matching group for each occurrence in source order.
 It works on declarations, manifest targets and other written forms without resolving symbol identity.
@@ -1689,12 +1691,11 @@ The same test checks 4,096 alternating pairs of enum and record constructors wit
 It observes named fields in written order, reads them back in declaration order and uses each omitted default to compute the result.
 The checker resolves the deepest field and case in one editor session.
 
-Next, return a UTF-8 string from the [label component](wit/README.md#label).
-Start with an export that returns the first Unicode scalar or an empty string for an empty label.
-Keep the existing 64 KiB input capacity by reusing the page after decoding the input.
-Keep the result descriptor and bytes live until canonical post-return cleanup.
-Verify repeated calls interleaved with the scalar exports, including empty strings, embedded zeros and four-byte scalars.
-Check the lifetime of the result through both the core module and the component host.
+Next, let a component validate arbitrary bytes and return a typed result.
+Add a `list<u8>` input and a `result<u32, u32>` output to the [label world](wit/label/0.1.0/label.wit).
+Use `utf8/scalar-count` to return either the scalar count or the first invalid byte offset.
+Check both result cases through the raw core interface and the component host.
+Verify that malformed input produces a recoverable error and the next full-page call succeeds on the same instance.
 
 ## Design goals
 

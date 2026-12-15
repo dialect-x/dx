@@ -7,4 +7,7 @@ world measurement {
 
   /// Checks a literal prefix without normalizing either string.
   export starts-with: func(label: string, prefix: string) -> bool;
+
+  /// Returns the first Unicode scalar or an empty string for an empty label.
+  export initial: func(label: string) -> string;
 }

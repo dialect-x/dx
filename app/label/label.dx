@@ -1,18 +1,17 @@
-(import std/iter)
 (import std/text)
 (import std/utf8)
 
-; Reserves one page for all string arguments of one call.
+; Shares one page between input storage and the lifted result.
 (memory input 1 1)
-; Shares the input page with the canonical ABI adapter.
+; Exposes the page to the canonical ABI adapter.
 (export "memory" (memory input))
 
-; Input buffers live until the current export has decoded them.
+; A negative cursor keeps the page reserved until post-return.
 (global (mut cursor) i32/T 0)
 
 (fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
   (let offset (global/get cursor)
-    (if (and (= old 0) (= size 0) (= alignment 1) (i32/less-equal-unsigned length (- 65536 offset)))
+    (if (and (>= offset 0) (= old 0) (= size 0) (= alignment 1) (i32/less-equal-unsigned length (- 65536 offset)))
       (do (global/set cursor (+ offset length)) offset)
       (trap))))
 
@@ -28,24 +27,29 @@
 ; Check the offset before subtracting so a wrapped end cannot pass the bounds check.
 (fn/private valid [(offset i32/T) (length i32/T)] bool/T
   (let limit (global/get cursor)
-    (and (i32/less-equal-unsigned offset limit)
+    (and (>= limit 0) (i32/less-equal-unsigned offset limit)
       (i32/less-equal-unsigned length (- limit offset)))))
 
+(fn/private bytes [(offset i32/T) (length i32/T)] byte-array/T
+  (let data (byte-array/repeat 0 length)
+    (do (read offset data 0) data)))
+
 (fn/private decode [(offset i32/T) (length i32/T)] text/T
-  (let bytes (byte-array/repeat 0 length)
-    (do
-      (read offset bytes 0)
-      (match (utf8/decode bytes)
-        ((Err _) (trap))
-        ((Ok value) value)))))
+  (match (utf8/decode (bytes offset length))
+    ((Err _) (trap))
+    ((Ok value) value)))
+
+(fn/private count-input [(offset i32/T) (length i32/T)] i32/T
+  (if (and (= offset 0) (valid offset length))
+    (match (utf8/scalar-count (bytes offset length))
+      ((Err _) (trap))
+      ((Ok count) count))
+    (trap)))
 
 ; Counts Unicode scalar values in one UTF-8 input.
 (fn measure [(offset i32/T) (length i32/T)] i32/T
-  (if (or (!= offset 0) (! (valid offset length))) (trap)
-    (let value (decode offset length)
-      (do
-        (global/set cursor 0)
-        (iter/fold (iter/of-text value) 0 (lambda [count _] (+ count 1)))))))
+  (let count (count-input offset length)
+    (do (global/set cursor 0) count)))
 
 ; Checks whether the first input starts with the second.
 ; Returns the canonical ABI boolean as an unmarked i32/T.
@@ -59,3 +63,27 @@
         (global/set cursor 0)
         (if (text/starts-with label prefix) 1 0)))
     (trap)))
+
+; The input is valid UTF-8, so the first scalar ends before the next leading byte.
+(fn/private boundary [(at i32/T) (length i32/T)] i32/T
+  (if (and (< at length) (= (i32/& (memory/load-byte input at) 192) 128))
+    (boundary (+ at 1) length)
+    at))
+
+; Returns the first scalar or an empty string for an empty label.
+; The first four bytes stay in place and the descriptor follows at offset four.
+(fn initial [(offset i32/T) (length i32/T)] i32/T
+  (let size (if (= (count-input offset length) 0) 0 (boundary 1 length))
+    (do
+      (memory/store-i32 input 4 0)
+      (memory/store-i32 input 8 size)
+      (global/set cursor -1)
+      4)))
+
+(fn/private release [(descriptor i32/T)] unit/T
+  (if (and (= descriptor 4) (= (global/get cursor) -1))
+    (global/set cursor 0)
+    (trap)))
+
+; Releases the page once the caller has lifted the string.
+(export/values "cabi_post_initial" release)

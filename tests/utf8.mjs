@@ -33,6 +33,8 @@ const client = `(import std/result)
   (match (url/write-query (array/literal url/Field (new url/Field "x" s)))
     ((Err (InvalidValue 0 at)) at) (_ -1)))
 (fn range-error [(b byte-array/T) (start i32/T) (end i32/T)] i32/T (error-at (utf8/decode-range b start end)))
+(fn scalar-count [(b byte-array/T)] i32/T
+  (match (utf8/scalar-count b) ((Ok count) count) ((Err at) (- -1 at))))
 (fn decode-error [(b byte-array/T)] i32/T (error-at (utf8/decode b)))
 (fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
 (fn decoded [(b byte-array/T)] text/T (result/value-or (utf8/decode b) ""))`
@@ -83,6 +85,7 @@ export function checkUtf8(compileBoth, work) {
       const bytes = Uint8Array.from({length: reader['byte-count'](b)}, (_, i) => reader['byte-at'](b, i))
       assert.deepEqual(bytes, encoder.encode(s))
       assert.equal(reader['decode-error'](b), -1)
+      assert.equal(reader['scalar-count'](b), [...s].length)
       const output = reader.decoded(b)
       const reference = decoder.decode(bytes)
       assert.equal(writer['length-of'](output), reference.length)
@@ -137,6 +140,7 @@ export function checkUtf8(compileBoth, work) {
       for (const before of [[], prefix]) {
         const bytes = toBytes(writer, [...before, ...bad])
         assert.equal(reader['decode-error'](bytes), before.length)
+        assert.equal(reader['scalar-count'](bytes), -1 - before.length)
       }
     }
   }

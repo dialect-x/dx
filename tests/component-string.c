@@ -34,7 +34,7 @@ static void expect(wasmtime_component_func_t *function, wasmtime_context_t *cont
   };
   wasm_name_new(&inputs[0].of.string, length, text);
   if (prefix) wasm_name_new(&inputs[1].of.string, size, prefix);
-  wasmtime_component_val_t output;
+  wasmtime_component_val_t output = {0};
   size_t count = prefix ? 2 : 1;
   wasmtime_error_t *error = wasmtime_component_func_call(function, context, inputs, count, &output, 1);
   for (size_t i = 0; i < count; ++i) wasmtime_component_val_delete(&inputs[i]);
@@ -54,6 +54,23 @@ static void expect(wasmtime_component_func_t *function, wasmtime_context_t *cont
     assert(output.kind == WASMTIME_COMPONENT_U32 && output.of.u32 == (uint32_t)expected);
   }
   wasmtime_component_val_delete(&output);
+}
+
+static wasmtime_component_val_t initial(wasmtime_component_func_t *function,
+    wasmtime_context_t *context, const char *text, size_t length) {
+  wasmtime_component_val_t input = {.kind = WASMTIME_COMPONENT_STRING};
+  wasm_name_new(&input.of.string, length, text);
+  wasmtime_component_val_t output = {0};
+  check(wasmtime_component_func_call(function, context, &input, 1, &output, 1));
+  wasmtime_component_val_delete(&input);
+  assert(output.kind == WASMTIME_COMPONENT_STRING);
+  return output;
+}
+
+static void expect_string(wasmtime_component_val_t *value, const char *bytes, size_t length) {
+  assert(value->of.string.size == length);
+  if (length) assert(memcmp(value->of.string.data, bytes, length) == 0);
+  wasmtime_component_val_delete(value);
 }
 
 int main(void) {
@@ -76,12 +93,24 @@ int main(void) {
   wasmtime_component_func_t measure = lookup(&instance, context, "measure");
   wasmtime_component_func_t starts = lookup(&instance, context, "starts-with");
 
+  wasmtime_component_func_t first = lookup(&instance, context, "initial");
   char label[65537];
   memset(label, 'x', sizeof label);
   memcpy(label + 65532, "🙂", 4);
   const char mixed[] = "a\0é木🙂e\xcc\x81";
   for (int i = 0; i < 3; ++i) {
+    // Lifted strings must survive a later call overwriting the entire guest page.
+    wasmtime_component_val_t saved = initial(&first, context, "🙂abc", 7);
     expect(&measure, context, label, 65536, NULL, 0, 65533);
+    expect_string(&saved, "🙂", 4);
+    saved = initial(&first, context, label, 65536);
+    expect_string(&saved, "x", 1);
+    saved = initial(&first, context, "", 0);
+    expect_string(&saved, "", 0);
+    saved = initial(&first, context, "\0abc", 4);
+    expect_string(&saved, "\0", 1);
+    saved = initial(&first, context, "e\xcc\x81", 3);
+    expect_string(&saved, "e", 1);
     expect(&starts, context, label, 65536, "", 0, 1);
     expect(&starts, context, "", 0, label, 65536, 0);
     expect(&measure, context, "", 0, NULL, 0, 0);

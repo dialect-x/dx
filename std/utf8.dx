@@ -71,11 +71,17 @@
                 -1 scalar)))))
       (_ -1))))
 
-(fn/private decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T)] (result/T i32/T i32/T)
+(fn/private decoded-size [(data byte-array/T) (at i32/T) (length i32/T) (total i32/T) (units bool/T)]
+  (result/T i32/T i32/T)
   (if (= at length) (variant (result/T i32/T i32/T) Ok total)
     (let scalar (byte-scalar data at length)
       (if (< scalar 0) (variant (result/T i32/T i32/T) Err at)
-        (decoded-size data (+ at (width scalar)) length (+ total (unit-count scalar)))))))
+        (decoded-size data (+ at (width scalar)) length (+ total (if units (unit-count scalar) 1)) units)))))
+
+; Counts Unicode scalars without allocating decoded text.
+; @returns the count or the byte offset of the first malformed sequence.
+(fn scalar-count [(data byte-array/T)] (result/T i32/T i32/T)
+  (decoded-size data 0 (byte-array/length data) 0 false))
 
 (fn/private decode-into [(data byte-array/T) (at i32/T) (length i32/T) (units (array/T i32/T)) (i i32/T)] text/T
   (if (= at length) (text/from-code-units units 0 i)
@@ -91,7 +97,7 @@
 (fn decode-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
   (if (i32/greater-unsigned start (byte-array/length data)) (variant (result/T text/T i32/T) Err start)
     (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (variant (result/T text/T i32/T) Err end)
-      (let n (try/result (decoded-size data start end 0))
+      (let n (try/result (decoded-size data start end 0 true))
         (variant (result/T text/T i32/T) Ok (decode-into data start end (array/new-default i32/T n) 0))))))
 
 ; Converts a complete UTF-8 buffer into text.

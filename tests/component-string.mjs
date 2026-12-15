@@ -17,6 +17,8 @@ try {
   assert.equal(invoke('measure("a🙂b")'), '3')
   assert.equal(invoke('starts-with("a🙂b", "a🙂")'), 'true')
   assert.equal(invoke('starts-with("a🙂", "a🙂b")'), 'false')
+  assert.equal(invoke('initial("🙂ab")'), '"🙂"')
+  assert.equal(invoke('initial("")'), '""')
   if (process.argv.includes('--native')) {
     execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
       '-I' + join(sdk, 'include'), 'tests/component-string.c', join(sdk, 'lib/libwasmtime.so'),
@@ -31,7 +33,8 @@ try {
   execFileSync('./dx', ['build', '--module', 'app/label/label.dx', '-o', core])
   const module = new WebAssembly.Module(readFileSync(core))
   const instance = () => new WebAssembly.Instance(module).exports
-  const {memory, measure, 'starts-with': starts, cabi_realloc: reserve} = instance()
+  const {memory, measure, 'starts-with': starts, initial,
+    cabi_post_initial: release, cabi_realloc: reserve} = instance()
   assert.equal(memory.buffer.byteLength, 65536)
   assert.throws(() => memory.grow(1), RangeError)
   for (const args of [[1, 0, 1, 1], [0, 1, 1, 1], [0, 0, 2, 1], [0, 0, 1, -1], [0, 0, 1, 65537]]) {
@@ -46,6 +49,13 @@ try {
     guest.cabi_realloc(0, 0, 1, 4)
     new Uint8Array(guest.memory.buffer).set(Buffer.from('🙂'))
     assert.throws(() => guest.measure(...args), WebAssembly.RuntimeError)
+  }
+  // Check the complete label even when the first scalar alone is well formed.
+  for (const bytes of [[0x61, 0xff], [0x80], [0xf0, 0x9f, 0x99]]) {
+    const guest = instance()
+    guest.cabi_realloc(0, 0, 1, bytes.length)
+    new Uint8Array(guest.memory.buffer).set(bytes)
+    assert.throws(() => guest.initial(0, bytes.length), WebAssembly.RuntimeError)
   }
   // Reject wraparound, overlap, unreserved bytes and broken UTF-8 in either slice.
   for (const args of [
@@ -66,6 +76,32 @@ try {
     new Uint8Array(memory.buffer).set(bytes, offset)
     return [offset, bytes.length]
   }
+  // A raw core caller must finish lifting the result before reusing the page.
+  const view = new DataView(memory.buffer)
+  assert.throws(() => release(4), WebAssembly.RuntimeError)
+  for (const input of ['', '\0x', 'abc', 'éx', '木', 'e\u0301', '🙂木', '🙂'.repeat(16384)]) {
+    const descriptor = initial(...lower(input))
+    assert.equal(descriptor, 4)
+    const expected = Buffer.from(input ? String.fromCodePoint(input.codePointAt(0)) : '')
+    const verify = () => {
+      const start = view.getUint32(descriptor, true)
+      const size = view.getUint32(descriptor + 4, true)
+      assert.equal(start, 0)
+      assert.equal(size, expected.length)
+      assert.deepEqual(Buffer.from(memory.buffer, start, size), expected)
+    }
+    verify()
+    for (const call of [() => reserve(0, 0, 1, 0), () => reserve(0, 0, 1, 1),
+      () => initial(0, 0), () => measure(0, 0), () => starts(0, 0, 0, 0), () => release(8)]) {
+      assert.throws(call, WebAssembly.RuntimeError)
+    }
+    verify()
+    assert.equal(release(descriptor), undefined)
+    assert.throws(() => release(descriptor), WebAssembly.RuntimeError)
+    assert.equal(reserve(0, 0, 1, 65536), 0)
+    assert.equal(measure(0, 0), 0)
+  }
+
   const labels = ['', 'a', 'a\0', 'a\0é', 'e', 'é', 'e\u0301', '🙂', '🙂木', '木🙂']
   for (const label of labels) {
     for (const prefix of labels) {

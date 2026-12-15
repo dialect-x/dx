@@ -32,8 +32,8 @@ Follow the [host walkthrough](../host/README.md#viewport) to try the same compon
 
 ## Label
 
-The [label component](label/label.dx) counts Unicode scalars and checks whether a label starts with a given prefix.
-The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 through a fixed input page.
+The [label component](label/label.dx) counts Unicode scalars, checks a prefix and returns the first scalar as text.
+The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 in both directions through a single memory page.
 
 ## Replay
 

@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
     fail("Expected a center function");
   wasmtime_component_export_index_delete(index);
   wasmtime_component_val_t input = {.kind = WASMTIME_COMPONENT_S32, .of.s32 = size};
-  wasmtime_component_val_t output;
+  wasmtime_component_val_t output = {0};
   check(wasmtime_component_func_call(&center, context, &input, 1, &output, 1));
   if (output.kind != WASMTIME_COMPONENT_S32) fail("Expected center to return s32");
   printf("%" PRId32 "\n", output.of.s32);

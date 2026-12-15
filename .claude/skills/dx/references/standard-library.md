@@ -2352,10 +2352,12 @@ See the [consecutive fields example](../../../../tests/leb128.test.dx) and [inde
 Import `std/utf8` to convert between UTF-16 text and packed `byte-array/T`.
 `(utf8/encode value)` returns `(result/T byte-array/T i32/T)`.
 `(utf8/decode data)` returns `(result/T text/T i32/T)`.
+`(utf8/scalar-count data)` validates the same bytes and returns `(result/T i32/T i32/T)` without building text.
+For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode scalars.
 The error is a zero-based offset.
 For encoding it counts UTF-16 units up to the first unpaired surrogate.
 dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
-For decoding the offset counts bytes up to the start of the first malformed sequence, including a truncated final sequence.
+For decoding and counting the offset counts bytes up to the start of the first malformed sequence, including a truncated final sequence.
 The codec preserves a leading U+FEFF and embedded NULs.
 
 ```lisp
