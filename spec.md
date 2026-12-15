@@ -1284,6 +1284,9 @@ A source map associates the loop instruction’s callback with the outermost app
 The final call has its own source location.
 The same instructions run with and without a source map.
 
+The [standalone compiler](tests/self-host.mjs) checks, reports and emits a chain of 4,000 field reads followed by a callback selection on the default Wasm stack.
+The receiver runs once and an early return skips all pending reads.
+
 Both compilers handle [deep field assignments, annotations and generic calls](tests/depth.mjs) on the default Wasm stack.
 The tests cover 4,000 nested writes, 12,000 partial array annotations and 4,000 repeated applications of a generic function with one required parameter of its result type.
 The standalone compiler checks each annotation from the outside in and resolves its holes from the inside out.
@@ -1405,9 +1408,12 @@ An ordinary helper, an imported resource or an unknown name cannot stand for an 
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
 The parameter can be a function, a native function reference or a standard option containing either.
 A `(call (get h run))` entry permits the same callback types in the immutable field `run` of parameter `h`.
-The field must be visible from the declaration and belong directly to the record.
-Each field needs its own entry even when several fields have identical types.
-An effect report for a visible field names the parameter and field separately.
+A path such as `(call (get (get h left) run))` can traverse multiple immutable fields visible from the declaration.
+Each path needs its own entry even when two paths select the same field on different parents.
+The report names the parameter followed by each field in selection order.
+For example, `(callback "h" "left" "run" (path "invoke"))` identifies the dependency of `invoke`.
+When following a parameter through a recursive helper, the checker stops a path that repeats a selection site at the same type.
+Separate written selections of the same field remain distinct.
 A report requested outside an opaque record’s namespace leaves calls through hidden fields unresolved.
 Reports name the original parameter when its payload is invoked under a pattern binding.
 The checker resolves the binder by its parameter slot and follows the actual callback when checking each bounded caller.
@@ -1539,6 +1545,7 @@ They check the reports and caller verdicts with and without callback declaration
 The record model compares 144 field selections with the return values and host calls of the emitted modules.
 The projections model checks 256 programs with a helper that declares one or two callback field dependencies.
 Its caller must account for the selected field’s actual host access even if the helper’s own bound has already passed.
+The paths model adds 128 programs where the same leaf belongs to two parent records and the second call can swap the parents.
 Two more models check 256 conditional constructors each with `if` and guarded `match`.
 Each module runs with both values of the flag so a missing target in either branch is observable.
 The tags model adds 192 programs with different cases, including a repeated case in a guarded match.
@@ -1729,11 +1736,17 @@ The [whole record model](verify/README.md#host-access-through-callbacks) checks 
 Run `./dx effects std/iter.dx fold` to see the dependency on `items` and its `pull` field through `next` alongside the direct callback `step`.
 The [projections model](verify/README.md#host-access-through-callbacks) checks that a helper’s field bound cannot hide a host call from a concrete caller.
 
-Next, follow nested immutable projections of record parameters.
-For `(apply (get (get box hooks) run))`, querying the helper alone still reports an unresolved call.
-Report the parameter and each field in order and support the same path inside `(call …)`.
-Resolve only the paths that are used so querying a recursive record or a shared tree does not enumerate all possible paths.
-Exercise the same final field through different parents and stop at mutable or inaccessible links.
+Nested callback paths now work in reports and bounds.
+The [session test](tests/check-session.mjs) joins a 40-level record tree with a parameter and reports only the path selected by the program.
+It also verifies that making an imported child opaque invalidates an enclosing field permission.
+
+Next, let a function type carry an explicit guarantee of host independence.
+Start with a callback parameter such as `(f (-> i32/T :effects []))` and a helper that calls it under `:effects []`.
+Keep unrestricted callback types available and require a proof before admitting a function into the restricted type.
+Check named functions, lambdas with captures and forwarding through aliases.
+Reject a host import or an unrestricted parameter even when it reaches the helper through another generic call.
+Test the boundary at function values, including indirect calls and exported functions, before relying on these guarantees across a host interface.
+Keep the Wasm calling convention unchanged.
 
 ## Design goals
 

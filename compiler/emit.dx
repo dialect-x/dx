@@ -1797,6 +1797,18 @@
             (restore state))))
           (variant _ Ok false))))))
 
+; Evaluate the receiver once and then load fields from the inside out.
+(fn/private reads [(state State) (expr body/Expr) (stack (list/T body/Expr))] (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Get base _ _) (reads state base (list/prepend expr stack)))
+    (_ (do
+      (try/result (expression state expr false))
+      (list/try-for-each stack (lambda [(read body/Expr)] (result/T unit/T signature/Error)
+        (match (get read op)
+          ((Get base _ field)
+            (variant _ Ok (access (get state out) 2 (try/result (shape state base)) field)))
+          (_ (trap)))))))))
+
 (struct/private WriteSite [(entry storage/Record) (field record/Field)])
 
 ; Leave receivers on the operand stack until the innermost value is available.
@@ -2043,9 +2055,7 @@
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
       ((:or (Present _) (Variant _ _ _) (New _)) (construct state expr (list/empty)))
       ((With base inputs) (copy-record state base inputs))
-      ((Get base _ field)
-        (do (try/result (expression state base false))
-          (variant _ Ok (access out 2 (try/result (shape state base)) field))))
+      ((Get _ _ _) (reads state expr (list/empty)))
       ((Set base _ field value) (assignment state base field value (list/empty)))
       ((Match subject arms) (branches state (get expr type) subject arms tail))
       ((Text value) (variant _ Ok (literal state value)))

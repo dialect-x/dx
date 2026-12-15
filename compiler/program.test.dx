@@ -1799,3 +1799,50 @@
     (text/= (report-effects input "root") (text/format "(effects"
       "\n  (callback \"x\" \"a\" (path \"root\" \"invoke\"))"
       "\n  (callback \"x\" \"b\" (path \"root\" \"invoke\")))"))))
+
+(test "host effects separate nested callback paths and combine siblings under one parent"
+  (let/* [
+    (types (text/format
+      "(struct Hook [(run (-> i32/T)) (stop (-> i32/T))]) "
+      "(struct Pair [(left Hook) (right Hook)]) "))
+    (input (text/format types
+      "(fn invoke [(p Pair)] i32/T "
+      "  :effects [(call (get (get p left) run)) (call (get (get p left) stop))] "
+      "  (let h (get p left) (+ (apply (get h run)) (apply (get h stop)))))"))]
+    (and
+      (text/= (report-effects input "invoke") (text/format "(effects"
+        "\n  (callback \"p\" \"left\" \"run\" (path \"invoke\"))"
+        "\n  (callback \"p\" \"left\" \"stop\" (path \"invoke\")))"))
+      (match (check (text/replace input "get p left) run" "get p right) run") "")
+        ((Err {message message})
+          (text/= message (text/format "cannot verify :effects [(call (get (get p right) run)) "
+            "(call (get (get p left) stop))]: invoke -> indirect call")))
+        (_ false))
+      (match (check (text/replace input "left) stop" "left) run") "")
+        ((Err {message "duplicate callback effect (get (get p left) run)"}) true)
+        (_ false))
+      (match (check (text/replace input "(left Hook)" "(mut left Hook)") "")
+        ((Err {message "mutable callback field left"}) true)
+        (_ false)))))
+
+(test "host effects keep both nested input paths through a branch and a record pattern"
+  (let input (text/format
+    "(struct Hook [(run (-> i32/T))]) (struct (Box A) [(item A)]) "
+    "(fn invoke [(h Hook)] i32/T (match h ({run f} (f)))) "
+    "(fn root [(x (Box (Box Hook))) (y (Box Hook)) (flag bool/T)] i32/T "
+    "  (invoke (get (if flag (get x item) y) item)))")
+    (text/= (report-effects input "root") (text/format "(effects"
+      "\n  (callback \"x\" \"item\" \"item\" \"run\" (path \"root\" \"invoke\"))"
+      "\n  (callback \"y\" \"item\" \"run\" (path \"root\" \"invoke\")))"))))
+
+(test "host effects distinguish finite paths through recursive records from unbounded traversal"
+  (let input (text/format
+    "(struct Link [(next Link) (run (-> i32/T))]) "
+    "(fn twice [(x Link)] i32/T :effects [(call (get (get (get x next) next) run))] "
+    "  (apply (get (get (get x next) next) run))) "
+    "(fn walk [(x Link) (flag bool/T)] i32/T "
+    "  (if flag (apply (get x run)) (walk (get x next) true)))")
+    (and
+      (text/= (report-effects input "twice")
+        "(effects\n  (callback \"x\" \"next\" \"next\" \"run\" (path \"twice\")))")
+      (text/contains (report-effects input "walk") "(unresolved \"indirect call\""))))

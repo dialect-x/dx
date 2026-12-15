@@ -373,6 +373,26 @@ ${ordered}
   }
   assert.match(invoke('definition', ['query.dx', '3', '1'], 1).stderr, /no definition at this position/)
   invoke('type', ['query.dx', '0', '1'], 2)
+  const deepProjection = '(get '.repeat(4001) + 'x' + ' next)'.repeat(4000) + ' run)'
+  const useLink = `(fn use [(x Link)] i32/T :effects [(call ${deepProjection})] (apply ${deepProjection}))`
+  write('reads.dx', `(struct Link [(next Link) (run (-> i32/T))])
+${useLink}
+
+(struct Cell [(mut value i32/T)])
+(struct Box [(cell Cell)])
+(fn once [] i32/T
+  (let cell (new Cell 0)
+    (get (get (do (set cell value (+ (get cell value) 1)) (new Box cell)) cell) value)))
+(fn early [] i32/T (get (get (as Box (return 42)) cell) value))`)
+  for (const index of [useLink.indexOf('next'), useLink.indexOf('next', useLink.indexOf('apply'))]) {
+    assert.match(invoke('definition', ['reads.dx', '2', String(index + 1)], 0).stdout, /reads\.dx:1:16\n$/)
+  }
+  assert.equal(invoke('effects', ['reads.dx', 'use'], 0).stdout,
+    '(effects\n  (callback "x"' + ' "next"'.repeat(4000) + ' "run" (path "use")))\n')
+  invoke('build', ['--module', 'reads.dx', '-o', 'reads.wasm'], 0)
+  const reads = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(join(script, 'reads.wasm'))))
+  assert.equal(reads.exports.once(), 1)
+  assert.equal(reads.exports.early(), 42)
   const deep = '(fn deep [(x i32/T)] i32/T ' + '(i32/+ '.repeat(12_000) + 'x' + ' 1)'.repeat(12_000) + ')'
   write('deep.dx', deep)
   const leaf = String(deep.lastIndexOf('x') + 1)

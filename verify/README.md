@@ -70,6 +70,13 @@ The model varies direct and aliased reads, ordinary functions and native referen
 Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
+Run `node verify/effect.mjs --model paths --mutate` for 128 programs where both `left` and `right` lead to the same `run` declaration.
+The helper permits one or both paths and calls one field directly or through an alias of the child record.
+Its report must name the parameter, parent field and leaf in order.
+The caller invokes the helper twice and optionally swaps the child records before the second call.
+Only 48 callers avoid host access on both visits.
+The Wasm replay weights the first result twice and counts calls to the host.
+
 Run `node verify/effect.mjs --model records --mutate` to check 128 recursive programs with record arguments.
 A helper calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
 The forwarding step uses either a concrete helper or a generic helper with a callback parameter.
@@ -79,7 +86,7 @@ The result weights the first invocation twice so the Wasm replay detects a chang
 The checker must report the shortest path to a host call, including the second visit when only the swap reaches the import.
 
 Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
-The field reader alone reports an unresolved call through the nested record.
+The field reader alone reports the selected parent field followed by `run`.
 Compare the two visits even when only a nested field changes.
 Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replace the callback or its enclosing record through an alias.
 Every call through the mutable link must stay unresolved.
@@ -225,6 +232,8 @@ A twenty-fourth reuses a complete argument’s proof for a partially known argum
 The replay supplies the unknown alternative and reaches the host on the second call.
 A twenty-fifth compares record arguments by field identity alone.
 The replay reuses a helper's proof for abstract fields even when the caller supplies a host import in the selected field.
+A twenty-sixth ignores parent field identity when comparing child records.
+The replay swaps the children and reaches the host through the same leaf on the second visit.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

@@ -27,15 +27,17 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
+(struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure)
-  (Delegated reader/Form) (Projected reader/Form record/Field) (Unknown))
+  (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
 (struct/private Field [(field record/Field) (value Known)])
 (struct/private Payload [(tag variant/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
-(enum/private Content (Record (list/T Field)) (Choices Cases))
+(enum/private Content (Record (list/T Field)) (Choices Cases)
+  (Inputs function/T text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
 ; Excluded means the pattern cannot match any known case.
 ; A missing binding instead means the value is possible but unknown.
@@ -62,6 +64,14 @@
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute bindings type)))
 
+; Paths grow at the head and reverse only for display.
+(fn/private same-path [(left (list/T Step)) (right (list/T Step))] bool/T
+  (match left
+    ((Empty) (match right ((Empty) true) (_ false)))
+    ((Link a rest) (match right
+      ((Link b more) :when (same-field (get a field) (get b field)) (same-path rest more))
+      (_ false)))))
+
 ; Lambda bodies are inspected in their defining environment, including captured callbacks.
 (fn/private same-target [(a Target) (b Target)] bool/T
   (match a
@@ -69,8 +79,8 @@
       (match b
         ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
-    ((Projected token field) (match b
-      ((Projected other member) (and (ref/same token other) (same-field field member)))
+    ((Projected token path) (match b
+      ((Projected binder other) (and (ref/same token binder) (same-path path other)))
       (_ false)))
     ((Delegated token) (match b ((Delegated other) (ref/same token other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
@@ -172,9 +182,10 @@
       (array/for-each members (lambda [member]
         (match source
           ((Excluded) (project scope (get member pattern) source))
-          ((Aggregate {content (Record entries) partial partial})
-            (match (list/find entries (lambda [entry] (same-field (get entry field) (get member field))))
-              ((Some field) (project scope (get member pattern) (with-unknown (get field value) partial)))
+          ((Aggregate shape)
+            (match (select-field shape (get member field) (get member label)
+              (lambda [entry] (same-field (get entry field) (get member field))))
+              ((Some value) (project scope (get member pattern) value))
               (_ ())))
           (_ ())))))
     ((Case _ expected _ parts)
@@ -274,6 +285,10 @@
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
+    ((Inputs _ _ _ concrete)
+      (match concrete
+        ((Some (Aggregate shape)) (get shape nested))
+        (_ (list/empty))))
     ((Record entries) (list/fold entries ((list/empty signature/Type)) (lambda [types item]
       (include-child types (get item value)))))
     ((Choices cases) (list/fold cases ((list/empty signature/Type)) (lambda [types entry]
@@ -309,8 +324,24 @@
 (fn/private merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
   (option/T Known)
   (match left
+    ((Inputs sig owner roots concrete)
+      (let/* [
+        (paths (match right ((Inputs _ _ more _) (union roots more)) (_ roots)))
+        (other (match right
+          ((Inputs _ _ _ value) value)
+          ((Record _) (aggregate type right))
+          (_ (return (variant _ None)))))]
+        (match concrete
+          ((Some a) (match other
+            ((Some b)
+              (option/and-then (merge-known a b seen) (lambda [both]
+                (aggregate type (variant _ Inputs sig owner paths (variant _ Some both))))))
+            (_ (aggregate type (variant _ Inputs sig owner paths concrete)))))
+          (_ (aggregate type (variant _ Inputs sig owner paths other))))))
     ((Record fields)
       (match right
+        ((Inputs _ _ _ _) (merge-content type right left seen))
+        ((Choices _) (variant _ None))
         ((Record others)
           (let common (list/filter-map fields (lambda [field]
             (let key (get field field)
@@ -320,8 +351,7 @@
                     (lambda [value] (new Field key value))))))))
             (match common
               ((Empty) (variant _ None))
-              (_ (aggregate type (variant _ Record common))))))
-        (_ (variant _ None))))
+              (_ (aggregate type (variant _ Record common))))))))
     ((Choices cases)
       (match right
         ((Choices others) (aggregate type (variant _ Choices (merge-cases cases others seen))))
@@ -348,16 +378,8 @@
           (option/map (merge-known (get slot value) (get entry value) seen)
             (lambda [value] (new Callback index value)))))))))
 
-(fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
-  (option/T Known)
-  (match (known-value bindings scope receiver)
-    ((Some (Excluded)) (variant _ Some (variant _ Excluded)))
-    ((Some (Aggregate {content (Record entries) partial partial}))
-      (option/map (list/find entries (lambda [item]
-        (same-field (get item field) field))) (lambda [item] (with-unknown (get item value) partial))))
-    (_ (variant _ None))))
-
 (enum/private Parent
+  (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field)))
@@ -367,6 +389,13 @@
   (option/T Known)
   (match stack
     ((Empty) value)
+    ((Link (Read label field) rest)
+      (let selected (match value
+        ((Some (Excluded)) value)
+        ((Some (Aggregate shape))
+          (select-field shape field label (lambda [item] (same-field (get item field) field))))
+        (_ (variant _ None)))
+        (resume-value bindings scope rest selected)))
     ((Link (Branches choices next prior) rest)
       (let combined (match prior
         ((None) value)
@@ -421,6 +450,8 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
+    ((Get receiver label field)
+      (descend bindings scope receiver (list/prepend (variant _ Read label field) stack)))
     ((If _ yes no) :when (aggregate-result bindings value)
       (branches bindings scope (array/literal _ yes no) stack))
     ((Match subject arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
@@ -435,7 +466,6 @@
       (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
     (_ (resume-value bindings scope stack (match (get value op)
       ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
-      ((Get receiver _ field) (member bindings scope receiver field))
       ((Call _ _) :when (! (tracked value)) (returned bindings scope value))
       (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
       (_ (variant _ None)))))))
@@ -472,8 +502,8 @@
         ((Some {value (Excluded)}) (list/empty))
         ((Some {value (Direct items)}) items)
         (_ (single (variant _ Unknown)))))
-    ((Get receiver _ field)
-      (match (member bindings scope receiver field)
+    ((Get _ _ _)
+      (match (known-value bindings scope expr)
         ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
         (_ (single (variant _ Unknown)))))
@@ -521,6 +551,12 @@
 
 (fn/private same-content [(left Content) (right Content) (seen Comparisons)] bool/T
   (match left
+    ((Inputs _ _ roots concrete) (match right
+      ((Inputs _ _ other extra)
+        (and (same-targets roots other) (match concrete
+          ((Some a) (match extra ((Some b) (same-known a b seen)) (_ false)))
+          (_ (match extra ((None) true) (_ false))))))
+      (_ false)))
     ((Record entries) (match right
       ((Record other) (same-fields entries other seen))
       (_ false)))
@@ -614,11 +650,13 @@
       (match item
         ((Named decl types) (follow search work decl types actual))
         ((Closure) ())
-        ((Projected token field)
+        ((Projected token path)
           (match (get search mode)
             ((Collect report)
               (match (get token value)
-                ((Symbol name) (record-finding report work "callback" (array/literal _ name (get field name))))
+                ((Symbol name)
+                  (let fields (list/map (list/reverse path) (lambda [step] (get (get step field) name)))
+                    (record-finding report work "callback" (array/of-list (list/prepend name fields)))))
                 (_ (trap))))
             (_ ())))
         ((Delegated token)
@@ -765,18 +803,111 @@
     ({head (Builtin) name (:or "->" "FnRef")} true)
     (_ false)))
 
-(fn/private projected [(binder reader/Form) (field record/Field)] Field
-  (new Field field (variant _ Direct (single (variant _ Projected binder field)))))
+(fn/private record-type [(type signature/Type)] bool/T
+  (match (get type head)
+    ((Named item) (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} :rest)) true)
+      (_ false)))
+    (_ false)))
 
-; Each authorized field is a direct callback, so there are no nested record types.
-(fn/private record-input [(type signature/Type) (fields (list/T Field))] Known
-  (variant _ Aggregate (new Shape (signature/underlying type) (list/empty) (variant _ Record fields) false)))
+; Expand only the selected path, even when a branch also contributes a concrete record.
+; Re-entering the same selection site at the same type can create unbounded paths.
+(fn/private input-field [(sig function/T) (owner text/T) (roots Targets) (type signature/Type)
+  (key record/Field) (site reader/Form)] (option/T Known)
+  (let item (get sig definition)
+    (match (record/lookup (get sig body-context) owner type (get item source) site (get key name) false)
+      ((Ok field) :when (and (! (get field mutable)) (same-field key field))
+        (let/* [
+          (child (signature/underlying (get field type)))
+          (paths (list/map roots (lambda [root]
+            (match root
+              ((Projected token path)
+                (if (list/any path (lambda [step]
+                  (and (ref/same (get step site) site) (signature/same (get (get step field) type) child))))
+                  (variant Target Unknown)
+                  (variant _ Projected token (list/prepend (new Step field site) path))))
+              (_ (variant _ Unknown))))))]
+          (if (callback-parameter child) (variant _ Some (variant _ Direct paths))
+            (if (and (record-type child) (! (contains paths (variant _ Unknown))))
+              (aggregate child (variant _ Inputs sig owner paths (variant _ None)))
+              (variant _ None)))))
+      (_ (variant _ None)))))
+
+(fn/private select-field [(shape Shape) (key record/Field) (site reader/Form) (matches (-> Field bool/T))]
+  (option/T Known)
+  (let value (match (get shape content)
+    ((Record entries) (option/map (list/find entries matches) (lambda [item] (get item value))))
+    ((Inputs sig owner roots concrete)
+      (let selected (input-field sig owner roots (get shape type) key site)
+        (match concrete
+          ((None) selected)
+          ((Some (Aggregate other))
+            (option/and-then selected (lambda [a]
+              (option/and-then (select-field other key site matches) (lambda [b]
+                (merge-known a b (vector/create)))))))
+          (_ (variant _ None)))))
+    (_ (variant _ None)))
+    (option/map value (lambda [child] (with-unknown child (get shape partial))))))
+
+(type/alias/private Labels (list/T (pair/T reader/Form text/T)))
+
+(struct/private Grant [(type signature/Type) (field record/Field) (siblings (list/T Field))])
+
+(fn/private rebuild-grant [(value Known) (parent Grant)] Known
+  (let fields (list/prepend (new Field (get parent field) value) (get parent siblings))
+    (match (aggregate (get parent type) (variant _ Record fields))
+      ((Some result) result)
+      (_ (trap)))))
+
+; Insert exactly one path into the argument summary, preserving previously authorized siblings.
+(fn/private authorize [(index symbol/T) (sig function/T) (binder reader/Form) (type signature/Type)
+  (labels Labels) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
+  (stack (list/T Grant))]
+  (result/T Known signature/Error)
+  (match labels
+    ((Empty) (trap))
+    ((Link [label key] rest)
+      (let/* [
+        (root (get sig definition))
+        (file (get root source))
+        (ctx (get sig body-context))
+        (field (try/result (record/lookup ctx (get root owner) type file label key false)))
+        (_ (symbol/refer index file label (get (get field record) source) (get field token)))
+        (_ (signature/report ctx label (get field type)))
+        (_ (if (get field mutable) (raise (signature/problem file label (text/format "mutable callback field " key))) ()))
+        (fields (match prior
+          ((Some (Aggregate {content (Record entries)})) entries)
+          (_ ((list/empty Field)))))
+        (matches (lambda [(entry Field)] (same-field (get entry field) field)))
+        (previous (option/map (list/find fields matches) (lambda [entry] (get entry value))))
+        (next (list/prepend (new Step field label) path))
+        (others (list/filter fields (lambda [entry] (! (matches entry)))))
+        (pending (list/prepend (new Grant (signature/underlying type) field others) stack))]
+        (match rest
+          ((Empty)
+            (do
+              (if (callback-parameter (get field type)) ()
+                (raise (signature/problem file label (text/format key " is not a callback field"))))
+              (match previous
+                ((Some _) (raise (signature/problem file label (text/format "duplicate callback effect "
+                  (text/slice (get file text) (get written start) (get written end))))))
+                (_ (let target (variant Known Direct (single (variant _ Projected binder next)))
+                  (variant _ Ok (list/fold pending target rebuild-grant)))))))
+          (_ (authorize index sig binder (get field type) rest next previous written pending)))))))
 
 ; Authorize this binder only while checking the helper's own declaration.
 ; Calls from another root supply actual targets through the ordinary callback slots.
-(fn/private delegate [(index symbol/T) (sig function/T) (token reader/Form) (name text/T)
-  (projection (option/T (pair/T reader/Form text/T))) (calls Callbacks)]
-  (result/T Callbacks signature/Error)
+(fn/private delegate [(index symbol/T) (sig function/T) (entry reader/Form) (written reader/Form)
+  (token reader/Form) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
+  (match (get token value)
+    ((Group 40 (:array {value (Symbol "get")} parent (:as {value (Symbol key)} label)))
+      (delegate index sig entry written parent (list/prepend (pair/make label key) labels) calls))
+    ((Symbol name) (authorize-parameter index sig written token name labels calls))
+    (_ (raise (signature/problem (get (get sig definition) source) entry
+      "expected a host function name, (call parameter) or (call (get parameter field))")))))
+
+(fn/private authorize-parameter [(index symbol/T) (sig function/T) (written reader/Form)
+  (token reader/Form) (name text/T) (labels Labels) (calls Callbacks)] (result/T Callbacks signature/Error)
   (let/* [
     (file (get (get sig definition) source))
     (params (get sig parameters))
@@ -794,32 +925,19 @@
     (do
       (symbol/refer index file token file binder)
       (signature/report ctx token type)
-      (match projection
-        ((None)
+      (match labels
+        ((Empty)
           (do
             (if (callback-parameter type) ()
               (raise (signature/problem file token (text/format name " is not a callback parameter"))))
             (match prior
               ((Some _) (raise (signature/problem file token (text/format "duplicate callback effect " name))))
               (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) calls))))))
-        ((Some [label key])
-          (let/* [
-            (field (try/result (record/lookup ctx (get (get sig definition) owner) type file label key false)))
-            (fields (match prior
-              ((Some {value (Aggregate {content (Record entries)})}) entries)
-              (_ ((list/empty Field)))))
-            (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
-            (do
-              (symbol/refer index file label (get (get field record) source) (get field token))
-              (signature/report ctx label (get field type))
-              (if (get field mutable)
-                (raise (signature/problem file label (text/format "mutable callback field " key))) ())
-              (if (callback-parameter (get field type)) ()
-                (raise (signature/problem file label (text/format key " is not a callback field"))))
-              (if (list/any fields (lambda [entry] (same-field (get entry field) field)))
-                (raise (signature/problem file label (text/format "duplicate callback effect (get " name " " key ")"))) ())
-              (variant _ Ok (list/prepend
-                (new Callback slot (record-input type (list/prepend (projected binder field) fields))) others)))))))))
+        (_ (let/* [
+          (previous (option/map prior (lambda [arg] (get arg value))))
+          (value (try/result (authorize index sig binder type labels (list/empty) previous written (list/empty))))
+          (others (list/filter calls (lambda [arg] (!= (get arg slot) slot))))]
+          (variant _ Ok (list/prepend (new Callback slot value) others))))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -836,12 +954,8 @@
               (if (set/insert seen (symbol/result-key item))
                 (do (vector/push imports item) (variant _ Ok calls))
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
-          ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
-            (delegate index sig token name (variant _ None) calls))
-          ((Group 40 (:array {value (Symbol "call")}
-            {value (Group 40 (:array {value (Symbol "get")} (:as {value (Symbol name)} token)
-              (:as {value (Symbol key)} label)))}))
-            (delegate index sig token name (variant _ Some (pair/make label key)) calls))
+          ((Group 40 (:array {value (Symbol "call")} arg))
+            (delegate index sig entry arg arg (list/empty) calls))
           (_ (raise (signature/problem file entry "expected a host function name, (call parameter) or (call (get parameter field))"))))))))]
     (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
@@ -865,8 +979,8 @@
       (match (get entry value)
         ((Symbol name) name)
         ((Group 40 (:array _ {value (Symbol name)})) (text/format "(call " name ")"))
-        ((Group 40 (:array _ {value (Group 40 (:array _ {value (Symbol name)} {value (Symbol key)}))}))
-          (text/format "(call (get " name " " key "))"))
+        ((Group 40 (:array _ arg))
+          (text/format "(call " (text/slice (get (get root source) text) (get arg start) (get arg end)) ")"))
         (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join chain " -> ") " -> " reason))))
@@ -978,18 +1092,8 @@
     (match (get type head)
       (_ :when (callback-parameter type)
         (variant _ Some (variant _ Direct (single (variant _ Delegated token)))))
-      ((Named item) :when (match (get (get item form) value)
-        ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} :rest)) true)
-        (_ false))
-        (match (record/fields (get sig body-context) owner type (get (get sig definition) source) token)
-          ((Ok fields)
-            (let entries (array/fold fields ((list/empty Field)) (lambda [out field]
-              (if (and (! (get field mutable)) (callback-parameter (get field type)))
-                (list/prepend (projected token field) out) out)))
-              (match entries
-                ((Empty) (variant _ None))
-                (_ (variant _ Some (record-input type entries))))))
-          (_ (variant _ None))))
+      (_ :when (record-type type)
+        (aggregate type (variant _ Inputs sig owner (single (variant _ Projected token (list/empty))) (variant _ None))))
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.

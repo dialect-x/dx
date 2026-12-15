@@ -2515,23 +2515,25 @@ ${declarations.join('\n')}
       })
     }
 
-    // Adding an unknown alternative must not expand every path through the shared tree.
+    // Merging a parameter with a shared tree must only follow the requested path.
     const tree = [...bindings]
     tree[0] = '(a (new Hooks read))'
-    for (const other of [`b${levels}`, 'unknown', `b${levels}`]) {
+    const path = '\n  (callback "input"' + ' "left"'.repeat(levels) + ' "run" (path "run" "invoke"))'
+    for (const other of [`b${levels}`, 'input', '(get box item)', `b${levels}`]) {
       writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
 (struct Hooks [(run (-> i32/T))])
 (fn local [] i32/T 42)
 ${declarations.join('\n')}
 (enum Tree (First Branch${levels}) (Second Branch${levels}))
+(struct Box [(mut item Branch${levels})])
 (fn invoke [(tree Tree)] i32/T
   (match tree
     ((:or (First root) (Second root)) (apply (get ${leftPath} run)))))
-(fn run [(flag bool/T) (unknown Branch${levels})] i32/T
+(fn run [(flag bool/T) (input Branch${levels}) (box Box)] i32/T
   (let/* [
     ${tree.join('\n    ')}]
     (invoke (if flag (variant Tree First a${levels}) (variant Tree Second ${other})))))`)
-      const effects = `(effects${imported}${other === 'unknown' ? unresolved : ''})`
+      const effects = `(effects${other === 'input' ? path : ''}${imported}${other === '(get box item)' ? unresolved : ''})`
       assert.deepEqual(await request('effects run'), {ok: true, effects})
     }
 
@@ -2617,6 +2619,37 @@ ${wrappers.join('\n')}
         assert.deepEqual(await request('definition 3 26'), {ok: true, definition: dep + ':1:21'})
         assert.deepEqual(await request('effects use'), {
           ok: true, effects: '(effects\n  (callback "h" "run" (path "use" "api/invoke")))'
+        })
+      }
+    }
+    // A visible parent cannot expose the fields of an opaque child.
+    for (const kind of ['struct', 'struct/opaque', 'struct']) {
+      writeFileSync(dep, `(${kind} (Hook A) [(run (-> A))])
+(fn (invoke A) [(h (Hook A))] A :effects [(call (get h run))]
+  (apply (get h run)))`)
+      const nested = `(import dep :as api)
+(struct Box [(inner (api/Hook i32/T))])
+(fn read [(box Box)] i32/T
+  :effects [(call (get (get box inner) run))]
+  (api/invoke (get box inner)))`
+      writeFileSync(file, nested)
+      if (kind === 'struct/opaque') {
+        assert.match((await request()).diagnostic, /:4:40: opaque record '\(api\/Hook i32\/T\)'$/)
+        writeFileSync(file, nested.replace(/  :effects .*\n/, ''))
+        assert.deepEqual(await request('effects read'), {
+          ok: true, effects: '(effects\n  (unresolved "indirect call" (path "read" "api/invoke")))'
+        })
+      } else {
+        for (const [column, type, definition] of [
+          [29, 'Box', file + ':3:12'],
+          [33, '(api/Hook i32/T)', file + ':2:15'],
+          [40, '(-> i32/T)', dep + ':1:20'],
+        ]) {
+          assert.deepEqual(await request('type 4 ' + column), {ok: true, type})
+          assert.deepEqual(await request('definition 4 ' + column), {ok: true, definition})
+        }
+        assert.deepEqual(await request('effects read'), {
+          ok: true, effects: '(effects\n  (callback "box" "inner" "run" (path "read" "api/invoke")))'
         })
       }
     }

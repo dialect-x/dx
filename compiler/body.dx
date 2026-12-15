@@ -4155,6 +4155,20 @@
                   ((Some op) (simd-operation scope form items name op))
                   (_ (ordinary-call scope form items written expected guide)))))))))))
 
+(struct/private ReadSite [(form reader/Form) (label reader/Form) (name text/T)])
+
+; Gather a chain from the outside in and check each field after its receiver.
+(fn/private reads [(scope Scope) (form reader/Form) (stack (list/T ReadSite))] (result/T Expr signature/Error)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
+      (reads scope input (list/prepend (new ReadSite form label name) stack)))
+    (_ (list/try-fold stack (try/result (infer scope form))
+      (lambda [(receiver Expr) (site ReadSite)] (result/T Expr signature/Error)
+        (let field (try/result (record/lookup (get scope context) (get scope owner) (declared-type receiver)
+          (get scope source) (get site label) (get site name) false))
+          (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
+            (new Expr (get site form) (get field type) (variant Op Get receiver (get site label) field))))))))))
+
 (struct/private WriteSite [(form reader/Form) (receiver Expr) (label reader/Form) (field record/Field)])
 
 ; Check each receiver before the next one and check assigned values from the inside out.
@@ -4422,13 +4436,8 @@
       (raise (error scope form "expected an enum type and a case name")))
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
       (make-variant scope form items 3 head token name (try/result (enum-constructor scope head expected guide)) expected guide))
-    ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
-      (let/* [
-        (receiver (try/result (infer scope input)))
-        (field (try/result (record/lookup (get scope context) (get scope owner) (declared-type receiver)
-          (get scope source) label name false)))]
-        (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
-          (new Expr form (get field type) (variant Op Get receiver label field))))))
+    ((Group 40 (:array {value (Symbol "get")} _ {value (Symbol _)}))
+      (reads scope form (list/empty)))
     ((Group 40 (:array {value (Symbol "set")} input (:as {value (Symbol name)} label) value))
       (assignment scope form input label name value (list/empty)))
     ((Group 40 (:array {value (Symbol "lambda")} :rest))

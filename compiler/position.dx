@@ -203,7 +203,7 @@
             (do (inspect-pattern q (get arm pattern))
               (match (get arm guard) ((Some guard) (visit q guard)) (_ ()))
               (visit q (get arm body)))))))
-      ((Get value label item) (do (visit q value) (field q label item)))
+      ((Get value label item) (if (hit q label) (field q label item) (visit q value)))
       ((Set value label item rhs) (do (visit q value) (field q label item) (visit q rhs)))
       ((New items) (initializers q items 0))
       ((With value items) (do (visit q value) (initializers q items 0)))

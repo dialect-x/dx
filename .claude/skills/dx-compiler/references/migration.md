@@ -50,7 +50,12 @@ The traversal follows the growing queue with a lazy cursor because vector folds 
 Resolve bare entries to visible host function declarations in the root’s namespace.
 Resolve `(call f)` to a named parameter and seed its slot with `Delegated` only when checking that declaration as a root.
 For `(call (get h run))`, use `record/lookup` in the declaring namespace and combine authorized fields into a single record argument for the parameter slot.
-Identify a projected callback by binder and field identity.
+Identify a projected callback by binder and the complete sequence of field identities.
+Keep report inputs symbolic until `effect/select-field` sees a read or pattern.
+When a branch contributes a concrete record, keep it beside the symbolic input and combine only the selected children.
+Expanding both sides eagerly enumerates exponentially many paths through a shared tree.
+Run the standalone annotation checks on the 40-level tree and `node verify/effect.mjs --model paths --mutate` on swapped child records.
+For recursive paths, distinguish a repeated selection site at the same type from two written selections of the same field.
 For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
 Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
 Use `effect/callback-parameter` for both bound validation and report inputs.
@@ -111,7 +116,9 @@ Run `node verify/effect.mjs --model fields --mutate` to compare reports with exe
 
 Use `effect/known-value` for both local bindings and call arguments.
 Preserve the field map on a forwarded local even when its declared type is generic.
-Use `effect/member` for both intermediate projections and the final callback read.
+Use `effect/select-field` for both intermediate projections and the final callback read.
+Keep each pending read on an explicit stack during type checking, effect analysis and emission.
+Run the deep projection in `tests/self-host.mjs` to exercise definition lookup in the bound and body as well as the complete effect report.
 Compare record summaries at visit and cache lookups using the concrete type, field identity and child value.
 Reuse successful pairs within one comparison to avoid expanding every path through shared children.
 Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.

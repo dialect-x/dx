@@ -286,7 +286,8 @@ Here `local` stores `read` in `other` and never calls it.
 Changing the body of `invoke` to call `other` would require its own `(call (get h other))` entry.
 List both entries if the helper may call either field.
 Each field can hold a function, a native function reference or either wrapped in one `option/T`.
-Only direct fields visible in the declaring namespace can appear in a bound.
+For a nested callback, write a `get` for each field from the parameter to the callback.
+Every field on the path must be immutable and visible in the declaring namespace.
 The caller must still cover any host calls made by the supplied callback.
 
 A caller can pass a known callback through an optional parameter.
@@ -335,7 +336,7 @@ It uses the field’s declaration even when named initializers appear in a diffe
 
 Here `run` passes a record to `invoke`, which calls `local`.
 Querying `run` returns `(effects)`.
-Querying `invoke` on its own leaves the call unresolved because its input could contain any callback.
+Querying `invoke` on its own returns `(effects (callback "hooks" "first" (path "invoke")))`.
 Selecting `second` instead would require `:effects [read]`.
 Putting `(do (read) local)` in either initializer also requires `read` because construction evaluates both fields.
 The checker also follows callbacks inside other records when every link is immutable.
@@ -349,6 +350,7 @@ The checker also follows callbacks inside other records when every link is immut
 (fn (box A) [(item A)] (Box A) (new Box item))
 
 (fn invoke [(outer (Box (Box Hooks)))] i32/T
+  :effects [(call (get (get (get outer value) value) run))]
   (let inner (get outer value)
     (apply (get (get inner value) run))))
 
@@ -358,10 +360,13 @@ The checker also follows callbacks inside other records when every link is immut
 (fn sample [] i32/T :effects [read] (run read))
 ```
 
+Querying `invoke` reports `(callback "outer" "value" "value" "run" (path "invoke"))`.
+The local name `inner` does not appear in the report.
 Here the two boxes have different concrete types, so the checker can follow both fields to `f`.
 A mutable link can change through another reference, even if `run` never writes to it.
 Calling through such a link or an unknown record leaves an unresolved call.
-The checker also stops when a path repeats a concrete record type to keep recursive construction finite.
+A finite path can select the same field more than once.
+A recursive helper that keeps following the same link can leave a call unresolved.
 
 A `match` can invoke a callback stored in a known enum case.
 The checker follows the case and payload position through immutable records and named factories.

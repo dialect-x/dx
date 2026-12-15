@@ -640,7 +640,8 @@ The children of `effects` are sorted by their printed form.
 - Each `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` row gives the module, field and one shortest call path for that combination.
 - A `callback` row names an invoked parameter of the queried function, including a callback unpacked from an option.
   The report uses the parameter name even when a pattern gives the payload a different name.
-  An immutable callback field adds the field name after the parameter.
+  For a callback reached through immutable record fields, each field name follows the parameter in selection order.
+  For example, `(callback "box" "inner" "run" (path "invoke"))` means `invoke` calls `(get (get box inner) run)`.
   For example, `./dx effects std/iter.dx fold` reports `(callback "items" "pull" (path "fold" "next"))` and `(callback "step" (path "fold"))`.
   A query from outside `std/iter` cannot see the opaque iterator’s fields and reports the indirect call through `next` as unresolved.
   Query a caller to follow a concrete argument.

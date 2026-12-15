@@ -182,6 +182,39 @@ function* projections() {
   }
 }
 
+// Both parents lead to the same leaf declaration.
+// A cached visit must distinguish their positions even after the children exchange places.
+function* paths() {
+  for (const native of [false, true]) for (const field of ['left', 'right']) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const reports = {helper: `(effects\n  (callback "h" "${field}" "run" (path "helper")))`}
+    const permit = key => `(call (get (get h ${key}) run))`
+    for (const both of [false, true]) for (const alias of [false, true]) {
+      const bound = both ? `${permit('left')} ${permit('right')}` : permit(field)
+      const call = alias ? `(let child (get h ${field}) (apply (get child run)))` : `(apply (get (get h ${field}) run))`
+      for (const left of targets) for (const right of targets) for (const swap of [false, true]) {
+        const next = swap ? '(new Hooks (get h right) (get h left))' : 'h'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hook [(run ${type})])
+(struct Hooks [(left Hook) (right Hook)])
+(fn local [] i32/T 42)
+(fn helper [(h Hooks)] i32/T :effects [${bound}]
+  ${call})
+(fn root [] i32/T :effects []
+  (let h (new Hooks {right (new Hook ${ref(right)}) left (new Hook ${ref(left)})})
+    (+ (* 2 (helper h)) (helper ${next}))))`
+        const first = field === 'left' ? left : right
+        const second = swap ? (field === 'left' ? right : left) : first
+        const calls = Number(first === 'read') + Number(second === 'read')
+        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
+        yield {text, expected: calls > 0, path: calls ? ['root', 'helper', 'read'] : null,
+          reports, calls, result}
+      }
+    }
+  }
+}
+
 // One recursive edge visits every permutation reachable under the chosen swap.
 // Weight the first result to distinguish the two invocation orders at runtime.
 function* records() {
@@ -215,7 +248,7 @@ function* rotations(boxed, helper, use) {
         const next = swap ? '(new Hooks (get h second) (get h first))' : 'h'
         for (const field of ['first', 'second']) {
           const reports = {invoke: boxed
-            ? '(effects\n  (unresolved "indirect call" (path "invoke")))'
+            ? `(effects\n  (callback "h" "${field}" "run" (path "invoke")))`
             : `(effects\n  (callback "h" "${field}" (path "invoke")))`}
           const text = `(import/fn read "env" "read" [] i32/T)
 ${boxed ? `(struct Box [(run ${type})])\n` : ''}(struct Hooks [(first ${fieldType}) (second ${fieldType})])
@@ -761,6 +794,8 @@ function* delegation() {
 }
 
 const models = [
+  [paths, 128, '(same-field (get x field) (get y field))',
+    '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
     '(same-field (get x field) (get y field))'],
   [partial, 16, '(bool/= (get left partial) (get right partial))', 'true'],
@@ -930,7 +965,7 @@ async function verify(args, source, count, mutation = null) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  const replay = new Set([fields, projections, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
