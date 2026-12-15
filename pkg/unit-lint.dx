@@ -96,7 +96,7 @@
           (_ ())))
       (_ ()))))
 
-; Checks complete nested calls and counts unsupported origins without inferring units through arithmetic.
+; Checks nested calls and resolved local aliases while leaving arithmetic and projections unknown.
 ; Invalid annotations on referenced declarations stop the check before it returns diagnostics.
 (fn try-check [(facts call/T)] (result/T Report text/T)
   (let/* [

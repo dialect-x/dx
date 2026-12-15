@@ -11,7 +11,7 @@ const rename = mode === 'rename'
 const references = mode === 'references' || rename
 const syntax = snapshot ? '' : effects ? 'NAME' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] ${mode === 'calls' ? '[--bindings] ' : ''}FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -19,10 +19,13 @@ if (args[0] === '--compiler' && !args[1]) {
 }
 const standalone = takeCompiler(args)
 const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1] : null
+const withBindings = mode === 'calls' && args[0] === '--bindings'
+if (withBindings) args.shift()
 const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   if (snapshot) {
+    if (mode === 'calls') console.log('Use --bindings to include local bindings and reads from the same check.')
     const facts = mode === 'calls' ? 'calls, targets and argument slots' : 'local bindings and reads'
     console.log(`Print checked ${facts} as a versioned S-expression with UTF-16 spans.`)
     process.exit(0)
@@ -65,7 +68,7 @@ function query() {
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
-    if (snapshot) return compileStandalone(standalone, entry, mode, {layout}).toString().trimEnd()
+    if (snapshot) return compileStandalone(standalone, entry, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
     const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()

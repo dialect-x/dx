@@ -71,5 +71,14 @@ Use `call/flows` to obtain producer, consumer and zero-based parameter slot for 
 In `(wait :delay (now) :id 0)`, the `now` invocation supplies the slot named `delay`, even if `id` is the first parameter.
 Two uses of `now` share a declaration but have separate call IDs.
 In `(wait :delay (+ 1 (now)) :id 0)`, the addition supplies the value and there is no direct edge from `now` to `wait`.
+To follow immutable aliases, pass `dx calls --bindings FILE` output to the same reader.
+It checks the nested binding report against the entry path and digest and reuses the entry’s parsed forms.
+Each simple `let` or `let/*` local exposes its initializer through `initial`, including a name with an explicit type.
+Only a checked read of that binding can lead to its initializer.
+The `reads` array on each flow lists intermediate reads in order from the producer to the consumer.
+For a direct nested call the array is empty.
+A captured alias keeps the original binding ID even if a later declaration shadows its name.
+Projections, mutable field reads and arithmetic stop the trace.
+
 An edge describes a checked expression and makes no claim about runtime reachability.
 See the [unit checker](../README.md#checking-unit-annotations) for a complete consumer.

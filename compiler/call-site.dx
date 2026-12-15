@@ -1,6 +1,7 @@
 ; @module
 ; Records checked calls before specialization and dead code elimination.
 
+(import binding)
 (import body)
 (import demand)
 (import source)
@@ -68,8 +69,8 @@
 
 ; Reports one result span per checked invocation and one declaration per resolved target.
 ; File zero is the entry and every referenced file has its own UTF-8 source digest.
-(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))]
-  (result/T text/T text/T)
+(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
+  (locals bool/T)] (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))
     (state (new State (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
@@ -81,6 +82,7 @@
         (_ ()))))
     (_ (array/for-each items visit))
     (_ (array/for-each tests visit))
+    (extra (if locals (text/format " " (try/result (binding/snapshot input items tests))) ""))
     (files (array/of-vector (get state files)))
     (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)
       (let/* [
@@ -89,4 +91,4 @@
         (variant _ Ok (text/format " (file " id " " (json/quote (get file path)) " \"sha256:" (sha256/hex bytes) "\")")))))))]
     (variant _ Ok (text/format "(calls 1" (text/join headers "")
       (text/join (array/of-vector (get state declarations)) "")
-      (text/join (array/of-vector (get state calls)) "") ")"))))
+      (text/join (array/of-vector (get state calls)) "") extra ")"))))

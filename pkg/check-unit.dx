@@ -25,9 +25,11 @@
         (let/* [
           (flow (get item flow))
           (result (get (get flow producer) form))
-          (use (get (get flow consumer) form))]
+          (use (get (get flow consumer) form))
+          (via (text/join (array/map (get flow reads) (lambda [step]
+            (let span (get step span) (text/format " via " (get span start) ".." (get span end))))) ""))]
           (cli/println (text/format (get (get facts entry) path) ":" (get result start) ".." (get result end)
-            " warning [unit-mismatch] Result in " (get item actual) " reaches slot " (get flow slot)
+            " warning [unit-mismatch] Result in " (get item actual) via " reaches slot " (get flow slot)
             " expecting " (get item expected) " at " (get use start) ".." (get use end) ".")))))
       (variant _ Ok (cli/println (text/format "Checked " (get report checked) ", unknown inputs " (get report unknown)
         ", indirect calls " (get report indirect)))))))

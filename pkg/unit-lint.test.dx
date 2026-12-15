@@ -61,3 +61,113 @@
       (fails "" "\n; @param-unit delay s\n; @param-unit delay ms\n" "duplicate @param-unit")
       (fails "; @returns-unit ms s\n" "\n" "expected @returns-unit")
       (fails "; @returns-unit ms\n; @returns-unit s\n" "\n" "duplicate @returns-unit"))))
+
+; Captured from dx calls --bindings on this source.
+(fn/private alias-source [] text/T
+  (text/format
+    "; @returns-unit ms\n"
+    "(fn now [] i32/T 1000)\n"
+    "; @param-unit delay s\n"
+    "(fn wait [(delay i32/T)] i32/T delay)\n"
+    "(fn demo [] i32/T\n"
+    "  (let/* [\n"
+    "    (x (now))\n"
+    "    ((y i32/T) x)\n"
+    "    (f (lambda [] i32/T (wait y)))\n"
+    "    (x (now))]\n"
+    "    (+ (f) (wait x))))\n"))
+
+(fn/private alias-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"alias.dx\" \"sha256:a5cfe705ba213bd150585ea8a19e7141f7e9239ad715f5ee04972b99458ca2b0\")"
+    " (decl 0 0 64 101 68 72)"
+    " (decl 1 0 19 41 23 26)"
+    " (call 0 224 232 (direct 0)"
+    " (arg 0 230 231))"
+    " (call 1 220 223 (indirect 221 222))"
+    " (call 2 205 210 (direct 1))"
+    " (call 3 187 195 (direct 0)"
+    " (arg 0 193 194))"
+    " (call 4 138 143 (direct 1))"
+    " (bindings 1 (file \"alias.dx\" \"sha256:a5cfe705ba213bd150585ea8a19e7141f7e9239ad715f5ee04972b99458ca2b0\")"
+    " (bind 0 \"delay\" 75 80)"
+    " (read 0 95 100)"
+    " (bind 1 \"x\" 136 137)"
+    " (bind 2 \"y\" 151 152)"
+    " (bind 3 \"f\" 168 169)"
+    " (bind 4 \"x\" 203 204)"
+    " (read 4 230 231)"
+    " (read 3 221 222)"
+    " (read 2 193 194)"
+    " (read 1 160 161)))"))
+
+; Captured from dx calls --bindings on this source.
+(fn/private unknown-source [] text/T
+  (text/format
+    "; @returns-unit ms\n"
+    "(fn clock [] i32/T 1000)\n"
+    "; @param-unit delay s\n"
+    "(fn wait [(delay i32/T)] i32/T delay)\n"
+    "(struct Box [(mut n i32/T)])\n"
+    "(fn demo [] i32/T\n"
+    "  (let/* [\n"
+    "    (box (new Box (clock)))\n"
+    "    ({n a} box)\n"
+    "    (b (get box n))\n"
+    "    (c (+ 1 (clock)))]\n"
+    "    (+ (wait a) (+ (wait b) (wait c)))))\n"))
+
+(fn/private unknown-report [] text/T
+  (text/format
+    "(calls 1 (file 0 \"unknown.dx\" \"sha256:0e0223ab0a4e0dec9fc3ebf1987e351b4b1c88c2e4159aba73d79b497fc81fb9\")"
+    " (decl 0 0 66 103 70 74)"
+    " (decl 1 0 19 43 23 28)"
+    " (call 0 277 285 (direct 0)"
+    " (arg 0 283 284))"
+    " (call 1 268 276 (direct 0)"
+    " (arg 0 274 275))"
+    " (call 2 256 264 (direct 0)"
+    " (arg 0 262 263))"
+    " (call 3 238 245 (direct 1))"
+    " (call 4 180 187 (direct 1))"
+    " (bindings 1 (file \"unknown.dx\" \"sha256:0e0223ab0a4e0dec9fc3ebf1987e351b4b1c88c2e4159aba73d79b497fc81fb9\")"
+    " (bind 0 \"delay\" 77 82)"
+    " (read 0 97 102)"
+    " (bind 1 \"box\" 167 170)"
+    " (bind 2 \"a\" 198 199)"
+    " (read 1 201 204)"
+    " (bind 3 \"b\" 211 212)"
+    " (bind 4 \"c\" 231 232)"
+    " (read 4 283 284)"
+    " (read 3 274 275)"
+    " (read 2 262 263)"
+    " (read 1 218 221)))"))
+
+(fn/private analyze [(path text/T) (code text/T) (report text/T)] (result/T unit-lint/Report text/T)
+  (let sources ((map/create text/T text/T))
+    (do
+      (map/put sources path code)
+      (unit-lint/try-check (try/result (call/try-parse sources report))))))
+
+(test "a captured alias and a shadowed local keep independent call results and ordered read paths"
+  (match (analyze "alias.dx" (alias-source) (alias-report))
+    ((Ok {checked 2 unknown 0 indirect 1 warnings (:array
+      {flow {producer {form {start 138}} consumer {form {start 187}}
+        reads (:array {id 1 span {start 160}} {id 2 span {start 193}})}}
+      {flow {producer {form {start 205}} consumer {form {start 224}}
+        reads (:array {id 4 span {start 230}})}})}) true)
+    (_ false)))
+
+(test "rejects stale or foreign bindings even when all of their offsets still fit"
+  (let rejects (lambda [(file text/T)]
+    (let report (text/replace (alias-report) "(bindings 1 (file \"alias.dx\" \"sha256:" file)
+      (match (analyze "alias.dx" (alias-source) report)
+        ((Err "binding snapshot entry mismatch") true)
+        (_ false))))
+    (and (rejects "(bindings 1 (file \"other.dx\" \"sha256:")
+      (rejects "(bindings 1 (file \"alias.dx\" \"sha256:0"))))
+
+(test "record projections, mutable fields and arithmetic never forward their nested producer"
+  (match (analyze "unknown.dx" (unknown-source) (unknown-report))
+    ((Ok {checked 0 unknown 3 warnings (:array)}) true)
+    (_ false)))

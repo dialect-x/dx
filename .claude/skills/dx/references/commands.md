@@ -949,6 +949,9 @@ Test with `tests/commands.sh type-query check-session`.
 Run `./dx calls FILE` with the self-hosted compiler to inspect checked calls in entry functions and tests.
 The command checks the entire graph without running the program.
 It produces one `(calls 1 ROW ...)` expression on success and no partial snapshot on error.
+Use `./dx calls --bindings FILE` to append a [binding snapshot](#binding-snapshots) as the final row in the same expression.
+Both reports share a checked graph and an entry revision.
+Prefer this single check when tracing a result through immutable locals.
 
 - `(file ID PATH REVISION)` identifies the entry as file zero and lists each additional file that defines a direct target.
   Paths are relative to the compiler input roots and revisions are `sha256:` followed by the digest of the UTF-8 source text.

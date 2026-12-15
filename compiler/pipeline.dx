@@ -315,9 +315,9 @@
     (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
 
 ; Collects call sites in checked entry bodies without running or lowering them.
-(fn calls [(prepared Prepared)] (result/T text/T text/T)
+(fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
   (let pass (try/result (whole prepared))
-    (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests))))
+    (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals)))
 
 ; Inspects the host dependencies of one visible function without emitting code.
 (fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)

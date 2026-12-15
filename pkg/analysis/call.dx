@@ -1,10 +1,12 @@
 ; @module
 ; Links checked invocation results to the parameters that receive them.
 
+(import binding)
 (import snapshot)
 (import std/array)
 (import std/comment)
 (import std/iter)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/reader)
@@ -29,15 +31,15 @@
 (struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
 
 ; Collects checked call sites in the entry file.
-(struct T [(entry File) (sites (array/T Site))])
+(struct T [(entry File) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Connects one nested result to the formal slot receiving that exact value.
-(struct Flow [(producer Site) (consumer Site) (slot i32/T)])
+(struct Flow [(producer Site) (consumer Site) (slot i32/T) (reads (array/T binding/Read))])
 
 (struct/private Source [(file File) (text text/T)])
 (struct/private Index [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
 (struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
-  (calls (vector/T reader/Form))])
+  (calls (vector/T reader/Form)) (mut locals (option/T reader/Form))])
 
 (fn/private partition [(sources (map/T text/T text/T)) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
   (match (get row value)
@@ -54,6 +56,10 @@
       (variant _ Ok (vector/push (get rows declarations) row)))
     ((Group 40 (:array {value (Symbol "call")} :rest))
       (variant _ Ok (vector/push (get rows calls) row)))
+    ((Group 40 (:array {value (Symbol "bindings")} :rest))
+      (match (get rows locals)
+        ((Some _) (raise "duplicate bindings report"))
+        (_ (variant _ Ok (set rows locals (variant _ Some row))))))
     (_ (raise "unexpected call snapshot row"))))
 
 (fn/private index [(files (map/T i32/T Index)) (source Source)] (result/T unit/T text/T)
@@ -166,12 +172,17 @@
     (items (match input
       ((Some {value (Group 40 (:as (:array {value (Symbol "calls")} {value (Number "1" _)} :rest) parts))}) parts)
       (_ (raise "expected a calls version 1 snapshot"))))
-    (rows (new Rows (vector/create) (set/create) (vector/create) (vector/create)))
+    (rows (new Rows (vector/create) (set/create) (vector/create) (vector/create) (variant _ None)))
     (_ (try/result (iter/try-for-each (iter/range 2 (array/length items))
       (lambda [i] (partition sources rows (array/get items i))))))
     (files ((map/create i32/T Index)))
     (_ (try/result (array/try-for-each (array/of-vector (get rows files)) (lambda [file] (index files file)))))
     (entry (match (map/get files 0) ((Some file) file) (_ (raise "missing entry file"))))
+    (file (get entry file))
+    (locals (match (get rows locals)
+      ((Some row) (variant (option/T binding/T) Some
+        (try/result (binding/try-index row (get file path) (get file revision) (get entry tokens)))))
+      (_ (variant _ None))))
     (targets ((map/create i32/T Declaration)))
     (_ (try/result (array/try-for-each (array/of-vector (get rows declarations))
       (lambda [row] (declaration files targets row)))))
@@ -179,12 +190,46 @@
     (starts ((set/create i32/T)))
     (sites (try/result (array/try-map (array/of-vector (get rows calls))
       (lambda [row] (site entry targets ids starts row)))))]
-    (variant _ Ok (new T (get entry file) sites))))
+    (variant _ Ok (new T file sites locals))))
 
-; Finds exact result-to-argument matches without following aliases or arbitrary subexpressions.
+(struct/private Link [(read binding/Read) (value reader/Form)])
+
+(fn/private links [(facts T)] (map/T i32/T Link)
+  (let out ((map/create i32/T Link))
+    (do
+      (match (get facts bindings)
+        ((Some locals)
+          (let values ((map/create i32/T reader/Form))
+            (do
+              (array/for-each (get locals locals) (lambda [local]
+                (match (get local initial)
+                  ((Some value) (map/put values (get local id) value))
+                  (_ ()))))
+              (array/for-each (get locals reads) (lambda [use]
+                (let start (get (get use span) start)
+                  (match (map/get values (get use id))
+                    ; Moving strictly backwards also rules out cycles in malformed input.
+                    ((Some value) :when (<= (get value end) start) (map/put out start (new Link use value)))
+                    (_ ()))))))))
+        (_ ()))
+      out)))
+
+(fn/private trace [(results (map/T i32/T Site)) (aliases (map/T i32/T Link)) (value reader/Form)
+  (consumer Site) (slot i32/T) (reads (list/T binding/Read)) (out (vector/T Flow))] unit/T
+  (match (map/get results (get value start))
+    ((Some producer) :when (ref/same value (get producer form))
+      (vector/push out (new Flow producer consumer slot (array/of-list reads))))
+    (_ (match (map/get aliases (get value start))
+      ((Some link) :when (= (get (get (get link read) span) end) (get value end))
+        (trace results aliases (get link value) consumer slot (list/prepend (get link read) reads) out))
+      (_ ())))))
+
+; Links complete call results to arguments, following simple immutable locals when bindings are present.
+; Read paths run from the original producer to the receiving argument.
 (fn flows [(facts T)] (array/T Flow)
   (let/* [
     (results ((map/create i32/T Site)))
+    (aliases (links facts))
     (out ((vector/create Flow)))]
     (do
       (array/for-each (get facts sites) (lambda [item]
@@ -192,10 +237,6 @@
       (array/for-each (get facts sites) (lambda [consumer]
         (array/for-each (get consumer inputs) (lambda [input]
           (match (get input value)
-            ((Some value)
-              (match (map/get results (get value start))
-                ((Some producer) :when (ref/same value (get producer form))
-                  (vector/push out (new Flow producer consumer (get input slot))))
-                (_ ())))
+            ((Some value) (trace results aliases value consumer (get input slot) (list/empty) out))
             (_ ()))))))
       (array/of-vector out))))

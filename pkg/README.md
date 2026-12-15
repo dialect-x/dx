@@ -56,18 +56,18 @@ cat > "$dir/units.dx" <<'DX'
 (fn now [] i32/T 1000)
 ; @param-unit delay s
 (fn wait [(id i32/T) (delay i32/T)] i32/T delay)
-(fn demo [] i32/T (wait :delay (now) :id 0))
+(fn demo [] i32/T (let elapsed (now) (wait :delay elapsed :id 0)))
 DX
-./dx calls "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-unit.dx units.dx
+./dx calls --bindings "$dir/units.dx" | ./dx run --read-dir "$dir" pkg/check-unit.dx units.dx
 rm "$dir/units.dx"
 rmdir "$dir"
 ```
 
-The warning identifies the producer and the receiving call by half-open UTF-16 ranges.
+The warning identifies the producer, the read of `elapsed` and the receiving call by half-open UTF-16 ranges.
 The named argument goes to slot 1 even though it appears first.
 
 ```text
-units.dx:144..149 warning [unit-mismatch] Result in ms reaches slot 1 expecting s at 131..156.
+units.dx:144..149 warning [unit-mismatch] Result in ms via 163..170 reaches slot 1 expecting s at 150..177.
 Checked 1, unknown inputs 0, indirect calls 0
 ```
 
@@ -79,5 +79,7 @@ Warnings leave the exit status at zero.
 The rule reads leading top-level documentation and skips fenced examples and tail comments.
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.
-A supplied annotated input with no known result label counts as unknown, including values passed through locals, arithmetic and callbacks.
+Pass `--bindings` to follow simple immutable aliases through `let`, `let/*` and closure captures.
+Without this flag only direct nested calls supply result labels.
+A supplied annotated input with no known result label counts as unknown, including values passed through projections, arithmetic and unresolved callbacks.
 Indirect calls are counted separately because their parameter labels are unknown.

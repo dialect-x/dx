@@ -1823,13 +1823,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow immutable local aliases from a checked call result to a receiving argument.
-Expose exact initializer links for simple bindings and keep projections and mutable storage outside this relation.
-Verify the source revision before joining binding and call facts.
-Test shadowing, captures and independent calls with the same target.
-Report a deterministic path through the local reads and keep unmodeled computations unknown.
+Trace possible result origins through conditional arms and the final expression of a sequence.
+Preserve one deterministic explanation per producer and receiving slot.
+A known arm must not hide an unknown arm.
+Bound traversal work on deeply nested or repeatedly shared expressions and report exhaustion separately.
+Keep the analysis independent of type checking and code generation.
 
 ### Recent progress
+
+`dx calls --bindings FILE` captures calls and resolved local reads in one check.
+The [unit checker](pkg/README.md#checking-unit-annotations) follows simple immutable initializers through shadowing and closure captures.
+Each warning gives the read ranges in producer-to-consumer order.
+Projections, mutable field loads and arithmetic remain unknown.
 
 The [analysis library](pkg/analysis) verifies all referenced source revisions and joins nested call results to parameter slots.
 The [unit checker](pkg/README.md#checking-unit-annotations) uses leading documentation to compare result and parameter labels.

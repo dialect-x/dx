@@ -156,6 +156,10 @@ try {
     const snapshot = run(0, 'bindings', ...args, fixture).stdout
     const digest = createHash('sha256').update(code).digest('hex')
     assert.ok(snapshot.startsWith(`(bindings 1 (file "locals.dx" "sha256:${digest}")`), snapshot)
+    const simple = run(0, 'calls', ...args, fixture).stdout.trimEnd()
+    const combined = run(0, 'calls', ...args, '--bindings', fixture).stdout
+    assert.equal(combined, simple.slice(0, -1) + ' ' + snapshot.trimEnd() + ')\n')
+    run(2, 'calls', ...args, '--bindings')
     const declarations = new Map()
     for (const [, id, name, start, end] of snapshot.matchAll(/\(bind (\d+) "(\w+)" (\d+) (\d+)\)/g)) {
       assert.equal(code.slice(start, end), name)

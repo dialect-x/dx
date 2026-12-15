@@ -459,6 +459,11 @@ For [call snapshots](../../dx/references/commands.md#call-snapshots), read `body
 The argument array preserves evaluation order and appends defaults whose forms belong to the defining file.
 Test a named call that reverses two slots and compare omission with explicitly passing the default value.
 
+When joining analysis reports, verify the entry path and revision before resolving any IDs.
+Reuse the entry token index so identity checks see the same form objects.
+Test with a different revision whose offsets still fit and with two shadowed locals initialized by separate calls to the same function.
+Run `./dx test pkg/unit-lint.test.dx` for both cases.
+
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.
 Both consume the same parser, so keep independent expected spans and values for mixed Unicode, escapes and synthetic heads.
