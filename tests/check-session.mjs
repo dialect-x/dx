@@ -2446,6 +2446,29 @@ async function checkAnnotations() {
       }
     }
 
+    // An implementation edit in a dependency can change the row without changing the arrow.
+    writeFileSync(file, `(import dep :as api)
+(fn root [] i32/T :effects [api/read]
+  (let use api/invoke
+    (+ ((use i32/T) api/local)
+      ((use bool/T) api/local))))`)
+    for (const flipped of [false, true, false]) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 0)
+(trait Source (value [] i32/T :static))
+(impl Source i32/T (value ${flipped ? 'read' : 'local'}))
+(impl Source bool/T (value ${flipped ? 'local' : 'read'}))
+(fn (invoke (A Source)) [(f (-> i32/T))] i32/T
+  (+ (f) (method/static Source value A)))`)
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> (-> i32/T) i32/T)'})
+      for (const [at, reads] of [['4 10', flipped], ['5 9', !flipped]]) {
+        const fixed = reads ? 'api/read ' : ''
+        const type = `(-> (-> i32/T :effects [(row 0)]) i32/T :effects [${fixed}(row 0)])`
+        assert.deepEqual(await request('type ' + at), {ok: true, type})
+        assert.deepEqual(await request('definition ' + at), {ok: true, definition: file + ':3:8'})
+      }
+    }
+
     // Generic aliases disappear from the checked body before position queries run.
     writeFileSync(file, `(fn (invoke A) [(x A) (f (-> A A))] A (f x))
 (fn add-one [(x i32/T)] i32/T (+ x 1))

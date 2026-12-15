@@ -630,6 +630,11 @@ Inference currently covers required closure parameters.
 An unresolved call or dependence on an optional callback, a native reference or a record field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
 
+For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
+With scalar type arguments, `dx type` can include imports from the selected trait implementation.
+For example, one specialization can show `:effects [(row 0)]` while another shows `:effects [read (row 0)]`.
+The declaration can still show a plain arrow when it needs a type argument to resolve the method.
+
 Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in one `option/T`.
 Aliases work as well.
 An unconstrained type variable alone cannot establish that the payload is callable.

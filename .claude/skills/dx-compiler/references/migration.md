@@ -75,6 +75,10 @@ Run the [position tests](../../../../compiler/position.test.dx) and the annotati
 Use `node verify/effect.mjs --compiler FILE.wasm --model forwarding` for recursive row dependencies.
 Use `node verify/effect.mjs --adapter ADAPTER.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
 Cache only abstract rows and substitute arguments separately at every call.
+Carry the type arguments from `body/Op.Function` through local references and seed the root instance with them when inferring a call-site row.
+Use `signature/same-types` on ordered arguments when looking up a cached row, including an unresolved result.
+A trait can select different imports for two specializations with identical arrows.
+Run `--model genericRows --mutate` and the annotation session to check same-pass reuse and invalidation after dependency edits.
 For open rows, resolve a delegated binder against the root inputs and merge its caller slot without substituting it again.
 Build callee summaries with composition disabled so recursion stays inside the existing work queue.
 Check `--model openRows --mutate` for reversed labels, repeated binders and mixed fixed and forwarded arguments.

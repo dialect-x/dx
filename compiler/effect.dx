@@ -67,7 +67,8 @@
   (slots (set/T i32/T)) (compose bool/T) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
-(type/alias/private Schemes (map/T Key (option/T Row)))
+(struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
+(type/alias/private Schemes (map/T Key (list/T Scheme)))
 (struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (seen Visits)
   (captures (map/T i32/T Targets))
   (mut unknown (option/T Work)) (mut reason text/T)])
@@ -1167,11 +1168,11 @@
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
   (mode Mode) (calls Callbacks)
-  (resolve Resolver)]
+  (resolve Resolver) (types (array/T signature/Type) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
     (search (new Search (factories index cache resolve) (map/create) calls mode (vector/create) seen (map/create) (variant _ None) ""))
-    (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) calls))]
+    (_ (enqueue search (new instance/T root types (variant _ None)) calls))]
     (finish index cache root search resolve)))
 
 (fn/private finish [(index symbol/T) (cache Bodies) (root symbol/Definition) (search Search) (resolve Resolver)]
@@ -1236,22 +1237,24 @@
 ; Infers a row for direct required callbacks using the same call graph as bound checking.
 ; Leaves unsupported dependencies and unknown operations open instead of assuming host independence.
 (fn infer-row [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
-  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+  (types (array/T signature/Type) :default (array/literal _))]
   (result/T (option/T Row) signature/Error)
-  (let row (try/result (infer index (bodies items) owner root resolve true))
+  (let row (try/result (infer index (bodies items) owner root resolve true
+    (if (array/all types scalar) types (array/literal _))))
     (variant _ Ok (match row
       ((Some {slots (:array)}) (variant _ None))
       (_ row)))))
 
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
-  (compose bool/T)]
+  (compose bool/T) (types (array/T signature/Type))]
   (result/T (option/T Row) signature/Error)
   (let/* [
     (sig (get (try/result (checked-body index cache root resolve)) signature))
     (params (get sig parameters))
     (out (new Inference params (vector/create) (set/create) compose true))
-    (_ (try/result (walk index cache (map/create) root (variant _ Infer out) (inputs sig owner) resolve)))
+    (_ (try/result (walk index cache (map/create) root (variant _ Infer out) (inputs sig owner) resolve types)))
     (slots (set/values (get out slots)))]
     (variant _ Ok
       (if (and (get out complete)
@@ -1270,30 +1273,38 @@
     ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ false)))
 
-(fn/private simple [(sig function/T)] bool/T
-  (and (= (array/length (get sig variables)) 0) (scalar (get sig result))
-    (array/all (get sig parameters) (lambda [param]
-      (match param
-        ({presence (Required) :type}
-          (match (signature/underlying type)
-            ({head (Builtin) name "->" permissions (None) :args} (array/all args scalar))
-            (_ (scalar type))))
-        (_ false))))))
+(fn/private simple [(sig function/T) (types (array/T signature/Type))] bool/T
+  (if (!= (array/length (get sig variables)) (array/length types)) false
+    (let bindings (substitutions sig types)
+      (and (scalar (specialize bindings (get sig result)))
+        (array/all (get sig parameters) (lambda [param]
+          (match param
+            ({presence (Required) :type}
+              (let input (specialize bindings type)
+                (match input
+                  ({head (Builtin) name "->" permissions (None) :args}
+                    (and (callback-parameter type) (array/all args scalar)))
+                  (_ (scalar input)))))
+            (_ false))))))))
 
-; Cache abstract rows only within one proof search and instantiate each call independently.
-(fn/private scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition) (resolve Resolver)]
-  (option/T Row)
-  (let key (symbol/result-key item)
-    (match (map/get schemes key)
-      ((Some value) value)
-      (_
-        (let value (match (checked-body index cache item resolve)
-          ((Ok checked) :when (simple (get checked signature))
-            (match (infer index cache (get item owner) item resolve false)
-              ((Ok row) row)
-              (_ (variant option/T None))))
-          (_ (variant _ None)))
-          (do (map/put schemes key value) value))))))
+; Trait dispatch can change the imports even when two instances have identical arrows.
+; Cache both complete and unresolved summaries by declaration and ordered type arguments.
+(fn/private scheme [(index symbol/T) (cache Bodies) (schemes Schemes) (item symbol/Definition)
+  (types (array/T signature/Type)) (resolve Resolver)] (option/T Row)
+  (if (! (array/all types scalar)) (variant _ None)
+    (let/* [
+      (key (symbol/result-key item))
+      (prior (option/value-or (map/get schemes key) (list/empty)))]
+      (match (list/find prior (lambda [saved] (signature/same-types (get saved types) types)))
+        ((Some entry) (get entry row))
+        (_
+          (let value (match (checked-body index cache item resolve)
+            ((Ok checked) :when (simple (get checked signature) types)
+              (match (infer index cache (get item owner) item resolve false types)
+                ((Ok row) row)
+                (_ (variant option/T None))))
+            (_ (variant _ None)))
+            (do (map/put schemes key (list/prepend (new Scheme types value) prior)) value)))))))
 
 (struct/private Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
 
@@ -1334,8 +1345,8 @@
   (option/T Row)
   (match target
     ((Delegated token) (forwarded (get search inputs) token))
-    ((Named item (:array))
-      (match (scheme index cache (get search schemes) item resolve)
+    ((Named item types)
+      (match (scheme index cache (get search schemes) item types resolve)
         ((Some (:as {slots (:array)} row)) (variant _ Some row))
         (_ (variant _ None))))
     (_ (variant _ None))))
@@ -1366,13 +1377,13 @@
       ((Infer {compose false}) (return false))
       (_ ())))
     (item (match (get work origin)
-      ({parent (Some _) types (:array) target decl} decl)
+      ({parent (Some _) target decl} decl)
       (_ (return false))))
     (_ (if (list/any (get work callbacks) (lambda [arg]
       (match (get arg value)
-        ((Direct (Link (:or (Named _ (:array)) (Delegated _)) _)) true)
+        ((Direct (Link (:or (Named _ _) (Delegated _)) _)) true)
         (_ false)))) () (return false)))
-    (row (match (scheme index cache (get search schemes) item resolve)
+    (row (match (scheme index cache (get search schemes) item (get (get work origin) types) resolve)
       ((Some value) value)
       (_ (return false))))
     (result (match (instantiate row (lambda [slot] (argument-row index cache search work resolve slot)))

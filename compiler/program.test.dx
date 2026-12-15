@@ -2809,3 +2809,24 @@
       (match (check (text/replace source "[tick]" "[]") "")
         ((Err {message message}) (text/contains message "choose -> tick -> env.tick"))
         (_ false)))))
+
+(test "host effects distinguish generic instances with identical arrows in either order"
+  (let/* [
+    (header (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(trait Source (value [] i32/T :static)) "
+      "(impl Source i32/T (value local)) (impl Source bool/T (value read)) "
+      "(fn (invoke (A Source)) [(f (-> i32/T))] i32/T (+ (f) (method/static Source value A))) "
+      "(fn root [] i32/T :effects [] "))
+    (local "((invoke i32/T) local)")
+    (host "((invoke bool/T) local)")
+    (denied (lambda [(a text/T) (b text/T)] bool/T
+      (let code (text/format header "(+ " a " " b "))")
+        (and
+          (result/is-ok (check (text/replace code ":effects []" ":effects [read]") ""))
+          (match (check code "")
+            ((Err {message message}) (text/contains message "root -> invoke -> read -> env.read"))
+            (_ false))))))]
+    (and (result/is-ok (check (text/format header local ")") ""))
+      (apply denied local host)
+      (apply denied host local))))

@@ -1995,15 +1995,17 @@ A missing permission still reports the concrete call chain.
 The checker now joins the host rows of possible callbacks selected by `if`, `select` and `match`.
 The [rowChoices model](verify/README.md#host-access-through-callbacks) compares the inferred signature and the explicit bound with concrete traversal and executes both branches.
 
-Next, specialize row proofs for generic helpers with scalar type arguments.
-Start with a helper that applies a callback of type `(-> A B)` to a value of type `A`.
-Check two specializations of the same declaration in a single caller and distinguish host imports chosen by type-directed dispatch.
-Key cached summaries by the resolved type arguments as well as the declaration.
-For a helper that invokes `f` and a static trait method, let the `i32/T` implementation return a constant and the `bool/T` implementation call `read`.
-Today `dx effects` sees the import on the concrete caller but `dx type` leaves both call-site arrows unrestricted.
-Show just the callback row at the first site and include `read` at the second.
-Keep the unspecialized declaration unrestricted when the method target is unknown.
-Retain concrete traversal whenever a type or target remains unresolved.
+Generic helpers now specialize host rows at calls with scalar type arguments.
+The [genericRows model](verify/README.md#host-access-through-callbacks) checks calls with identical arrow types that dispatch to different trait implementations.
+The annotation session checks that changing imported implementations invalidates their inferred rows.
+
+Next, carry a callback dependency in the checked type of a helper parameter.
+Start with a helper that invokes one required closure and returns a scalar.
+A caller that passes a host-independent closure should be able to promise `:effects []` without knowing the helper’s implementation.
+Check the helper argument against the promised relationship before allowing such a call.
+Reject a helper that also reads from the host unless the bound permits that import.
+Test the same parameter with a reading callback and require the caller to account for the read.
+Keep the inferred notation separate from accepted source syntax until those checks work together.
 
 ## Design goals
 
@@ -2133,7 +2135,10 @@ Type queries do not change emitted code.
 When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
-This proof currently covers non-generic helpers with required scalar or closure parameters and a scalar result.
+This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
+Type queries use the resolved arguments at the call site to select trait implementations.
+The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
+An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.
 Each invoked callback can resolve to one or more named functions or forwarded parameters with scalar inputs and a scalar result.
 A choice joins all their imports and caller slots.
 An unresolved alternative prevents a proof from the remaining alternatives.

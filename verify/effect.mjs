@@ -1392,7 +1392,46 @@ function* rowChoices() {
   }
 }
 
+// The same arrow can have different host requirements at two sites in one proof.
+function* genericRows() {
+  const imports = ['read', 'tick']
+  const types = ['i32/T', 'bool/T']
+  const pairs = types.flatMap(a => types.map(b => [a, b]))
+  for (const left of pairs) for (const right of pairs) {
+    for (const f of ['local', 'tick']) for (const g of ['local', 'tick']) {
+      for (let mask = 0; mask < 4; mask++) {
+        const bound = imports.filter((_, i) => mask & (1 << i))
+        const clause = ` :effects [${bound.join(' ')}]`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(trait Source (value [] i32/T :static))
+(impl Source i32/T (value local))
+(impl Source bool/T (value read))
+(fn (invoke A (B Source)) [(f (-> i32/T))] i32/T
+  (+ (f) (method/static Source value B)))
+(fn root [] i32/T${clause}
+  (let alias invoke
+    (+ ((alias ${left.join(' ')}) ${f})
+      ((alias ${right.join(' ')}) ${g}))))`
+        const row = pair => {
+          const fixed = pair[1] === 'bool/T' ? 'read ' : ''
+          return `(-> (-> i32/T :effects [(row 0)]) i32/T :effects [${fixed}(row 0)])`
+        }
+        const queries = [['7 6', '(-> (-> i32/T) i32/T)'], ['11 10', row(left)], ['12 9', row(right)]]
+        const calls = [left, right].filter(pair => pair[1] === 'bool/T').length
+        const ticks = [f, g].filter(callback => callback === 'tick').length
+        const denied = imports.filter((name, i) => [calls, ticks][i] && !bound.includes(name))
+        const expected = denied.length > 0
+        yield {text, expected, queries, bound, denied, replay: expected ? text.replace(clause, '') : text,
+          runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
+      }
+    }
+  }
+}
+
 const models = [
+  [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
@@ -1532,7 +1571,7 @@ async function verify(args, source, count, mutation = null, evidence) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -1558,12 +1597,14 @@ async function verify(args, source, count, mutation = null, evidence) {
           }
         }
       }
-      if ((source === openRows || source === rowChoices) && !mutation) {
+      if ((queries || source === openRows || source === rowChoices) && !mutation) {
         writeFileSync(file, replay)
-        proc.stdin.write('type 5 5\n')
-        const reply = (await lines.next()).value
-        evidence?.replies.push(reply)
-        assert.deepEqual(JSON.parse(reply), {ok: true, type}, text)
+        for (const [position, answer] of queries ?? [['5 5', type]]) {
+          proc.stdin.write('type ' + position + '\n')
+          const reply = (await lines.next()).value
+          evidence?.replies.push(reply)
+          assert.deepEqual(JSON.parse(reply), {ok: true, type: answer}, text)
+        }
       }
       writeFileSync(file, text)
       proc.stdin.write('check\n')
@@ -1616,7 +1657,8 @@ async function verify(args, source, count, mutation = null, evidence) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
-          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> helper -> `
+          const helper = source === genericRows ? 'invoke' : 'helper'
+          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${helper} -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
         } else {
@@ -1654,12 +1696,13 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const replay = new Set([rowChoices, openRows, substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const rowModels = new Set([genericRows, rowChoices, openRows, substitutions])
+  const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
-    if (mutate && (source === substitutions || source === openRows || source === rowChoices)) {
+    if (mutate && rowModels.has(source)) {
       substituted.set(source, {modules: [], replies: []})
     }
     const evidence = substituted.get(source)

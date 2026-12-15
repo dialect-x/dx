@@ -82,6 +82,14 @@ Only `select` evaluates both operands, so the host counters distinguish it from 
 The verifier compares inferred types, bound diagnostics and emitted modules against concrete traversal.
 Dropping the alternatives’ rows must expose a call to `read` without permission.
 
+Run `node verify/effect.mjs --model genericRows --mutate` to check specialized trait dispatch in 256 programs.
+A generic helper invokes its callback and calls a static trait method selected by the second type argument.
+The method returns a constant for `i32/T` and calls `read` for `bool/T`.
+Each root calls one local alias twice, varying both type arguments, the callbacks and the allowed imports.
+The verifier checks the unspecialized declaration and both call-site types, including calls whose arrows differ only in their host rows.
+It compares all checker replies and emitted modules with substitution disabled.
+Ignoring type arguments in the cache must expose a forbidden call.
+
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.
