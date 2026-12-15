@@ -119,11 +119,30 @@
         (bind scope token (variant _ Direct (list/empty))))
       (_ ())))))
 
+; Each alternative has its own tokens but the guard and body refer to the first set.
+; An unknown alternative must not disappear behind an earlier known callback.
+(fn/private project-choices [(scope Scope) (choices (array/T pattern/Alternative)) (source Evidence)] unit/T
+  (let/* [
+    (parameters (array/filter (get (array/get choices 0) parameters) (lambda [param]
+      (or (callable (get param type)) (optional-callback (get param type))))))
+    (_ (if (= (array/length parameters) 0) (return ()) ()))
+    (scopes (array/map choices (lambda [choice]
+      (let local (new Scope (map/create) (get scope factory))
+        (do (project local (get choice pattern) source) local)))))]
+    (array/for-each parameters (lambda [param]
+      (let targets (iter/fold (iter/range 0 (array/length choices)) ((list/empty Target)) (lambda [items i]
+        (let token (pattern/corresponding (array/get choices i) (get param token))
+          (match (lookup (array/get scopes i) token)
+            ((Some {value (Direct other)}) (union items other))
+            (_ (union items (single (variant _ Unknown))))))))
+        (bind-pattern scope (get param token) (get param type) (variant _ Selected (variant _ Direct targets))))))))
+
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
 (fn/private project [(scope Scope) (part pattern/T) (source Evidence)] unit/T
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) (get part type) source))
+    ((Or choices) (project-choices scope choices source))
     ((Alias child token)
       (do (bind-pattern scope token (get part type) source)
         (project scope child source)))

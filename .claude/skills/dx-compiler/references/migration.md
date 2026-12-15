@@ -84,6 +84,12 @@ Run `node verify/effect.mjs --model payloads --mutate` to catch a missing second
 Use `--model patterns --mutate` to check nested record selection and `--model mutable --mutate` for aliased writes.
 When a refactor moves a mutation site, update the verifier and replay that mutation to confirm it still produces an executable counterexample.
 
+For `:or`, isolate bindings in a separate scope per alternative.
+The guard and body use the first alternative’s tokens.
+Use `pattern/corresponding` to find each name in later alternatives and combine direct targets before binding the shared token.
+A missing binding means unknown unless the checker excluded the case.
+Run `node verify/effect.mjs --model alternatives --mutate` to catch a dropped alternative.
+
 Track immutable callback fields through local aliases.
 Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
 Keep the full initializer walk even when the selected callback is independent of the host.

@@ -271,10 +271,23 @@ function* payloads() {
 // Both cases carry the same record but bind a different field under the same name.
 // Vary the field order independently of the order used by each pattern.
 function* patterns() {
+  yield* patternCases(false)
+}
+
+function* alternatives() {
+  yield* patternCases(true)
+}
+
+function* patternCases(combined) {
   for (const native of [false, true]) for (const guarded of [false, true]) {
     const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
     const ref = name => native ? `(ref/func ${name})` : name
     const action = guarded ? ':when (= (apply f) 7) 7' : '(apply f)'
+    const firstArm = '(First _ {right _ left f})'
+    const secondArm = '(Second _ {right f left _})'
+    const arms = combined
+      ? `((:or ${firstArm} ${secondArm}) ${action})`
+      : `(${firstArm} ${action})\n    (${secondArm} ${action})`
     for (const left of ['read', 'local']) for (const right of targets) {
       for (const reversed of [false, true]) {
         const inputs = reversed
@@ -289,8 +302,7 @@ function* patterns() {
 (fn local [] i32/T 42)
 (fn invoke [(choice Convert)] i32/T
   (match choice
-    ((First _ {right _ left f}) ${action})
-    ((Second _ {right f left _}) ${action})${guarded ? '\n    (_ 42)' : ''}))
+    ${arms}${guarded ? '\n    (_ 42)' : ''}))
 (fn root [] i32/T :effects []
   (+ (* 2 ${use(first)}) ${use(second)}))`
           const calls = Number(cases[first] === 'read') + Number(cases[second] === 'read')
@@ -555,6 +567,7 @@ function* delegation() {
 
 const models = [
   [payloads, 128, '(same-case item other)', 'true'],
+  [alternatives, 128, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
   [patterns, 128, '(same-field (get entry field) (get member field))',
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
@@ -709,7 +722,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, payloads, patterns, factories, wrappers].includes(source)) await replayValues(selected, source)
+    if ([fields, records, nested, mutable, payloads, patterns, alternatives, factories, wrappers].includes(source)) await replayValues(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

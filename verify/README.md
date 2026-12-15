@@ -88,6 +88,9 @@ The generator varies initializer order, function representation, invocation in a
 The model selects by case and field name, then weights the first result twice and counts both visits to the host.
 A callback bound only in the other case must contribute no host access.
 
+Run `node verify/effect.mjs --model alternatives --mutate` for the same 128 programs with the two arms combined into one `:or` pattern.
+The expected result and call count stay the same even though the guard and body now share one binder.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -166,6 +169,8 @@ A seventeenth ignores the enum case when comparing visits.
 The same payload now selects a different callback and the replay reaches the forbidden import.
 An eighteenth selects the other field when matching a record pattern inside an enum payload.
 The checker then trusts a local function while the actual pattern binds the host import.
+A nineteenth keeps only the first alternative’s targets.
+The replay selects the second case and invokes the omitted host callback.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

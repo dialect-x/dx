@@ -1426,6 +1426,8 @@ For a known enum or record constructor the checker follows nested case and recor
 An `:as` alias keeps the projected value while the inner pattern introduces its own names.
 The enum declaration, case index and original payload positions distinguish visits even when the callbacks are identical.
 An incompatible case supplies no target to a callback binder.
+For `:or` patterns the checker aligns callback binders by name and combines their possible targets across alternatives.
+An alternative whose callback source is unknown still contributes an unresolved call.
 A matching case with an unknown payload still leaves an unresolved call.
 The checker continues to inspect every initializer, guard and arm body.
 A named factory can return a record or enum through a final constructor or a call to another named factory under local bindings.
@@ -1693,10 +1695,14 @@ The same test checks 4,096 alternating pairs of enum and record constructors wit
 It observes named fields in written order, reads them back in declaration order and uses each omitted default to compute the result.
 The checker resolves the deepest field and case in one editor session.
 
-Next, track callback binders shared by `:or` alternatives.
-For `(:or (First {left f}) (Second {right f}))`, a known case should select the matching field.
-Both cases currently report an unresolved indirect call.
-Align the alternatives by binding name, combine all possible targets and preserve unresolved calls when a possible target remains unknown.
+For `(:or (First {left f}) (Second {right f}))`, the checker follows the field selected by a known case.
+The [alternatives model](verify/README.md#host-access-through-callbacks) checks guard and body calls against actual Wasm executions.
+
+Next, preserve known callback fields when an `if` builds one of two records or enum values.
+For example, both branches can return `(variant Action Use (new Hook run unused))` with different callbacks.
+A helper that matches `(Use {run f})` and invokes `f` currently reports an unresolved call.
+Combine targets for the same immutable field and payload position without adding the unused callback.
+Keep missing and mutable sources unknown and check that shared subtrees do not cause exponential work.
 
 ## Design goals
 

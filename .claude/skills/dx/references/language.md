@@ -373,6 +373,36 @@ A mutable field or a missing callback source leaves the call unresolved.
 A known `Skip` cannot supply a callback to `Use`.
 The checker still visits all initializers, guards and arm bodies for other effects.
 
+An `:or` pattern can bind the same callback name from different fields.
+Here `First` selects `left` and `Second` selects `right`.
+The guard calls only the selected callback.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(type/alias Hook (option/T (-> i32/T)))
+(struct Hooks [(left Hook :optional) (right Hook :optional)])
+(enum Action (First Hooks) (Second Hooks))
+
+(fn local [] i32/T 42)
+
+(fn invoke [(x Action)] i32/T
+  (match x
+    ((:or (First {left (Some f)}) (Second {right (Some f)})) :when (= (f) 42) 1)
+    (_ 0)))
+
+(fn clean [] i32/T :effects []
+  (invoke (variant Action First (new Hooks {left local right read}))))
+(fn host [] i32/T :effects [read]
+  (invoke (variant Action Second (new Hooks {left local right read}))))
+(fn skip [] i32/T :effects []
+  (invoke (variant Action Second (new Hooks {left read}))))
+```
+
+The checker matches names even if their positions differ between alternatives.
+When several alternatives remain possible, the report includes the union of their callback targets.
+Any unknown callback among them keeps the call unresolved.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

@@ -1567,3 +1567,30 @@
         "(fn bad [(hook Hook)] i32/T :effects [] (invoke (variant Action Use hook)))") "")
         ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
         (_ false)))))
+
+(test "host effects align callback names across alternatives with different binding orders"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(enum Pair (A (-> i32/T) (-> i32/T)) (B (-> i32/T) (-> i32/T))) "
+    "(fn run [(p Pair)] i32/T (match p ((:or (A f g) (B g f)) (f)))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (run (variant Pair B read local)))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (run (variant Pair B local read)))") "")
+        ((Err {message "cannot verify :effects []: host -> run -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects join all possible alternative targets including unknown projections"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(flag bool/T) (left (-> i32/T)) (right (-> i32/T)) (mut other (-> i32/T))]) "
+    "(fn run [(h Hooks)] i32/T (match h ((:or {flag true left f} {flag false right f}) (f)))) "
+    "(fn test [(x bool/T)] i32/T :effects [] (run (new Hooks x local read local)))")
+    (and
+      (match (check helpers "")
+        ((Err {message "cannot verify :effects []: test -> run -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/replace helpers "false right f" "false other f") "")
+        ((Err {message "cannot verify :effects []: test -> run -> indirect call"}) true)
+        (_ false)))))
