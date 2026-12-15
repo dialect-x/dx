@@ -1459,6 +1459,10 @@ Use an independent provider and check the returned function by identity before i
 
 The reader preserves [explicit reference conversions](wasm-interop.md#converting-host-references) in function bodies and constant expressions.
 Check the input heap before applying each conversion and the destination type after the last one.
+When a constructor has conversions in its fields, only conversions after the final constructor change the result heap.
+For example, an array can store `any.convert_extern` of a host object and then cross the host boundary itself through `extern.convert_any`.
+The [initializer checks](../../../../tests/gc-recovery.mjs) use an independent Wasm consumer to cast the returned objects and inspect their contents.
+Copying the same passive segment twice must preserve the identity of its converted entries.
 Global initializers can read earlier immutable globals.
 Table defaults can only read immutable imports while element segments can also read immutable local globals.
 For active segments, check conversions against the segment’s declared type before widening to the table slot.

@@ -1875,10 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a newly allocated record or array wrapped in `extern.convert_any` in a global, table default or element segment.
-Check identity after conversion back to an internal reference and reject invalid conversion directions.
+Preserve optional function compilation priorities through Wasm recovery and emission.
+Start with the `metadata.code.compilation_priority` custom section and an explicit dX annotation on a local function.
+Check the absolute function index after import pruning and confirm that a hint never makes an unused function reachable.
+Leave unannotated binaries unchanged and keep malformed optional metadata from changing program behavior.
 
 ### Recent progress
+
+[Reference conversions](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) around new records and arrays now survive recovery of globals, table defaults and segment entries.
+The reader distinguishes conversions inside a field from those wrapping the completed object.
+Tests check repeated host reads, cross-instance identity and invalid conversion directions.
 
 The self-hosted compiler and reader support [record and array allocation in tables](.claude/skills/dx/references/wasm-interop.md#allocating-table-entries).
 Each instance shares its default object across the initial slots.

@@ -3,6 +3,20 @@
 
 (table objects internal/T 1 :init (internal/of-extern (host/of-any (i31/from-i32 42))))
 
+(global saved host/T (host/of-any (array/literal i32/T 42)))
+(table handles host/T 4 :init (host/of-any (array/literal i32/T 7)))
+(elements handles 2 [(global/get saved) (host/of-any (array/literal i32/T 42))])
+
+(fn/private values [(slot i32/T)] (array/T i32/T)
+  (ref/cast (array/T i32/T) (internal/of-extern (table/get handles slot))))
+
+(test "converting allocated table entries preserves sharing and separate allocations"
+  (and
+    (ref/same (values 0) (values 1))
+    (ref/same (values 2) (ref/cast (array/T i32/T) (internal/of-extern (global/get saved))))
+    (! (ref/same (values 2) (values 3)))
+    (= (array/get (values 3) 0) 42)))
+
 (test "reference conversions preserve identity and nullability"
   (let/* [
     (xs (array/literal _ 1))
