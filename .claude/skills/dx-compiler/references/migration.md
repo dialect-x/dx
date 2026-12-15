@@ -85,6 +85,8 @@ Use the 4,000-link import edit in the annotation session to check stack depth an
 
 Only grant permission to pass a constrained helper at a checked argument position.
 A type hint can flow through inference or a cast and does not identify the eventual caller.
+Propagate the receiving slot only to result arms and keep it on retries after sibling inference.
+Use `node verify/effect.mjs --model selection --mutate` to catch a lost target and run both outcomes.
 Compare requirements slot by slot before ordinary type equality erases them.
 Use `node verify/effect.mjs --model higher --mutate` to check indirect calls and captured helpers.
 

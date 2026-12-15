@@ -295,7 +295,28 @@ To pass the helper itself, repeat its callback requirements in the receiving par
 Here `pass` promises to supply a host-independent callback to `k`.
 It still declares `(call k)` because the helper can access the host independently of its callback.
 An ordinary helper accepting any callback also fits.
-Pass the helper by name and keep both constrained declarations out of Wasm exports.
+Pass a helper by name or choose it inside the checked argument.
+
+```dx
+(fn local [] i32/T 42)
+
+(fn/private checked [(f (-> i32/T :effects []))] i32/T
+  (f))
+
+(fn/private twice [(f (-> i32/T))] i32/T
+  (+ (f) (f)))
+
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T :effects [(call k)]
+  (k local))
+
+(fn run [(flag bool/T)] i32/T :effects []
+  (pass (if flag checked twice)))
+```
+
+Here `run` returns 42 or 84.
+Writing `(pass (match flag (true checked) (_ twice)))` gives the same result.
+Each arm must fit the receiving slot even if the condition is constant.
+Keep constrained declarations out of Wasm exports.
 An unrestricted function type would let an unchecked caller bypass the promise.
 
 For a helper that can run callbacks with arbitrary host access, leave the callback arrow unrestricted.

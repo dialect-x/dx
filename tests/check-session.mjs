@@ -2429,6 +2429,25 @@ async function checkAnnotations() {
       }
     }
 
+    // Only the imported arm changes which callback it relies on.
+    for (const choice of ['(if flag left dep/pick)', '(match flag (true left) (_ dep/pick))']) {
+      writeFileSync(file, `(import dep)
+(fn local [] i32/T 42)
+(fn/private left [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f))
+(fn/private pass [(k (-> (-> i32/T :effects []) (-> i32/T) i32/T))] i32/T (k local local))
+(fn run [(flag bool/T)] i32/T (pass ${choice}))`)
+      for (const swap of [false, true, false]) {
+        const inputs = ['(-> i32/T :effects [])', '(-> i32/T)']
+        if (swap) inputs.reverse()
+        writeFileSync(dep, `(fn pick [(f ${inputs[0]}) (g ${inputs[1]})] i32/T (g))`)
+        if (swap) {
+          assert.match((await request()).diagnostic, /must be called directly/)
+        } else {
+          assert.deepEqual(await request('effects run'), {ok: true, effects: '(effects)'})
+        }
+      }
+    }
+
     // Changing only a dependency's callback guarantee must invalidate the caller.
     for (const [required, target] of [[false, 'read'], [true, 'read'], [true, 'local'], [false, 'read']]) {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'

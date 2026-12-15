@@ -159,6 +159,12 @@ Vary the helper’s own requirement, direct or captured invocation, call syntax 
 Check accepted modules unchanged and remove the requirements from denied modules before replay.
 Skipping the indirect check lets a constrained helper call a host import.
 
+Run `node verify/effect.mjs --model selection --mutate` for 72 programs that choose a helper with a conditional or a pattern.
+Compare the report with the union of both possible targets.
+For rejected programs remove only the root bound so the helper requirements stay active.
+Run both flag values and check the result and host calls independently.
+Ignoring the second target lets a forbidden import run when the flag is false.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.

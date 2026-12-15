@@ -2044,3 +2044,45 @@
         "(fn run [] i32/T (second first))") "")
         ((Err {message message}) (text/contains message "must be called directly"))
         (_ false)))))
+
+(test "host effects check each selected helper before joining its type"
+  (let/* [
+    (prefix (text/format
+      "(fn local [] i32/T 42) "
+      "(fn/private left [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f)) "
+      "(fn/private right [(f (-> i32/T)) (g (-> i32/T :effects []))] i32/T (g)) "
+      "(fn/private loose [(f (-> i32/T)) (g (-> i32/T))] i32/T (g)) "
+      "(fn/private pass [(k (-> (-> i32/T :effects []) (-> i32/T) i32/T))] i32/T (k local local)) "
+      "(fn (keep A) [(x A)] A x) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (pass "))
+    (choice (lambda [(value text/T)] (check (text/format prefix value "))") "")))
+    (bad (lambda [(value text/T)] bool/T
+      (match (choice value)
+        ((Err {message message}) (text/contains message "must be called directly"))
+        (_ false))))]
+    (and
+      (result/is-ok (choice "(if flag left loose)"))
+      (result/is-ok (choice "(match flag (_ :when flag loose) (_ (if flag left loose)))"))
+      (bad "(if true left right)")
+      (bad "(if false right loose)")
+      (bad "(match flag (_ :when false right) (_ left))")
+      (bad "(keep (if flag left loose))")
+      (bad "(if flag (keep left) loose)")
+      (bad "(if flag (as (-> (-> i32/T) (-> i32/T) i32/T) left) loose)"))))
+
+(test "host effects report both targets selected for a checked helper parameter"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn write \"env\" \"write\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private first [(f (-> i32/T :effects []))] i32/T (write)) "
+      "(fn/private second [(f (-> i32/T :effects []))] i32/T (read)) "
+      "(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local)) "
+      "(fn root [(flag bool/T)] i32/T (pass (if flag first second)))"))
+    (expected (text/format
+      "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"pass\" \"second\" \"read\"))"
+      "\n  (import/fn \"env\" \"write\" (path \"root\" \"pass\" \"first\" \"write\")))"))]
+    (and
+      (text/= (report-effects code "root") expected)
+      (text/= (report-effects (text/replace code "(if flag first second)" "(match flag (true first) (_ second))") "root") expected))))

@@ -584,6 +584,31 @@ function* higher() {
   }
 }
 
+// The helper can access the host even though its argument must be independent.
+function* selection() {
+  const names = ['invoke', 'loose', 'host']
+  for (const left of names) for (const right of names) {
+    for (const choice of [`(if flag ${left} ${right})`, `(if/let true flag ${left} ${right})`,
+      `(match flag (true ${left}) (false ${right}))`, `(match flag (_ :when flag ${left}) (_ ${right}))`]) {
+      for (const apply of [false, true]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
+(fn/private loose [(f (-> i32/T))] i32/T (+ 1 (f)))
+(fn/private host [(f (-> i32/T :effects []))] i32/T (read))
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))
+(fn root [(flag bool/T)] i32/T :effects [] (${apply ? 'apply ' : ''}pass ${choice}))`
+        const expected = left === 'host' || right === 'host'
+        const runs = [right, left].map((name, input) =>
+          ({input, calls: Number(name === 'host'), result: name === 'host' ? 7 : name === 'loose' ? 43 : 42}))
+        const unbounded = text.replace(' :effects [] (', ' (')
+        yield {text, expected, runs, input: Number(left === 'host'), unbounded,
+          replay: expected ? unbounded : text, path: expected ? ['root', 'pass', 'host', 'read'] : null}
+      }
+    }
+  }
+}
+
 // The aliases name one declaration but impose requirements on opposite slots.
 function* aliases() {
   const strict = '(-> i32/T :effects [])'
@@ -910,6 +935,8 @@ function* delegation() {
 }
 
 const models = [
+  [selection, 72, '(union (targets bindings scope yes) (targets bindings scope no))',
+    '(targets bindings scope yes)'],
   [higher, 48, '(vector/push pending (new Obligation (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
   [aliases, 64, '(match (get arg contract)', '(match (if (= (get arg slot) 0) (get arg contract) (variant _ None))'],
@@ -1016,9 +1043,9 @@ async function verify(args, source, count, mutation = null) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
-        writeFileSync(file, text.replace(' :effects []', ''))
+        writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
         const answer = JSON.parse((await lines.next()).value)
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
@@ -1092,7 +1119,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

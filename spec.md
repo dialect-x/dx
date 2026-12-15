@@ -1430,6 +1430,11 @@ Use `:effects [(call k)]` when the receiving function delegates host access to t
 A named helper can be passed directly if each slot it restricts is also restricted by the receiving parameter.
 An ordinary helper can accept the same checked arguments.
 Forwarding a helper parameter uses the same rule.
+A checked argument can select a helper with `if`, `if/likely`, `if/unlikely`, `if/let` or `match`.
+Check each result arm against the receiving slot before joining types, including arms behind constant conditions.
+Only the result arms inherit that slot.
+Conditions, scrutinees, guards, casts and generic identities cannot use it to erase a requirement.
+The host access report includes all possible targets even when the emitted code selects just one.
 Only one level of helper inputs is supported and a result cannot carry a guarantee.
 
 A constrained helper can be imported and called through a local name in dX.
@@ -1592,6 +1597,7 @@ Another 128 programs exercise recursive forwarding of record arguments through c
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
+The selection model checks 72 helper choices and executes both outcomes of each choice.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1795,11 +1801,15 @@ Required helper parameters now check callback slots on indirect calls.
 The [higher model](verify/README.md#host-access-through-callbacks) exercises ordinary and constrained helpers with direct and captured calls.
 An exported parameter cannot rely on a guarantee erased from its Wasm type.
 
-Next, allow a checked helper argument to select its target with `if` or `match`.
-Check each arm against the receiving parameter before joining the branch types.
-Keep both targets in the effect report and reject a mismatch even if the branch is never taken.
+Checked arguments now preserve helper requirements through conditional and pattern choices.
+The [selection model](verify/README.md#host-access-through-callbacks) compares both outcomes with executable Wasm.
+The editor invalidates a choice when an imported arm changes the slot it restricts.
+
+Next, handle eager `select` for callback values and checked helper arguments.
+Visit both operands and the condition for evaluation effects even when the selected function is never called.
+Track both potential calls when the result is invoked.
+Compare a conditional and an eager choice with a host counter so the test distinguishes constructing a callback from calling it.
 Keep ordinary results, generic identities, native references and exports closed to constrained helpers.
-Compare both branch outcomes with emitted Wasm and check invalidation when an imported arm changes its requirements.
 
 ## Design goals
 

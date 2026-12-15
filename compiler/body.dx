@@ -191,10 +191,13 @@
           (new signature/Constructor (inference/substitute state pattern) (array/literal reader/Form))))]
         (variant _ Ok (variant Branch Pending scope form (with problem {demand (variant _ Partial form partial)})))))))
 
+; Only result arms inherit a checked helper slot.
+; A sibling hint can guide inference but cannot authorize a constrained function.
 (fn/private branch [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (array-item bool/T :default false)]
+  (guide (option/T signature/Constructor)) (array-item bool/T :default false)
+  (recipient (option/T signature/Type) :default (variant _ None))]
   (result/T Branch signature/Error)
-  (match (infer scope form expected :guide guide)
+  (match (infer scope form expected :guide guide :recipient recipient)
     ((Ok value) (variant _ Ok (variant Branch Ready value)))
     ((Err problem) :when (and (match expected ((None) true) (_ false))
       (match (get problem demand)
@@ -336,7 +339,8 @@
 
 ; A sibling can supply missing parameters without declaring the lambda’s result.
 ; Leave the final comparison to the enclosing choice in written order.
-(fn/private resolve-branch [(part Branch) (hint (option/T signature/Type)) (choice bool/T :default false)] (result/T Expr signature/Error)
+(fn/private resolve-branch [(part Branch) (hint (option/T signature/Type)) (choice bool/T :default false)
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (match part
     ((Ready value) (variant _ Ok value))
     ((Pending scope form problem)
@@ -346,7 +350,7 @@
           (match (lambda-type/parse form)
             ((Some input) :when choice
               (callback scope input (callback-hints hint (variant _ None)) (variant _ None) true))
-            (_ (infer scope form hint))))))))
+            (_ (infer scope form hint :recipient recipient))))))))
 
 (fn/private strict [(form reader/Form) (type signature/Type) (name text/T) (args (array/T Expr))] Expr
   (strict-operation form type (variant Op Primitive name args) args))
@@ -375,7 +379,8 @@
 ; A ready first operand constrains the second one in select.
 ; In a choice its signature supplies only missing information.
 (fn/private next-arm [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (prior (option/T signature/Type)) (eager bool/T)]
+  (guide (option/T signature/Constructor)) (prior (option/T signature/Type)) (eager bool/T)
+  (recipient (option/T signature/Type))]
   (result/T Branch signature/Error)
   (match prior
     ((Some type) :when (and (match expected ((None) true) (_ false))
@@ -385,22 +390,23 @@
         ((Some input)
           (let value (try/result (callback scope input (callback-hints prior (variant _ None)) guide (! eager)))
             (variant _ Ok (variant Branch Ready value))))
-        (_ (branch scope form expected guide))))
-    (_ (branch scope form expected guide))))
+        (_ (branch scope form expected guide :recipient recipient))))
+    (_ (branch scope form expected guide :recipient recipient))))
 
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
   (yes reader/Form) (no reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (eager bool/T :default false)] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (eager bool/T :default false)
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (let/* [
     (bool-type (builtin scope condition "bool/T"))
     (test (try/result (infer scope condition (variant _ Some bool-type))))
     (_ (try/result (require-type scope bool-type test (if eager "argument 3 of 'select'" "argument 1 of 'if'"))))
-    (a (try/result (branch scope yes expected guide)))
-    (b (try/result (next-arm scope no expected guide (evidence a) eager)))
+    (a (try/result (branch scope yes expected guide :recipient recipient)))
+    (b (try/result (next-arm scope no expected guide (evidence a) eager recipient)))
     (site (if (signature/exits (get test type)) (variant (option/T reader/Form) None) (variant _ Some form)))
     (hint (try/result (sibling-hint (array/literal Branch a b) :site site)))
-    (left (try/result (resolve-branch a hint true)))
-    (right (try/result (resolve-branch b hint (! eager))))
+    (left (try/result (resolve-branch a hint true recipient)))
+    (right (try/result (resolve-branch b hint (! eager) recipient)))
     (type (try/result (join-result scope form (get left type) right
       (if eager "argument 2 of 'select'" "argument 3 of 'if'"))))]
     (variant _ Ok (if eager (strict form type "select" (array/literal Expr left right test))
@@ -423,7 +429,8 @@
 
 (fn/private check-arm [(scope Scope) (subject signature/Type) (form reader/Form)
   (expected (option/T signature/Type)) (covered Coverage)
-  (guide (option/T signature/Constructor))] (result/T Draft signature/Error)
+  (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))] (result/T Draft signature/Error)
   (let/* [
     (arm (try/result (pattern/arm (get scope context) (get scope source) subject form)))
     (pattern (get arm pattern))
@@ -431,7 +438,7 @@
     (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
     (local (enter scope (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))
-    (value (try/result (next-arm local (get arm body) expected guide (get covered prior) false)))
+    (value (try/result (next-arm local (get arm body) expected guide (get covered prior) false recipient)))
     (_ (match (get covered prior) ((None) (set covered prior (evidence value))) (_ ())))]
     (do (match guard
       ((None) (vector/push (get covered rows) shape))
@@ -441,27 +448,29 @@
 
 (fn/private collect-arms [(scope Scope) (form reader/Form) (subject signature/Type) (items (array/T reader/Form))
   (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T (array/T Arm) signature/Error)
+  (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))] (result/T (array/T Arm) signature/Error)
   (let/* [
     (covered (new Coverage (vector/create) (variant _ None)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
-      (lambda [i] (check-arm scope subject (array/get items (+ i 2)) expected covered guide)))))
+      (lambda [i] (check-arm scope subject (array/get items (+ i 2)) expected covered guide recipient)))))
     (_ (try/result (pattern/exhaustive (get scope context) (get scope source) subject
       (array/get items 0) (array/of-vector (get covered rows)))))
     (hint (try/result (sibling-hint (array/map drafts (lambda [arm] (get arm body)))
       :site (if (signature/exits subject) (variant _ None) (variant _ Some form)))))]
     (array/try-map drafts (lambda [(arm Draft)] (result/T Arm signature/Error)
-      (let body (try/result (resolve-branch (get arm body) hint true))
+      (let body (try/result (resolve-branch (get arm body) hint true recipient))
         (variant _ Ok (new Arm (get arm pattern) (get arm guard) body)))))))
 
 ; Check each arm in its own scope.
 ; Coverage errors precede branch type disagreements, but a diagnostic inside an arm still gets its exact site.
 (fn/private branches [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
     (subject (try/result (infer scope (array/get items 1))))
-    (checked (try/result (collect-arms scope form (get subject type) items expected guide)))
+    (checked (try/result (collect-arms scope form (get subject type) items expected guide recipient)))
     (result (try/result (iter/try-fold (iter/range 1 (array/length checked)) (get (get (array/get checked 0) body) type)
       (lambda [prior i] (join-result scope form prior (get (array/get checked i) body)
         (match (get (array/get items 0) value)
@@ -492,14 +501,15 @@
 
 ; Keep the written tokens for scope and position queries and anchor the implicit wildcard at the fallback.
 (fn/private if-let [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
     (success (try/result (conditional-arm scope items "if/let" 1 1)))
     (no (array/get items (- (array/length items) 1)))
     (wildcard (with no {value (variant _ Symbol "_")}))
     (fallback (with no {value (variant _ Group 40 (array/literal reader/Form wildcard no))}))
     (arms (array/literal reader/Form (array/get items 0) (array/get items 2) success fallback))]
-    (result/map-error (branches scope form arms expected guide)
+    (result/map-error (branches scope form arms expected guide recipient)
       (lambda [problem]
         (if (ref/same (get problem token) wildcard)
           (error scope no "unreachable else branch of 'if/let'") problem)))))
@@ -4492,9 +4502,9 @@
       (do (try/result (check-count scope items 1 "as" 2))
         (annotated scope (array/get items 1) (array/get items 2) (variant _ None) (list/empty) expected guide (variant _ Some form))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
-      (branches scope form items expected guide))
+      (branches scope form items expected guide recipient))
     ((Group 40 (:as (:array {value (Symbol "if/let")} :rest) items))
-      (if-let scope form items expected guide))
+      (if-let scope form items expected guide recipient))
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
       (variant-function scope form head token name (callback-hints expected context) guide))
     ((Group 40 (:array {value (Symbol "variant/fn")} :rest))
@@ -4516,7 +4526,7 @@
             (_ (callback scope input (callback-hints expected context) guide))))
         (_ (raise (error scope form "unsupported lambda form")))))
     ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} condition yes no))
-      (conditional scope form condition yes no expected guide))
+      (conditional scope form condition yes no expected guide :recipient recipient))
     ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "if" "if/likely" "if/unlikely") tag))} token) :rest) items))
       (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest))
