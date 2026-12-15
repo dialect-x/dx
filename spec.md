@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend the event loop example to run a batch through a configurable concurrency limit.
-Keep waiting work in dX and send the host only the jobs that have an available worker slot.
-Preserve input order in the results, stop admission on failure or timeout and exercise slot reuse with delayed callbacks.
-Measure the maximum live worker count and verify that pending work never starts during cleanup.
+Add a pure retry policy for transient failures with a finite attempt limit and capped exponential delays.
+Use duration arithmetic that cannot wrap a long wait into an immediate retry.
+Let callers classify failures and supply the remaining deadline budget.
+Exercise a simulated service that recovers after transient failures and stops on permanent failure, cancellation or insufficient time.
 
 ### Recent progress
+
+[Bounded batches](app/README.md#supervise-asynchronous-jobs) claim jobs in input order from dX as worker slots become available.
+Each admission binds an input position to a new handle so delayed completions cannot release a reused slot.
+[Host checks](tests/supervise.mjs) measure peak concurrency and verify caller cancellation, ordered results and cleanup with work still queued.
 
 [Supervised host jobs](app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
 The dX supervisor checks elapsed time before accepting completions so a delayed timer cannot turn a timeout into success.

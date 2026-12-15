@@ -4,27 +4,44 @@
 
 (import std/array)
 (import std/duration)
+(import std/option)
 (import std/result)
 (import std/task-group :as group)
 
-; Holds the latest state for one host invocation.
-(struct/opaque Session [(mut state (group/T i32/T))])
+; Holds the worker group and the unclaimed suffix of a fixed batch.
+(struct/opaque Session [(mut state (group/T i32/T)) (mut cursor i32/T) (total i32/T)])
 
-; Creates a batch with a positive worker count and a positive millisecond budget.
-(fn create [(count i32/T) (ms i32/T)] Session
-  (match ((group/create i32/T) count :timeout (duration/of-milliseconds ms))
-    ((Some state) (new Session state))
-    (_ (trap))))
+; Binds the immutable input position to one admission across worker slot reuse.
+(struct/opaque Job [(index i32/T) (id group/Handle)])
 
-; Reserves one worker before the host starts the batch.
-(fn admit [(session Session)] group/Handle
+; Creates a batch with positive job count, concurrency limit and millisecond budget.
+(fn create [(total i32/T) (limit i32/T) (ms i32/T)] Session
+  (if (or (<= total 0) (<= ms 0)) (trap)
+    (match ((group/create i32/T) limit :timeout (duration/of-milliseconds ms))
+      ((Some state) (new Session state 0 total))
+      (_ (trap)))))
+
+; Claims the next input only when a worker is available and admission remains open.
+; Closes the group when the final input is claimed so the last completion can finish it.
+(fn claim [(session Session)] (option/T Job)
   (match (group/admit (get session state))
-    ((Admitted id next) (do (set session state next) id))
-    (_ (trap))))
+    ((Admitted id next)
+      (let/* [
+        (index (get session cursor))
+        (cursor (+ index 1))]
+        (do
+          (set session cursor cursor)
+          (set session state (if (= cursor (get session total)) (group/close next) next))
+          (variant _ Some (new Job index id)))))
+    (_ (variant _ None))))
 
-; Ends admission once the host has reserved every worker.
-(fn close [(session Session)] unit/T
-  (set session state (group/close (get session state))))
+; Returns the zero-based input position or minus one when no job is available.
+(fn index [(job (option/T Job))] i32/T
+  (match job ((Some item) (get item index)) ((None) -1)))
+
+; Returns the stop request key for a successful claim.
+(fn handle [(job (option/T Job))] group/Handle
+  (match job ((Some item) (get item id)) ((None) (trap))))
 
 (fn/private commit [(session Session) (change (group/Update i32/T))] (array/T group/Handle)
   (match change
@@ -42,13 +59,19 @@
 (fn wake [(session Session) (elapsed i64/T)] (array/T group/Handle)
   (commit session (group/check-deadline (get session state) (duration/of-nanoseconds elapsed))))
 
+; Stops admission on a caller request unless the deadline or another stop cause already won.
+(fn cancel [(session Session) (elapsed i64/T)] (array/T group/Handle)
+  (let due (wake session elapsed)
+    (if (= (array/length due) 0)
+      (commit session (group/cancel (get session state)))
+      due)))
+
 ; Acknowledges a worker and gives the deadline priority when both events are due.
-; @param failure One-based job index for an error or zero for success.
-(fn finish [(session Session) (id group/Handle) (failure i32/T) (elapsed i64/T)] (array/T group/Handle)
+(fn finish [(session Session) (job (option/T Job)) (failed bool/T) (elapsed i64/T)] (array/T group/Handle)
   (let/* [
     (due (wake session elapsed))
-    (result (if (= failure 0) (variant (result/T unit/T i32/T) Ok ()) (variant _ Err failure)))
-    (stops (commit session (group/complete (get session state) id result)))]
+    (result (if failed (variant (result/T unit/T i32/T) Err (+ (index job) 1)) (variant _ Ok ())))
+    (stops (commit session (group/complete (get session state) (handle job) result)))]
     (if (= (array/length due) 0) stops due)))
 
 ; Counts stop requests in the latest event response.
@@ -57,11 +80,12 @@
 ; Returns the original opaque worker reference for a stop request.
 (fn worker [(ids (array/T group/Handle)) (index i32/T)] group/Handle (array/get ids index))
 
-; Reports pending as minus one, timeout as minus two, success as zero or the one-based failed job.
+; Returns zero on success or the one-based job index on failure.
+; Negative codes indicate pending (-1), timeout (-2) or cancellation (-3).
 (fn status [(session Session)] i32/T
   (match (group/outcome (get session state))
     ((Pending) -1)
     ((TimedOut) -2)
     ((Succeeded) 0)
     ((Failed index) index)
-    ((Cancelled) (trap))))
+    ((Cancelled) -3)))

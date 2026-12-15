@@ -6,7 +6,8 @@ Build the [text extension](extension.dx) with `./dx build --module app/extension
 ## Supervise asynchronous jobs
 
 Build the [dX supervisor](supervise.dx) and run it with the [Node adapter](supervise.mjs).
-The example starts two asynchronous delays that take 10 and 100 milliseconds and gives the batch 30 milliseconds.
+The example queues three delays of 10, 100 and 100 milliseconds with a concurrency limit of two.
+All three share a 30 millisecond budget.
 
 ```sh
 (
@@ -25,8 +26,27 @@ A completion at the deadline counts as a timeout even if the timer callback is l
 
 Import `supervise` from `app/supervise.mjs` to supply your own nonempty array of jobs.
 Pass the instantiated module's exports, the jobs and a positive integer timeout in milliseconds up to 2147483647.
+The optional fourth argument accepts a concurrency `limit` and a caller `signal`.
+
+```js
+const controller = new AbortController()
+const results = await supervise(instance.exports, jobs, 5000, {
+  limit: 4,
+  signal: controller.signal,
+})
+```
+
+The limit must be a positive signed 32-bit integer and defaults to the batch length.
+dX tracks waiting inputs by index and assigns each admitted job a fresh handle.
+The adapter starts jobs in input order and reuses free slots as jobs settle.
+Only live jobs need abort controllers.
+The host still holds the input functions and the ordered result array for the entire batch.
+
 Each job receives an `AbortSignal` and returns a value or a promise.
-The adapter returns results in input order or rejects with the original failure or a `TimeoutError` after all jobs settle.
+On success the adapter returns results in input order.
+A failure, deadline or caller cancellation stops admission and signals all remaining workers.
+After every started job settles, the adapter rejects with the first failure, a `TimeoutError` or the caller’s cancellation reason.
+An already aborted signal prevents any launch.
 A worker that ignores cancellation can delay cleanup indefinitely.
 Synchronous code can block the event loop until it returns.
 

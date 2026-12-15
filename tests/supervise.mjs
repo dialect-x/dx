@@ -51,7 +51,7 @@ function worker() {
 {
   const clock = manual()
   const first = worker()
-  const run = supervise(api, [signal => first.job(signal), () => 2], 5, clock)
+  const run = supervise(api, [signal => first.job(signal), () => 2], 5, {clock})
   first.resolve(1)
   assert.deepEqual(await run, [1, 2])
   assert.equal(clock.timers.length, 1)
@@ -67,7 +67,7 @@ function worker() {
   const clock = manual()
   const a = worker()
   const b = worker()
-  const run = supervise(api, [signal => a.job(signal), signal => b.job(signal)], 5, clock)
+  const run = supervise(api, [signal => a.job(signal), signal => b.job(signal)], 5, {clock})
   let settled = false
   const checked = assert.rejects(run, {name: 'TimeoutError'}).then(() => { settled = true })
   a.resolve()
@@ -92,7 +92,7 @@ function worker() {
 // Elapsed time wins at the boundary even when the host timer has not fired yet.
 for (const ns of [1000000n, 1000001n]) {
   const clock = manual()
-  const run = supervise(api, [() => { clock.time = ns }], 1, clock)
+  const run = supervise(api, [() => { clock.time = ns }], 1, {clock})
   await assert.rejects(run, {name: 'TimeoutError'})
   assert.ok(clock.timers[0].cleared)
 }
@@ -101,7 +101,7 @@ for (const ns of [1000000n, 1000001n]) {
 {
   const clock = manual()
   let started = false
-  const run = supervise(api, [() => { clock.time = 2000000n }, () => { started = true }], 1, clock)
+  const run = supervise(api, [() => { clock.time = 2000000n }, () => { started = true }], 1, {clock})
   await assert.rejects(run, {name: 'TimeoutError'})
   assert.equal(started, false)
 }
@@ -112,7 +112,7 @@ for (const ns of [1000000n, 1000001n]) {
   const a = worker()
   const error = new Error('launch')
   let started = false
-  const run = supervise(api, [signal => a.job(signal), () => { throw error }, () => { started = true }], 5, clock)
+  const run = supervise(api, [signal => a.job(signal), () => { throw error }, () => { started = true }], 5, {clock})
   assert.equal(a.stops, 1)
   assert.equal(started, false)
   assert.ok(clock.timers[0].cleared)
@@ -133,4 +133,129 @@ for (const ns of [1000000n, 1000001n]) {
   })
   await assert.rejects(supervise(api, [idle], 20), {name: 'TimeoutError'})
   assert.ok(cleaned)
+}
+
+// Replaying a completion cannot release a slot now occupied by another job.
+{
+  const session = api.create(3, 1, 10)
+  const first = api.claim(session)
+  assert.equal(api.index(first), 0)
+  assert.equal(api.index(api.claim(session)), -1)
+  api.finish(session, first, false, 0n)
+  const second = api.claim(session)
+  assert.equal(api.index(second), 1)
+  assert.notEqual(api.handle(first), api.handle(second))
+  assert.equal(api.count(api.finish(session, first, true, 1n)), 0)
+  assert.equal(api.index(api.claim(session)), -1)
+  api.finish(session, second, false, 2n)
+  const last = api.claim(session)
+  assert.equal(api.index(last), 2)
+  api.finish(session, last, false, 3n)
+  assert.equal(api.status(session), 0)
+  assert.equal(api.index(api.claim(session)), -1)
+}
+
+// Resolve the newest live job first and keep measuring the number actually running.
+for (const limit of [1, 2, 7, 100, 0x7fffffff]) {
+  const clock = manual()
+  const live = new Map()
+  const started = []
+  let peak = 0
+  const jobs = Array.from({length: 31}, (_, i) => async () => {
+    const gate = Promise.withResolvers()
+    live.set(i, gate)
+    started.push(i)
+    peak = Math.max(peak, live.size)
+    await gate.promise
+    live.delete(i)
+    return i
+  })
+  const run = supervise(api, jobs, 30, {clock, limit})
+  for (let i = 0; i < jobs.length; i++) {
+    assert.equal(live.size, Math.min(limit, jobs.length - i))
+    live.get(Math.max(...live.keys())).resolve()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const order = jobs.map((_, i) => i)
+  assert.deepEqual(await run, order)
+  assert.deepEqual(started, order)
+  assert.equal(peak, Math.min(limit, jobs.length))
+  assert.equal(clock.timers.length, 1)
+  assert.ok(clock.timers[0].cleared)
+}
+
+// A reused slot can fail or time out while another worker is still cleaning up.
+for (const timeout of [false, true]) {
+  const clock = manual()
+  const jobs = Array.from({length: 5}, worker)
+  const started = []
+  const run = supervise(api, jobs.map((job, i) => signal => {
+    started.push(i)
+    return job.job(signal)
+  }), 5, {clock, limit: 2})
+  assert.deepEqual(started, [0, 1])
+  clock.time = 4000000n
+  jobs[1].resolve()
+  await Promise.resolve()
+  assert.deepEqual(started, [0, 1, 2])
+  const error = new Error('third input')
+  if (timeout) {
+    clock.time = 5000000n
+    clock.timers[0].wake()
+  }
+  jobs[2].reject(error)
+  await Promise.resolve()
+  assert.deepEqual(jobs.map(job => job.stops), [1, 0, Number(timeout), 0, 0])
+  assert.deepEqual(started, [0, 1, 2])
+  jobs[0].reject(new Error('cleanup'))
+  await assert.rejects(run, timeout ? {name: 'TimeoutError'} : e => e === error)
+  assert.deepEqual(started, [0, 1, 2])
+}
+
+for (const limit of [0, -1, 0.5, 0x80000000, NaN, null]) {
+  await assert.rejects(supervise(api, [() => 1], 1, {limit}), RangeError)
+}
+
+// Caller cancellation stops live jobs once and preserves the first stop cause through cleanup.
+for (const cause of ['cancel', 'timeout', 'failure']) {
+  const clock = manual()
+  const controller = new AbortController()
+  const reason = new Error('caller stopped')
+  const failure = new Error('worker failed')
+  const a = worker()
+  const b = worker()
+  let launched = false
+  const run = supervise(api, [signal => a.job(signal), signal => b.job(signal), () => { launched = true }],
+    5, {clock, limit: 2, signal: controller.signal})
+  if (cause === 'timeout') clock.time = 5000000n
+  if (cause === 'failure') {
+    a.reject(failure)
+    await Promise.resolve()
+  }
+  controller.abort(reason)
+  assert.equal(a.stops, Number(cause !== 'failure'))
+  assert.equal(b.stops, 1)
+  assert.ok(clock.timers[0].cleared)
+  let settled = false
+  const checked = assert.rejects(run, error => {
+    if (cause === 'timeout') return error.name === 'TimeoutError'
+    return error === (cause === 'failure' ? failure : reason)
+  }).then(() => { settled = true })
+  a.resolve()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false)
+  b.reject(new Error('cleanup'))
+  await checked
+  assert.equal(launched, false)
+}
+
+{
+  const clock = manual()
+  const controller = new AbortController()
+  controller.abort()
+  let started = false
+  await assert.rejects(supervise(api, [() => { started = true }], 1, {clock, signal: controller.signal}),
+    {name: 'AbortError'})
+  assert.equal(started, false)
+  assert.equal(clock.timers.length, 0)
 }
