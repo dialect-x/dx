@@ -25,6 +25,8 @@ jobs:
       - uses: bytecodealliance/actions/wasm-tools/setup@v1
         with:
           version: '1.264.0'
+      - name: Prepare the Wasmtime C API for native host checks
+        run: bash .github/wasmtime-c-api.sh
       - name: Install MoonBit
         shell: bash
         run: |
@@ -43,6 +45,8 @@ jobs:
           node tests/self-host.mjs --save-command dx.wasm
           wasm-tools validate dx.wasm
           tools/release.sh dx.wasm release
+          tools/release.sh dx.wasm "$RUNNER_TEMP/repeat"
+          diff -rq release "$RUNNER_TEMP/repeat"
       - uses: actions/upload-artifact@v7
         with:
           name: compiler
@@ -70,21 +74,16 @@ jobs:
       - uses: bytecodealliance/actions/wasm-tools/setup@v1
         with:
           version: '1.264.0'
+      - name: Prepare the Wasmtime C API for native host checks
+        run: bash .github/wasmtime-c-api.sh
       - uses: actions/download-artifact@v8
         with:
           name: compiler
           path: release
       - name: Check the downloaded toolchain on an external project
-        run: |
-          sdk="$RUNNER_TEMP/wasmtime-c-api"
-          mkdir "$sdk"
-          curl -fsSL --retry 3 -o "$sdk/archive.tar.xz" \
-            https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.11/wasmtime-v48.0.11-x86_64-linux-c-api.tar.xz
-          echo "e19c436df3926a5e7010fd2540e21e6d6d6e4542278bb4e8a332c8020844b8b6  $sdk/archive.tar.xz" | sha256sum --check
-          tar -xJf "$sdk/archive.tar.xz" --strip-components=1 -C "$sdk"
-          WASMTIME_C_API="$sdk" tests/release.sh release --native
+        run: tests/release.sh release --native
       - name: Rebuild the downloaded candidate without MoonBit
-        run: WASMTIME_C_API="$RUNNER_TEMP/wasmtime-c-api" node tests/bootstrap.mjs release/dx.wasm --candidate --native
+        run: node tests/bootstrap.mjs release/dx.wasm --candidate --native
 
   publish:
     needs: bootstrap

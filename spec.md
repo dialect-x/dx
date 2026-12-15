@@ -2622,9 +2622,11 @@ Check the full conformance suite including failing programs, diagnostic location
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
+Both jobs install the checksum-verified Wasmtime C API SDK for native host checks.
+The first job compares two independently packaged copies of the same candidate.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
 The [archive test](tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
-It checks source tools, Wasm output, cache removal and a native build that runs without tools on the search path.
+It checks source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
 Automatic seed downloads check `dx.wasm.sha256` before execution.
 The [bootstrap test](tests/bootstrap.mjs) requires that candidate to reproduce its own bytes without MoonBit.

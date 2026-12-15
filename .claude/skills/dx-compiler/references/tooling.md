@@ -145,6 +145,9 @@ Clearing `DX_COMPILER` alone still selects a local build when a seed exists.
 Run the comparison with a seed installed and an invalid ambient `DX_COMPILER` to verify isolation.
 Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
 Replace `--list` with `--timings` to run them.
+Provide the Wasmtime C API SDK to both release jobs.
+The self-hosting script runs a command with `--allow-clock`, which exercises the native host before the standalone archive exists.
+In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the developer’s home directory.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
 Omit group names to replay all native command groups.
