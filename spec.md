@@ -1614,7 +1614,9 @@ A generic identity function preserves the caller’s callback dependency, includ
 For `if`, `match` and `select`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
 A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a branch that constructs `Use` with an unknown payload prevents a proof about that payload.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
-For factories without a result bound the checker specializes each call separately and inspects factory initializers and captured lambda bodies.
+For factories without a result bound the checker specializes each call separately and inspects factory initializers.
+A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
+Other captured bodies can still contribute effects during construction.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
@@ -1827,13 +1829,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate construction and invocation effects when inferring a returned lambda that forwards a callback.
-Start with `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
-The callback row belongs on the returned closure and construction has an empty row.
-Verify that an eager call still requires permission and an unknown result remains conservative.
-Check inferred types, explicit host bounds and actual host calls independently of static import reachability.
+Extend effect inference to a choice between returned forwarding lambdas.
+Start with an `if` whose two arms forward distinct callback parameters.
+Join the possible invocation rows and keep the condition’s effects on construction.
+Test eager work in either arm, an unresolved alternative and separate invocations through aliases.
 
 ### Recent progress
+
+The self-hosted checker infers an empty construction row for `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
+It places the callback row on the result and checks invocation at the use site.
+A final forwarding lambda can follow bindings and eager setup without losing their effects.
+The [resultRows model](verify/README.md#host-access-through-callbacks) compares inferred and declared bounds with executed host calls.
 
 The [float recovery checks](tests/recovery-fixtures.mjs) compare original Wasm, recovered modules and direct dX conversions with bit patterns computed using integer arithmetic.
 The cases cover both tie directions, adjacent integers and carries across powers of two for signed and unsigned i64 inputs.

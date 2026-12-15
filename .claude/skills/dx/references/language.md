@@ -400,8 +400,11 @@ Each use of `wrap` gets its own row.
 A type query on `wrap` shows the same row on its input and result.
 When a function returns a callback parameter directly or through a local alias, `dx type` can infer this relationship without a result annotation.
 It combines the rows of known alternatives and omits the result row when any exit is unresolved.
-Keep the explicit result bound for a returned lambda if its body calls the callback.
-Otherwise the checker can conservatively count that call during construction too.
+A final lambda that calls a captured callback with all its own parameters unchanged and in order inherits the callback’s row.
+This works through local aliases and the final expression of `do`.
+Earlier expressions still run during construction.
+Use an explicit result bound for more complex wrappers, including ones that reorder or replace arguments.
+Otherwise the checker can conservatively count calls in those wrappers during construction too.
 
 ```text
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])

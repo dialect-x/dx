@@ -147,6 +147,9 @@ Resolve the name to all matching callback slots within the declaration and subst
 Run `node verify/effect.mjs --adapter ADAPTER.wasm --model namedRows --mutate` to check permissions, inferred types and byte identity with and without row substitution.
 
 Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
+For a returned forwarding lambda, compare the checked argument slots and parameter tokens before treating the target as the result.
+Keep all setup expressions in the effect pass and leave the emitted lambda intact.
+Test the same consumer with a substituted argument and with two swapped callbacks.
 For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.

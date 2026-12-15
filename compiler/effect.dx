@@ -1284,12 +1284,56 @@
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (signature/effect-labels labels (get bound slots)) "]: " (text/join chain " -> ") " -> " reason))))
 
+; Preserve every initializer and earlier expression in the construction walk.
+(fn/private restore-result [(value body/Expr) (parent body/Expr)] body/Expr
+  (match (get parent op)
+    ((Let entries _) (with parent {op (variant _ Let entries value)}))
+    ((Do steps)
+      (let copy (array/clone steps)
+        (do (array/set copy (- (array/length copy) 1) value)
+          (with parent {op (variant _ Do copy)}))))
+    (_ (trap))))
+
+; A lambda forwarding every parameter unchanged has the invocation effects of its target.
+; Verify slot order and binder identity before passing the caller's arguments through.
+(fn/private forwarding-result [(expr body/Expr) (parents (list/T body/Expr))] (option/T body/Expr)
+  (match (get expr op)
+    ((Let _ body) (forwarding-result body (list/prepend expr parents)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (forwarding-result (array/get steps (- (array/length steps) 1)) (list/prepend expr parents)))
+    ((Lambda params {op (Call target args)})
+      :when (and (= (array/length params) (array/length args))
+        (match (get target op)
+          ((Function _ _) true)
+          ((Local token) (! (array/any params (lambda [param] (ref/same token (get param token))))))
+          (_ false))
+        (iter/all (iter/range 0 (array/length args)) (lambda [i]
+          (match (array/get args i)
+            ({slot slot omitted false value {op (Local input)}}
+              (and (= slot i) (ref/same input (get (array/get params i) token))))
+            (_ false)))))
+      (variant _ Some (list/fold parents target restore-result)))
+    (_ (variant _ None))))
+
+; Only the effect pass sees this view.
+; Explicit result permissions retain their own obligations and upper bounds.
+(fn/private effect-body [(checked body/Function)] body/Function
+  (match (signature/underlying (get (get checked signature) result))
+    ({head (Builtin) name "->" permissions (None)}
+      (match (get checked body)
+        ((Some expr)
+          (match (forwarding-result expr (list/empty))
+            ((Some value) (with checked {body (variant _ Some value)}))
+            (_ checked)))
+        (_ checked)))
+    (_ checked)))
+
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
   (result/T body/Function signature/Error)
   (let key (symbol/result-key item)
     (match (map/get cache key)
       ((Some checked) (variant _ Ok checked))
-      (_ (let fresh (try/result (apply resolve index item))
+      (_ (let fresh (effect-body (try/result (apply resolve index item)))
         (do (map/put cache key fresh) (variant _ Ok fresh)))))))
 
 (fn/private factory-tail [(expr body/Expr)] bool/T
@@ -1406,7 +1450,7 @@
   (let cache ((map/create Key body/Function))
     (do
       (array/for-each items (lambda [item]
-        (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
+        (map/put cache (symbol/result-key (get (get item signature) definition)) (effect-body item))))
       cache)))
 
 ; Inspect only fields visible from the query site.

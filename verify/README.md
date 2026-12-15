@@ -159,9 +159,10 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
-Run `node verify/effect.mjs --model resultRows --mutate` for 384 programs with declared and inferred callback dependencies.
+Run `node verify/effect.mjs --model resultRows --mutate` for 448 programs with declared and inferred callback dependencies.
 Compare 160 pairs using `(call f)` and a named `(row E)` on the returned callback.
-Check that removing a redundant result annotation produces identical Wasm in 64 pairs.
+Check that removing the result and construction annotations produces identical Wasm in 128 pairs.
+These pairs cover direct returns, local aliases and lambdas forwarding the original or aliased callback.
 Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
 Discard the first result in half the cases and count actual reads in every replay.
 
@@ -387,7 +388,8 @@ The mutation drops the proof at the alias call while retaining the earlier call 
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.
-A captured callback is checked inside the defining lambda and an early return leaves the target unresolved.
+A forwarding lambda reports the captured callback at invocation and leaves construction host-independent.
+An early return can leave the target unresolved.
 
 A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.

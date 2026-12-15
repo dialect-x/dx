@@ -3633,3 +3633,51 @@
       (and
         (verify code "(apply (keep (ref/func read)))")
         (verify code "(match (choose read) ((Some g) (g)) ((None) 0))"))))))
+
+(test "host rows separate eager setup from a returned forwarding closure"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn wrap [(f (-> i32/T))] (-> i32/T) "
+    "  (do (tick) (let g f (lambda [] (g))))) "
+    "(fn discard [] i32/T :effects [tick] (let _ (wrap read) 0)) "
+    "(fn use [] i32/T :effects [tick read] (apply (wrap read)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "discard")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"discard\" \"wrap\" \"tick\")))")
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "discard -> wrap -> tick -> env.tick"))
+        (_ false))
+      (match (check (text/replace input "[tick read]" "[tick]") "")
+        ((Err {message message}) (text/contains message "use -> read -> env.read"))
+        (_ false)))))
+
+(test "a forwarded host function runs only on invocation and unknown callbacks stay unresolved"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn direct [] (-> i32/T) :effects [] (lambda [] (read))) "
+    "(fn run [] i32/T (apply (direct))) "
+    "(fn make [(xs (array/T (-> i32/T)))] (-> i32/T) "
+    "  (let f (array/get xs 0) (lambda [] (f)))) "
+    "(fn unknown [(xs (array/T (-> i32/T)))] i32/T (apply (make xs)))")
+    (and
+      (text/= (report-effects input "direct") "(effects)")
+      (text/contains (report-effects input "run") "(path \"run\" \"read\")")
+      (text/contains (report-effects input "unknown") "(unresolved \"indirect call\"")
+      (! (result/is-ok (check (text/replace input "i32/T (apply (make" "i32/T :effects [] (apply (make") ""))))))
+
+(test "forwarding preserves higher-order arguments and never substitutes reordered or replaced inputs"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(type/alias Action (-> i32/T)) "
+    "(type/alias Pick (-> Action Action i32/T)) "
+    "(fn first [(a Action) (b Action)] i32/T (a)) "
+    "(fn wrap [(f Pick)] Pick (lambda [x y] (f x y))) "
+    "(fn run [] i32/T :effects [] (apply (wrap first) local read))")
+    (and
+      (result/is-ok (check input ""))
+      (! (result/is-ok (check (text/replace input "(f x y)" "(f y x)") "")))
+      (! (result/is-ok (check (text/replace input "(f x y)" "(f read y)") "")))
+      (! (result/is-ok (check (text/replace input "local read" "read local") ""))))))

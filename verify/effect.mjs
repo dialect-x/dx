@@ -802,10 +802,10 @@ ${definition}
         const calls = Number(first === 'read') + Number(second === 'read')
         const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
         const consumer = direct ? ['root'] : ['root', 'invoke']
-        const site = mode === 'capture' ? ['root', 'make'] : consumer
         const unresolved = mode === 'early'
-        const path = unresolved ? consumer : calls ? [...site, 'read'] : null
-        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result}
+        const path = unresolved ? consumer : calls ? [...consumer, 'read'] : null
+        const reports = mode === 'capture' ? {make: '(effects)'} : undefined
+        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result, reports}
       }
     }
   }
@@ -2055,8 +2055,8 @@ function* resultRows() {
         yield example
         const named = code => code.replace('(f (-> A))', '(f (-> A :effects [(row E)]))').replace('(call f)', '(row E)')
         yield {...example, text: named(text), replay: named(example.replay), unbounded: named(unbounded), sameAsPrevious: true}
-        if (body === 'f' || body === '(let g f g)') {
-          const infer = code => code.replace(' :effects [(call f)]', '')
+        if (body !== '(do (return f) f)') {
+          const infer = code => code.replace(' :effects [(call f)]) :effects []', ')')
           yield {...example, text: infer(text), replay: infer(example.replay), unbounded: infer(unbounded), sameAsPrevious: true}
         }
       }
@@ -2084,7 +2084,7 @@ ${wrap}
 }
 
 const models = [
-  [resultRows, 384, '(union items (list/map actual dependency))', 'items'],
+  [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],

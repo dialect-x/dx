@@ -2575,6 +2575,20 @@ async function checkAnnotations() {
       }
     }
 
+    // Adding an eager call changes construction without changing the result row.
+    for (const setup of [false, true, false]) {
+      writeFileSync(file, `(import/fn tick "env" "tick" [] i32/T)
+(fn defer [(f (-> i32/T i32/T))] (-> i32/T i32/T)
+  (do ${setup ? '(tick)' : '0'} (let g f (lambda [x] (g x)))))`)
+      const callback = '(-> i32/T i32/T :effects [(row 0)])'
+      assert.deepEqual(await request('type 2 5'), {
+        ok: true, type: `(-> ${callback} ${callback} :effects [${setup ? 'tick' : ''}])`,
+      })
+      assert.deepEqual(await request('effects defer'), {
+        ok: true, effects: setup ? '(effects\n  (import/fn "env" "tick" (path "defer" "tick")))' : '(effects)',
+      })
+    }
+
     // A changed result row can invalidate the producer or its consumer independently.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)
