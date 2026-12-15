@@ -418,7 +418,10 @@ An unresolved early exit prevents the checker from inferring a complete result r
 For `(lambda [] (do (f) (g)))` with scalar results, the returned closure requires both callback rows.
 Discarding the closure calls neither callback.
 Each invocation runs `f` and then `g` and returns the result of `g`.
-The checker also follows nested scalar calls such as `(lambda [x] (f (g x)))`, arithmetic and `if` branches.
+The checker also follows nested scalar calls such as `(lambda [x] (f (g x)))`, arithmetic, `if` branches and matches on scalar values.
+Introducing a local in `(lambda [x] (let y (g x) (f y)))` preserves the invocation row.
+Saving a callback in a local only contributes its row when the closure invokes it.
+Calling the callback in a local initializer contributes its row even if the result goes unread.
 A sequence passing higher-order arguments must forward every parameter unchanged and in order to each scalar-returning call.
 Use an explicit result bound for more complex wrappers, including ones that reorder or replace callback arguments.
 Otherwise the checker can conservatively count calls in those wrappers during construction too.

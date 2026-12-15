@@ -2589,6 +2589,20 @@ async function checkAnnotations() {
       })
     }
 
+    // A saved alias and a later shadow have different callback slots.
+    for (const target of ['h', 'f', 'h']) {
+      writeFileSync(file, `(fn choose [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T)
+  (lambda []
+    (let/* [
+      (h f)
+      (f g)]
+      (${target}))))`)
+      const type = target === 'h'
+        ? '(-> (-> i32/T :effects [(row 0)]) (-> i32/T) (-> i32/T :effects [(row 0)]) :effects [])'
+        : '(-> (-> i32/T) (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 1)]) :effects [])'
+      assert.deepEqual(await request('type 1 5'), {ok: true, type})
+    }
+
     // Moving a call across the lambda boundary changes which row owns it.
     for (const eager of [false, true, false]) {
       const body = eager ? '(do (f) (lambda [] (g)))' : '(lambda [] (do (f) (g)))'

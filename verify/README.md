@@ -161,9 +161,12 @@ Both named and inline helpers preserve the returned host function and identify t
 
 Run `node verify/effect.mjs --model resultSequences --mutate` for 64 programs returning a closure that calls two callbacks.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
-Run `node verify/effect.mjs --model resultComposition --mutate` for 32 programs that compose scalar calls, add their results or branch on a scalar input or callback result.
+The mutation drops all but one target and must expose a reachable host call.
+
+Run `node verify/effect.mjs --model resultComposition --mutate` for 120 programs that compose scalar calls, add their results or branch on a scalar input or callback result.
+Exercise aliases, shadowing, nested bindings, unread call results and calls in match subjects and guards.
 Execute each with three inputs to compare actual calls with the inferred union.
-Both mutations drop all but one target and must expose a reachable host call.
+The mutation ignores the second alias alternative and must allow an otherwise rejected host call to execute.
 
 Run `node verify/effect.mjs --model resultChoices --mutate` for 208 programs choosing between forwarding lambdas.
 Check guarded returns in matches, multiple continuing arms and a match before the final sequence step.

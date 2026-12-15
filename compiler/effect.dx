@@ -1428,21 +1428,72 @@
       (variant _ Some target))
     (_ (variant _ None))))
 
+(struct/private ScalarAlias [(binding body/Binding) (mut used bool/T)])
+(type/alias/private ScalarAliases (map/T i32/T (list/T ScalarAlias)))
+
+; Resolve only called aliases after collecting all bindings, independent of traversal order.
+; One visit per binder keeps repeated choices from expanding the same suffix again.
+(fn/private scalar-targets [(aliases ScalarAliases) (pending (list/T body/Expr))
+  (out (vector/T body/Expr))] bool/T
+  (match pending
+    ((Empty) true)
+    ((Link expr rest)
+      (match (get expr op)
+        ((Local token)
+          (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
+            (match (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))
+              ((Some {used true}) (scalar-targets aliases rest out))
+              ((Some entry)
+                (do
+                  (set entry used true)
+                  (scalar-targets aliases (list/prepend (get (get entry binding) value) rest) out)))
+              (_ (do (vector/push out expr) (scalar-targets aliases rest out))))))
+        ((Function _ _) (do (vector/push out expr) (scalar-targets aliases rest out)))
+        ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+          (scalar-targets aliases (list/prepend yes (list/prepend no rest)) out))
+        ((Match _ arms)
+          (scalar-targets aliases (array/fold arms rest (lambda [items arm]
+            (list/prepend (get arm body) items))) out))
+        ((Let _ body) (scalar-targets aliases (list/prepend body rest) out))
+        ((Do steps) :when (> (array/length steps) 0)
+          (scalar-targets aliases (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
+        ; A dynamic element has no known binder.
+        ; Its index calls were collected separately and must stay on invocation.
+        ((Primitive "array/get" _)
+          (let token (with (get expr form) {value (variant _ Symbol "_")})
+            (do
+              (vector/push out (with expr {op (variant _ Local token)}))
+              (scalar-targets aliases rest out))))
+        (_ false)))))
+
 ; Scalar arguments cannot carry callback identities between calls.
 ; Accept only operations whose host effects come entirely from their children or a recorded call.
 (fn/private scalar-calls [(value body/Expr) (targets (vector/T body/Expr))] bool/T
-  (let complete (array/literal bool/T true)
+  (let/* [
+    (complete (array/literal bool/T true))
+    (calls ((vector/create body/Expr)))
+    (aliases ((map/create i32/T (list/T ScalarAlias))))]
     (do
       (demand/inspect value (lambda [node]
         (match (get node op)
-          ((Call (:as {op (:or (Function _ _) (Local _))} target) args)
+          ; A scalar pattern cannot introduce another callback binding.
+          ((Match subject _) :when (signature/scalar (get subject type)) ())
+          ((Let entries _)
+            (array/for-each entries (lambda [entry]
+              (if (callable (get (get entry value) type))
+                (let/* [
+                  (start (get (get entry token) start))
+                  (prior (option/value-or (map/get aliases start) (list/empty)))]
+                  (map/put aliases start (list/prepend (new ScalarAlias entry false) prior)))
+                ()))))
+          ((Call target args)
             :when (and (signature/scalar (get node type))
               (array/all args (lambda [arg] (signature/scalar (get (get arg value) type)))))
-            (vector/push targets target))
+            (vector/push calls target))
           ((:or (Unit) (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _)
             (Function _ _) (Local _) (Do _) (If _ _ _) (Primitive _ _)) ())
           (_ (array/set complete 0 false)))) :nested false)
-      (array/get complete 0))))
+      (and (array/get complete 0) (scalar-targets aliases (list/of-array (array/of-vector calls)) targets)))))
 
 ; A sequence has the union of its invocation effects.
 ; Represent this join in the effect view using the same target union as a match.

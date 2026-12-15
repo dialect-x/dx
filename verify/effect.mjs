@@ -2069,6 +2069,28 @@ function* resultComposition() {
   for (const left of ['inc', 'read']) for (const right of ['inc', 'read']) {
     for (const invoke of [false, true]) {
       for (const [body, evaluate] of [
+        ['(let h f (h (g x)))', (x, f, g) => f(g(x))],
+        ['(let y (g x) (f y))', (x, f, g) => f(g(x))],
+        ['(let unused (f x) (g x))', (x, f, g) => {
+          f(x)
+          return g(x)
+        }],
+        ['(let h (if (= x 0) f g) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
+        ['(let h (match x (0 f) (_ g)) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
+        ['(let h (match x (_ :when (= (f x) 7) g) (_ inc)) (h x))',
+          (x, f, g) => f(x) === 7 ? g(x) : x + 1],
+        ['(match (f x) (7 (g x)) (_ x))', (x, f, g) => f(x) === 7 ? g(x) : x],
+        ['(let h (select f g (= x 0)) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
+        ['(let h (do (g x) f) (h x))', (x, f, g) => {
+          g(x)
+          return f(x)
+        }],
+        ['(let h (let saved f saved) (h (g x)))', (x, f, g) => f(g(x))],
+        [`(let/* [
+          (saved f)
+          (f g)
+          (y (f x))]
+          (saved y))`, (x, f, g) => f(g(x))],
         ['(f (g x))', (x, f, g) => f(g(x))],
         ['(+ (f x) (g x))', (x, f, g) => f(x) + g(x)],
         ['(if (= x 0) (f x) (g x))', (x, f, g) => x === 0 ? f(x) : g(x)],
@@ -2206,8 +2228,7 @@ ${wrap}
 }
 
 const models = [
-  [resultComposition, 32, '(with expr {op (variant _ Match subject arms)})',
-    '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
+  [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
   [resultSequences, 64, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
   [resultChoices, 208, '(array/of-vector continuing)',

@@ -3848,3 +3848,46 @@
       (match (check (text/replace input "i32/T (apply" "i32/T :effects [read] (apply") "")
         ((Err {message message}) (text/contains message "run -> indirect call"))
         (_ false)))))
+
+(test "returned scalar bindings distinguish unused aliases from unread call results"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(fn make [(f (-> i32/T))] (-> i32/T) "
+    "  (lambda [] (let unused f (local)))) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
+    "(fn run [] i32/T :effects [] (apply (make read)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "unused f" "unused (f)") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
+(test "returned scalar bindings retain index effects and unknown dynamic targets on invocation"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(xs (array/T (-> i32/T)))] (-> i32/T) "
+    "  (lambda [] (let h (array/get xs (read)) (h)))) "
+    "(fn discard [(xs (array/T (-> i32/T)))] i32/T :effects [] (let _ (make xs) 0)) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (make xs)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "discard") "(effects)")
+      (text/= (report-effects input "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace input "i32/T (apply" "i32/T :effects [read] (apply") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
+(test "returned scalar bindings share repeated choices across shadowed aliases"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(h (-> i32/T))] (-> i32/T) (lambda [] "
+    (text/join (array/repeat "(let h (if true h h) " 26) "")
+    "(h)" (text/join (array/repeat ")" 26) "") ")) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
+    "(fn run [] i32/T (apply (make read)))")
+    (and (result/is-ok (check input ""))
+      (text/= (report-effects input "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))

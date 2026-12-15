@@ -1617,7 +1617,9 @@ Expansion stops at recursive calls and reuses completed field summaries for matc
 For factories without a result bound the checker specializes each call separately and inspects factory initializers.
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
-A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if` and primitive operations.
+A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
+Calls in initializers, match subjects and guards contribute to invocation.
+Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
 Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
 The checker combines the targets for host access only.
 The emitted closure preserves call order, multiplicity and the actual result of each expression.
@@ -1836,12 +1838,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer invocation effects through local bindings inside a returned closure.
-Start with `(lambda [x] (let y (g x) (f y)))` and aliases of captured callbacks in `let/*`.
-Preserve binder identity across shadowing, account for unread effectful initializers and retain unknown operations.
-Check that an unused callback alias contributes no invocation effect.
+Infer invocation rows for closures returned inside one standard option.
+Start with `(variant _ Some (lambda [] (f)))` and a choice between `Some` and `None`.
+Show the inferred row on the callback inside the option and keep eager setup on construction.
+Verify discarded results, pattern extraction, an unknown payload and independent calls through aliases.
+Keep explicit result bounds authoritative.
 
 ### Recent progress
+
+Returned scalar closures now follow local bindings and aliases through shadowing and choices.
+An unused callback alias adds no call, while an initializer such as `(read)` contributes its effect even when its result is unused.
+A dynamically selected array element stays unresolved at invocation.
 
 A returned closure can invoke several captured callbacks in a sequence, a scalar expression or the branches of an `if`.
 The invocation row includes every possible call while the construction row retains setup outside the lambda.
