@@ -327,3 +327,53 @@
       (match (unit-lint/try-check facts 11)
         ((Ok {checked 4 unknown 1 exhausted 1}) true)
         (_ false)))))
+
+; Captured from dx calls with two invocations of the same helper and one recursive call.
+(test "a returned slot follows only its own invocation and leaves recursion unknown"
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "(fn now [] i32/T 1000)\n"
+      "; @returns-unit s\n"
+      "(fn sec [] i32/T 1)\n"
+      "(fn pick [(x i32/T) (y i32/T)] i32/T x)\n"
+      "(fn looped [(x i32/T)] i32/T (looped x))\n"
+      "; @param-unit delay s\n"
+      "(fn wait [(delay i32/T)] i32/T delay)\n"
+      "(fn demo [] i32/T\n"
+      "  (do (wait (pick :y (now) :x (sec)))\n"
+      "    (wait (pick :y (sec) :x (now)))\n"
+      "    (wait (looped (now)))))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"units.dx\" \"sha256:1bcbda32a3621db5d0f5fb9461560916d6b18cb7b8217a7436534cb8087da36c\")"
+      " (decl 0 0 120 160 124 130)"
+      " (decl 1 0 183 220 187 191)"
+      " (decl 2 0 19 41 23 26)"
+      " (decl 3 0 80 119 84 88)"
+      " (decl 4 0 60 79 64 67)"
+      " (call 0 149 159 (direct 0) (arg 0 157 158))"
+      " (call 1 317 338 (direct 1) (arg 0 323 337))"
+      " (call 2 323 337 (direct 0) (arg 0 331 336))"
+      " (call 3 331 336 (direct 2))"
+      " (call 4 281 312 (direct 1) (arg 0 287 311))"
+      " (call 5 287 311 (direct 3) (arg 1 296 301) (arg 0 305 310))"
+      " (call 6 305 310 (direct 2))"
+      " (call 7 296 301 (direct 4))"
+      " (call 8 245 276 (direct 1) (arg 0 251 275))"
+      " (call 9 251 275 (direct 3) (arg 1 260 265) (arg 0 269 274))"
+      " (call 10 269 274 (direct 4))"
+      " (call 11 260 265 (direct 2)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "units.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (and
+          (match (unit-lint/try-check facts 5)
+            ((Ok {checked 2 unknown 1 exhausted 0 warnings (:array {actual "ms" expected "s"
+              flow {producer {form {start 305}} consumer {form {start 281}}
+                steps (Link (Returned {start 287 end 311} 0) (Empty))}})}) true)
+            (_ false))
+          (match (unit-lint/try-check facts 1)
+            ((Ok {checked 0 exhausted 3 warnings (:array)}) true)
+            (_ false))))
+      (_ false))))

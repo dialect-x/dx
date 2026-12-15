@@ -93,6 +93,14 @@ A known origin in one arm can coexist with an unsupported expression in the othe
 An indirect call remains an explicit producer with an unresolved target.
 An edge describes a checked expression and makes no claim about runtime reachability.
 
+To follow results through direct helpers, pass `:returns (variant _ Some summaries)` to `call/origins`.
+The map associates a declaration ID with the zero-based parameter slot returned unchanged.
+Build it from the same checked snapshot as the calls.
+Each `Returned` step records the invocation span and slot.
+The search follows only the argument supplied by that invocation, using checked slots even when named arguments appear out of order.
+A missing argument leaves the origin unknown.
+Without a summary the call remains a producer.
+
 After indexing, the search spends its shared budget in consumer source order and then written input order.
 The default allows 65,536 visits.
 Each first visit to a form costs one unit, including a producer or an unknown expression.

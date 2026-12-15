@@ -50,7 +50,17 @@
         (_ (raise "expected @param-unit NAME UNIT"))))
     (_ (variant _ Ok ()))))
 
-(fn/private collect [(models (map/T i32/T Model)) (item call/Declaration)] (result/T Model text/T)
+; Follow only a bare parameter returned by a checked function with no explicit unit result.
+(fn/private summarize [(returns (map/T i32/T i32/T)) (item call/Declaration) (model Model)] unit/T
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Symbol name)}))
+      :when (match (get model result) ((None) true) (_ false))
+      (match (parameter (get item form) name)
+        ((Ok slot) (map/put returns (get item id) slot))
+        (_ ())))
+    (_ ())))
+
+(fn/private collect [(returns (map/T i32/T i32/T)) (models (map/T i32/T Model)) (item call/Declaration)] (result/T Model text/T)
   (match (map/get models (get item id))
     ((Some model) (variant _ Ok model))
     (_
@@ -62,7 +72,7 @@
               (lambda [hint] (annotate model (get item form) hint)))
               :map-error (lambda [why] (text/format (get (get item file) path) ":" (get block start) " " why))))
           (_ ())))]
-        (do (map/put models (get item id) model) (variant _ Ok model))))))
+        (do (summarize returns item model) (map/put models (get item id) model) (variant _ Ok model))))))
 
 (fn/private lookup [(models (map/T i32/T Model)) (site call/Site)] (option/T Model)
   (match (get site target)
@@ -92,16 +102,17 @@
 ; Invalid annotations on referenced declarations stop the check before it returns diagnostics.
 (fn try-check [(facts call/T) (budget i32/T)] (result/T Report text/T)
   (let/* [
+    (returns ((map/create i32/T i32/T)))
     (models ((map/create i32/T Model)))
     (totals (new Totals 0 0 0 0))
     (out ((vector/create Mismatch)))
     (_ (try/result (array/try-for-each (get facts sites) (lambda [(site call/Site)] (result/T unit/T text/T)
       (match (get site target)
         ((Indirect _) (variant _ Ok (set totals indirect (+ 1 (get totals indirect)))))
-        ((Direct item) (do (try/result (collect models item)) (variant _ Ok ()))))))))
+        ((Direct item) (do (try/result (collect returns models item)) (variant _ Ok ()))))))))
     (include (lambda [(consumer call/Site) (slot i32/T)]
       (match (expected models consumer slot) ((Some _) true) (_ false))))
-    (inputs (call/origins facts budget :include (variant _ Some include)))
+    (inputs (call/origins facts budget :returns (variant _ Some returns) :include (variant _ Some include)))
     (_ (array/for-each inputs (lambda [input] (compare models totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
       (lambda [item] (get (get (get (get item flow) producer) form) start))))]

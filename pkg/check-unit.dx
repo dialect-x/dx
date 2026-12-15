@@ -21,6 +21,7 @@
 (fn/private describe [(step call/Step)] text/T
   (match step
     ((Read use) (via "" (get use span)))
+    ((Returned span slot) (via (text/format "returned slot " slot " at ") span))
     ((Then span) (via "then " span))
     ((Else span) (via "else " span))
     ((Arm span) (via "arm " span))

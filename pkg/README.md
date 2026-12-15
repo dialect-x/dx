@@ -90,7 +90,11 @@ The summary counts known producer comparisons, inputs with at least one unknown 
 These counts can overlap.
 A producer that reaches the same slot along several routes contributes one comparison and at most one warning.
 The checker reports a shortest path and prefers the first branch on ties.
-Projections, arithmetic and calls without result labels leave the origin unknown.
+For a function like `(fn pick [(x i32/T) (y i32/T)] i32/T x)`, the checker follows the argument bound to `x` at that particular call.
+In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it appears second.
+An explicit `@returns-unit` takes precedence over this inference.
+Only a body consisting of a single parameter name qualifies.
+Projections, arithmetic and other calls without result labels leave the origin unknown.
 
 Use `pkg/check-unit.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across all annotated arguments.
 The default is 65,536.

@@ -35,7 +35,7 @@
 (struct T [(entry File) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Describes how a source expression forwards a value toward an argument.
-(enum Step (Read binding/Read) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
+(enum Step (Read binding/Read) (Returned binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
 
 ; Retains a shortest explanation in producer-to-consumer order.
 (struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
@@ -222,7 +222,8 @@
       out)))
 
 (struct/private Pending [(value reader/Form) (steps (list/T Step))])
-(struct/private Search [(results (map/T i32/T Site)) (aliases (map/T i32/T Link)) (mut remaining i32/T)])
+(struct/private Search [(results (map/T i32/T Site)) (aliases (map/T i32/T Link))
+  (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
 (struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T i32/T))
   (mut pending (queue/T Pending)) (mut unknown bool/T)])
 
@@ -260,7 +261,16 @@
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get search results) (get value start))
     ((Some producer) :when (ref/same value (get producer form))
-      (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))
+      (match (match (get producer target)
+        ((Direct item) (map/get (get search returns) (get item id)))
+        (_ (variant _ None)))
+        ((Some slot)
+          (match (array/find (get producer inputs) (lambda [input] (= slot (get input slot))))
+            ((Some {value (Some argument)})
+              (enqueue work argument (list/prepend (variant Step Returned
+                (new binding/Span (get value start) (get value end)) slot) steps)))
+            (_ (set work unknown true))))
+        (_ (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))))
     (_ (match (map/get (get search aliases) (get value start))
       ((Some link) :when (= (get (get (get link read) span) end) (get value end))
         (enqueue work (get link value) (list/prepend (variant Step Read (get link read)) steps)))
@@ -281,13 +291,16 @@
 (fn default-budget [] i32/T 65536)
 
 ; Explores conditional and match arms, sequence tails, let bodies and checked local aliases.
+; Optional return summaries map declaration IDs to unchanged argument slots in this snapshot.
 ; A shared budget is spent in consumer source order and then written argument order.
 ; Unknown or exhausted alternatives do not discard producers already found.
 (fn origins [(facts T) (budget i32/T)
+  (returns (option/T (map/T i32/T i32/T)) :default (variant _ None))
   (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
   (let/* [
     (results ((map/create i32/T Site)))
-    (search (new Search results (links facts) budget))
+    (summary (match returns ((Some table) table) (_ ((map/create i32/T i32/T)))))
+    (search (new Search results (links facts) summary budget))
     (out ((vector/create Origins)))
     (ordered (array/sorted-by (get facts sites) (lambda [item] (get (get item form) start))))]
     (do
