@@ -1,0 +1,68 @@
+; @module
+; Plans bounded retries without reading a clock or running the operation.
+; The caller classifies each failure and schedules any requested wait.
+
+(import std/duration)
+(import std/option)
+
+; Holds one ready attempt and the delay to use if it fails.
+(struct/opaque T [(number i32/T) (limit i32/T) (delay duration/T) (cap duration/T)])
+
+; Keeps the next attempt private until its full delay has elapsed.
+(struct/opaque Pending [(delay duration/T) (next T)])
+
+; Explains why no further attempt should start.
+(enum Reason (Cancelled) (Permanent) (Exhausted) (Deadline))
+
+; Requests an immediate attempt, a wait followed by another check or a terminal stop.
+(enum Decision (Ready T) (Wait duration/T Pending) (Stop Reason))
+
+; Creates the first attempt of a capped exponential schedule.
+; @param attempts Total number of attempts including the initial call.
+; @returns None unless attempts is positive and zero <= initial <= cap.
+(fn create [(attempts i32/T) (initial duration/T) (cap duration/T)] (option/T T)
+  (if (or (<= attempts 0)
+    (i64/< (duration/nanoseconds initial) (i64/from-i32 0))
+    (i64/> (duration/nanoseconds initial) (duration/nanoseconds cap)))
+    (variant _ None)
+    (variant _ Some (new T 1 attempts initial cap))))
+
+; Reports the one-based attempt number.
+(fn number [(attempt T)] i32/T (get attempt number))
+
+; Compare before adding so doubling cannot overflow a signed nanosecond count.
+(fn/private double-capped [(delay duration/T) (cap duration/T)] duration/T
+  (if (i64/>= (duration/nanoseconds delay) (duration/nanoseconds (duration/- cap delay)))
+    cap (duration/+ delay delay)))
+
+(fn/private decide [(pending Pending) (left duration/T) (remaining (option/T duration/T))] Decision
+  (match remaining
+    ((Some budget) :when (i64/<= (duration/nanoseconds budget) (duration/nanoseconds left))
+      (variant _ Stop (variant Reason Deadline)))
+    (_
+      (if (i64/= (duration/nanoseconds left) (i64/from-i32 0))
+        (variant _ Ready (get pending next))
+        (variant _ Wait left pending)))))
+
+; Plans the next attempt after a failed call.
+; @param retryable Whether repeating this operation is safe and the failure is transient.
+; @param remaining Current time budget, which must strictly exceed the requested delay.
+(fn after-failure [(attempt T) (retryable bool/T) (remaining (option/T duration/T) :optional)
+  (cancelled bool/T :default false)] Decision
+  (if cancelled (variant _ Stop (variant Reason Cancelled))
+    (if (! retryable) (variant _ Stop (variant Reason Permanent))
+      (if (= (number attempt) (get attempt limit)) (variant _ Stop (variant Reason Exhausted))
+        (let/* [
+          (delay (get attempt delay))
+          (next (with attempt {
+            number (+ 1 (number attempt))
+            delay (double-capped delay (get attempt cap))}))]
+          (decide (new Pending delay next) delay remaining))))))
+
+; Rechecks a scheduled wait before launching another attempt.
+; @param elapsed Total time since this failure, including earlier wakeups.
+; @param remaining Fresh time budget at this wakeup.
+(fn resume [(pending Pending) (elapsed duration/T) (remaining (option/T duration/T) :optional)
+  (cancelled bool/T :default false)] Decision
+  (if cancelled (variant _ Stop (variant Reason Cancelled))
+    (decide pending (duration/remaining (get pending delay) elapsed) remaining)))

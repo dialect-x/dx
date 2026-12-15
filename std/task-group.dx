@@ -98,13 +98,8 @@
 ; @returns None when no timer is needed or a nonnegative duration with zero meaning due now.
 (fn (maybe-remaining E) [(group (T E)) (elapsed duration/T)] (option/T duration/T)
   (if (! (can-stop group)) (variant _ None)
-    (let/* [
-      (budget (try/option (get group timeout)))
-      (ticks (duration/nanoseconds elapsed))]
-      (variant _ Some
-        (if (i64/<= ticks (i64/from-i32 0)) budget
-          (if (i64/>= ticks (duration/nanoseconds budget)) (duration/of-milliseconds 0)
-            (duration/- budget elapsed)))))))
+    (let budget (try/option (get group timeout))
+      (variant _ Some (duration/remaining budget elapsed)))))
 
 ; Requests a stop at or after the deadline and waits for cleanup before reporting TimedOut.
 ; At a tie, process the deadline before completion to give the timeout priority.

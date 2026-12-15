@@ -796,6 +796,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-retry",
+  command: "moon tool embed --text --name retry_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-retry",
+  input: "../std/retry.dx",
+  output: "retry_source.mbt",
+)
+
+rule(
   name: "embed-reader",
   command: "moon tool embed --text --name reader_source -i $input -o $output",
 )

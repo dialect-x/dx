@@ -1819,12 +1819,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add a pure retry policy for transient failures with a finite attempt limit and capped exponential delays.
-Use duration arithmetic that cannot wrap a long wait into an immediate retry.
-Let callers classify failures and supply the remaining deadline budget.
-Exercise a simulated service that recovers after transient failures and stops on permanent failure, cancellation or insufficient time.
+Exercise the retry policy with asynchronous work in the supervised batch example.
+Require explicit opt-in and a caller classification before retrying a failed operation.
+Keep retry decisions and time arithmetic in dX and schedule waits in the host.
+Test cancellation while waiting, an early wakeup, exhaustion and a sibling failure without launching work during cleanup.
 
 ### Recent progress
+
+[Retry policies](.claude/skills/dx/references/standard-library.md#retrying-transient-failures) cap exponential delays before addition can overflow.
+Each wakeup rechecks cancellation and requires enough time to start the next attempt before the deadline.
+[Schedule tests](tests/retry.test.dx) cover every initial delay through each cap from zero to 64 nanoseconds and signed boundary cases.
+Task groups and retry waits share the saturating `duration/remaining` calculation.
 
 [Bounded batches](app/README.md#supervise-asynchronous-jobs) claim jobs in input order from dX as worker slots become available.
 Each admission binds an input position to a new handle so delayed completions cannot release a reused slot.

@@ -49,6 +49,14 @@
 (fn - [(left T) (right T)] T
   (of-nanoseconds (i64/- (nanoseconds left) (nanoseconds right))))
 
+; Computes unused time without wrapping at either signed limit.
+; Treats negative budgets and negative elapsed times as zero.
+(fn remaining [(budget T) (elapsed T)] T
+  (let zero (i64/from-i32 0)
+    (if (or (i64/<= (nanoseconds budget) zero) (i64/>= (nanoseconds elapsed) (nanoseconds budget)))
+      (of-nanoseconds zero)
+      (if (i64/<= (nanoseconds elapsed) zero) budget (- budget elapsed)))))
+
 ; Only remove zeros to the right of the decimal point.
 (fn/private fraction-end [(digits text/T) (point i32/T) (end i32/T)] i32/T
   (if (and (> end point) (= (text/code-unit-at digits (i32/- end 1)) 48))

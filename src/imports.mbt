@@ -328,6 +328,7 @@ fn standard_source(name : String) -> String? {
       "std/channel" => channel_source
       "std/serial" => serial_source
       "std/task-group" => task_group_source
+      "std/retry" => retry_source
       "std/array" => array_source
       "std/csv" => csv_source
       "std/json" => json_source

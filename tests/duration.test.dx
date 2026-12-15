@@ -79,3 +79,17 @@
 
 (fn/private round-trip [(ticks i64/T)] bool/T
   (parsed (text/of (d/of-nanoseconds ticks)) ticks))
+
+(test "remaining clamps both operands without wrapping at signed limits"
+  (let/* [
+    (max (d/of-nanoseconds (i64/literal "9223372036854775807")))
+    (min (d/of-nanoseconds (i64/literal "-9223372036854775808")))
+    (zero (i64/from-i32 0))
+    (one (d/of-nanoseconds (i64/from-i32 1)))]
+    (and
+      (i64/= (d/nanoseconds (d/remaining max min)) (d/nanoseconds max))
+      (i64/= (d/nanoseconds (d/remaining min max)) zero)
+      (i64/= (d/nanoseconds (d/remaining min min)) zero)
+      (i64/= (d/nanoseconds (d/remaining max max)) zero)
+      (i64/= (d/nanoseconds (d/remaining one max)) zero)
+      (i64/= (d/nanoseconds (d/remaining max (d/- max one))) (i64/from-i32 1)))))

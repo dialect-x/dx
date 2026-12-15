@@ -1,0 +1,66 @@
+(import std/duration :as d)
+(import std/iter)
+(import std/retry :as r)
+
+(fn/private ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
+
+(fn/private policy [(limit i32/T) (initial d/T) (cap d/T)] r/T
+  (match (r/create limit initial cap) ((Some state) state) (_ (trap))))
+
+(test "invalid schedules are rejected and the initial call counts toward the limit"
+  (let first (policy 1 (ns 1) (ns 2))
+    (and
+      (match (r/create 0 (ns 1) (ns 1)) ((None) true) (_ false))
+      (match (r/create 5 (ns -1) (ns 1)) ((None) true) (_ false))
+      (match (r/create 5 (ns 2) (ns 1)) ((None) true) (_ false))
+      (= (r/number first) 1)
+      (match (r/after-failure first true) ((Stop (Exhausted)) true) (_ false))
+      (match (r/after-failure first false) ((Stop (Permanent)) true) (_ false))
+      (match (r/after-failure first false :cancelled true) ((Stop (Cancelled)) true) (_ false)))))
+
+(fn/private verify [(state r/T) (index i32/T) (initial i32/T) (cap i32/T)] bool/T
+  (let/* [
+    (power (i32/<< initial (- index 1)))
+    (delay (if (> power cap) cap power))]
+    (and (= (r/number state) index)
+      (match (r/after-failure state true)
+        ((Ready next) (and (< index 10) (= delay 0) (verify next (+ index 1) initial cap)))
+        ((Wait left pending)
+          (and (< index 10) (> delay 0) (i64/= (d/nanoseconds left) (i64/from-i32 delay))
+            (match (r/resume pending left)
+              ((Ready next) (verify next (+ index 1) initial cap))
+              (_ false))))
+        ((Stop (Exhausted)) (= index 10))
+        (_ false)))))
+
+(test "every initial delay up to each cap follows the exponential schedule"
+  (iter/all (iter/range 0 65) (lambda [cap]
+    (iter/all (iter/range 0 (+ cap 1)) (lambda [initial]
+      (verify (policy 10 (ns initial) (ns cap)) 1 initial cap))))))
+
+(test "doubling near the signed limit saturates before overflow"
+  (let/* [
+    (large (d/of-nanoseconds (i64/literal "4611686018427387904")))
+    (max (d/of-nanoseconds (i64/literal "9223372036854775807")))
+    (first (policy 2147483647 large max))
+    (pending (match (r/after-failure first true) ((Wait _ p) p) (_ (trap))))
+    (second (match (r/resume pending max) ((Ready next) next) (_ (trap))))]
+    (and
+      (match (r/after-failure second true)
+        ((Wait delay _) (i64/= (d/nanoseconds delay) (d/nanoseconds max))) (_ false))
+      (match (r/after-failure second true :remaining max) ((Stop (Deadline)) true) (_ false)))))
+
+(test "early wakeups keep the original wait and recheck cancellation and deadline"
+  (let/* [
+    (first (policy 3 (ns 10) (ns 20)))
+    (pending (match (r/after-failure first true :remaining (ns 11)) ((Wait _ p) p) (_ (trap))))]
+    (and
+      (match (r/after-failure first true :remaining (ns 10)) ((Stop (Deadline)) true) (_ false))
+      (match (r/after-failure (policy 2 (ns 0) (ns 1)) true :remaining (ns 0)) ((Stop (Deadline)) true) (_ false))
+      (match (r/resume pending (ns -1)) ((Wait left _) (i64/= (d/nanoseconds left) (i64/from-i32 10))) (_ false))
+      (match (r/resume pending (ns 7) :remaining (ns 4))
+        ((Wait left same) (and (ref/same pending same) (i64/= (d/nanoseconds left) (i64/from-i32 3)))) (_ false))
+      (match (r/resume pending (ns 7) :remaining (ns 3)) ((Stop (Deadline)) true) (_ false))
+      (match (r/resume pending (ns 11) :remaining (ns 0)) ((Stop (Deadline)) true) (_ false))
+      (match (r/resume pending (ns 10) :cancelled true) ((Stop (Cancelled)) true) (_ false))
+      (match (r/resume pending (ns 10) :remaining (ns 1)) ((Ready next) (= (r/number next) 2)) (_ false)))))
