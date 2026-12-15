@@ -164,6 +164,14 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model recordResults --mutate` for 256 programs returning records through a generic helper.
+Exercise closures and native references in fixed and generic records with positional and reordered named initializers.
+Reversing the field identities must expose an unpermitted call.
+
+Run `node verify/effect.mjs --model recordUpdates --mutate` for 32 writes through an alias of a returned record.
+The mutable field remains unresolved while the immutable sibling retains its target.
+Trusting the original value of the mutable field must allow a forbidden replacement to run.
+
 Run `node verify/effect.mjs --model chainedResults --mutate` for 256 programs chaining `result/and-then` or recovering with `result/or-else`.
 Each program exercises two lambda inputs and a branch that skips the lambda.
 Compare calls during transformation with later calls through the payload and check the inferred invocation row for eligible success callbacks.

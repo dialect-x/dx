@@ -1379,6 +1379,12 @@ Both factories can run without host access.
 Only `online` invokes the returned host function.
 If a factory itself calls `read`, its invocation needs permission even when the caller discards the result.
 
+A lambda passed to a generic helper can return a record with callbacks in immutable fields.
+For example, if `visit` applies its second argument to its first, `(visit read (lambda [f] (new Pair f local)))` stores `read` in the first field and `local` in the second.
+Named initializers preserve the same targets when written in a different order.
+A mutable field can change through an alias, so the checker keeps an unbounded call through it unresolved.
+The immutable sibling keeps its own target.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

@@ -180,6 +180,9 @@ For an unmapped `try/result`, merge only the operand’s `Err` slots into the en
 When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
 Test a helper that calls its mapper and also returns it.
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
+Compare returned records by field identity, including when two lambdas pass the same callback through different fields.
+Test both call orders and a write through an alias alongside an unchanged immutable sibling.
+When a transformation runs twice, introduce test mutations at the original constructor so applying a swap twice cannot cancel the fault.
 For a lambda returning an enum, compare case identities and payload positions before sharing a summary.
 Use a user-defined enum with two different callbacks in one case to catch accidental reordering.
 Keep symbolic parameter slots scoped to their declaring lambda and reject recursively growing summaries.

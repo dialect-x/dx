@@ -4117,6 +4117,30 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "record results of different lambdas keep field identity across imported calls"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Pair [(left (-> i32/T)) (right (-> i32/T))]) "
+      "(fn root [] i32/T :effects [] (let/* [\n"))
+    (a "(a (api/visit read (lambda [f] (new Pair local f)))) ")
+    (b "(b (api/visit read (lambda [f] (new Pair {right local left f})))) ")
+    (denied (lambda [(code text/T) (reason text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (array/all (array/literal text/T (text/format a b) (text/format b a))
+      (lambda [calls]
+        (let code (text/format prefix calls "] (+ (apply (get a left)) (apply (get b right)))))")
+          (and
+            (result/is-ok (check code dep))
+            (denied (text/replace code "get a left" "get a right") "root -> read -> env.read")
+            (denied (text/replace code "get b right" "get b left") "root -> read -> env.read")
+            (denied (text/replace code "(left (->" "(mut left (->") "root -> indirect call")
+            (denied (text/replace code "Pair local f" "Pair (do (read) local) f")
+              "root -> api/visit -> read -> env.read")))))))
+
 (test "a generic helper preserves distinct callbacks in both result cases across imports"
   (let/* [
     (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")

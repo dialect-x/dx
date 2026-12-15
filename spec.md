@@ -1634,7 +1634,9 @@ The checker retains eager inspection for helpers containing nested lambdas, unus
 A mapper returning its callback input preserves the supplied target without invoking it.
 When all uses permit deferral, a locally bound mapper and its immutable aliases retain these properties.
 The checker supplies each invocation with its own callback argument and keeps setup effects at the binding site.
-A lambda with a single analyzable exit can return an enum carrying callbacks directly in its payload slots.
+A lambda with a single analyzable exit can return callbacks directly in immutable record fields or enum payload slots.
+Keep the original field identity even when named initializers appear in reverse order.
+Do not infer a mutable field’s current target from its initializer.
 Substitute symbolic inputs separately at each call and retain the declaring case and slot index through a match.
 Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
@@ -1862,12 +1864,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track callbacks in immutable record fields returned by a lambda passed through a generic helper.
-For `(visit read (lambda [f] (new Pair f local)))` the checker currently loses the target when the caller invokes the first field.
-Compare both fields, swap their initializers and preserve the conservative fallback for mutable fields.
-Keep comparisons and specialization shared with enum payloads where possible.
+Follow callbacks through nested immutable records and enum payloads returned by lambdas.
+For `(visit read (lambda [f] (new Box (new Pair f local) local)))` the outer callback is known but reading the first field of the inner pair is unresolved.
+Preserve sharing when several fields refer to one child and bound recursion without discarding independent siblings.
+Test a mixed record and enum path, a mutable intermediate field and a shared subtree.
 
 ### Recent progress
+
+The checker uses one representation for callbacks in immutable record fields and enum payloads returned by lambdas.
+Field identity survives reordered initializers and separate calls to a generic helper.
+A mutable field cannot hide the target of its immutable sibling.
 
 Lambdas passed to generic helpers can return callbacks inside enum cases.
 The checker follows a forwarded or replacement callback through `result/or-else` and `result/and-then` and distinguishes multiple slots in a user-defined enum.

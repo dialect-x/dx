@@ -37,7 +37,7 @@
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
-  (ProducedCases signature/Type Cases)
+  (ProducedShape Shape)
   (Produced Targets) (FromFactory reader/Form i32/T) (FromInput reader/Form i32/T)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
@@ -116,11 +116,9 @@
       (_ false)))
     ((FromInput token _) (match b ((FromInput other _) (ref/same token other)) (_ false)))
     ((FromFactory token _) (match b ((FromFactory other _) (ref/same token other)) (_ false)))
-    ((ProducedCases type cases)
+    ((ProducedShape shape)
       (match b
-        ((ProducedCases other entries)
-          (and (signature/same type other)
-            (same-content (variant _ Choices cases) (variant _ Choices entries) (vector/create))))
+        ((ProducedShape other) (same-shape shape other (vector/create)))
         (_ false)))
     ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
@@ -348,15 +346,32 @@
           (_ (single (variant _ Unknown)))))
       (_ (single (variant _ Produced (single item))))))))
 
-; Substitute each call independently and keep callbacks attached to their case.
-(fn/private produced-cases [(type signature/Type) (cases Cases) (actual Callbacks)] (option/T Known)
-  (let entries (list/map cases (lambda [entry]
-    (let slots (list/map (get entry slots) (lambda [slot]
-      (match (get slot value)
-        ((Direct items) (new Callback (get slot slot) (variant _ Direct (mapped-targets items actual))))
-        (_ (trap)))))
-      (new Payload (get entry tag) slots))))
-    (aggregate type (variant _ Choices entries))))
+; Keep field identities and payload positions when selecting or specializing callbacks.
+; Omit unsupported children without losing independent siblings or possible cases.
+(fn/private map-children [(shape Shape) (transform (-> Known (option/T Known)))] (option/T Known)
+  (let type (get shape type)
+    (match (get shape content)
+      ((Record entries)
+        (let fields (list/filter-map entries (lambda [entry]
+          (option/map (apply transform (get entry value))
+            (lambda [value] (new Field (get entry field) value)))))
+          (match fields
+            ((Empty) (variant _ None))
+            (_ (aggregate type (variant _ Record fields))))))
+      ((Choices cases)
+        (let entries (list/map cases (lambda [entry]
+          (let slots (list/filter-map (get entry slots) (lambda [slot]
+            (option/map (apply transform (get slot value))
+              (lambda [value] (new Callback (get slot slot) value)))))
+            (new Payload (get entry tag) slots))))
+          (aggregate type (variant _ Choices entries))))
+      ((Inputs _ _ _ _) (variant _ None)))))
+
+(fn/private produced-shape [(shape Shape) (actual Callbacks)] (option/T Known)
+  (map-children shape (lambda [child]
+    (match child
+      ((Direct items) (variant _ Some (variant _ Direct (mapped-targets items actual))))
+      (_ (variant _ None))))))
 
 ; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
@@ -365,9 +380,9 @@
   (match choices
     ((Link (CheckedHelper _ results) rest)
       (factory-results bindings scope results args (variant _ None) (producer-stack rest args prior stack)))
-    ((Link (ProducedCases type cases) rest)
+    ((Link (ProducedShape shape) rest)
       (resume-value bindings scope (producer-stack rest args prior stack)
-        (produced-cases type cases (callbacks bindings scope args))))
+        (produced-shape shape (callbacks bindings scope args))))
     ((Link (Produced items) rest) :when (> (array/length args) 0)
       (factory-results bindings scope (result-producers bindings scope items args)
         (array/literal body/Argument) (variant _ None) (producer-stack rest args prior stack)))
@@ -798,7 +813,7 @@
       (_ false)))))
 
 (fn/private callback-output [(type signature/Type)] bool/T
-  (or (callback-parameter type) (variant/is-enum type)))
+  (or (callback-parameter type) (variant/is-enum type) (record-type (signature/underlying type))))
 
 ; Eager inspection accounts for the body’s own calls.
 ; Keep only its returned callbacks so repeated captures compare by value.
@@ -819,13 +834,13 @@
               (_ ()))))))]
         (match (known-value bindings inner body)
           ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
-          ((Some (Aggregate {type type partial false content (Choices cases)}))
-            :when (list/all cases (lambda [entry]
-              (list/all (get entry slots) (lambda [slot]
-                (match (get slot value)
-                  ((Direct items) (stable-targets params items))
-                  (_ false))))))
-            (variant _ ProducedCases type cases))
+          ((Some (Aggregate (:as {partial false} shape)))
+            (match (map-children shape (lambda [child]
+              (match child
+                ((Direct items) :when (stable-targets params items) (variant _ Some child))
+                (_ (variant _ None)))))
+              ((Some (Aggregate stable)) (variant _ ProducedShape stable))
+              (_ (variant _ Closure))))
           (_ (variant _ Closure)))))
     (_ (variant _ Closure))))
 
@@ -878,7 +893,7 @@
 
 (fn/private delayed-helper [(item Target)] bool/T
   (match item
-    ((:or (Closure) (Produced _) (ProducedCases _ _) (Captured _ _ _)) true)
+    ((:or (Closure) (Produced _) (ProducedShape _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Factory summaries need the helper’s result even when invocation uses a checked row.
@@ -1071,7 +1086,7 @@
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
-      ((:or (Closure) (Produced _) (ProducedCases _ _)) ())
+      ((:or (Closure) (Produced _) (ProducedShape _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual))
       ((Projected token path)
         (match (get search mode)
