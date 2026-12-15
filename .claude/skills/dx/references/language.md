@@ -366,6 +366,10 @@ The outer `:effects []` keeps construction independent of the host.
 Discarding `(wrap read)` never invokes `read`.
 Each use of `wrap` gets its own row.
 A type query on `wrap` shows the same row on its input and result.
+When a function returns a callback parameter directly or through a local alias, `dx type` can infer this relationship without a result annotation.
+It combines the rows of known alternatives and omits the result row when any exit is unresolved.
+Keep the explicit result bound for a returned lambda if its body calls the callback.
+Otherwise the checker can conservatively count that call during construction too.
 
 ```text
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])

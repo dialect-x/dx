@@ -1420,27 +1420,68 @@
               (_ calls)))
           (_ calls)))))))
 
-; Infers a row for direct required callbacks using the same call graph as bound checking.
-; Leaves unsupported dependencies and unknown operations open instead of assuming host independence.
-(fn infer-row [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
-  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
-  (types (array/T signature/Type) :default (array/literal _)) (include-closed bool/T :default false)]
-  (result/T (option/T Row) signature/Error)
-  (let row (try/result (infer index (bodies items) owner root resolve true
-    (if (array/all types signature/scalar) types (array/literal _))))
-    (variant _ Ok (match row
-      ((Some {slots (:array)}) :when (! include-closed) (variant _ None))
-      (_ row)))))
+; Collect explicit exits and the final value without crossing a lambda boundary.
+(fn/private exits [(bindings inference/T) (scope Scope) (expr body/Expr)] (array/T body/Expr)
+  (let values ((vector/create body/Expr))
+    (do
+      (demand/inspect expr (lambda [node]
+        (match (get node op)
+          ((Let entries _) (learn bindings scope entries))
+          ((Match subject arms) (unpack bindings scope subject arms))
+          ((Return value) (vector/push values value))
+          (_ ()))) :nested false)
+      (vector/push values expr)
+      (array/of-vector values))))
+
+; Separates the effects of a call from those of invoking its returned callback.
+(struct Rows [(call (option/T Row)) (result (option/T Row))])
+
+; Infers display rows without changing checked types or the concrete call graph.
+(fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error))) (types (array/T signature/Type))] (result/T Rows signature/Error)
+  (let/* [
+    (cache (bodies items))
+    (checked (try/result (checked-body index cache root resolve)))
+    (output (get (get checked signature) result))
+    (actual (if (array/all types signature/scalar) types (array/literal _)))
+    (call (try/result (infer index cache owner root resolve true actual)))
+    (result (match (signature/underlying output)
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
+        (try/result (infer index cache owner root resolve true actual :invocation true)))
+      (_ (variant _ None))))]
+    (variant _ Ok (new Rows call result))))
+
+; Give each possible result the same abstract inputs and accumulate all its reachable imports.
+(fn/private infer-invocation [(index symbol/T) (cache Bodies) (checked body/Function) (resolve Resolver)
+  (out Inference) (calls Callbacks) (types (array/T signature/Type))] (result/T unit/T signature/Error)
+  (match checked
+    ({signature sig body (Some expr)}
+      (let/* [
+        (root (get sig definition))
+        (factory (factories index cache resolve))
+        (scope (environment (with factory {capture true results (map/create)}) (get sig parameters) calls))
+        (bindings (substitutions sig types))
+        (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
+          (queue/empty) (map/create) (map/create) (variant _ None) ""))
+        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))]
+        (do
+          (array/for-each (exits bindings scope expr) (lambda [value]
+            (invoke search work (targets bindings scope value) (list/empty))))
+          (finish index cache root search resolve))))
+    (_ (do (set out complete false) (variant _ Ok ())))))
 
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
-  (compose bool/T) (types (array/T signature/Type))]
+  (compose bool/T) (types (array/T signature/Type)) (invocation bool/T :default false)]
   (result/T (option/T Row) signature/Error)
   (let/* [
-    (sig (get (try/result (checked-body index cache root resolve)) signature))
+    (checked (try/result (checked-body index cache root resolve)))
+    (sig (get checked signature))
     (params (get sig parameters))
     (out (new Inference params (vector/create) (set/create) compose true))
-    (_ (try/result (walk index cache (map/create) root (variant _ Infer out) (inputs sig owner) resolve types)))
+    (calls (inputs sig owner))
+    (_ (try/result (if invocation (infer-invocation index cache checked resolve out calls types)
+      (walk index cache (map/create) root (variant _ Infer out) calls resolve types))))
     (slots (set/values (get out slots)))]
     (variant _ Ok
       (if (and (get out complete)
@@ -1448,6 +1489,7 @@
           (match (array/get params slot)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name "->"} true)
+              ({head (Builtin) name "FnRef"} invocation)
               (_ false)))
             (_ false)))))
         (variant _ Some (new Row (array/of-vector (get out imports)) slots))
@@ -1677,7 +1719,6 @@
           (match (signature/permissions (get sig result))
             ((Some allowed)
               (let/* [
-                (exits ((vector/create body/Expr)))
                 ; Grants for a returned value must never discharge an argument or field obligation.
                 (calls (list/of-array (array/map (get allowed calls) (lambda [dep]
                   (let token (get (array/get (get sig parameters) (get dep slot)) token)
@@ -1685,16 +1726,8 @@
                 (scope (match calls
                   ((Empty) scope)
                   (_ (environment factory (get sig parameters) calls))))]
-                (do
-                  (demand/inspect expr (lambda [node]
-                    (match (get node op)
-                      ((Let entries _) (learn bindings scope entries))
-                      ((Match subject arms) (unpack bindings scope subject arms))
-                      ((Return value) (vector/push exits value))
-                      (_ ()))) :nested false)
-                  (vector/push exits expr)
-                  (array/try-for-each (array/of-vector exits) (lambda [value]
-                    (prove index cache resolve (get sig definition) scope bindings value allowed "returned callback"))))))
+                (array/try-for-each (exits bindings scope expr) (lambda [value]
+                  (prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")))))
             (_ (variant _ Ok ()))))))
     (_ (variant _ Ok ()))))
 

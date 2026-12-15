@@ -1889,7 +1889,7 @@ function* genericRows() {
 
 // A result row is instantiated anew even when an alias is reused at two calls.
 function* resultRows() {
-  for (const body of ['f', '(lambda [] (f))', '(let g f (lambda [] (g)))', '(do (return f) f)']) {
+  for (const body of ['f', '(let g f g)', '(lambda [] (f))', '(let g f (lambda [] (g)))', '(do (return f) f)']) {
     for (const x of ['local', 'read']) for (const y of ['local', 'read']) {
       for (const alias of [false, true]) for (const discard of [false, true]) for (const allow of [false, true]) {
         const name = alias ? 'via' : 'keep'
@@ -1906,8 +1906,13 @@ function* resultRows() {
         const expected = calls > 0 && !allow
         const unbounded = text.replace('i32/T' + clause, 'i32/T')
         const queries = [['3 14', '(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])']]
-        yield {text, expected, path: calls ? ['root', 'read'] : null, calls, result: (discard ? 3 : 6) + 4 * calls,
+        const example = {text, expected, path: calls ? ['root', 'read'] : null, calls, result: (discard ? 3 : 6) + 4 * calls,
           unbounded, replay: expected ? unbounded : text, queries, reports: {keep: '(effects)'}}
+        yield example
+        if (body === 'f' || body === '(let g f g)') {
+          const infer = code => code.replace(' :effects [(call f)]', '')
+          yield {...example, text: infer(text), replay: infer(example.replay), unbounded: infer(unbounded), sameAsPrevious: true}
+        }
       }
     }
   }
@@ -1933,7 +1938,7 @@ ${wrap}
 }
 
 const models = [
-  [resultRows, 128, '(union items (list/map actual dependency))', 'items'],
+  [resultRows, 224, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
@@ -1956,8 +1961,8 @@ const models = [
   [localRows, 96, '(list/any items delayed-helper)',
     '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
-  [helperRows, 66, '(invoke search work (targets bindings scope value)',
-    '(invoke search work (if (> (array/length slots) 0) (list/empty) (targets bindings scope value))'],
+  [helperRows, 66, '(invoke search work (targets bindings scope value)\n',
+    '(invoke search work (if (> (array/length slots) 0) (list/empty) (targets bindings scope value))\n'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
@@ -2050,15 +2055,17 @@ async function replayValues(args, source, count, evidence) {
     {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
-  let modules = 0, executions = 0
+  let modules = 0, executions = 0, previous
   try {
-    for (const {text, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
+    for (const {text, sameAsPrevious, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
       writeFileSync(file, replay)
       proc.stdin.write('build\n')
       const reply = JSON.parse((await lines.next()).value)
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
       let reads = 0, ticks = 0
       const bytes = readFileSync(output)
+      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Result annotation changed Wasm bytes\n' + text)
+      previous = bytes
       evidence?.modules.push(bytes)
       const module = new WebAssembly.Module(bytes)
       const instance = new WebAssembly.Instance(module, {env: {read() {

@@ -155,7 +155,8 @@ Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 prog
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
-Run `node verify/effect.mjs --model resultRows --mutate` for 128 generic producers with declared callback dependencies.
+Run `node verify/effect.mjs --model resultRows --mutate` for 224 programs with declared and inferred callback dependencies.
+Check that removing a redundant result annotation produces identical Wasm in 64 pairs.
 Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
 Discard the first result in half the cases and count actual reads in every replay.
 

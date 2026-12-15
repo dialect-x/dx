@@ -1802,6 +1802,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
+Speed up repeated queries in the self-hosted `./dx check --stdio` session.
+On `app/json-total.dx` a local run took 536 ms from launch to the first check.
+With the same process and unchanged files, ten subsequent requests per operation gave median times of 27 ms for checking, 27 ms for `type 11 14`, 26 ms for `definition 11 14` and 150 ms for `effects main`.
+Repeat these measurements on the same machine before and after a change.
+Compare responses with fresh sessions after editing the entry file or an import, adding a missing file and removing a dependency.
+Keep any cache bounded and verify that failed lookups recover.
+
+### Recent progress
+
 The [payment benchmark](bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
 
@@ -2052,10 +2061,9 @@ The [helperResults model](verify/README.md#host-access-through-callbacks) checks
 A returned callback can now declare `:effects [(call f)]` to share the host effects of an enclosing callback parameter.
 The [resultRows and resultIdentity models](verify/README.md#host-access-through-callbacks) check independent instantiation and prevent a shared effect row from implying a shared function identity.
 
-Next, infer the corresponding result row for unannotated functions that return a callback parameter directly or through local aliases.
-Compare `dx type` on equivalent annotated and unannotated declarations across imports and at generic call sites.
-Keep construction and invocation separate and omit an inferred result row when a return path is unresolved.
-Preserve the existing concrete call analysis and emitted Wasm.
+For an unannotated function returning a callback parameter directly or through aliases, `dx type` now shows the shared row.
+It combines known alternatives and omits the result row if any exit is unresolved.
+This query leaves concrete call checking and emitted Wasm unchanged.
 
 ## Design goals
 

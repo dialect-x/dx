@@ -118,7 +118,8 @@ At recursive re-entry keep the eager walk for fresh closures so changing scope i
 Run `inlineRelays` with both orders of the two receivers and check the case where the relay ignores the closure.
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
 
-For inferred host rows, use `effect/infer-row` on the checked root and keep declaration identities until rendering in the caller’s namespace.
+Infer construction and invocation in separate scopes and test that a single unresolved exit suppresses the inferred result row.
+For inferred host rows, use `effect/infer-rows` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.
 Test the declaration, initializer, binding and call separately.

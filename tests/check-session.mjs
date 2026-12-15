@@ -2595,6 +2595,28 @@ async function checkAnnotations() {
       }
     }
 
+    // Removing a redundant result bound preserves the type at the alias and both sides of specialization.
+    writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn root [] i32/T (let via api/keep (apply (via local read))))`)
+    for (const slot of [0, 1, 0]) {
+      const name = slot ? 'g' : 'f'
+      const type = a => {
+        const marked = `(-> ${a} :effects [(row ${slot})])`
+        const plain = `(-> ${a})`
+        return `(-> ${slot ? plain : marked} ${slot ? marked : plain} ${marked} :effects [])`
+      }
+      for (const bound of [` :effects [(call ${name})]`, '']) {
+        writeFileSync(dep, `(fn (keep A) [(f (-> A)) (g (-> A))] (-> A${bound}) (let alias ${name} alias))`)
+        for (const column of [24, 28, 45]) {
+          assert.deepEqual(await request('type 4 ' + column), {ok: true, type: type(column === 45 ? 'i32/T' : 'A')})
+        }
+        const effects = slot ? '(effects\n  (import/fn "env" "read" (path "root" "read")))' : '(effects)'
+        assert.deepEqual(await request('effects root'), {ok: true, effects})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

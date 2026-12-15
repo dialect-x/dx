@@ -297,3 +297,28 @@
       (at code 3 57 "(-> A)" false)
       (at code 3 14 "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])" false)
       (at code 5 14 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])" false))))
+
+(test "host rows infer the union of reachable result callbacks independently of construction"
+  (let/* [
+    (prefix "(import/fn read \"env\" \"read\" [] i32/T)\n(fn choose [(x (-> i32/T)) (y (-> i32/T)) (flag bool/T)] (-> i32/T) ")
+    (both "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) bool/T (-> i32/T :effects [(row 0) (row 1)]) :effects [])")
+    (left "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) bool/T (-> i32/T :effects [(row 0)]) :effects [read])")
+    (mix "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) bool/T (-> i32/T :effects [read (row 0)]) :effects [])")
+    (see (lambda [(body text/T) (expected text/T)] (at (text/format prefix body ")") 2 5 expected false)))]
+    (and
+      (see "(if flag y x)" both)
+      (see "(let g x (match flag (true y) (_ g)))" both)
+      (see "(do (if flag (return x) ()) y)" both)
+      (see "(let y x (do (read) y))" left)
+      (see "(if flag read x)" mix))))
+
+(test "host rows hide a partial result without losing a known construction row"
+  (let/* [
+    (prefix "(fn choose [(f (-> i32/T)) (make (-> (-> i32/T))) (flag bool/T)] (-> i32/T) ")
+    (expected "(-> (-> i32/T) (-> (-> i32/T) :effects [(row 1)]) bool/T (-> i32/T) :effects [(row 1)])")
+    (see (lambda [(body text/T)] (at (text/format prefix body ")") 1 5 expected false)))]
+    (and
+      (see "(if flag f (make))")
+      (see "(if flag (make) f)")
+      (see "(do (if flag (return (make)) ()) f)")
+      (see "(do (if flag (return f) ()) (make))"))))

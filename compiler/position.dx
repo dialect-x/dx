@@ -165,33 +165,46 @@
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
   (types (array/T signature/Type) :default (array/literal _))] text/T
   (let/* [
-    (calls (match (signature/permissions result)
-      ((Some bound) (get bound calls))
-      (_ (array/literal signature/Dependency))))
-    (dependent (> (array/length calls) 0))
-    (marked (if (! dependent) inputs
-      (array/init (array/length inputs) (lambda [i]
-        (let input (array/get inputs i)
-          (if (array/any calls (lambda [dep] (= i (get dep slot)))) (with-row input i) input))))))]
-    (if (or dependent (array/any inputs direct))
-      (match (effect/infer-row (get q index) (get q items) (get q owner) item program/check-definition types
-        :include-closed dependent)
-        ((Ok (Some row)) :when (array/all (get row slots) (lambda [i]
-          (and (< i (array/length inputs)) (direct (array/get inputs i)))))
-          (let/* [
-            (labels ((set/create text/T)))
-            (_ (array/for-each (get row imports) (lambda [decl]
-              (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
-            (params (array/init (array/length inputs) (lambda [i]
-              (let input (array/get marked i)
-                (if (array/any (get row slots) (lambda [slot] (= i slot)))
-                  (render q (with-row input i))
-                  (render q input))))))
-            (effects (signature/effect-labels (set/values labels) (get row slots)))]
-            (text/format "(-> " (text/join params " ") " " (render q result)
-              " :effects [" effects "])")))
-        (_ (arrow q marked result)))
-      (arrow q inputs result))))
+    (written (match (signature/permissions result)
+      ((Some bound) (array/map (get bound calls) (lambda [dep] (get dep slot))))
+      (_ (array/literal i32/T))))
+    (candidate (lambda [(input signature/Type)] bool/T
+      (match (signature/underlying input)
+        ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+        (_ false))))
+    (_ (if (array/any inputs candidate) () (return (arrow q inputs result))))
+    (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
+      ((Ok rows) rows)
+      (_ (new effect/Rows (variant _ None) (variant _ None)))))
+    (inferred (option/filter (get rows result) (lambda [row]
+      (and (> (array/length (get row slots)) 0)
+        (array/all (get row slots) (lambda [slot]
+          (and (< slot (array/length inputs)) (apply candidate (array/get inputs slot)))))))))
+    (slots (match inferred ((Some row) (get row slots)) (_ written)))
+    (output (match inferred
+      ((Some row)
+        (let bound (new signature/Effects (get row imports) slots (array/literal _))
+          (with (signature/underlying result) {permissions (variant _ Some bound)})))
+      (_ result)))
+    (call (option/filter (get rows call) (lambda [row]
+      (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))
+        (array/all (get row slots) (lambda [i]
+          (and (< i (array/length inputs)) (direct (array/get inputs i)))))))))
+    (marked (array/init (array/length inputs) (lambda [i]
+      (let input (array/get inputs i)
+        (if (or (array/any slots (lambda [slot] (= i slot)))
+          (match call ((Some row) (array/any (get row slots) (lambda [slot] (= i slot)))) (_ false)))
+          (with-row input i) input)))))]
+    (match call
+      ((Some row)
+        (let/* [
+          (labels ((set/create text/T)))
+          (_ (array/for-each (get row imports) (lambda [decl]
+            (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
+          (effects (signature/effect-labels (set/values labels) (get row slots)))]
+          (text/format "(-> " (text/join (array/map marked (lambda [input] (render q input))) " ") " "
+            (render q output) " :effects [" effects "])")))
+      (_ (arrow q marked output)))))
 
 (fn/private origin [(q Query) (token reader/Form)] (option/T Target)
   (match (map/get (get q aliases) (get token start))
