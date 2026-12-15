@@ -20,10 +20,10 @@
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
-; Recognizes a standard result whose failure cannot carry another callback.
-(fn scalar-error [(type signature/Type)] bool/T
+; Checks whether a type denotes the standard result through any aliases.
+(fn is-result [(type signature/Type)] bool/T
   (match (parts type)
-    ((Some {failure failure}) (signature/scalar failure))
+    ((Some _) true)
     (_ false)))
 
 ; Checks an early error return.

@@ -238,7 +238,7 @@
           ((:or (TryResult _ operand mapper) (TryOption _ operand mapper)) :when (! ordinary)
             (list/prepend (variant _ Visit operand false)
               (match mapper ((Some handler) (need handler rest)) (_ rest))))
-          ((Variant _ {name "Ok"} (:array value)) :when (and (! ordinary) (propagation/scalar-error (get expr type)))
+          ((Variant _ {name "Ok"} (:array value)) :when (and (! ordinary) (propagation/is-result (get expr type)))
             (list/prepend (variant _ Visit value false) rest))
           ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
             (list/prepend (variant _ Visit value false) rest))

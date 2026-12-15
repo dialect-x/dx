@@ -448,14 +448,17 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
-For a standard `result/T` with a scalar error, the checker can infer the row of a closure or native reference in `Ok`.
+For a standard `result/T`, the checker can infer the row of a closure or native reference in `Ok` when the error is a scalar or an enum with scalar type arguments and scalar payloads.
+For example, `(enum Error (Missing) (Status i32/T))` qualifies.
+Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
+The same rule excludes recursive enums and cases that are opaque to the factory.
 For example, `(if flag (variant _ Ok (lambda [] (f))) (variant _ Err (tick)))` requires permission for `tick` during construction.
 The caller needs the permissions of `f` when invoking the extracted callback.
 A type alias for the standard result works too.
 If any success branch supplies an unknown callback, the checker leaves the invocation row unspecified.
 
 In `(let h (try/result (make flag f)) (variant _ Ok h))`, the returned callback keeps its invocation row.
-The same rule applies to `try/option` when forwarding a callback in `Some` or converting absence to a scalar error with `:error`.
+The same rule applies to `try/option` when forwarding a callback in `Some` or converting absence to an eligible error with `:error`.
 Calls in `:map-error` and `:error` need permission in the enclosing function even if its caller discards the result.
 On failure the program skips later setup and never invokes the missing callback.
 

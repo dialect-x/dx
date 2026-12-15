@@ -4096,3 +4096,23 @@
       (match (run "[tick] (use local (variant _ Some (array/get xs 0)))")
         ((Err {message message}) (text/contains message "run -> use -> indirect call"))
         (_ false)))))
+
+(test "enum error rows inspect unused cases and substituted payloads"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum (Error A) (Missing) (Status A)) "
+      "(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) (Error i32/T)) "
+      "  (if flag (variant _ Ok (lambda [] (f))) (variant _ Err (variant _ Missing)))) "
+      "(fn discard [] i32/T :effects [] (let _ (make true read) 0)) "
+      "(fn run [] i32/T (match (make true read) ((Ok h) (h)) ((Err _) 0)))"))
+    (conservative (lambda [(input text/T)] bool/T
+      (match (check input "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "run") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (conservative (text/replace code "(Error i32/T)" "(Error (-> i32/T))"))
+      (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
+      (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))

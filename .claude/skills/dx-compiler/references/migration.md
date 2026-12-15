@@ -173,6 +173,8 @@ Exercise an early return before the saved lambda with both branches selected.
 For propagation, follow the successful operand separately from the mapper or fallback.
 Count calls before and after propagation on both paths and test a discarded result with an eager callback call.
 Compare native and closure call rows with their returned invocation rows.
+Use the function’s checked body context to inspect specialized enum cases for both optional callback inputs and result errors.
+Test a dependency edit that adds an unused callback-bearing case and then removes it.
 For callback results inside `result/T`, recognize the standard declaration through `propagation/parts` and project the success slot from the enum summary.
 Distinguish an absent success case from an unknown slot and check a user enum with the same case names.
 When a program test traps before checking source, verify that its in-memory loader supplies every imported namespace.

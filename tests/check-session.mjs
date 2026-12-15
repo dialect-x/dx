@@ -2834,6 +2834,23 @@ async function checkAnnotations() {
       assert.equal((await request()).ok, true)
     }
 
+    // Only the error declaration changes. A hidden callback invalidates the success-only summary.
+    writeFileSync(file, `(import dep :as api)
+(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(fn make [(flag bool/T) (f (-> i32/T))] (r/T (-> i32/T) (api/Error i32/T))
+  (if flag (variant _ Ok (lambda [] (f))) (variant _ Err (variant _ Missing))))
+(fn discard [(flag bool/T)] i32/T (let _ (make flag read) 0))`)
+    for (const extra of ['', ' (Retry (-> i32/T))', ' (Again (Error A))', '']) {
+      writeFileSync(dep, `(enum (Error A) (Missing) (Status A)${extra})`)
+      const callback = '(-> i32/T :effects [(row 1)])'
+      const output = extra ? '(-> i32/T)' : callback
+      const type = `(-> bool/T ${callback} (r/T ${output} (api/Error i32/T)) :effects [${extra ? '(row 1)' : ''}])`
+      assert.deepEqual(await request('type 4 5'), {ok: true, type})
+      const effects = extra ? '(effects\n  (import/fn "env" "read" (path "discard" "make" "read")))' : '(effects)'
+      assert.deepEqual(await request('effects discard'), {ok: true, effects})
+    }
+
     // Unknown success targets prevent a partial row even when another arm is known.
     for (const known of [true, false, true]) {
       const other = known ? '(variant _ Err 5)' : '(variant _ Ok (array/get (array/literal (-> i32/T) f) 0))'

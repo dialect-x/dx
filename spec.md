@@ -1621,7 +1621,8 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
-For `result/T` with a scalar error the checker infers the invocation row of a callback inside `Ok`.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` when the error is a scalar or an enum with scalar arguments and scalar payloads.
+All cases must be visible and satisfy this rule, including cases that the factory never constructs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1633,7 +1634,7 @@ The emitted closure preserves call order, multiplicity and the actual result of 
 Other captured bodies can still contribute effects during construction.
 For callback results, the checker follows explicit returns in result positions and returns from `if` or `match` arms in a `do` sequence or binding initializer.
 When some arms return and others continue, only continuing arms supply a value to the binding.
-A callback can pass through `try/result` with scalar errors or `try/option` and return inside a standard result with a scalar error or a standard option.
+A callback can pass through `try/result` or `try/option` and return inside a standard result with an eligible error or a standard option.
 Propagation evaluates the operand and any applicable error mapper or fallback before the caller can invoke the returned callback.
 The checker conservatively skips target recovery for remaining early exits such as returns inside call arguments or an unsupported final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
@@ -1847,12 +1848,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer a returned callback row when the error in `result/T` is a concrete enum with scalar payloads.
-Start with `(enum Error (Missing) (Status i32/T))` and a factory returning `(result/T (-> i32/T) Error)`.
-Reuse the checked data shape rules for optional callbacks and inspect every case after substitution.
-Check an imported enum, propagation through a mapper and a case that can carry another callback.
+Specialize callback factories whose result error depends on a function type argument.
+Start with `(fn (make A) [(v A) (f (-> i32/T))] (result/T (-> i32/T) (Error A)) ...)`.
+Use the specialized error shape for construction, invocation and type queries.
+Check scalar and callback-bearing specializations of the same declaration in both orders.
+Keep the unspecialized declaration conservative.
 
 ### Recent progress
+
+A concrete enum error with scalar arguments and scalar payloads permits a separate callback row on `Ok`.
+The checker resolves every case in the declaring namespace and falls back to conservative checking for recursive, hidden or callback-bearing payloads.
+A mapper can translate between two eligible error enums without losing the success callback.
 
 Optional native references now contribute inferred host rows for required options, optional arguments and defaults of `None`.
 A known absent argument supplies an empty row during substitution while an unknown callback still requires the concrete check.

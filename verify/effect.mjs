@@ -2123,6 +2123,51 @@ function* propagatedResults() {
   }
 }
 
+// Both error types are specialized enums. Mapping an error must preserve the successful callback.
+function* enumResults() {
+  for (const kind of ['->', 'FnRef']) for (const mapped of [false, true]) {
+    const type = `(${kind} i32/T)`
+    const marked = `(${kind} i32/T :effects [(row 1)])`
+    const arg = name => kind === '->' ? name : `(ref/func ${name})`
+    const ok = kind === '->' ? '(lambda [] (f))' : 'f'
+    const error = mapped ? 'Failure' : '(Error i32/T)'
+    const failure = mapped ? '((Failed n) n)' : '((Missing) 0) ((Status n) n)'
+    for (const missing of [false, true]) for (const setup of [false, true]) for (const early of [false, true]) {
+      const err = missing ? '(variant _ Missing)' : `(variant _ Status ${setup ? '(tick)' : '5'})`
+      const no = `(variant _ Err ${err})`
+      const effects = setup && !missing ? 'tick' : ''
+      const signature = (e, imports) => `(-> bool/T ${marked} (result/T ${marked} ${e}) :effects [${imports}])`
+      const queries = [['7 5', signature('(Error i32/T)', effects)], ['9 5', signature(error, mapped ? 'tick' : effects)]]
+      for (const target of ['local', 'read']) for (const invoke of [false, true]) {
+        const use = invoke ? `(match value ((Ok h) (apply h)) ((Err e) (match e ${failure})))` : '0'
+        const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(enum (Error A) (Missing) (Status A))
+(enum Failure (Failed i32/T))
+(fn local [] i32/T 3)
+(fn make [(flag bool/T) (f ${type})] (result/T ${type} (Error i32/T))
+  (if flag (variant _ Ok ${ok}) ${early ? `(return ${no})` : no}))
+(fn relay [(flag bool/T) (f ${type})] (result/T ${type} ${error})
+  (let h (try/result (make flag f)${mapped ? ' :map-error convert' : ''}) (variant _ Ok h)))
+(fn convert [(e (Error i32/T))] Failure
+  (variant _ Failed (+ (tick) (match e ((Missing) 0) ((Status n) n)))))
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let/* [
+    (_ (relay flag ${arg('read')}))
+    (value (relay flag ${arg(target)}))]
+    ${use}))`
+        const calls = Number(invoke && target === 'read')
+        const ticks = 2 * (Number(mapped) + Number(!missing && setup))
+        const result = (missing ? 0 : setup ? 11 : 5) + (mapped ? 11 : 0)
+        const runs = [{input: 0, calls: 0, ticks, result: invoke ? result : 0},
+          {input: 1, calls, result: invoke ? 3 + 4 * calls : 0}]
+        yield {text, replay: text.replace(' :effects [tick]', ''), expected: calls > 0, runs, queries, input: 1}
+      }
+    }
+  }
+}
+
 // Only the success case carries a callback and only the error path runs setup.
 function* successResults() {
   for (const [kind, ok] of [
@@ -2396,6 +2441,8 @@ ${wrap}
 }
 
 const models = [
+  [enumResults, 128, '(variant _ Direct (success-targets value))',
+    '(variant _ Direct (list/empty))'],
   [propagatedResults, 256, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
   [successResults, 144, '(project scope child (with-unknown (get slot value) partial))',
@@ -2676,7 +2723,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === resultSequences || source === optionalResults || source === successResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === resultChoices) {
+        } else if (source === resultChoices || source === enumResults) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
@@ -2725,7 +2772,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

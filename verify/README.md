@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model enumResults --mutate` for 128 programs using enum errors and success callbacks.
+Compare direct propagation with conversion between a specialized generic enum and a second error enum.
+Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
+The mutation drops the successful callback during propagation and must expose a reachable host call.
+
 Run `node verify/effect.mjs --model successResults --mutate` for 144 programs returning callbacks through `result/T`.
 Compare closure and native reference rows across early returns, discarded results and matches in the caller or a helper.
 Execute both outcomes to count error setup separately from successful invocation.
