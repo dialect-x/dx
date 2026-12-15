@@ -4184,12 +4184,12 @@ async function checkAll() {
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: standalone
-    ? 'expected check, effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'
+    ? 'expected check, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY'
     : 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 // Compare mixed resident requests with an independent process for each revision.
 async function checkReuse() {
-  const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run']
+  const queries = ['check', 'type 2 21', 'definition 2 21', 'effects run', 'bindings', 'calls', 'calls --bindings']
   async function revision(ok) {
     const fresh = spawnSync(dx, ['check', ...selected, '--stdio', file], {
       input: queries.join('\n') + '\n', encoding: 'utf8',
@@ -4203,13 +4203,36 @@ async function checkReuse() {
       assert.match(expected[2].definition, /dep\.dx:/)
       assert.ok(expected[3].ok)
     }
-    for (const i of [0, 1, 2, 3, 3, 2, 1, 0]) assert.deepEqual(await request(queries[i]), expected[i])
+    for (const report of expected.slice(4)) {
+      assert.equal(report.ok, ok)
+      if (!ok) assert.deepEqual(Object.keys(report).sort(), ['diagnostic', 'ok'])
+    }
+    for (const query of [...queries, ...queries.toReversed()]) {
+      assert.deepEqual(await request(query), expected[queries.indexOf(query)])
+    }
+    return expected.slice(4)
   }
   writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))')
   const body = '(fn value [] i32/T 1)'
   const prefix = ';' + 'x'.repeat(4093) + '🌍\n'
-  writeFileSync(dep, prefix + body)
-  await revision(true)
+  writeFileSync(dep, prefix + '; @returns-unit ms\n' + body)
+  const reports = await revision(true)
+  for (const [i, query] of queries.slice(4).entries()) {
+    const [command, ...flags] = query.split(' ')
+    const fresh = spawnSync(dx, [command, ...selected, ...flags, file], {encoding: 'utf8'})
+    assert.equal(fresh.status, 0, fresh.stderr)
+    assert.equal(fresh.stdout, reports[i][command] + '\n')
+  }
+  for (const bad of ['bindings extra', 'calls --other', 'calls --bindings extra']) {
+    assert.equal((await request(bad)).ok, false)
+  }
+  writeFileSync(dep, prefix + '; @returns-unit ns\n' + body)
+  const edited = await revision(true)
+  assert.deepEqual(edited[0], reports[0])
+  assert.notEqual(edited[1].calls, reports[1].calls)
+  assert.notEqual(edited[2].calls, reports[2].calls)
+  writeFileSync(file, '(import dep)\n(fn run [] i32/T (dep/value))\n(fn other [(x i32/T)] i32/T x)')
+  assert.notDeepEqual((await revision(true))[0], edited[0])
   for (let i = 1; i <= 20; i++) await request('type 2 ' + i)
   await revision(true)
   writeFileSync(dep, prefix + body.replace('1)', 'x)'))

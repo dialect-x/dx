@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 
 // Measure a cold check, the first visit to each query and ten mixed revisits.
+const file = process.argv[2]
+const queries = file ? ['calls --bindings'] : ['check', 'type 11 14', 'definition 11 14', 'effects main']
 const start = performance.now()
-const proc = spawn('./dx', ['check', '--stdio', 'app/json-total.dx'], {stdio: ['pipe', 'pipe', 'inherit']})
+const proc = spawn('./dx', ['check', '--stdio', file ?? 'app/json-total.dx'], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(proc, 'close')
 const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
-const queries = ['check', 'type 11 14', 'definition 11 14', 'effects main']
 const answers = new Map()
 const samples = new Map(queries.map(q => [q, []]))
 try {
@@ -35,6 +36,22 @@ try {
   for (const [query, [first, ...warm]] of samples) {
     const sorted = warm.toSorted((a, b) => a - b)
     results[query] = {first_ms: first, median_ms: (sorted[4] + sorted[5]) / 2, samples_ms: warm}
+  }
+  if (file) {
+    const query = queries[0]
+    const expected = JSON.parse(answers.get(query)).calls
+    const fresh = []
+    for (let i = 0; i < 3; i++) {
+      const before = performance.now()
+      const result = spawnSync('./dx', ['calls', '--bindings', file], {encoding: 'utf8', maxBuffer: 64 << 20})
+      fresh.push(performance.now() - before)
+      assert.ifError(result.error)
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, expected + '\n')
+    }
+    Object.assign(results[query], {
+      file, bytes: Buffer.byteLength(expected), fresh_ms: fresh, fresh_median_ms: fresh.toSorted((a, b) => a - b)[1],
+    })
   }
   console.log(JSON.stringify(results, null, 2))
 } finally {

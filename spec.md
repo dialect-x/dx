@@ -36,7 +36,8 @@ The launcher checks for imports and runs each result in a fresh instance.
 The optional [execution deadline](.claude/skills/dx/references/commands.md#execution-deadlines) covers only the call into the expression.
 Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
 
-With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
+With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
+Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
 Checks and queries share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The session also checks whether a previously absent lockfile appeared.
@@ -1823,12 +1824,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose binding and call snapshots in the resident checker so repeated analysis can reuse the checked graph.
-Compare warm requests with fresh queries after unchanged input, dependency edits, invalid edits and recovery.
-Benchmark end-to-end response times on a small script and a compiler module.
-Keep cached results tied to the entire graph, including declaration comments in imported files.
+Extend result tracing to the bodies of `match` arms.
+Keep scrutinees and guards out of the set of possible results.
+Test nested branches, shadowing, unknown arms and the traversal budget.
 
 ### Recent progress
+
+The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
+[Session tests](tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
+Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
+The [query benchmark](bench/README.md#analysis-snapshots) measures unchanged requests separately from startup.
 
 The [analysis library](pkg/analysis) follows possible values through both conditional arms, sequence tails and local binding bodies.
 It keeps a shortest explanation for each producer and receiving slot.

@@ -299,6 +299,22 @@ Reusing a diagnostic saves work on identical inputs only.
 At this stage changed payment expressions still exceeded the 50 ms goal.
 Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
 
+### Analysis snapshots
+
+Run `node bench/query-session.mjs FILE` with `DX_COMPILER` pointing to a standalone compiler.
+It requests `calls --bindings` over `check --stdio` and checks the result against three independent CLI runs.
+The first resident request includes startup.
+The warm median covers ten unchanged round trips including input validation and receipt of the complete JSON line.
+
+| Entry | S-expression bytes | Fresh CLI median | First resident | Warm median |
+| --- | ---: | ---: | ---: | ---: |
+| `app/json-total.dx` | 1,984 | 763 ms | 811 ms | 3.2 ms |
+| `compiler/call-site.dx` | 7,140 | 4,919 ms | 4,239 ms | 4.1 ms |
+
+These local samples used an Intel Core i9-9980HK with Node 26.15.0 and Wasmtime 48.0.11.
+They measure unchanged inputs only.
+An edit invalidates the checked graph and its replies.
+
 ### Edits that preserve generic specializations
 
 In an instrumented release checker, changing the payment amount inside `array/fold` took about 9.5 ms through declaration and trait preparation and 18.5 ms in concrete body checking.

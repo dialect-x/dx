@@ -41,6 +41,8 @@ export function standaloneSession(compiler, entry, workspace) {
       if (position?.offset !== undefined) return request(`${position.kind} --offset ${position.offset}`)
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
+    bindings() { return request('bindings') },
+    calls(locals) { return request(locals ? 'calls --bindings' : 'calls') },
     effects(name) { return request('effects ' + name) },
     build(module) { return request(module ? 'module' : 'build') },
   }

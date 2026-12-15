@@ -231,6 +231,7 @@ The search includes the declaration when present and covers only the same spelli
 For a file-wide view, [`./dx bindings tools/find-files.dx`](.claude/skills/dx/references/commands.md#binding-snapshots) links local reads to their declarations before optimization.
 Use [`./dx calls tools/find-files.dx`](.claude/skills/dx/references/commands.md#call-snapshots) to see which function a call reaches and which parameter receives each argument.
 Add `--bindings` before the filename to [trace results through local names](pkg/README.md#checking-unit-annotations).
+For repeated analysis, start `./dx check --stdio FILE` and send `bindings`, `calls` or `calls --bindings` on separate lines.
 
 To preview a local rename, give the same anchor and a new name.
 The compiler rechecks the result and rejects a rename that would capture another variable.

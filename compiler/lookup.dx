@@ -469,6 +469,17 @@
         (inspect cache entry line (variant _ Check) ""
           (lambda [prepared]
             (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+      ((:array "bindings")
+        (inspect cache entry line (variant _ Bindings) ""
+          (lambda [prepared]
+            (let answer (try/result (pipeline/bindings prepared))
+              (variant _ Ok (text/format "{\"ok\":true,\"bindings\":" (json/quote answer) "}"))))))
+      ((:or (:array "calls") (:array "calls" "--bindings"))
+        (let locals (text/= line "calls --bindings")
+          (inspect cache entry line (if locals (variant _ CallsWithBindings) (variant _ Calls)) ""
+            (lambda [prepared]
+              (let answer (try/result (pipeline/calls prepared locals))
+                (variant _ Ok (text/format "{\"ok\":true,\"calls\":" (json/quote answer) "}")))))))
       ((:array "effects" name)
         (inspect cache entry line (variant _ Effects) name
           (lambda [prepared]
@@ -481,7 +492,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, build, module, bindings, calls [--bindings], effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
