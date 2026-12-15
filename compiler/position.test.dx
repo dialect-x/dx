@@ -79,7 +79,7 @@
       (match (position/references-at input index 69)
         ((Ok {definition "sample.dx:1:9" forms (:array {start 8} {start 67} {start 95})}) true)
         (_ false))
-      (match (position/references input index 3 10)
+      (match (position/references-at input index (match (position/anchor-offset input 3 10) ((Ok at) at) (_ -1)))
         ((Ok {definition "sample.dx:3:10" forms (:array {start 85} {start 138})}) true)
         (_ false))
       (match (position/references-at input index 0) ((Err _) true) (_ false))

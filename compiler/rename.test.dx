@@ -1,0 +1,43 @@
+(import rename)
+(import std/result)
+(import std/text)
+
+(fn/private preview [(code text/T) (column i32/T) (name text/T)] (result/T text/T text/T)
+  (rename/preview "sample.dx" (lambda [_] (variant _ Ok code)) false (variant _ None)
+    (variant _ Coordinates 1 column) name))
+
+(test "local rename preserves shadowing and shifts later binders across CRLF and Unicode"
+  (match (preview "(fn f [(x i32/T)] i32/T\r\n  (let x (+ x 1) (do \"🙂 x\" x))) ; x" 9 "amount")
+    ((Ok "(fn f [(amount i32/T)] i32/T\r\n  (let x (+ amount 1) (do \"🙂 x\" x))) ; x") true)
+    (_ false)))
+
+(test "local rename rejects capture of a renamed use even when types agree"
+  (match (preview "(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))" 9 "y")
+    ((Err why) (text/contains why "would change the binding"))
+    (_ false)))
+
+(test "local rename rejects capture of a previously unrelated name"
+  (match (preview "(fn f [(y i32/T)] i32/T (let x 2 (+ x y)))" 30 "y")
+    ((Err why) (text/contains why "would change the binding"))
+    (_ false)))
+
+(test "local rename follows captured variables inside nested lambdas"
+  (match (preview "(fn f [(long i32/T)] (-> (-> i32/T)) (lambda [] (-> i32/T) (lambda [] i32/T long)))" 10 "n")
+    ((Ok "(fn f [(n i32/T)] (-> (-> i32/T)) (lambda [] (-> i32/T) (lambda [] i32/T n)))") true)
+    (_ false)))
+
+(test "local rename requires a single bare name and an explicit binder"
+  (let code "(fn f [(x i32/T)] i32/T x)"
+    (and
+      (match (preview code 9 "x y") ((Err _) true) (_ false))
+      (match (preview code 9 "x;comment") ((Err _) true) (_ false))
+      (match (preview code 9 "_") ((Err _) true) (_ false))
+      (match (preview code 9 "a/b") ((Err _) true) (_ false))
+      (match (preview code 9 "true") ((Err _) true) (_ false))
+      (match (preview code 5 "g") ((Err _) true) (_ false))
+      (match (preview "(fn f [(x i32/T :default 0)] i32/T x)" 9 "n") ((Err _) true) (_ false)))))
+
+(test "local rename refuses record field shorthand"
+  (match (preview "(fn f [(x i32/T)] Item (new Item {:x}))\n(struct Item [(x i32/T)])" 9 "n")
+    ((Err why) (text/contains why "implicit or shared"))
+    (_ false)))

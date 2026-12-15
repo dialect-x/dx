@@ -6,10 +6,11 @@ import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const effects = mode === 'effects'
-const references = mode === 'references'
+const rename = mode === 'rename'
+const references = mode === 'references' || rename
 const syntax = effects ? 'NAME' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${syntax}`
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${syntax}${rename ? ' NAME' : ''}`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -21,7 +22,8 @@ const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   if (references) {
-    console.log('Find same-spelling symbols in this file that resolve to the selected definition.')
+    if (rename) console.log('Preview a local rename on stdout without modifying the file.')
+    else console.log('Find same-spelling symbols in this file that resolve to the selected definition.')
     console.log('Use a one-based line and column, a UTF-16 offset or a selector matching exactly one symbol.')
     process.exit(0)
   }
@@ -41,7 +43,7 @@ const select = value === '--select' && !effects
 function validRequest() {
   if (effects) return args.length === 2 && value
   if (batch) return !references && args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
-  if (args.length !== 3) return false
+  if (rename ? args.length !== 4 || !args[3] : args.length !== 3) return false
   if (select) return Boolean(column)
   return offset ? coordinate(column, 0) : coordinate(value) && coordinate(column)
 }
@@ -57,8 +59,9 @@ function query() {
   const layout = sourceLayout(entry, workspace)
   try {
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
-    const names = offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
+    const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
+    if (rename) return JSON.parse(answer)
     if (references) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
     if (!definition || !answer) return answer
     if (select) return JSON.stringify(definitionMatches(JSON.parse(answer), layout))
@@ -71,7 +74,8 @@ function query() {
 
 try {
   const result = query()
-  if (result) console.log(result)
+  if (rename) process.stdout.write(result)
+  else if (result) console.log(result)
   else {
     const location = offset ? `${file} at UTF-16 offset ${column}` : `${file}:${value}:${column}`
     console.error(effects ? `No effect report for ${value}` : `${location}: no ${mode} at this position`)

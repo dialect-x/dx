@@ -129,6 +129,15 @@ try {
       assert.match(run(1, 'references', ...args, calls, '--select', '(atom ' + name + ')').stderr, /exactly one/)
     }
     assert.match(run(2, 'references', ...args, calls, '--offsets', '1', '2').stderr, /Usage: dx references/)
+    const saved = readFileSync(calls, 'utf8')
+    const preview = saved.slice(0, spans[2].start) + saved.slice(spans[2].start).replaceAll('value', 'action')
+    for (const anchor of [['4', '14'], ['--offset', String(spans[3].start)], ['--select', '(inside (form value ->) (atom value))']]) {
+      assert.equal(run(0, 'rename', ...args, calls, ...anchor, 'action').stdout, preview)
+    }
+    assert.match(run(1, 'rename', ...args, calls, '--select', selector, 'action').stderr, /exactly one/)
+    assert.match(run(1, 'rename', ...args, calls, '2', '13', 'action').stderr, /explicit local binding/)
+    assert.match(run(2, 'rename', ...args, calls, '4', '14').stderr, /Usage: dx rename/)
+    assert.equal(readFileSync(calls, 'utf8'), saved)
     const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
     assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)

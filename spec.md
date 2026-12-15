@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type`, `definition` or `references` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -1821,12 +1821,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preview a local rename without writing files.
-Start with parameters and local bindings whose references are explicit written symbols.
-Recheck the proposed source and compare definition locations after accounting for shifted spans.
-Reject changes that capture either the renamed uses or unrelated uses of the new name.
+Expose local rename previews on unsaved editor snapshots.
+Share the CLI implementation and compare exact source text and failures with the on-disk command.
+Exercise changing dependencies, stale anchors and recovery after invalid edits.
 
 ### Recent progress
+
+The [local rename command](compiler/rename.dx) previews changes to explicit local bindings and required parameters without writing files.
+It rechecks the proposed source with the original dependencies and compares local binder offsets for both spellings after adjusting for every edit.
+The [regressions](compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
 
 The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.
 The [position tests](compiler/position.test.dx) cover captures and the initializer of a shadowing local.

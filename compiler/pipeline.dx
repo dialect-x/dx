@@ -325,18 +325,21 @@
 ; Specifies the anchor for a reference search within one entry file.
 (enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
 
+; Resolves a single reference anchor against the prepared graph.
+(fn anchor-offset [(prepared Prepared) (anchor Anchor)] (result/T i32/T text/T)
+  (match anchor
+    ((Coordinates line column) (position/anchor-offset (get prepared graph) line column))
+    ((Offset at) (variant _ Ok at))
+    ((Selector expression)
+      (match (try/result (atoms prepared expression))
+        ((:array span) (variant _ Ok (get span start)))
+        (_ (raise "expected exactly one reference anchor"))))))
+
 ; Finds the original occurrences that share a spelling and definition with the chosen symbol.
 (fn references [(prepared Prepared) (anchor Anchor)] (result/T text/T text/T)
   (let/* [
-    (input (get prepared graph))
-    (index (get prepared index))
-    (hits (try/result (match anchor
-      ((Coordinates line column) (position/references input index line column))
-      ((Offset at) (position/references-at input index at))
-      ((Selector expression)
-        (match (try/result (atoms prepared expression))
-          ((:array span) (position/references-at input index (get span start)))
-          (_ (raise "expected exactly one reference anchor")))))))
+    (at (try/result (anchor-offset prepared anchor)))
+    (hits (try/result (position/references-at (get prepared graph) (get prepared index) at)))
     (target (json/quote (get hits definition)))
     (rows (array/map (get hits forms) (lambda [form]
       (match-json (get form start) (get form end) "definition" target))))]

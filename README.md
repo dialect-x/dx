@@ -227,6 +227,14 @@ Here the compiler finds three occurrences of the local `files` and skips the par
 
 The search includes the declaration when present and covers only the same spelling in the current file.
 
+To preview a local rename, give the same anchor and a new name.
+The compiler rechecks the result and rejects a rename that would capture another variable.
+This prints the updated file and leaves the original untouched.
+
+```sh
+./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths
+```
+
 If you already have several starts, pass them with `--offsets` to share one checking pass.
 Both commands return a JSON array in request order with `null` for positions that have no answer.
 For example, the two `path` fields below have the same type but belong to different records.

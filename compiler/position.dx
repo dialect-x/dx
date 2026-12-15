@@ -24,7 +24,7 @@
 (struct/private Target [(item symbol/Definition) (types (array/T signature/Type))])
 (struct/private Alias [(token reader/Form) (target Target)])
 (struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
-  (definition bool/T) (mut answer text/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))])
+  (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))])
 
 ; Skip both halves of a surrogate pair and both code units of a CRLF together.
 (fn/private offset [(s text/T) (at i32/T) (row i32/T) (column i32/T)] i32/T
@@ -52,7 +52,7 @@
   (set q answer (if (get q definition) (source/location file (get target start)) (render q type))))
 
 (fn/private local [(q Query) (token reader/Form) (type signature/Type)] unit/T
-  (if (hit q token) (answer q (get q source) token type) ()))
+  (if (hit q token) (do (set q binder (get token start)) (answer q (get q source) token type)) ()))
 
 (fn/private field [(q Query) (token reader/Form) (item record/Field)] unit/T
   (if (hit q token)
@@ -100,7 +100,11 @@
     (do (default-value q (get param presence) (get param type))
       (match (get param projection)
         ((Some plan) (inspect-pattern q (get plan pattern)))
-        ((None) (local q (get param token) (get param type))))))))
+        ((None)
+          (let token (get param token)
+            (match (get param presence)
+              ((Required) (local q token (get param type)))
+              (_ (if (hit q token) (answer q (get q source) token (get param type)) ()))))))))))
 
 ; Pattern projections are visited in the body, while plain slots have no expression at their declaration.
 (fn/private handler-locals [(q Query) (names (array/T reader/Form)) (payload (array/T signature/Type))
@@ -243,7 +247,7 @@
       (match target
         ((Some value) (map/put (get q aliases) (get token start) (new Alias token value)))
         (_ ()))
-      (if (hit q token) (reference q (get q source) token (get value type) target) ()))))
+      (if (hit q token) (do (set q binder (get token start)) (reference q (get q source) token (get value type) target)) ()))))
 
 (fn/private member [(q Query) (item symbol/Definition) (members trait/Members)
   (part reader/Form) (implementation bool/T)] (result/T unit/T signature/Error)
@@ -278,7 +282,9 @@
     (type (get expr type))
     (child (lambda [(value body/Expr)] unit/T (visit q value)))]
     (match (get expr op)
-      ((Local binder) (if (hit q form) (reference q (get q source) binder type (origin q binder)) ()))
+      ((Local binder)
+        (if (hit q form)
+          (do (set q binder (get binder start)) (reference q (get q source) binder type (origin q binder))) ()))
       ((:or (Function item types) (Native item types))
         (let token (match (get form value)
           ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name)) name)
@@ -455,26 +461,30 @@
 ; Identifies a resolved definition and the written symbols that refer to it.
 (struct References [(definition text/T) (forms (array/T reader/Form))])
 
-; Finds references from a one-based line and Unicode scalar column in the entry.
-(fn references [(input source/Program) (index symbol/T) (line i32/T) (column i32/T)]
-  (result/T References text/T)
+; Converts a one-based source position into a UTF-16 anchor.
+(fn anchor-offset [(input source/Program) (line i32/T) (column i32/T)] (result/T i32/T text/T)
   (let file (get (array/get (get input units) 0) source)
     (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
-      (references-at input index (offset (get file text) 0 line column)))))
+      (variant _ Ok (offset (get file text) 0 line column)))))
+
+; Returns the spelling of the written symbol under a validated anchor.
+(fn spelling-at [(input source/Program) (at i32/T)] (result/T text/T text/T)
+  (let/* [
+    (file (get (array/get (get input units) 0) source))
+    (_ (try/result (validate-offset (get file text) at)))
+    (selected (array/find (get (get input document) written) (lambda [form]
+      (and (<= (get form start) at) (< at (get form end))
+        (match (get form value) ((Symbol _) true) (_ false))))))]
+    (match selected
+      ((Some {value (Symbol name)}) (variant _ Ok name))
+      (_ (raise "expected a written symbol at this position")))))
 
 ; Finds same-spelling symbols that resolve to the selected definition in one checking pass.
 ; Written symbols are leaves so their closing order is also their source order.
 (fn references-at [(input source/Program) (index symbol/T) (at i32/T)] (result/T References text/T)
   (let/* [
-    (file (get (array/get (get input units) 0) source))
-    (_ (try/result (validate-offset (get file text) at)))
+    (name (try/result (spelling-at input at)))
     (written (get (get input document) written))
-    (selected (array/find written (lambda [form]
-      (and (<= (get form start) at) (< at (get form end))
-        (match (get form value) ((Symbol _) true) (_ false))))))
-    (name (match selected
-      ((Some {value (Symbol name)}) name)
-      (_ (raise "expected a written symbol at this position"))))
     (forms (array/filter written (lambda [form]
       (match (get form value) ((Symbol token) (text/= token name)) (_ false)))))
     (starts (array/map forms (lambda [form] (get form start))))
@@ -484,8 +494,21 @@
     (hits (array/filter-indexed forms (lambda [i _] (text/= target (array/get answers i)))))]
     (variant _ Ok (new References target hits))))
 
+(struct/private Resolution [(answer text/T) (binder i32/T)])
+
+; Returns the local binder offset for each written occurrence or -1 for a nonlocal.
+(fn local-binders [(input source/Program) (index symbol/T) (offsets (array/T i32/T))]
+  (result/T (array/T i32/T) text/T)
+  (let file (get (array/get (get input units) 0) source)
+    (variant _ Ok (array/map (try/result (inspect input index file offsets true) :map-error signature/format-error)
+      (lambda [hit] (get hit binder))))))
+
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T text/T) signature/Error)
+  (variant _ Ok (array/map (try/result (inspect input index file offsets definition)) (lambda [hit] (get hit answer)))))
+
+(fn/private inspect [(input source/Program) (index symbol/T) (file source/Source)
+  (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T Resolution) signature/Error)
   (let/* [
     (cursors (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" (variant _ None)))))
     (index (symbol/for-pass index cursors))
@@ -494,12 +517,12 @@
     (array/try-map cursors (lambda [cursor] (resolve input (symbol/focus index cursor) items tests cursor)))))
 
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
-  (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T text/T signature/Error)
+  (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T Resolution signature/Error)
   (let/* [
     (file (get cursor source))
     (at (get cursor at))
     (definition (get cursor definition))
-    (q (new Query index (get input entry) file at cursor definition "" items (map/create)))]
+    (q (new Query index (get input entry) file at cursor definition "" -1 items (map/create)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (if (ref/same file (get unit source))
@@ -531,4 +554,5 @@
       (match (get cursor helper)
         ((Some {first item second type}) (reference q file (get item token) type (variant _ Some (new Target item (array/literal _)))))
         (_ ()))
-      (variant _ Ok (if (text/= (get cursor answer) "") (get q answer) (get cursor answer))))))
+      (variant _ Ok (new Resolution
+        (if (text/= (get cursor answer) "") (get q answer) (get cursor answer)) (get q binder))))))

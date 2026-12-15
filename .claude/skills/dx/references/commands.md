@@ -758,6 +758,15 @@ The result lists `start`, `end` and `definition` for each same-spelling symbol i
 It includes the declaration when written there and excludes shadowed bindings.
 It does not follow alternate spellings or search other files.
 
+To preview a local rename, use `./dx rename FILE LINE COLUMN NAME`, `./dx rename FILE --offset N NAME` or `./dx rename FILE --select QUERY NAME`.
+Use a required parameter or an explicit local binding and supply one unqualified symbol as the new name.
+For example, `./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths` preserves the unrelated parameter named `files`.
+The command writes the entire revised source to stdout and preserves line endings and trailing whitespace.
+It never writes the file.
+A failure produces a diagnostic on stderr and no source.
+The compiler checks the revised program and compares local bindings for both names to catch capture even when the types agree.
+Expand record shorthand first and handle optional parameters, defaulted parameters and top-level names separately.
+
 With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
 Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.
 An enclosing form starts at a delimiter, so select its name when you need a symbol.

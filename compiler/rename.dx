@@ -1,0 +1,71 @@
+(import pipeline)
+(import position)
+(import source)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+(fn/private replace [(code text/T) (forms (array/T reader/Form)) (name text/T)] text/T
+  (let pieces (array/init (+ 1 (array/length forms)) (lambda [i]
+    (let/* [
+      (start (if (= i 0) 0 (get (array/get forms (- i 1)) end)))
+      (end (if (= i (array/length forms)) (text/code-unit-length code) (get (array/get forms i) start)))]
+      (text/slice code start end))))
+    (text/join pieces name)))
+
+(fn/private binders [(prepared pipeline/Prepared) (offsets (array/T i32/T))]
+  (result/T (array/T i32/T) text/T)
+  (position/local-binders (get prepared graph) (get prepared index) offsets))
+
+; Replays the entry against the original dependencies and checks both directions of capture.
+(fn preview [(entry text/T) (read source/Loader) (standard bool/T) (resolver (option/T source/Resolver))
+  (anchor pipeline/Anchor) (name text/T)] (result/T text/T text/T)
+  (let/* [
+    (_ (match (reader/read-one name)
+      ((Ok (Some {value (Symbol token)})) :when (and (text/= token name) (! (text/= name "_")) (! (text/contains name "/"))) ())
+      (_ (raise "expected an unqualified local name"))))
+    (files ((map/create text/T text/T)))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (let code (try/result (apply read path))
+        (do (map/put files path code) (variant _ Ok code)))))
+    (prepare (lambda [(loader source/Loader)] (result/T pipeline/Prepared text/T)
+      (let input (try/result (source/load-entry entry loader standard (variant _ None) resolver) :map-error source/format-error)
+        (pipeline/prepare input "function" ""))))
+    (before (try/result (prepare load)))
+    (input (get before graph))
+    (file (get (array/get (get input units) 0) source))
+    (at (try/result (pipeline/anchor-offset before anchor)))
+    (old (try/result (position/spelling-at input at)))
+    (_ (if (text/= old name) (raise "replacement is the current name") ()))
+    ; A shorthand field can hide a local reference behind the field definition.
+    (tokens (array/filter (get (get input document) written) (lambda [form]
+      (match (get form value)
+        ((:or (Symbol token) (Keyword token)) (or (text/= token old) (text/= token name)))
+        (_ false)))))
+    (starts (array/map tokens (lambda [form] (get form start))))
+    (original (try/result (binders before starts)))
+    (target (array/get original (- (array/upper-bound starts at) 1)))
+    (forms (array/filter-indexed tokens (lambda [i _] (= (array/get original i) target))))
+    (_ (if (or (< target 0) (! (array/any forms (lambda [form] (= (get form start) target)))))
+      (raise "expected an explicit local binding or required parameter") ()))
+    (_ (if (array/any forms (lambda [form]
+      (match (get form value) ((Symbol token) (! (text/= token old))) (_ true))))
+      (raise "cannot rename an implicit or shared local reference") ()))
+    (edits (array/map forms (lambda [form] (get form start))))
+    (delta (- (text/code-unit-length name) (text/code-unit-length old)))
+    (shift (lambda [(offset i32/T)] (if (< offset 0) offset (+ offset (* delta (array/lower-bound edits offset))))))
+    (code (replace (get file text) forms name))
+    (_ (map/put files (get file path) code))
+    (after (try/result (prepare (lambda [path]
+      (match (map/get files path)
+        ((Some content) (variant _ Ok content))
+        (_ (raise "dependency outside rename snapshot")))))))
+    (_ (try/result (pipeline/check after)))
+    (actual (try/result (binders after (array/map starts shift))))
+    (changed (array/filter-indexed starts (lambda [i _] (!= (shift (array/get original i)) (array/get actual i)))))]
+    (match (array/maybe-get changed 0)
+      ((Some at) (raise (text/format (source/location file at) ": rename would change the binding")))
+      (_ (variant _ Ok code)))))

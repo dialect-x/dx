@@ -11,6 +11,7 @@
 (import suite)
 (import symbol)
 (import pipeline)
+(import rename)
 (import line-map)
 (import std/array)
 (import std/base64)
@@ -23,7 +24,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -50,13 +51,14 @@
     ((TypeAt) "type-at")
     ((DefinitionAt) "definition-at")
     ((References) "references")
+    ((Rename) "rename")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -229,6 +231,18 @@
             (_ (do (try/result (library/resolve dir (lambda [file] (read false file)) (variant _ Some input)))
               (array/literal text/T)))))]
           (return (variant _ Ok (variant _ Lines answers)))))
+      ((Rename)
+        (match names
+          ((:array row col name) :when (match owner ((None) true) (_ false))
+            (let/* [
+              (entry (match (get request entry) ((Some path) path) (_ (raise "rename requires --entry"))))
+              (resolver (if (get request library)
+                (variant option/T Some (library/resolver (try/result (libraries (path/parent entry) (variant _ None)))))
+                (variant _ None)))
+              (code (try/result (rename/preview entry (lambda [file] (read (get request separate) file))
+                (get request standard) resolver (anchor row col) name)))]
+              (return (variant _ Ok (variant _ Lines (array/literal text/T (json/quote code)))))))
+          (_ (raise "rename expects a position and replacement name without --from"))))
       ((:or (Deps) (DepsJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
@@ -500,6 +514,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, build, build-inputs, module, tests, test-list or deps. Give one function for effects or public functions for emit.")
       run)))

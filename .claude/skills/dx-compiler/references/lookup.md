@@ -150,6 +150,9 @@ Compare each element with an individual query on the same snapshot and check inv
 Use `project.selectTypes(entry, selector)` or `project.selectDefinitions(entry, selector)` to resolve selected atoms without reading the source twice.
 Use `project.referencesAt(entry, line, column)`, `project.referencesAtOffset(entry, offset)` or `project.selectReferences(entry, selector)` for one binding.
 Compare hits with independent definition queries on same-spelling symbols in the entry and exclude unresolved locations.
+For [rename previews](../../../../compiler/rename.dx), track local binder offsets independently of the definition displayed by the editor.
+A shorthand keyword can point to a field and refer to a local at the same time.
+Check both spellings after adjusting for replacement lengths and test capture in both directions with equal types.
 Keep the reader document from the entry before namespace and trait expansion.
 Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
 Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.
