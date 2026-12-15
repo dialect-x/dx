@@ -1809,11 +1809,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Rehearse the first standalone compiler release from a clean checkout.
-Verify the archive and its checksums, exercise the installed toolchain outside the source tree and compare the seed with a rebuild.
-Audit the [organization transition](#organization-and-website) and record any remaining release prerequisites before moving the authoritative remote or tagging a release.
+Add multiline indentation and common margin removal to `std/text` for scripts and documentation tools.
+Preserve line endings, define how blank lines and mixed whitespace behave and test non-ASCII content.
+Exercise the operations in a real caller and check that an unrelated program pays no Wasm size cost.
 
 ### Recent progress
+
+The first standalone release rehearsal passed at `ff0c137`.
+The downloaded compiler reproduced itself from a clean checkout without MoonBit and the installed archive passed external project and native tests.
+The [organization transition](#organization-and-website) still needs a public release location before changing the download URLs.
+Verify anonymous access to the repository and update the seed and archive links together before tagging.
+Keep the current public repository authoritative until then.
 
 Resident command and module builds reuse validated syntax and prepared declarations.
 The [build session checks](tests/build-session.mjs) compare bytes and source paths with one-shot builds, reorder imports and verify publication after errors.
