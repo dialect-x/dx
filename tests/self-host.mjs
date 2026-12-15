@@ -1021,6 +1021,9 @@ async function checkSessions(command, cwd) {
       assert.deepEqual(actual.stderr, expected.stderr)
     }
   }
+  // The HTTP router must run without any host permissions, including for malformed queries.
+  assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'app/shared/http-route.dx', 'route'],
+    {encoding: 'utf8'}), '(effects)\n')
   // Use identical deterministic hosts without granting access to a real clock or child process.
   const time = buildExample('time')
   execFileSync('./dx', ['build', time, '-o', join(cwd, 'reference.wasm')])
@@ -1061,7 +1064,7 @@ async function checkSessions(command, cwd) {
     exampleModule('compression')
     exampleModule('supervise')
     for (const file of readdirSync('app')) {
-      if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
+      if (file.endsWith('.dx') && !file.endsWith('.test.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
     }
     // An imported standard module checks only reachable bodies.
     // Check each entry directly to cover private helpers and its own namespace.

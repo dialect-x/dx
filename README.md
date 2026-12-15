@@ -567,6 +567,9 @@ See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tc
 
 The [HTTP server](app/http-server.dx) echoes a binary request body as soon as the declared number of bytes arrives.
 It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](app/http.dx).
+Run `./dx test app/http-server.test.dx` to exercise the router without opening a socket.
+Use `./dx effects app/shared/http-route.dx route` to check that routing needs no host permissions.
+
 Start the server and run the second command in another terminal after the readiness message.
 
 ```sh

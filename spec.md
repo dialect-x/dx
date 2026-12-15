@@ -1819,12 +1819,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Exercise the existing [HTTP server](app/http-server.dx) as a service with a testable request handler.
-Separate request routing from listener setup and give the router an explicit empty host bound.
-Test successful requests, malformed queries and HEAD responses without opening a socket.
-Keep the loopback integration checks for actual transport and permission handling.
+Replay the loopback service’s request handling from standard input.
+Let the [HTTP command](app/http.dx) select the same router as the listener and test identical response bytes for the same request.
+Keep parser failures distinct from application responses and check that replay requires no socket permissions.
 
 ### Recent progress
+
+The [HTTP router](app/shared/http-route.dx) now accepts a complete request independently of TCP framing and returns a complete encoded response.
+[Application tests](app/http-server.test.dx) exercise query normalization, malformed input, HEAD responses and escaped delimiters without a listener.
+The self-host suite checks that the inferred host effect set of `route` is empty.
 
 [Generic optional callbacks](compiler/position.test.dx) now expose host rows at scalar call sites.
 The checker specializes the declared callback signature and the helper result while keeping a bare type variable distinct from a callback.

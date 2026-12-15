@@ -1,0 +1,29 @@
+(import shared/http-route :as router)
+(import std/http)
+(import std/text)
+(import std/utf8)
+
+(fn/private response [(method text/T) (target text/T) (expected text/T)] bool/T
+  (let/* [
+    (body (match (utf8/encode "hello") ((Ok bytes) bytes) (_ (trap))))
+    (request (new http/Request method target (array/literal http/Header) body))]
+    (match (router/route request)
+      ((Ok bytes)
+        (match (utf8/decode bytes) ((Ok wire) (text/= wire expected)) (_ false)))
+      (_ false))))
+
+(test "query routing preserves repeated fields and normalizes spaces"
+  (response "GET" "/query?a=x%20y&a=z"
+    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\na=x+y&a=z"))
+
+(test "invalid UTF-8 in a query returns an empty bad request"
+  (response "GET" "/query?name=%FF"
+    "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+
+(test "HEAD advertises the normalized response length without sending the body"
+  (response "HEAD" "/query?a=x%20y&a=z"
+    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n"))
+
+(test "an escaped question mark stays in the echo path"
+  (response "POST" "/query%3Fa=x"
+    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\nhello"))

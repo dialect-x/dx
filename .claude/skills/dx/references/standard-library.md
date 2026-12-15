@@ -4115,7 +4115,7 @@ Malformed escapes and invalid UTF-8 return errors with zero-based offsets in the
     (_ false)))
 ```
 
-The [query command](../../../../app/query.dx) and the [server’s /query endpoint](../../../../app/http-server.dx) use the same normalization function.
+The [query command](../../../../app/query.dx) and the [server’s /query handler](../../../../app/shared/http-route.dx) use the same normalization function.
 
 ## HTTP requests
 

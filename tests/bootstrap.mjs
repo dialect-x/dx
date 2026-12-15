@@ -92,7 +92,7 @@ function verify() {
   install(compiler)
   // Build from the clean tree before the test runner can populate any caches.
   const examples = readdirSync(join(cwd, 'app'))
-    .filter(name => name.endsWith('.dx')).sort()
+    .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
   for (const [index, name] of examples.entries()) {
     const output = join(work, 'example-' + index + '.wasm')
     const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx', 'supervise.dx'].includes(name) ? ['--module'] : []

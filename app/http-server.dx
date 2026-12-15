@@ -1,5 +1,4 @@
-(import http :as stream)
-(import query)
+(import shared/http-route :as router)
 (import serve)
 (import std/cli)
 (import std/http)
@@ -7,39 +6,17 @@
 (import std/result)
 (import std/tcp)
 (import std/text)
-(import std/url)
-(import std/utf8)
 
-(type/alias/private Reply (result/T (option/T byte-array/T) text/T))
-
-(fn/private encoded [(response (result/T byte-array/T http/ResponseError))] Reply
-  (match response
-    ((Ok bytes) (variant _ Ok (variant _ Some bytes)))
-    ((Err _) (raise "cannot encode response"))))
-
-(fn/private reject [(status i32/T)] Reply
-  (encoded (http/write-response "GET" status (byte-array/repeat 0 0))))
-
-(fn/private route [(request http/Request)] Reply
-  (let target (url/split-target (get request target))
-    (if (text/= (get target path) "/query")
-      (match (query/normalize (option/value-or (get target query) ""))
-        ((Err _) (reject 400))
-        ((Ok form)
-          (let body (try/result (utf8/encode form) :map-error (lambda [_] "cannot encode query"))
-            (encoded (http/write-response (get request method) 200 body
-              :headers (array/literal http/Header (new http/Header "Content-Type" "application/x-www-form-urlencoded")))))))
-      (encoded (stream/echo request)))))
-
-(fn/private receive [(reader http/Reader) (chunk byte-array/T)] Reply
-  (if (= (byte-array/length chunk) 0) (reject 400)
+(fn/private receive [(reader http/Reader) (chunk byte-array/T)] (result/T (option/T byte-array/T) text/T)
+  (let response (if (= (byte-array/length chunk) 0) (router/reject 400)
     (match (http/feed reader chunk)
-      ((Ok (More)) (variant _ Ok (variant _ None)))
-      ((Ok (Complete request _)) (route request))
-      ((Err (HeaderLimit)) (reject 431))
-      ((Err (BodyLimit)) (reject 413))
-      ((Err (UnsupportedExpectation)) (reject 417))
-      ((Err _) (reject 400)))))
+      ((Ok (More)) (return (variant _ Ok (variant _ None))))
+      ((Ok (Complete request _)) (router/route request))
+      ((Err (HeaderLimit)) (router/reject 431))
+      ((Err (BodyLimit)) (router/reject 413))
+      ((Err (UnsupportedExpectation)) (router/reject 417))
+      ((Err _) (router/reject 400))))
+    (variant _ Ok (variant _ Some (try/result response)))))
 
 (fn/private listen [(port i32/T) (count i32/T) (timeout i32/T)] unit/T
   (match (tcp/serve-chunks-loopback port http/reader receive count timeout

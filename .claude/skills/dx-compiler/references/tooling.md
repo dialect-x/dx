@@ -173,6 +173,8 @@ Check grants on every invocation even when only one compiler supports the cache 
 For a new command host import, update standalone import inspection, fresh WAT detection and the cached WAT header together.
 Verify that a warm run loses the permission after the grant is removed and that the distribution includes the adapter.
 For stateful host resources, retry in one Wasm instance so process exit cannot mask a leak.
+Keep request handling separate from CLI and listener imports so pure tests can instantiate the module without WASI or TCP bindings.
+Check the handler with `dx effects` and run its `*.test.dx` file under both compilers when it belongs to the shared suite.
 Synchronize network tests on the listener’s ready callback instead of a fixed delay.
 Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
 Check command import elimination with `command=true` or inspect the built command.
