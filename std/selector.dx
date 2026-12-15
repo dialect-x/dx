@@ -9,7 +9,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Pattern (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
+(enum/private Pattern (At i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
 ; Holds a compiled query reusable across documents.
@@ -30,6 +30,11 @@
 
 (fn/private pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
   (match (get expr value)
+    ((Group 40 (:array {value (Symbol "at")} arg))
+      (let digits (token source arg)
+        (match (text/parse-i32 digits)
+          ((Some offset) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ At offset)))
+          (_ (raise "Expected a nonnegative decimal i32 offset")))))
     ((Group 40 (:array {value (Symbol "atom")} arg))
       (variant _ Ok (variant _ Atom (try/result (required source arg)))))
     ((Group 40 (:array {value (Symbol "form")})) (variant _ Ok (variant _ Group)))
@@ -67,7 +72,7 @@
     ((Ok doc) (variant _ Ok doc))
     ((Err error) (raise (reader/format-error label source error)))))
 
-; Compiles one atom, form, child, inside or enclosing query.
+; Compiles one at, atom, form, child, inside or enclosing query.
 (fn try-parse [(source text/T)] (result/T T text/T)
   (let/* [
     (doc (try/result (parse "<selector>" source)))
@@ -100,7 +105,7 @@
 
 (fn/private required-by [(rule Pattern)] text/T
   (match rule
-    ((Group) "")
+    ((:or (Group) (At _)) "")
     ((:or (Head key) (Atom key) (Quoted key _)) key)
     ((Named key name) (longer key name))))
 
@@ -117,8 +122,9 @@
     ((Group _ (:array _ first :rest)) (token source first))
     (_ (token source item))))
 
-(fn/private matches [(source text/T) (form reader/Form) (rule Pattern)] bool/T
+(fn/private matches [(source text/T) (form reader/Form) (rule Pattern) (point bool/T :default false)] bool/T
   (match rule
+    ((At _) point)
     ((Atom word) (text/= word (token source form)))
     ((Group) (match (get form value) ((Group _ _) true) (_ false)))
     (_ (match (get form value)
@@ -166,16 +172,33 @@
       (index-forms forms parents (- (array/length forms) 1))
       (new Document label source forms parents))))
 
+; The first form ending after the offset either covers it or follows a gap.
+; In a gap only its ancestors can cover the point.
+(fn/private covering [(doc Document) (offset i32/T) (i i32/T)] i32/T
+  (let forms (get doc forms)
+    (if (or (= i (array/length forms)) (<= (get (array/get forms i) start) offset)) i
+      (covering doc offset (array/get (get doc parents) i)))))
+
+(fn/private point-index [(doc Document) (offset i32/T)] i32/T
+  (covering doc offset (array/upper-bound-by (get doc forms) offset (lambda [form] (get form end)))))
+
+; Finds the innermost written form at a zero-based UTF-16 offset.
+; Delimiters and gaps belong to their group and positions outside all roots return None.
+(fn maybe-at [(doc Document) (offset i32/T)] (option/T reader/Form)
+  (let i (point-index doc offset)
+    (if (= i (array/length (get doc forms))) (variant _ None)
+      (variant _ Some (array/get (get doc forms) i)))))
+
 ; Each pass records whether a node or any strict ancestor matched the previous step.
 (fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
-  (seen (array/T bool/T)) (i i32/T)] unit/T
+  (seen (array/T bool/T)) (point i32/T) (i i32/T)] unit/T
   (if (< i 0) ()
     (let p (array/get (get doc parents) i)
       (do
         (array/set seen i (or (array/get hits i) (and (! (get step direct)) (array/get seen p))))
         (array/set hits i (and (array/get seen p)
-          (matches (get doc source) (array/get (get doc forms) i) (get step pattern))))
-        (advance doc step hits seen (- i 1))))))
+          (matches (get doc source) (array/get (get doc forms) i) (get step pattern) (= i point))))
+        (advance doc step hits seen point (- i 1))))))
 
 (fn/private owners [(doc Document) (scope Pattern) (hits (array/T bool/T)) (nearest (array/T i32/T))
   (out (array/T bool/T)) (i i32/T)] unit/T
@@ -202,7 +225,7 @@
     (seen (array/repeat true size))
     (_ (array/for-each (get query steps) (lambda [step]
       (do
-        (advance doc step hits seen (- n 1))
+        (advance doc step hits seen (match (get step pattern) ((At offset) (point-index doc offset)) (_ n)) (- n 1))
         (array/set seen n false)))))
     (selected (match (get query scope)
       ((None) hits)
@@ -217,6 +240,8 @@
   (let out ((vector/create reader/Form))
     (do
       (match (get query steps)
+        ((:array {pattern (At offset)}) :when (match (get query scope) ((None) true) (_ false))
+          (match (maybe-at doc offset) ((Some form) (vector/push out form)) (_ ())))
         ((:array step) :when (match (get query scope) ((None) true) (_ false))
           (array/for-each (get doc forms) (lambda [form]
             (if (matches (get doc source) form (get step pattern)) (vector/push out form) ()))))

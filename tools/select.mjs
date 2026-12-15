@@ -101,6 +101,11 @@ function bootstrapSelector(selector, query) {
       for (const token of [head, name]) if (token?.length > required.length) required = token
       parts.push({direct, match: node => node.group && (head === undefined || node.head === head) &&
         (name === undefined || (name === null ? node.children[1]?.literal === args[1].literal : node.name === name))})
+    } else if (expr.head === 'at' && args.length === 1) {
+      const offset = Number(args[0].atom)
+      if (!/^\d+$/.test(args[0].atom) || offset > 2147483647) throw new Error('Expected a nonnegative decimal i32 offset')
+      const covers = node => node.start <= offset && offset < node.end
+      parts.push({direct, match: node => covers(node) && !node.children.some(covers)})
     } else if (expr.head === 'atom' && args.length === 1 && args[0].atom !== null) {
       if (args[0].atom.length > required.length) required = args[0].atom
       parts.push({direct, match: node => node.atom === args[0].atom})

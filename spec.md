@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add point lookup to an indexed selector document for editor and agent queries.
-Return the innermost written form containing a UTF-16 offset, including delimiters and gaps between children.
-Check all positions against a simple containment scan and exercise the query through the command line.
-Use the reader’s sorted end offsets to avoid building another index for each document.
+Expose the path from the root to the innermost written form at a UTF-16 offset.
+Reuse the selector document and parent links to give editor clients surrounding context without reparsing.
+Test paths through nested declarations, delimiters and gaps against a containment scan.
+Exercise multiple cursor positions in one JSON-RPC request.
 
 ### Recent progress
+
+[`selector/maybe-at`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and the [`(at N)` selector](.claude/skills/dx/references/commands.md#structural-editing) find the innermost written form at a zero-based UTF-16 offset.
+They reuse the closing order of the reader and the document’s parent links.
+Point queries compose with structural filters, enclosing queries and patch previews.
+Run `./dx test --cases 1000 tests/selector.test.dx` to compare every position in generated documents with a linear scan.
 
 [`std/range-map`](.claude/skills/dx/references/standard-library.md#labeling-ranges) associates values with half-open intervals in a persistent red-black tree.
 New writes replace overlaps, retain unaffected fragments and join equal neighbors.

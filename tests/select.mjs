@@ -93,7 +93,7 @@ function messages(rpc, method, requests) {
 
 function compareRpcQueries(rpc) {
   const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
-  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)']
+  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)']
   const atom = '(atom x)'
   const full = Array(4).fill(atom.padEnd(1024))
   const requests = [
@@ -107,6 +107,7 @@ function compareRpcQueries(rpc) {
   const [group, ...rest] = messages(rpc, 'dx/select', requests)
   assert.deepEqual(group.result, rest.splice(0, selectors.length).map(r => r.result))
   assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
+  assert.deepEqual(group.result.slice(4), [[[14, 17]], []])
   assert.deepEqual(rest.shift().result, [])
   for (const count of [4, 32]) assert.deepEqual(rest.shift().result, Array(count).fill([[0, 1]]))
   for (const reply of rest.slice(0, -1)) assert.equal(reply.error.code, -32602)
@@ -183,6 +184,7 @@ async function checkSession() {
     writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
     const query = '(enclosing (form fn) (atom read))'
     assert.equal((await compare(query)).matches[0].name, 'a')
+    assert.equal((await compare('(at 4)')).matches[0].text, 'a')
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
     assert.equal((await compare('(replace (form) next)')).ok, false)
@@ -190,6 +192,7 @@ async function checkSession() {
     assert.equal(read(), '(fn a [] i32/T (read 1))')
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
+    assert.equal((await compare('(at 4)')).matches[0].text, 'b')
     writeFileSync(extra, '(broken', {flag: 'wx'})
     assert.equal((await compare(query)).ok, false)
     await compare('(atom absent)')
@@ -234,6 +237,14 @@ try {
     assert.equal(bounded.status, 0, bounded.stderr)
   }
   compareRpc()
+  writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
+  compareSpans('(at 0)', '(at 4)', '(at 6)', '(at 7)', '(at 10)', '(at 13)', '(at 19)', '(at 20)',
+    '(enclosing (form) (at 7))', '(child (at 4) (atom x))', '(inside (form f) (at 6))')
+  assert.deepEqual(query('(at 6)').map(({start, end}) => [start, end]), [[5, 7]])
+  for (const arg of ['-1', '-0', '1.2', '2147483648', '"2"']) {
+    assert.throws(() => query('(at ' + arg + ')'), /nonnegative decimal/)
+  }
+  comparePatch('(f [🙂 x])', '(replace (at 5) name)', '(f [name x])')
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
   compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
@@ -351,7 +362,9 @@ try {
   writeFileSync(path, '(box (hit)')
   assert.throws(() => query(enclosing), /unclosed/)
   writeFileSync(path, '(box ' + '['.repeat(4000) + 'hit' + ']'.repeat(4000) + ')')
-  compareSpans(enclosing)
+  compareSpans(enclosing, '(at 4)', '(at 4005)')
+  assert.equal(query('(at 4)')[0].text, read())
+  assert.equal(query('(at 4005)')[0].text, 'hit')
   assert.equal(query(enclosing)[0].text, read())
 
   const table = [

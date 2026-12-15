@@ -1,5 +1,7 @@
 (import std/array)
 (import std/gen)
+(import std/iter)
+(import std/reader)
 (import std/selector)
 (import std/text)
 
@@ -11,6 +13,45 @@
 
 (fn/private count [(doc selector/Document) (expr text/T)] i32/T
   (array/length (selector/select (parse expr) doc)))
+
+(fn/private all-offsets [(source text/T)] bool/T
+  (match (reader/read source)
+    ((Err _) false)
+    ((Ok parsed)
+      (let doc (selector/of-document "input" source parsed)
+        (iter/all (iter/range -1 (+ 2 (text/code-unit-length source))) (lambda [offset]
+          (let expected (array/find (get parsed written) (lambda [form]
+            (and (<= (get form start) offset) (< offset (get form end)))))
+            (match (selector/maybe-at doc offset)
+              ((None) (match expected ((None) true) (_ false)))
+              ((Some form) (match expected ((Some wanted) (ref/same form wanted)) (_ false)))))))))))
+
+(test "point lookup matches the first covering form in closing order" [seed]
+  (let/* [
+    (item (gen/choose (array/literal _ "(f (g x) ; gap\r\n [[{}]])" " ; outside\n"
+      "🙂" "\"a\\\"b\"" "(   ((x)) )" "{:flag}" "[]" "x(y)z" "(a [b c] {})")))
+    (source (text/join (gen/sample (gen/array item 16) seed) " "))]
+    (all-offsets source)))
+
+(test "point queries compose with strict ancestors and distinguish top-level gaps"
+  (let doc (read " (f [🙂 x]) ; gap\n ()")
+    (and
+      (= (count doc "(at 0)") 0)
+      (= (count doc "(at 13)") 0)
+      (= (count doc "(at 2147483647)") 0)
+      (= (count doc "(child (form f) (at 6))") 0)
+      (= (count doc "(inside (form f) (at 6))") 1)
+      (= (count doc "(child (at 4) (atom x))") 1)
+      (= (count doc "(enclosing (form f) (at 1))") 0)
+      (match (selector/select (parse "(at 6)") doc) ((:array {start 5 end 7}) true) (_ false))
+      (match (selector/select (parse "(enclosing (form) (at 7))") doc)
+        ((:array {start 1 end 11}) true) (_ false))
+      (! (selector/selects-atoms (parse "(at 6)")))
+      (text/= (selector/required-token (parse "(at 6)")) ""))))
+
+(test "point offsets require a nonnegative decimal integer"
+  (array/all (array/literal _ "(at -1)" "(at -0)" "(at 1.5)" "(at 1e2)" "(at 2147483648)" "(at \"2\")" "(at)" "(at 1 2)")
+    (lambda [expr] (match (selector/try-parse expr) ((Err _) true) (_ false)))))
 
 (test "selectors return source ordered half-open UTF-16 ranges across documents"
   (let query (parse "(form f)")

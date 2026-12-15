@@ -1950,6 +1950,7 @@ The matcher has no knowledge of binding identity or shadowing.
 
 | Query | What it selects |
 | --- | --- |
+| `(at 1)` | The innermost written form covering UTF-16 offset 1 |
 | `(form)` | Any written group, including brackets and braces |
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
 | `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
@@ -1958,9 +1959,17 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(child (form fn main) (form let))` | Matching immediate children of the declaration |
 | `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
 
+Use `./dx select --forms '(at 1)' app/hello.dx` to print `import`.
+The offset is a zero-based decimal integer from 0 through 2147483647 and applies separately to each input.
+A delimiter selects its group.
+Whitespace and comments between children select the containing group, so preview the match before using `replace`.
+Top-level gaps and the end of the file produce no match.
+For example, `(enclosing (form import) (at 1))` selects the entire import declaration.
+Semantic commands that require an atom selector accept `--offset N` for a cursor position.
+
 Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
 The matched node itself never counts as its own ancestor.
-The inner selector can combine `atom`, `form`, `child` and `inside`.
+The inner selector can combine `at`, `atom`, `form`, `child` and `inside`.
 Place `enclosing` at the outer level of a source query or immediately under a file filter.
 For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.
@@ -1992,6 +2001,8 @@ Import [`std/selector`](../../../../std/selector.dx) for read-only queries on so
 Compile a query once with `selector/try-parse` and index each input once with `selector/try-read`.
 Both return a result with a text diagnostic on failure.
 Use the same document for multiple queries until the source changes.
+For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
+It searches the sorted end offsets and walks parent links when the cursor falls in a gap.
 
 ```dx
 (import std/selector)
@@ -2015,8 +2026,8 @@ Use `selector/select-forms` for the corresponding parsed forms and treat their n
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
 Check syntax before skipping a file when diagnostics matter.
-The library supports `atom`, `form`, `child`, `inside` and outermost `enclosing`.
-File filters, table views and edits remain command operations.
+The library supports `at`, `atom`, `form`, `child`, `inside` and outermost `enclosing`.
+File filters and table views remain command operations.
 Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
 
 For lower-level syntax access, [`reader/read`](../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
