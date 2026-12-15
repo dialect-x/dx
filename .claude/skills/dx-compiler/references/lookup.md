@@ -81,7 +81,7 @@ Resolve equal offsets in emission order and keep the last position.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the MoonBit compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `declarations`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `boolean-globals`, `text`, `declarations`, `errors` and `startup`.
 Exercise both `declarations` and `errors` after changing `lookup/explicit-exports`.
 Plain checks reserve implicit functions and test names while command builds reserve the generated entry point.
 Pass resolved global, table and tag targets into the emitter so validation and lowering use the same declaration.
@@ -186,6 +186,9 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy-defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
+Use `node tests/signatures.mjs --globals` for the shared reference cases and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
+Keep raw constant reads in `emit/read-global` separate from function reads that normalize booleans.
+A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.

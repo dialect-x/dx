@@ -346,10 +346,30 @@
     "(import dep) (global answer i32/T (+ (global/get dep/base) (global/get extra))) (import/global extra \"h\" \"n\" i32/T)"
     "(import/global base \"h\" \"base\" i32/T)")))
 
+(test "boolean globals retain their types across aliases and namespaces"
+  (result/is-ok (check
+    "(import dep) (fn set-flag [] unit/T (global/set dep/flag (global/get dep/initial)))"
+    "(type/alias Flag bool/T) (global initial Flag true) (global (mut flag) bool/T false)")))
+
+(test "boolean global checks reject invalid initializers and writes even when unused"
+  (let rejects (lambda [(input text/T) (expected text/T)]
+    (match (check input "")
+      ((Err {message message}) (text/= expected message))
+      (_ false)))
+    (and
+      (rejects "(global g bool/T 1)" "global initializer expects bool/T, got i32/T")
+      (rejects "(global g bool/T (! true))" "expected a constant global initializer")
+      (rejects "(global g bool/T true) (global n i32/T (global/get g))"
+        "global initializer expects i32/T, got bool/T")
+      (rejects "(global (mut g) bool/T true) (fn f [] unit/T (global/set g 0))"
+        "argument 2 of 'global/set' expects bool/T, got i32/T")
+      (rejects "(global g bool/T false) (fn f [] unit/T (global/set g true))"
+        "cannot write an immutable global"))))
+
 (test "global imports require valid labels and types even when unused"
   (array/all (array/literal text/T
     "(import/global bad host \"field\" i32/T)"
-    "(import/global bad \"host\" \"field\" bool/T)"
+    "(import/global bad \"host\" \"field\" unit/T)"
     "(import/global bad \"host\" \"field\")"
     "(import/global (mut bad) \"h\" \"x\" i32/T) (global result i32/T (global/get bad))"
     "(import/global bad \"h\" \"x\" i32/T) (fn f [] unit/T (global/set bad 1))")

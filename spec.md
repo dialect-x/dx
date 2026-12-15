@@ -1819,12 +1819,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support `bool/T` globals in the self-hosted compiler.
-Check constant initialization, mutation, aliases and type diagnostics.
-Preserve canonical booleans when a host supplies or mutates a Wasm i32 global.
-Exercise the boundary with noncanonical host values and keep unused globals removable.
+Model a bounded FIFO channel as pure transitions over the persistent queue.
+Distinguish a full buffer from a closed channel and an empty buffer from the end of a drained channel.
+Keep rejected sends recoverable and test backpressure, close and drain against a simple reference model.
+Exercise the API with a producer and consumer that run at different rates before adding scheduler or I/O adapters.
 
 ### Recent progress
+
+The self-hosted compiler supports [boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) including aliases, constant copies and shared host cells.
+The [host checks](tests/command-exports.mjs) exercise nonzero values supplied at startup or after instantiation and compare command bytes with and without an unused boolean cell.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews up to 16 scalar or text array elements and reports the original length and any truncation.
 It evaluates the expression once and uses [specialized accessors](.claude/skills/dx-compiler/references/tooling.md#evaluator-results) to read the visible prefix.
@@ -2242,7 +2245,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Extend interactive evaluation with multiline editing, bounded execution and structured value display.
+   Extend interactive evaluation with nested value previews and explicit output budgets.
 4. **Concurrency and services.**
    Model bounded channels, selection, serial work, task groups and event subscriptions with deterministic transitions.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
@@ -3313,8 +3316,11 @@ A `with` copy reads inherited fields before evaluating replacements and allocate
 Record patterns bind projected values before guards run.
 The comparison suite reads both fields of the [reader’s](std/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
 
-The dX backend checks local globals of type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
+The dX backend checks local globals of type `bool/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
 Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of earlier immutable globals in the same namespace.
+Boolean literals use i32 zero and one.
+An immutable global copy preserves the source bits during Wasm initialization.
+Function reads normalize nonzero bits to one, including copies of host values and host writes to exported mutable cells.
 Functions can use qualified names with `global/get` and can update mutable globals with `global/set`.
 The writer emits only reachable globals and their dependencies.
 Scalar globals and text literals share Wasm global indices while text data segments have their own numbering.

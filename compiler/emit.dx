@@ -313,6 +313,12 @@
     (do (vector/push out 35)
       (binary/unsigned out (literal-slot (get state plan) value)))))
 
+; A constant initializer can copy the raw Wasm value but cannot run boolean normalization.
+(fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
+  (let slot (try/result (global-slot state target 0))
+    (do (vector/push out 35)
+      (variant _ Ok (binary/unsigned out slot)))))
+
 ; A mutable text cell starts with the shared reference but owns its subsequent writes.
 (fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
   (let/* [
@@ -325,7 +331,9 @@
         (let/* [
           (layout (try/result (storage/value (get plan types) type)))
           (code ((vector/create i32/T)))
-          (_ (try/result (expression (with state {out code}) expr false)))
+          (_ (try/result (match (get expr op)
+            ((GlobalGet source) (read-global state source code))
+            (_ (expression (with state {out code}) expr false)))))
           (index (vector/length globals))]
           (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
             (variant _ Ok index)))))))
@@ -2114,8 +2122,11 @@
                 (binary/unsigned out index))))
             (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
       ((GlobalGet target)
-        (do (vector/push out 35)
-          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
+        (do
+          (try/result (read-global state target out))
+          ; Host writes and constant copies of imports may contain any nonzero i32.
+          (variant _ Ok (if (text/= (get (signature/underlying (get target type)) name) "bool/T")
+            (normalize-boolean out) ()))))
       ((GlobalSet target value)
         (do (try/result (expression state value false))
           (vector/push out 36)
@@ -2853,9 +2864,7 @@
     (match expr
       ((Constant n) (variant _ Ok (constant out n)))
       ((Wide n) (do (vector/push out 66) (variant _ Ok (binary/signed64 out n))))
-      ((Read target)
-        (do (vector/push out 35)
-          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
+      ((Read target) (read-global state target out))
       ((Binary op left right)
         (do (try/result (offset-code state left))
           (try/result (offset-code state right))

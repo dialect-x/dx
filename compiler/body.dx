@@ -2500,7 +2500,7 @@
   (result/T unit/T signature/Error)
   (do
     (match (get expr op)
-      ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
+      ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
       ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))

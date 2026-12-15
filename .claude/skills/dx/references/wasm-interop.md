@@ -563,6 +563,26 @@ An i31 global may use `i31/from-i32` on a literal, supported i32 constant arithm
 Use `(ref/null i31/T)` for absence and `ref/nullable` for a present value in a `(Nullable i31/T)` global.
 A mutable global can subsequently switch between those values with `global/set`.
 
+The standalone compiler accepts `bool/T` globals initialized from `true`, `false` or an immutable boolean global.
+For example, this flag records whether a command has run in the current instance.
+
+```dx
+(global (mut started) bool/T false)
+
+; Reports whether main has run in this instance.
+(fn has-started [] bool/T (global/get started))
+
+; Marks this instance as started.
+(fn main [] unit/T (global/set started true))
+```
+
+At the Wasm boundary a boolean global is an i32 cell.
+A host can supply any i32, including through a mutable import or export.
+A function reading the cell interprets zero as false and every other value as true.
+Reads leave the cell unchanged and dX writes store zero or one.
+An initializer copying an immutable host cell preserves its raw bits, so the host can observe those bits in an exported copy.
+Within dX, a boolean global and an integer global have distinct types.
+
 An i32 initializer accepts nested binary `+`, `-` and `*`.
 For example, `(global limit i32/T (+ (* (global/get pages) 16) 4))` computes a fresh value for each instance.
 Use signed i32 literals or immutable i32 globals.
@@ -575,7 +595,7 @@ Use `(global copy f64/T (global/get seed))` to initialize a distinct global from
 The source must be immutable and match the destination type or support implicit widening.
 Imported sources are in scope before local definitions.
 Local sources become visible after their own initializer.
-This works for i32, i64, f32, f64 and funcref.
+This works for i32, i64, f32, f64 and funcref and for booleans in the standalone compiler.
 A mutable source produces `MutableGlobalInitializer` with the source name.
 
 A `funcref` global accepts `(ref/null-func)` or `(ref/func name)` as its initializer.

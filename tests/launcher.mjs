@@ -96,10 +96,10 @@ function checkArrayPreviews() {
 
   // A second evaluation or a read beyond the preview would trap.
   const path = join(work, 'preview.dx')
-  writeFileSync(path, `(global (mut calls) i32/T 0)
+  writeFileSync(path, `(global (mut evaluated) bool/T false)
 (fn value [] (array/T i32/T)
-  (if (!= (global/get calls) 0) (trap)
-    (do (global/set calls 1) (array/repeat 7 16))))
+  (if (global/get evaluated) (trap)
+    (do (global/set evaluated true) (array/repeat 7 16))))
 (fn size [(a (array/T i32/T))] i32/T 123456)
 (fn item [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))`, {flag: 'wx'})
   const wasm = compileStandalone(compiler, path, 'module').toString('base64')

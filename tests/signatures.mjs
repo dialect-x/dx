@@ -39,6 +39,7 @@ const focused = new Map([
     checkIntArrays(-2147483648, 2147483647, read)
   }],
   ['--tables', checkReferenceTables],
+  ['--globals', checkGlobals],
 ])
 const group = process.argv[2]
 const quick = process.argv.includes('--quick')
@@ -2923,7 +2924,7 @@ function checkGlobals() {
     [[], []], {standard: true, read})
   for (const [declaration, diagnostic] of [
     ['(global g i32/T true)', /initializer expects i32/],
-    ['(global g bool/T true)', /scalar global type/],
+    ['(global g unit/T ())', /scalar global type/],
     ['(global g i32/T (f))', /constant global initializer/],
     ['(global g i32/T (global/get later)) (global later i32/T 1)', /earlier global/],
     ['(global (mut g) i32/T 1) (global h i32/T (global/get g))', /mutable global/],
