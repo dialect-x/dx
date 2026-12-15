@@ -210,8 +210,10 @@
       (let value (get binding value)
         (result-steps uses
           (match (get value op)
-            ((Local _) :when (local-only uses (get binding token))
-              (local-use uses value rest (returned uses (get binding token))))
+            ; Only result positions inside a returned initializer can forward another saved closure.
+            (_ :when (returned uses (get binding token)) (list/prepend (variant _ Visit value false) rest))
+            ; Copying a reference to an unread alias cannot expose the callback.
+            ((Local _) :when (! (reads uses (get binding token))) (local-use uses value rest))
             (_ (need value rest))))))
     ((Link (Visit expr ordinary) rest)
       (result-steps uses

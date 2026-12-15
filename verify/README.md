@@ -159,9 +159,10 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
-Run `node verify/effect.mjs --model optionalResults --mutate` for 192 pairs of inferred and explicitly bounded optional callbacks.
+Run `node verify/effect.mjs --model optionalResults --mutate` for 240 pairs of inferred and explicitly bounded optional callbacks.
 Compare type queries and Wasm bytes for closures and native references.
 Execute each pair with both branches selected to check setup, discarded options, pattern extraction and calls through a helper.
+Save both the payload before wrapping and the entire option after wrapping.
 Count initializer calls separately from unconditional setup when only the present branch saves a closure.
 The mutation ignores a present callback and must expose an undeclared host call.
 
@@ -175,9 +176,10 @@ Exercise aliases, shadowing, nested bindings, unread call results and calls in m
 Execute each with three inputs to compare actual calls with the inferred union.
 The mutation ignores the second alias alternative and must allow an otherwise rejected host call to execute.
 
-Run `node verify/effect.mjs --model resultChoices --mutate` for 240 programs choosing between forwarding lambdas.
+Run `node verify/effect.mjs --model resultChoices --mutate` for 336 programs choosing between forwarding lambdas.
 Check guarded returns in matches, multiple continuing arms and a match before the final sequence step.
 Include a return from either branch of a binding initializer and a later binding that shadows a captured callback.
+Compare saving the whole choice with saving each callback before choosing between aliases.
 Check early exits in both a sequence and a nested binding that initialize a saved closure.
 Exercise guards that return from either arm, two explicit returns and a return inside a match arm.
 Compare inferred construction and invocation rows with host calls for both values of the condition.

@@ -1617,6 +1617,8 @@ Expansion stops at recursive calls and reuses completed field summaries for matc
 For factories without a result bound the checker specializes each call separately and inspects factory initializers.
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
+A choice saved in an immutable local keeps those invocation effects when returned through aliases.
+A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
 Explicit callback bounds still determine the obligations for both present and absent paths.
@@ -1841,12 +1843,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a choice of forwarding closures saved in a local before return.
-Start with `(let h (if flag (lambda [] (f)) (lambda [] (g))) h)`.
-Keep the union of both callback rows on the result and charge only setup to construction.
-Compare lazy branches with strict `select` and check a guarded match, an early exit and an unsupported escape.
+Infer a callback row on the success payload of a standard `result/T` with a scalar error.
+Start with `(variant _ Ok (lambda [] (f)))` and an `Err` branch that runs setup.
+Keep the result wrapper in type queries and link the invocation to the extracted callback after a match.
+Exercise separate calls through an imported factory, unknown targets and a user enum with the same case names.
 
 ### Recent progress
+
+The checker follows locally saved choices of forwarding closures through aliases.
+It keeps setup in the factory and combines invocation rows across branches, including choices between previously saved closures.
+An unused alias no longer counts as an escape.
+The same separation applies when the whole option containing a callback is saved before return.
 
 A saved closure can follow setup in a `do` or a nested binding initializer.
 The checker charges setup to construction and keeps the forwarding closure’s calls on the result.

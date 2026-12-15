@@ -1535,20 +1535,25 @@
 
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
 ; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
-(fn/private saved-target [(value body/Expr) (out (vector/T body/Binding))] body/Expr
+(fn/private saved-target [(uses demand/T) (value body/Expr) (out (vector/T body/Binding))] body/Expr
   (match (get value op)
     ((Lambda params body) (forwarding-lambda value params body))
     ((Let entries body)
       (do
         (array/for-each entries (lambda [entry] (vector/push out entry)))
-        (saved-target body out)))
+        (saved-target uses body out)))
     ((Do steps) :when (> (array/length steps) 0)
       (let last (- (array/length steps) 1)
         (do
           (iter/for-each (iter/range 0 last) (lambda [i]
             (let step (array/get steps i)
               (vector/push out (new body/Binding (with (get step form) {value (variant _ Symbol "_")}) step)))))
-          (saved-target (array/get steps last) out))))
+          (saved-target uses (array/get steps last) out))))
+    ; A return leaves the factory before the binding takes effect.
+    ; Let the surrounding sequence split those paths before simplifying the continuing arms.
+    ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name "Some"} _))
+      :when (single-exit value)
+      (forwarding-result uses value (list/empty)))
     (_ value)))
 
 ; Preserve the original checked bindings for code generation.
@@ -1558,7 +1563,7 @@
       (do
         (array/for-each entries (lambda [entry]
           (if (demand/returned uses (get entry token))
-            (let target (saved-target (get entry value) out)
+            (let target (saved-target uses (get entry value) out)
               (vector/push out (with entry {value target})))
             (vector/push out entry))))
         (with expr {op (variant _ Let (array/of-vector out) body)})))))

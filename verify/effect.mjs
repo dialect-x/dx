@@ -2073,6 +2073,7 @@ function* optionalResults() {
     const argument = name => kind === '->' ? name : `(ref/func ${name})`
     const choices = kind === '->' ? [
       ['(variant _ Some (lambda [] (f)))', false],
+      ['(let saved (variant _ Some (lambda [] (f))) saved)', false],
       ['(let h (lambda [] (f)) (variant _ Some h))', false],
       ['(let h (do (tick) (lambda [] (f))) (variant _ Some h))', true],
     ] : [['(variant _ Some f)', false]]
@@ -2232,6 +2233,17 @@ function* resultChoices() {
           (h (if ${flag} (return ${yes.replace('(f)', '(saved)')}) g))
           (f ${bind('h')})]
           (lambda [] (f)))`],
+        [false, `(let h (if ${flag} ${yes} ${no}) h)`],
+        [true, `(let h (select ${yes} ${no} ${flag}) h)`],
+        [false, `(let h (match ${flag} (true :when ${guard} (lambda [] (f))) (_ ${no})) h)`],
+        [false, `(let h (if ${flag} (return ${yes}) ${no}) h)`],
+        [false, `(let h (match ${flag} (true (return ${yes})) (false ${no})) h)`],
+        [false, `(let/* [
+          (a (lambda [] (f)))
+          (b (lambda [] (g)))
+          (h (if ${flag} ${bind('a')} ${bind('b')}))
+          (alias h)]
+          alias)`],
         [false, `(let h (do (if ${flag} (return ${yes}) ()) ${no}) h)`],
         [false, `(let h (let _ (if ${flag} () (return ${no})) ${yes}) h)`],
         [false, `(do (if ${flag} (return ${yes}) ()) ${no})`],
@@ -2282,12 +2294,12 @@ ${wrap}
 }
 
 const models = [
-  [optionalResults, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
+  [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
   [resultSequences, 128, '(with expr {op (variant _ Match subject arms)})',
     '(with expr {op (variant _ Match subject (array/literal body/Arm (array/get arms 0)))})'],
-  [resultChoices, 240, '(array/of-vector continuing)',
+  [resultChoices, 336, '(array/of-vector continuing)',
     '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
   [resultRows, 640, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
