@@ -47,3 +47,52 @@
                 (and (text/= s "A😀") (= (units/get xs 0) 66) (= (units/get copy 0) 67))))
             (_ false))))
       (_ false))))
+
+(fn/private little [] utf16/Order (variant _ Little))
+(fn/private big [] utf16/Order (variant _ Big))
+
+(test "UTF-16 byte order is explicit and preserves a leading mark"
+  (and
+    (match (utf16/encode-bytes "😀" (big))
+      ((Ok (:bytes 216 61 222 0)) true) (_ false))
+    (match (utf16/encode-bytes "😀" (little))
+      ((Ok (:bytes 61 216 0 222)) true) (_ false))
+    (match (utf16/decode-bytes (byte-array/literal 255 254 65 0) (little))
+      ((Ok s) (and (= (text/code-unit-length s) 2) (= (text/code-unit-at s 0) 65279)
+        (= (text/code-unit-at s 1) 65)))
+      (_ false))
+    (match (utf16/decode-bytes (byte-array/literal 255 254) (big))
+      ((Ok s) (= (text/code-unit-at s 0) 65534)) (_ false))
+    (match (utf16/decode-bytes (byte-array/literal 0 65 0) (big))
+      ((Err 2) true) (_ false))
+    (match (utf16/decode-bytes (byte-array/literal 65 0 61 216 0) (little))
+      ((Err 2) true) (_ false))
+    (match (utf16/encode-bytes (ref/cast text/T (units/literal 65 55296)) (big))
+      ((Err 1) true) (_ false))))
+
+(test "UTF-16 byte fragments keep a split pair independent of caller storage"
+  (let/* [
+    (d (utf16/decoder (big)))
+    (first (byte-array/literal 0 65 216 61 222))
+    (part (utf16/decode-chunk d first))
+    (_ (byte-array/fill first 0 0 5))
+    (fork (utf16/clone d))]
+    (and
+      (match part ((Ok "A") true) (_ false))
+      (match (utf16/decode-chunk d (byte-array/literal)) ((Ok "") true) (_ false))
+      (match (utf16/finish fork) ((Err at) (i64/= at (i64/from-i32 2))) (_ false))
+      (match (utf16/decode-chunk d (byte-array/literal 0 0)) ((Ok "😀") true) (_ false))
+      (match (utf16/decode-chunk d (byte-array/literal 66)) ((Ok "B") true) (_ false))
+      (match (utf16/finish d) ((Ok _) true) (_ false)))))
+
+(test "UTF-16 errors return the prefix once and keep the absolute byte offset"
+  (let d (utf16/decoder (little))
+    (and
+      (match (utf16/decode-chunk d (byte-array/literal 65 0 66)) ((Ok "A") true) (_ false))
+      (match (utf16/decode-chunk d (byte-array/literal 0 0 216 0 216))
+        ((Err {prefix "B" offset at}) (i64/= at (i64/from-i32 4)))
+        (_ false))
+      (match (utf16/decode-chunk d (byte-array/literal 67 0))
+        ((Err {prefix "" offset at}) (i64/= at (i64/from-i32 4)))
+        (_ false))
+      (match (utf16/finish d) ((Err at) (i64/= at (i64/from-i32 4))) (_ false)))))

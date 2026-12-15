@@ -1875,14 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support UTF-16 byte streams with explicit little-endian and big-endian order.
-Handle odd byte counts, split surrogate pairs and byte offsets in diagnostics.
-Keep byte-order marks as data unless a caller explicitly requests detection.
+Investigate null-only WasmGC reference types in the self-hosted reader and compiler.
+Start with the internal bottom heap in global declarations and typed null initializers.
+Preserve the declared type across recovery and test rejection of non-null assignments.
 
 ### Recent progress
 
 The [UTF-16 library](.claude/skills/dx/references/standard-library.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
 It reports unpaired surrogates in original slot coordinates.
+The [byte stream decoder](.claude/skills/dx/references/standard-library.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
 
 The [16-bit array library](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
 One import alias covers the type, built-in operations and library functions.

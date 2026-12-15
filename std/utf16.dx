@@ -43,3 +43,107 @@
 ; @returns text or the index of the first unpaired surrogate.
 (fn decode [(data units/T)] (result/T text/T i32/T)
   (decode-range data 0 (units/length data)))
+
+; Selects the byte order of each UTF-16 code unit.
+(enum Order (Little) (Big))
+
+; Retains at most one high surrogate and one byte between chunks.
+(struct/opaque Decoder [(little bool/T) (mut high i32/T) (mut byte i32/T)
+  (mut base i64/T) (mut failed bool/T)])
+
+; Creates a byte stream decoder with explicit byte order.
+; A leading byte-order mark is decoded as ordinary data.
+(fn decoder [(order Order)] Decoder
+  (new Decoder (match order ((Little) true) ((Big) false)) -1 -1 (i64/from-i32 0) false))
+
+; Branches a byte stream at its current position without sharing mutable state.
+(fn clone [(d Decoder)] Decoder
+  (new Decoder (get d little) (get d high) (get d byte) (get d base) (get d failed)))
+
+; Reports a malformed sequence at an absolute byte offset.
+; The prefix contains complete scalars from the current chunk before the error.
+(struct ChunkError [(offset i64/T) (prefix text/T)])
+
+(fn/private combine [(little bool/T) (first i32/T) (second i32/T)] i32/T
+  (if little (i32/| first (i32/<< second 8)) (i32/| (i32/<< first 8) second)))
+
+; An index of -1 reads the saved byte from the previous chunk.
+(fn/private unpack [(d Decoder) (chunk byte-array/T) (at i32/T) (out units/T) (i i32/T)] unit/T
+  (if (= i (units/length out))
+    (set d byte (if (= at (byte-array/length chunk)) -1 (byte-array/get chunk at)))
+    (let first (if (< at 0) (get d byte) (byte-array/get chunk at))
+      (do
+        (units/set out i (combine (get d little) first (byte-array/get chunk (+ at 1))))
+        (unpack d chunk (+ at 2) out (+ i 1))))))
+
+(fn/private advance [(d Decoder) (n i32/T)] unit/T
+  (set d base (i64/+ (get d base) (i64/* (i64/from-i32 n) (i64/from-i32 2)))))
+
+(fn/private prefix [(data units/T) (end i32/T)] text/T
+  (if (= end (units/length data)) (ref/cast text/T data)
+    (text/slice (ref/cast text/T data) 0 end)))
+
+; Decodes complete scalars from one byte fragment and retains any partial sequence.
+; @returns text or the valid prefix and the first malformed sequence's byte offset.
+(fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
+  (if (get d failed) (variant _ Err (new ChunkError (get d base) ""))
+    (if (= (byte-array/length chunk) 0) (variant _ Ok "")
+      (let/* [
+        (start (if (< (get d byte) 0) 0 -1))
+        (skip (if (< (get d high) 0) 0 1))
+        (length (+ skip (i32/>>> (- (byte-array/length chunk) start) 1)))
+        (data (units/repeat 0 length))
+        (_ (if (= skip 1) (units/set data 0 (get d high)) ()))
+        (_ (unpack d chunk start data skip))
+        (last (if (= length 0) -1 (units/get data (- length 1))))
+        (high (match last ((:range 55296 56319) last) (_ -1)))
+        (end (if (< high 0) length (- length 1)))]
+        (match (count data 0 end 0)
+          ((Err at)
+            (do
+              (advance d at)
+              (set d failed true)
+              (variant _ Err (new ChunkError (get d base) (prefix data at)))))
+          ((Ok _)
+            (do
+              (advance d end)
+              (set d high high)
+              (variant _ Ok (prefix data end)))))))))
+
+; Checks for an incomplete sequence at the end of the byte stream.
+; @returns the first byte offset of truncation or a previous failure.
+(fn finish [(d Decoder)] (result/T unit/T i64/T)
+  (if (or (get d failed) (>= (get d byte) 0) (>= (get d high) 0))
+    (do (set d failed true) (variant _ Err (get d base)))
+    (variant _ Ok ())))
+
+; Decodes a complete byte buffer using the requested byte order.
+; @returns text or the byte offset of the first malformed or incomplete sequence.
+(fn decode-bytes [(data byte-array/T) (order Order)] (result/T text/T i32/T)
+  (let d (decoder order)
+    (match (decode-chunk d data)
+      ((Err problem) (variant _ Err (i64/low-bits (get problem offset))))
+      ((Ok value) (match (finish d)
+        ((Err offset) (variant _ Err (i64/low-bits offset)))
+        ((Ok _) (variant _ Ok value)))))))
+
+(fn/private pack [(value text/T) (out byte-array/T) (low i32/T) (i i32/T)] byte-array/T
+  (if (= i (text/code-unit-length value)) out
+    (let/* [
+      (unit (text/code-unit-at value i))
+      (at (* i 2))]
+      (do
+        (byte-array/set out (+ at low) unit)
+        (byte-array/set out (+ at (- 1 low)) (i32/>>> unit 8))
+        (pack value out low (+ i 1))))))
+
+; Encodes UTF-16 bytes in the requested order without inserting a byte-order mark.
+; @returns a fresh byte buffer or the first invalid or unrepresentable code unit index.
+(fn encode-bytes [(value text/T) (order Order)] (result/T byte-array/T i32/T)
+  (let/* [
+    (length (text/code-unit-length value))
+    (limit (if (> length 1073741823) 1073741823 length))
+    (_ (try/result (count (ref/cast units/T value) 0 limit 0)))]
+    (if (< limit length) (variant _ Err limit)
+      (variant _ Ok (pack value (byte-array/repeat 0 (* length 2))
+        (match order ((Little) 0) ((Big) 1)) 0)))))

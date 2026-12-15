@@ -1563,6 +1563,24 @@ An empty range succeeds anywhere within the bounds.
 A leading U+FEFF is a character like any other.
 Use [raw 16-bit arrays](#packed-16-bit-arrays) for data that may contain arbitrary bit patterns.
 
+### UTF-16 bytes and streams
+
+Pass `(variant utf16/Order Little)` or `(variant utf16/Order Big)` to select byte order.
+Neither operation inserts, strips or interprets a byte-order mark.
+
+- `(utf16/encode-bytes value order)` returns bytes or the first code unit index that cannot be encoded.
+- `(utf16/decode-bytes data order)` returns text or the byte offset of the first malformed or incomplete sequence.
+
+Use `(utf16/decoder order)` for a stream and call `(utf16/decode-chunk decoder chunk)` for each fragment.
+A successful call returns complete scalars and retains at most a high surrogate and one byte.
+The decoder never retains the caller’s buffer.
+An empty fragment leaves the decoder unchanged.
+Use `utf16/clone` to branch from a partial input.
+
+On failure, `ChunkError.prefix` contains the valid text from that call and `ChunkError.offset` is the absolute 64-bit byte offset of the malformed sequence.
+Further calls return the same error offset with an empty prefix.
+Call `utf16/finish` after the last chunk to detect a dangling byte or high surrogate.
+
 ### Immutable packed arrays
 
 Use `immutable-byte-array/T` for immutable 8-bit slots or `immutable-u16-array/T` for immutable 16-bit slots.
