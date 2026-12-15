@@ -2132,15 +2132,28 @@ function* libraryMappers() {
   yield* mapperCases(true)
 }
 
-function* mapperCases(library) {
+function* savedMappers() {
+  yield* mapperCases(true, 'saved')
+  yield* mapperCases(true, 'alias')
+}
+
+function* savedPropagation() {
+  yield* mapperCases(false, 'saved')
+  yield* mapperCases(false, 'alias')
+}
+
+function* mapperCases(library, binding) {
   for (const source of ['local', 'read']) for (const capture of ['local', 'read']) {
     for (const result of ['f', 'h', '(if (= n 0) f h)']) {
       for (const eager of [false, true]) for (const use of [true, false]) {
         const body = eager ? `(do (f) ${result})` : result
         const value = '(if (= n 2) (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err g))'
-        const mapper = `(lambda [f] ${body})`
-        const make = library ? `(result/map-error ${value} ${mapper})`
+        const mapper = binding ?? `(lambda [f] ${body})`
+        const call = library ? `(result/map-error ${value} ${mapper})`
           : `(let x (try/result ${value} :map-error ${mapper}) (variant _ Ok x))`
+        const make = binding ? `(let/* [
+    (saved (lambda [(f (-> i32/T))] ${body}))${binding === 'alias' ? '\n    (alias saved)' : ''}]
+    ${call})` : call
         const via = library ? ['result/map-error'] : []
         const replay = `(import std/result)
 (import/fn read "env" "read" [] i32/T)
@@ -2585,6 +2598,8 @@ ${wrap}
 }
 
 const models = [
+  [savedPropagation, 96, '(mapped-targets items slots)', '(list/empty)'],
+  [savedMappers, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [libraryMappers, 48, '(single (variant _ Produced (targets bindings scope (get arg value))))', '(single (variant _ Produced (list/empty)))'],
   [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
   [mappedResults, 48, '(new Exit operand mapper)', '(new Exit operand (variant _ None))'],
@@ -2921,7 +2936,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -1632,6 +1632,8 @@ Invoking the original callback in the mapper still contributes to construction e
 A named helper with a single analyzable exit can supply the actual callback to an inline unary mapper if it calls that mapper directly on every use.
 The checker retains eager inspection for helpers containing nested lambdas, unused mappers and escaping uses.
 A mapper returning its callback input preserves the supplied target without invoking it.
+When all uses permit deferral, a locally bound mapper and its immutable aliases retain these properties.
+The checker supplies each invocation with its own callback argument and keeps setup effects at the binding site.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1857,12 +1859,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve inline mapper precision when the caller saves the lambda in a local binding.
-For `(lambda [(f (-> i32/T))] (do (f) saved))` passed to `result/map-error`, the saved form still reports an unresolved call during conversion.
-Prove that every use permits deferral and keep the eager check when a mapper also escapes.
-Exercise repeated calls with distinct inputs and a local alias.
+Track callbacks inside a result returned by a recovery lambda passed to `result/or-else`.
+For `(lambda [f] (do (f) (variant _ Err saved)))` the checker sees the invocation of `f` but loses `saved` at the caller.
+Compare the same flow through a user-defined generic helper.
+Exercise a successful recovery, a forwarded error and a replacement callback without depending on the name of the helper.
 
 ### Recent progress
+
+Saved callback mappers and their aliases now retain the inline form’s effects with both `result/map-error` and `try/result`.
+The checker accounts for escaping reads before deferring a lambda and distinguishes different inputs to the same mapper.
 
 The checker follows a callback through a generic helper such as `result/map-error` when the helper calls its inline mapper directly.
 The library and `try/result` forms share executable cases for the same inferred rows, decisions, host calls and return values.

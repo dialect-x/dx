@@ -1330,7 +1330,13 @@
           (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
         (type (signature/make (get scope source) form "->" (variant _ Builtin) types))]
         (do
-          (if (function/row-helper type) (set (get scope caller) helpers true) ())
+          (if (or (function/row-helper type)
+            (match params
+              ((:array input) (match (signature/underlying (get input type))
+                ({head (Builtin) name (:or "->" "FnRef")} true)
+                (_ false)))
+              (_ false)))
+            (set (get scope caller) helpers true) ())
           (variant _ Ok (new Expr form type (variant Op Lambda params value))))))))
 
 (fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)

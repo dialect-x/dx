@@ -302,7 +302,7 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(struct/private Invocation [(sig function/T) (expr body/Expr) (errors (list/T Exit))
+(struct/private Invocation [(sig function/T) (expr body/Expr) (view View)
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
 ; A checked expression can be visited first as an argument and again as a call.
@@ -365,10 +365,10 @@
   (types (array/T signature/Type)) (args (array/T body/Argument)) (supplied Callbacks)
   (stack (list/T Parent))] (option/T Known)
   (match (apply (get (get scope factory) lookup) item types)
-    ((Some {checked {signature sig body (Some expr)} errors errors})
+    ((Some (:as {checked {signature sig body (Some expr)}} view))
       (match (signature/permissions (get sig result))
         ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
-        (_ (arguments bindings scope (new Invocation sig expr errors types args) 0 supplied stack))))
+        (_ (arguments bindings scope (new Invocation sig expr view types args) 0 supplied stack))))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
 ; An effect dependency carries neither the consumer’s arguments nor the producer’s return value.
@@ -410,9 +410,9 @@
             (inner (substitutions sig types))
             (next (list/prepend (variant Parent Restore bindings scope key types args) stack))]
             (descend inner (environment factory (get sig parameters) args) (get call expr)
-              (match (get call errors)
+              (match (get (get call view) errors)
                 ((Empty) next)
-                (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get call errors)) next))))))
+                (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
@@ -559,6 +559,18 @@
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
     (merge-result (variant _ Some normal) (aggregate type (variant _ Choices cases)))))
 
+; A saved mapper can return its argument without invoking it.
+; The error has already been evaluated, so substitute the slot directly.
+(fn/private mapped-targets [(items Targets) (slots Callbacks)] Targets
+  (list/flat-map items (lambda [item]
+    (match item
+      ((FromInput _ slot)
+        (match (list/find slots (lambda [arg] (= (get arg slot) slot)))
+          ((Some {value (Direct targets)}) targets)
+          (_ (single (variant _ Unknown)))))
+      ((FromFactory _ _) (single (variant _ Unknown)))
+      (_ (single item))))))
+
 ; The mapper parameter shadows outer names only for this invocation.
 ; The Mapped frame restores the caller before visiting the next exit.
 (fn/private mapped-result [(bindings inference/T) (scope Scope) (target body/Expr)
@@ -568,6 +580,8 @@
       (let inner (environment (get scope factory) params slots)
         (descend bindings (with inner {outer (variant _ Some scope)}) body stack)))
     (_ (match (targets bindings scope target)
+      ((Link (Produced items) (Empty))
+        (resume-value bindings scope stack (variant _ Some (variant _ Direct (mapped-targets items slots)))))
       ((Link (Named item types) (Empty))
         (named-result bindings scope item types (array/literal body/Argument) slots stack))
       (_ (resume-value bindings scope stack (variant _ None)))))))
@@ -582,7 +596,7 @@
     ((Link (Argument call i args) rest)
       (let arg (array/get (get call args) i)
         (arguments bindings scope call (+ i 1)
-          (factory-argument args arg value) rest)))
+          (factory-argument (get call view) args arg value) rest)))
     ((Link (Exits type errors) rest)
       (match errors
         ((Link {operand operand mapper mapper} more)
@@ -836,8 +850,12 @@
     (_ false)))
 
 ; Factory summaries need the helper’s result even when invocation uses a checked row.
-(fn/private factory-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
+(fn/private factory-argument [(view View) (out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
   (match value
+    ; Invocation keeps the capture, but the result depends on the supplied callback slot.
+    ((Some (Direct (Link (Captured expr bindings outer) (Empty))))
+      :when (and (mapper-argument bindings arg) (direct-only view (get arg slot)))
+      (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (eager-lambda bindings outer expr))))))
     ((Some (Direct items)) :when (demand/row-argument arg)
       (let results (list/map items (lambda [item]
         (match item
@@ -1072,24 +1090,29 @@
           (answer (and (! (get uses nested)) (> (get uses reads) 0) (= (get uses reads) (get uses calls))))]
           (do (map/put cache slot answer) answer))))))
 
-(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
+(fn/private mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
   (match arg
-    ({contract (None) value {op (Lambda (:array input) _)}}
-      :when (callback-parameter (specialize bindings (get input type)))
-      (match (get target op)
-        ((Function item types)
-          (let actual (array/map types (lambda [type] (specialize bindings type)))
-            (match (apply (get (get scope factory) lookup) item actual)
-              ((Some view) (direct-only view (get arg slot)))
-              (_ false))))
+    ({contract (None) value {op (:or (Local _) (Lambda _ _)) type type}}
+      (match (signature/underlying (specialize bindings type))
+        ({head (Builtin) name "->" args (:array input _)} (callback-parameter input))
         (_ false)))
     (_ false)))
+
+(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
+  (and (mapper-argument bindings arg)
+    (match (get target op)
+      ((Function item types)
+        (let actual (array/map types (lambda [type] (specialize bindings type)))
+          (match (apply (get (get scope factory) lookup) item actual)
+            ((Some view) (direct-only view (get arg slot)))
+            (_ false))))
+      (_ false))))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument)) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (let actual (array/fold args ((list/empty Callback)) (lambda [out arg]
     (let mapper (get arg value)
-      (if (apply delay target arg)
+      (if (match (get mapper op) ((Lambda _ _) (apply delay target arg)) (_ false))
         (list/prepend (new Callback (get arg slot) (variant _ Direct (single (variant _ Captured mapper bindings scope)))) out)
         (add-argument out arg (known-value bindings scope mapper))))))
     (invoke search work (targets bindings scope target) actual)))

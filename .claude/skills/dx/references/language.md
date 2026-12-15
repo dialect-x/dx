@@ -1346,6 +1346,9 @@ An early return can bypass the final expression, so the checker leaves that fact
 An inline mapper passed to a generic helper can invoke its callback argument or return it unchanged.
 For example, `(result/map-error value (lambda [f] (do (f) saved)))` invokes the original error callback during conversion and returns the captured callback in `Err`.
 The checker can use the argument supplied by the helper when every read of the mapper is a direct call.
+You can save the mapper in a local binding and pass it through immutable aliases to `result/map-error` or `try/result` with `:map-error`.
+Each call supplies its own input.
+For example, passing the same identity mapper a local function and then a host import preserves two distinct returned targets.
 If the mapper escapes, the checker cannot assume that later calls will receive the same argument.
 
 A parameterized helper can choose which factory to call.

@@ -180,6 +180,9 @@ For an unmapped `try/result`, merge only the operand’s `Err` slots into the en
 When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
 Test a helper that calls its mapper and also returns it.
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
+For a saved mapper, classify all alias reads before deferring its initializer.
+Test escape by adding a single stored alias to an otherwise accepted program.
+Calling the stored value through an unknown lookup can cause an independent rejection and mask an escape bug.
 Pass an error mapper the same slot in the effect walk and in result analysis.
 Schedule a direct mapper lambda once with its argument and lexical scope.
 Skip the duplicate unbound visit only during effect analysis.

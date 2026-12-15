@@ -255,7 +255,8 @@
 
 ; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))] unit/T
+(fn/private helper-uses [(uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
+  (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
@@ -268,20 +269,25 @@
                 ((Some expr) (apply capture token expr))
                 (_ ()))
               (local-use uses (get binding value) rest)))
-          (_ (need (get binding value) rest))) capture)))
+          (_ (need (get binding value) rest))) capture delay)))
     ((Link (Visit expr _) rest)
       (helper-uses uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
+          ((TryResult _ operand (Some (:as {op (Local _)} mapper))) :when (get uses forwarders)
+            (need operand (local-use uses mapper rest)))
           ((Call target args)
             (let stack (array/fold args rest (lambda [stack arg]
               (if (and (get uses forwarders) (forward-argument target arg))
                 (forward-use uses (get arg value) stack capture)
-                (if (row-argument arg) (local-use uses (get arg value) stack)
+                (if (or (row-argument arg) (match (get (get arg value) op)
+                  ((Local _) (apply delay target arg))
+                  (_ false)))
+                  (local-use uses (get arg value) stack)
                   (need (get arg value) stack)))))
               (if (function/row-helper (signature/underlying (get target type)))
                 (local-use uses target stack) (need target stack))))
-          (_ (children uses expr true (lambda [_] false) rest true))) capture))))
+          (_ (children uses expr true (lambda [_] false) rest true))) capture delay))))
 
 ; Only the final lambda is delayed.
 ; Earlier expressions in a sequence still run when the binding is initialized.
@@ -361,12 +367,13 @@
   (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create) forwarders))
-    (steps (need expr (list/empty)))]
+    (steps (need expr (list/empty)))
+    (defer (option/value-or delay (lambda [_ _] false)))]
     (do
       (match capture
-        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save))
+        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save defer))
         (_ ()))
-      (inspect-steps uses steps visit nested defer-fields (option/value-or delay (lambda [_ _] false))))))
+      (inspect-steps uses steps visit nested defer-fields defer))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

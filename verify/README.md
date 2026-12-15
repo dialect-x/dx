@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Use `node verify/effect.mjs --model savedMappers --mutate` and `node verify/effect.mjs --model savedPropagation --mutate` for saved mappers.
+Each model runs 96 programs with a local binding or an alias.
+Compare the same rows, host calls and results as the inline forms.
+Ignoring the captured body or dropping the returned error targets must expose a forbidden import.
+
 Run `node verify/effect.mjs --model libraryMappers --mutate` to exercise the same 48 mapper cases through `result/map-error`.
 Compare the inferred row, host calls and values with direct propagation.
 The library helper appears on the path for calls during conversion.

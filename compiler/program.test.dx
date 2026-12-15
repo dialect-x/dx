@@ -4137,6 +4137,44 @@
             ((Err {message message}) (text/contains message "root -> api/visit -> indirect call"))
             (_ false)))))))
 
+(test "saved mapper aliases keep invocation and returned targets independent at each imported call"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn root [] i32/T :effects [] (let/* [\n"
+      "  (mapper (lambda [(f (-> i32/T))] f)) (alias mapper) "))
+    (first "(a (api/visit local alias)) ")
+    (second "(b (api/visit read mapper)) ")
+    (orders (array/literal text/T (text/format first second) (text/format second first)))]
+    (array/all orders (lambda [calls]
+      (let/* [
+        (code (text/format prefix calls "] (a)))"))
+        (reject (lambda [(input text/T) (path text/T)]
+          (match (check input dep)
+            ((Err {message message}) (text/contains message path))
+            (_ false))))]
+        (and
+          (result/is-ok (check code dep))
+          (reject (text/replace code "(a)))" "(b)))") "root -> read -> env.read")
+          (reject (text/replace code "] f))" "] (do (f) f)))") "root -> api/visit -> read -> env.read")
+          (reject (text/replace code "] f))" "] (do (read) f)))") "root -> api/visit -> read -> env.read")))))))
+
+(test "an escaping alias prevents deferral of the saved mapper"
+  (let run (lambda [(item text/T)]
+    (check (text/format
+      "(fn local [] i32/T 1) "
+      "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x)) "
+      "(fn root [] i32/T :effects [] (let/* [\n"
+      "  (mapper (lambda [(f (-> i32/T))] (f))) (alias mapper) "
+      "  (saved (array/literal (-> (-> i32/T) i32/T) " item "))] "
+      "  (do (visit local alias) (array/length saved))))") ""))
+    (and
+      (result/is-ok (run ""))
+      (match (run "alias")
+        ((Err {message message}) (text/contains message "root -> indirect call"))
+        (_ false)))))
+
 (test "an escaping mapper cannot rely on the helper's local argument"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
