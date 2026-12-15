@@ -200,7 +200,7 @@
       "  (let (safe (-> (-> i32/T :effects []) i32/T)) loose\n"
       "    (+ (safe local) (loose local))))"))
     (strict "(-> (-> i32/T :effects []) i32/T)")
-    (plain "(-> (-> i32/T) i32/T)")]
+    (plain "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])")]
     (and (at code 4 9 strict false)
       (at code 4 49 plain false)
       (at code 4 49 "sample.dx:1:5")
@@ -221,3 +221,28 @@
     (and (at code 2 33 "sample.dx:1:12")
       (at code 2 33 "(-> i32/T)" false)
       (at code 2 11 "(-> i32/T :effects [read])" false))))
+
+
+(test "host rows bind invoked callback positions once in parameter order"
+  (let/* [
+    (code (text/format
+      "(import/fn log \"env\" \"log\" [] i32/T)\n"
+      "(fn combine [(x i32/T) (f (-> i32/T)) (g (-> i32/T)) (h (-> i32/T))] i32/T\n"
+      "  (do (g) (log) (f) (log) (g)))"))
+    (expected (text/format "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
+      "(-> i32/T) i32/T :effects [log (row 1) (row 2)])"))]
+    (at code 2 5 expected false)))
+
+(test "host rows survive shadowing and retain local definition targets"
+  (let/* [
+    (code (text/format
+      "(fn invoke [(f (-> i32/T))] i32/T (f))\n"
+      "(fn local [] i32/T 1)\n"
+      "(fn run [] i32/T\n"
+      "  (let invoke invoke (let alias invoke (alias local))))"))
+    (expected "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])")]
+    (and (at code 1 6 expected false)
+      (at code 4 9 expected false)
+      (at code 4 28 expected false)
+      (at code 4 41 expected false)
+      (at code 4 41 "sample.dx:4:27"))))

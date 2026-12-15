@@ -604,7 +604,22 @@ Calling the clock directly inside `transform` would require its own entry, as in
 For example, `:effects [log (call f)]` allows the helper to log and invoke `f`.
 A caller supplying a host-independent callback only needs to allow `log`.
 A caller supplying `read` must also allow `read`.
-This dependency names a parameter and does not introduce a polymorphic effect row in the function type.
+The checker verifies the declared bound against the body.
+
+For a helper that calls `log` and invokes its first parameter of type `(-> i32/T)`, `dx type` can infer the following relationship even without a written bound.
+
+```text
+(-> (-> i32/T :effects [(row 0)]) i32/T :effects [log (row 0)])
+```
+
+Both occurrences of `(row 0)` stand for the host imports needed by the callback at parameter position zero.
+The number counts all parameters from the left and is local to this helper.
+The outer list combines the callback’s imports with `log`.
+This notation is query output only.
+Use `(call f)` in a source annotation and `dx effects` to inspect concrete callers.
+Inference currently covers required closure parameters.
+An unresolved call or dependence on an optional callback, a native reference or a record field can leave the arrow unannotated.
+An unannotated arrow gives no guarantee of host independence.
 
 Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in one `option/T`.
 Aliases work as well.

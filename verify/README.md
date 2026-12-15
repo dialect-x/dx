@@ -52,6 +52,9 @@ The root and both recursive calls can independently write the labels in either o
 Four initial pairs, 16 invocation patterns, four forwarding patterns and eight label orders give 2,048 programs.
 After two rounds even a swapped pair returns to its original order, so the evaluator needs at most four helper visits.
 It predicts the exact path independently of label order and compares it with both the report and any bound diagnostic.
+To predict the first helper’s inferred row, the evaluator gives one parameter at a time the reading callback and keeps the other local.
+Each parameter that can reach the import contributes a row variable at its original position.
+The verifier checks the entire `dx type` answer for every forwarding program, including those that never invoke a callback.
 
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.

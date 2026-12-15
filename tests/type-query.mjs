@@ -217,8 +217,16 @@ try {
     [4, 6, '(-> A A)'], [5, 24, '(-> A A)'], [6, 5, '(-> i32/T)'],
     [7, 26, increment], [8, 8, increment], [9, 8, increment],
     [10, 18, '(FnRef i32/T i32/T)'], [11, 6, increment], [11, 10, increment],
-    [12, 5, '(-> (-> bool/T bool/T) bool/T)'], [12, 47, '(-> bool/T bool/T)'],
+    [12, 47, '(-> bool/T bool/T)'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  // The self-hosted checker infers a row for the invoked parameter shadowing inc.
+  if (compiler) {
+    assert.equal(queryPosition(compiler, join(cwd, file), 'type', 12, 5), '(-> (-> bool/T bool/T) bool/T)')
+  }
+  if (standalone) {
+    assert.equal(run(0, 'type', '--compiler', standalone, file, '12', '5').stdout,
+      '(-> (-> bool/T bool/T :effects [(row 0)]) bool/T :effects [(row 0)])\n')
+  }
   assert.equal(query(0, 7, 18).stdout, '(-> i32/T bool/T (p/T i32/T bool/T))\n')
   const explicit = functions.split('\n')[12]
   assert.equal(definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')

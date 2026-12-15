@@ -64,6 +64,18 @@ Keep this check separate from target tracking, which also follows generic slots 
 When following calls, pass the actual argument targets through the ordinary slots.
 Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.
 Keep annotation references available to type and definition queries without adding edges to the emitter.
+
+For inferred host rows, use `effect/infer-row` on the checked root and keep declaration identities until rendering in the caller’s namespace.
+Use binder identity to map a delegated target to its parameter slot.
+Suppress partial rows when a call is unresolved or involves an unsupported dependency.
+Test the declaration, initializer, binding and call separately.
+Ordinary aliases survive in the typed body while declaration aliases can disappear during checking.
+Keep the latter’s selected arrow on `symbol/Cursor` and preserve stricter bounds on the alias itself.
+Run the [position tests](../../../../compiler/position.test.dx) and the annotation session after edits.
+Use `node verify/effect.mjs --compiler FILE.wasm --model forwarding` for recursive row dependencies.
+Run `tests/commands.sh --compare FILE.wasm type-query` before full integration when changing displayed types.
+For a deliberate difference, assert both complete answers at the affected position and keep exact comparisons elsewhere.
+
 Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after editing the host-access guide.
 It checks every dX block containing `:effects [` in the language guide, including examples without named tests.
 Keep these blocks free of named tests because the shared documentation suite also runs them through the reference compiler.

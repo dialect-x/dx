@@ -1981,10 +1981,14 @@ It times command and adapter rebuilds and checks that the adapter reproduces bot
 The output must be new and is created only after all requested checks succeed.
 Launcher selection, runtime grants and release checks remain independent of the saved adapter.
 
-Next, infer the [host effect row](#row-polymorphic-host-effects-planned) for a helper that invokes one callback and calls a host import.
-Start with a direct required callback and preserve the inferred dependency through a local alias and a source import.
-Compare the inferred signature with the existing `(call f)` proof and keep concrete call paths available for diagnostics.
-Test distinct callbacks at the same binding and a callback sharing the helper’s own host import.
+The self-hosted `dx type` now shows [inferred host effect rows](#row-polymorphic-host-effects) on helpers that invoke required closure parameters.
+The [position tests](compiler/position.test.dx) cover multiple slots, repeated calls and shadowed aliases.
+The annotation session checks imported signatures, caller diagnostics and incomplete rows.
+
+Next, instantiate an inferred row at a call with known callback arguments.
+Represent substitutions by slot and import identity and compare their result against the existing concrete traversal.
+Keep the traversal for diagnostics and unresolved operations.
+Test forwarding through another helper, two independent applications of the same alias and a callback that shares an import with the helper.
 
 ## Design goals
 
@@ -2085,7 +2089,8 @@ Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
-It does not yet infer or quantify effect rows in function types.
+Type queries infer a limited row for higher-order helpers.
+General row unification and quantification in the type checker remain planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Function types can carry concrete upper bounds on host access.
@@ -2101,20 +2106,20 @@ An effect describes what a program might do.
 The host still controls which resources it may use and enforces limits at runtime.
 Distinguish absence of host access from stronger claims about mutation, traps, termination and determinism.
 
-#### Row-polymorphic host effects (planned)
+#### Row-polymorphic host effects
 
-Start with a helper that logs and invokes a callback.
-If the callback has effect row `ε`, the helper needs `{log} ∪ ε`.
-This is mathematical notation and leaves the source syntax open.
-Generalize the row variable in the helper’s signature and instantiate it freshly at each use.
+For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
+The [query notation](.claude/skills/dx/references/language.md#host-access-bounds) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
+Repeated invocations share a slot and each invoked closure parameter contributes its own slot.
+The compiler derives this information on demand from the checked body and renders imports in the querying namespace.
+Unknown operations leave the type unrestricted.
+The query does not change emitted code or replace the existing host-access proof.
+
+Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
 Count a repeated host import once and keep unresolved rows distinct from the empty row.
 Check inferred requirements against explicit `:effects` upper bounds.
-
-For the first milestone, pass the same imported helper through a local binding and invoke it with two different callbacks.
-Show the shared row variable in `dx type` and report just `log` for a host-independent callback and both `log` and `read` for a reading callback in `dx effects`.
-Reject the second call under a `[log]` bound and show the path to `read`.
-Check that inference leaves emitted Wasm and host traces unchanged.
+Retain a path to any offending import and compare emitted Wasm and host traces with the original checker.
 
 ### Formal verification
 
@@ -2373,7 +2378,7 @@ Implement one feature family at a time and test its supported behavior, diagnost
 | Binary and tooling parity | Exercise assembly, validation, decoding and reverse conversion through the standalone toolchain. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
 | Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
 | [Organization and website](#organization-and-website) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
-| [Row-polymorphic host effects](#row-polymorphic-host-effects-planned) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
+| [Row-polymorphic host effects](#row-polymorphic-host-effects) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
 | Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
 
 The MoonBit compiler compiles and runs a loop exit under 512 nested conditionals.

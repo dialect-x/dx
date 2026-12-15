@@ -28,7 +28,8 @@
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ; Tracks one source position during resolution before specialization can erase a reference.
-(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T)])
+(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T)
+  (mut helper (option/T (pair/T Definition signature/Type)))])
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.

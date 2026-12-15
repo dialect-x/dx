@@ -60,7 +60,12 @@
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
 (struct/private Report [(index symbol/T) (owner text/T) (found (set/T text/T)) (rows (set/T text/T))])
-(enum/private Mode (Enforce Annotation Imports) (Collect Report))
+; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
+; Slots are zero-based positions in this signature and have no identity outside it.
+(struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
+(struct/private Inference [(params (array/T function/Parameter)) (imports (vector/T symbol/Definition))
+  (slots (set/T i32/T)) (mut complete bool/T)])
+(enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
 (struct/private Search [(factory Factories) (mode Mode) (queue (vector/T Job)) (seen Visits)
   (captures (map/T i32/T Targets))
@@ -714,6 +719,7 @@
 ; Prefer a concrete host import over an uncertain callback in a bound diagnostic.
 (fn/private unknown [(search Search) (work Work) (why text/T)] unit/T
   (match (get search mode)
+    ((Infer out) (set out complete false))
     ((Collect report) (record-finding report work "unresolved" (array/literal _ why)))
     ((Enforce _ _)
       (match (get search unknown)
@@ -750,6 +756,7 @@
         ((Captured body types outer) (capture search work item body types outer))
         ((Projected token path)
           (match (get search mode)
+            ((Infer out) (set out complete false))
             ((Collect report)
               (match (get token value)
                 ((Symbol name)
@@ -759,6 +766,10 @@
             (_ ())))
         ((Delegated token)
           (match (get search mode)
+            ((Infer out)
+              (match (array/find-index (get out params) (lambda [param] (ref/same token (get param token))))
+                ((Some slot) (do (set/insert (get out slots) slot) ()))
+                (_ (set out complete false))))
             ((Collect report)
               (match (get token value)
                 ((Symbol name) (record-finding report work "callback" (array/literal _ name)))
@@ -1136,6 +1147,7 @@
       ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
         :when (text/starts-with kind "import/")
         (match (get search mode)
+          ((Infer out) (variant _ Ok (vector/push (get out imports) item)))
           ((Collect report) (variant _ Ok (record-finding report work kind (array/literal _ module field))))
           ((Enforce bound imports)
             (if (permits imports item) (variant _ Ok ())
@@ -1218,6 +1230,29 @@
               ((Some value) (list/prepend (new Callback slot value) calls))
               (_ calls)))
           (_ calls)))))))
+
+; Infers a row for direct required callbacks using the same call graph as bound checking.
+; Leaves unsupported dependencies and unknown operations open instead of assuming host independence.
+(fn infer-row [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T (option/T Row) signature/Error)
+  (let/* [
+    (cache (bodies items))
+    (sig (get (try/result (checked-body index cache root resolve)) signature))
+    (params (get sig parameters))
+    (out (new Inference params (vector/create) (set/create) true))
+    (_ (try/result (walk index cache (map/create) root (variant _ Infer out) (inputs sig owner) resolve)))
+    (slots (set/values (get out slots)))]
+    (variant _ Ok
+      (if (and (get out complete) (> (array/length slots) 0)
+        (array/all slots (lambda [slot]
+          (match (array/get params slot)
+            ({presence (Required) :type} (match (signature/underlying type)
+              ({head (Builtin) name "->"} true)
+              (_ false)))
+            (_ false)))))
+        (variant _ Some (new Row (array/of-vector (get out imports)) slots))
+        (variant _ None)))))
 
 ; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.
 (fn report [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)

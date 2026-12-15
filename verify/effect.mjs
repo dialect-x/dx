@@ -95,6 +95,20 @@ function forwardedPath(first, second, invoked, swaps) {
   return null
 }
 
+// Give only one argument a host effect at a time to identify each abstract dependency.
+function forwardedType(invoked, swaps) {
+  const slots = []
+  const parameters = [0, 1].map(i => {
+    const args = i === 0 ? ['read', 'local'] : ['local', 'read']
+    if (!forwardedPath(...args, invoked, swaps)) return '(-> i32/T)'
+    const row = `(row ${i})`
+    slots.push(row)
+    return `(-> i32/T :effects [${row}])`
+  })
+  const effects = slots.length ? ` :effects [${slots.join(' ')}]` : ''
+  return `(-> ${parameters.join(' ')} i32/T${effects})`
+}
+
 function* forwarding() {
   function call(name, first, second, reverse) {
     const args = reverse ? `:g ${second} :f ${first}` : `:f ${first} :g ${second}`
@@ -103,6 +117,7 @@ function* forwarding() {
   for (const first of targets) for (const second of targets) {
     for (let invoked = 0; invoked < 16; invoked++) for (let swaps = 0; swaps < 4; swaps++) {
       const path = forwardedPath(first, second, invoked, swaps)
+      const helperType = forwardedType(invoked, swaps)
       for (let order = 0; order < 8; order++) {
         const functions = [0, 1].map(i => {
           const args = swaps & (1 << i) ? ['g', 'f'] : ['f', 'g']
@@ -115,7 +130,7 @@ function* forwarding() {
 (fn local [] i32/T 0)
 ${functions.join('\n')}
 (fn root [] i32/T :effects [] ${call('f0', first, second, order & 4)})`
-        yield {text, expected: path !== null, path}
+        yield {text, helperType, expected: path !== null, path}
       }
     }
   }
@@ -1405,7 +1420,7 @@ async function verify(args, source, count, mutation = null) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, helperType, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -1420,6 +1435,10 @@ async function verify(args, source, count, mutation = null) {
           return
         }
         assert.deepEqual(answer, {ok: true, effects}, text)
+        if (helperType) {
+          proc.stdin.write('type 3 5\n')
+          assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, type: helperType}, text)
+        }
         if (reports) {
           for (const [name, report] of Object.entries(reports)) {
             proc.stdin.write('effects ' + name + '\n')

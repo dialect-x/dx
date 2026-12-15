@@ -2430,6 +2430,10 @@ async function checkAnnotations() {
           assert.match((await request()).diagnostic, /cannot verify :effects \[api\/log\]: run -> api\/invoke -> read -> env.read/)
           continue
         }
+        const type = '(-> (-> i32/T :effects [(row 0)]) i32/T :effects [api/log (row 0)])'
+        for (const at of ['5 9', '5 18', '6 10', '6 25']) {
+          assert.deepEqual(await request('type ' + at), {ok: true, type})
+        }
         assert.deepEqual(await request('effects api/invoke'), {
           ok: true,
           effects: '(effects\n  (callback "f" (path "api/invoke"))\n  (import/fn "env" "log" (path "api/invoke" "api/log")))'
@@ -2441,6 +2445,38 @@ async function checkAnnotations() {
         })
       }
     }
+
+    // Generic aliases disappear from the checked body before position queries run.
+    writeFileSync(file, `(fn (invoke A) [(x A) (f (-> A A))] A (f x))
+(fn add-one [(x i32/T)] i32/T (+ x 1))
+(fn run [] i32/T
+  (let alias invoke
+    (alias 41 add-one)))`)
+    for (const [at, t] of [['1 6', 'A'], ['4 8', 'A'], ['4 16', 'A'], ['5 6', 'i32/T']]) {
+      assert.deepEqual(await request('type ' + at), {
+        ok: true, type: `(-> ${t} (-> ${t} ${t} :effects [(row 1)]) ${t} :effects [(row 1)])`
+      })
+    }
+    assert.deepEqual(await request('definition 5 6'), {ok: true, definition: file + ':4:8'})
+
+    // A partial answer would hide the second operation from a caller reading the type.
+    writeFileSync(file, `(struct Hooks [(method (-> i32/T))])
+(fn probe [(f (-> i32/T)) (hooks Hooks)] i32/T
+  (+ (f) (apply (get hooks method))))
+(fn native [(f (-> i32/T)) (n (FnRef i32/T))] i32/T
+  (+ (f) (apply n)))
+(fn skip [(f (-> i32/T))] i32/T 42)
+(fn missing [(f (-> i32/T)) (g (-> (-> i32/T)))] i32/T
+  (+ (f) (apply (g))))`)
+    for (const [line, type] of [
+      [2, '(-> (-> i32/T) Hooks i32/T)'],
+      [4, '(-> (-> i32/T) (FnRef i32/T) i32/T)'],
+      [6, '(-> (-> i32/T) i32/T)'],
+      [7, '(-> (-> i32/T) (-> (-> i32/T)) i32/T)'],
+    ]) {
+      assert.deepEqual(await request(`type ${line} 6`), {ok: true, type})
+    }
+    assert.match((await request('effects missing')).effects, /unresolved "indirect call"/)
 
     // The imported signature owns its permission even when a local import has the same name.
     for (const [kind, argument, call] of [['->', 'd/read', '(f)'], ['FnRef', '(ref/func d/read)', '(apply f)']]) {
@@ -2602,7 +2638,7 @@ async function checkAnnotations() {
       const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
       writeFileSync(dep, `(fn pass [(k (-> ${type} i32/T))] i32/T (k (lambda [] 42)))`)
       if (required) {
-        assert.deepEqual(await request('type 3 19'), {ok: true, type: `(-> (-> ${type} i32/T) i32/T)`})
+        assert.deepEqual(await request('type 3 19'), {ok: true, type: `(-> (-> ${type} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`})
       } else {
         assert.match((await request()).diagnostic, /must be called directly/)
       }
@@ -2638,7 +2674,8 @@ async function checkAnnotations() {
       if (required && target === 'read') {
         assert.match((await request()).diagnostic, /callback argument 'f' must be host-independent: .*run -> read -> env.read$/)
       } else {
-        assert.deepEqual(await request('type 4 19'), {ok: true, type: `(-> ${type} i32/T)`})
+        const inferred = '(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])'
+        assert.deepEqual(await request('type 4 19'), {ok: true, type: required ? `(-> ${type} i32/T)` : inferred})
         assert.deepEqual(await request('effects run'), {
           ok: true,
           effects: required ? '(effects)' : '(effects\n  (import/fn "env" "read" (path "run" "dep/invoke" "read")))'
