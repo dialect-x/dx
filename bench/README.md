@@ -7,6 +7,8 @@ The report includes raw wall-clock samples in milliseconds, their median, tool v
 ## Expression evaluation
 
 Run `node bench/eval.mjs` with a current standalone compiler.
+Repeat with `node bench/eval.mjs --timeout 100` to include the per-call deadline in both modes.
+Alternate runs on the same host to account for load and engine cache variation.
 Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
 The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.
 It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean and 95th percentile of the 250 subsequent round trips.

@@ -18,7 +18,7 @@ if (!exports.some(item => item.kind === 'function' && item.name === '_start')) {
 // Keep the parser for structural editing and leave compiler development sources behind.
 const tools = [
   'build-session.mjs', 'cache-dir.mjs', 'check-session.mjs', 'check-source.mjs', 'compiler-session.mjs', 'component.mjs',
-  'coordinate.mjs', 'documentation.mjs', 'eval.mjs', 'fetch.mjs', 'fix.mjs', 'indent-dx.mjs', 'local-compiler.mjs', 'markdown.mjs',
+  'coordinate.mjs', 'documentation.mjs', 'eval.mjs', 'eval-runtime.mjs', 'fetch.mjs', 'fix.mjs', 'indent-dx.mjs', 'local-compiler.mjs', 'markdown.mjs',
   'moonbit.mjs', 'reader.mjs', 'search.mjs', 'select.mjs', 'source-map.mjs', 'standalone-cache.mjs',
   'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test-worker.mjs', 'test.mjs',
   'trace-stderr.mjs', 'trap-markers.mjs', 'type.mjs', 'wasm-to-dx.mjs',

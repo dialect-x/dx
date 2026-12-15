@@ -33,6 +33,8 @@ Only `reader/Unclosed` requests another line in an interactive or plain piped se
 The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
 The compiler checks one form under `:effects []` with an inferred private result and returns its type and Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.
+The optional [execution deadline](.claude/skills/dx/references/commands.md#execution-deadlines) covers only the call into the expression.
+Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
@@ -1817,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make running expressions interruptible without restarting the compiler.
-Provide an optional execution deadline and a way to stop a running expression from the prompt.
-Verify recovery after a nonterminating expression and measure the cost on short resident requests.
-Keep compilation, execution and output limits distinct.
+Display bounded previews of array results in the evaluator.
+Start with scalar and text elements, preserve inferred element types and show truncation explicitly.
+Keep the expression single-evaluation and avoid copying an entire array to display its prefix.
+Check empty arrays, escaped text, integer precision and recovery after an unsupported result.
 
 ### Recent progress
+
+[`dx eval --timeout MS`](.claude/skills/dx/references/commands.md#execution-deadlines) bounds execution independently for each expression.
+The [launcher tests](tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
+The [benchmark](bench/eval.mjs) accepts the same timeout flag.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
 The [reader tests](tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.

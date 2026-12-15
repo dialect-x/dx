@@ -74,7 +74,8 @@ Try [building a command](#running-scripts), [writing tests](#writing-tests) or [
 
 With a current standalone compiler, run `./dx eval` to try expressions in a fresh scope each time.
 The `...` prompt waits for a closing delimiter.
-Press Ctrl+C to discard unfinished input.
+Press Ctrl+C to discard unfinished input or interrupt a running expression.
+Start with `./dx eval --timeout 100` to give each expression 100 milliseconds to run.
 
 ```console
 $ ./dx eval

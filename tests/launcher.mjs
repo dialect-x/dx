@@ -24,12 +24,52 @@ const bin = join(work, 'bin')
 const compiler = join(work, 'trusted compiler.wasm')
 const env = {PATH: bin, DX_COMPILER: compiler, HOME: work, GIT_CONFIG_NOSYSTEM: '1'}
 
-function invoke(args, {status = 0, input, selected = compiler} = {}) {
-  const result = spawnSync(dx, args, {cwd: app, input, encoding: 'utf8', env: {...env, DX_COMPILER: selected}})
+function invoke(args, {status = 0, input, selected = compiler, timeout} = {}) {
+  const result = spawnSync(dx, args, {cwd: app, input, timeout, encoding: 'utf8', env: {...env, DX_COMPILER: selected}})
   assert.equal(result.status, status, args.join(' ') + '\n' + result.stdout + result.stderr)
   if (status) assert.equal(result.stdout, '')
   else assert.equal(result.stderr, '')
   return status ? result.stderr : result.stdout
+}
+
+async function checkExecutionLimits() {
+  const loop = '(while true ())'
+  for (const ms of ['0', '-1', '1.5', '2147483648', '5ms']) {
+    assert.match(invoke(['eval', '--timeout', ms, '42'], {status: 2}), /--timeout expects/)
+  }
+  const args = ['eval', '--timeout', '50']
+  const limit = {ok: false, diagnostic: 'execution timed out after 50 ms'}
+  assert.equal(invoke([...args, loop], {status: 1, timeout: 15000}), limit.diagnostic + '\n')
+  const input = [loop, '(+ 20 22)', '(i32// 1 0)', loop, '"π🌱"'].join('\n')
+  const replies = invoke([...args, '--stdio'], {input, timeout: 15000}).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies, [
+    limit, {ok: true, type: 'i32/T', value: '42'},
+    {ok: false, diagnostic: 'divide by zero'},
+    limit, {ok: true, type: 'text/T', value: '"π🌱"'},
+  ])
+
+  // Wait for the first execution worker so cancellation cannot arrive during compiler startup.
+  const script = `
+    process.stdin.isTTY = process.stdout.isTTY = true
+    process.once('worker', worker => worker.once('online', () => {
+      setTimeout(() => process.stdin.emit('data', Buffer.from([3])), 100)
+    }))
+    await import('./tools/eval.mjs')
+  `
+  const command = spawn(process.execPath, ['--input-type=module', '-e', script, '--', 'eval', '--compiler', compiler],
+    {cwd: checkout, env: {...env, TERM: 'dumb'}, timeout: 15000})
+  const closed = once(command, 'close')
+  let output = '', errors = ''
+  command.stdout.setEncoding('utf8').on('data', chunk => {
+    output += chunk
+    if (output.endsWith('^C\ndx> ')) command.stdin.end('42\n')
+  })
+  command.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
+  command.stdin.write(loop + '\n')
+  const [status] = await closed
+  assert.equal(status, 0, output + errors)
+  assert.equal(errors, '')
+  assert.match(output, /\^C\ndx> 42\r?\n42 : i32\/T/)
 }
 
 function checkEvaluation() {
@@ -394,6 +434,7 @@ try {
   write('lib/dx.wasm', 'untrusted project file')
   const local = join(checkout, 'lib/dx.wasm')
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
+  await checkExecutionLimits()
   checkEvaluation()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)

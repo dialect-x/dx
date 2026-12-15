@@ -241,7 +241,9 @@ Write a newline inside a string as `\n`.
 A mismatched closer or an unterminated string reports an error immediately.
 Diagnostics count lines from the start of the current expression.
 
-Enter `:cancel` on its own line or press Ctrl+C at the prompt to discard unfinished input.
+Enter `:cancel` on its own line to discard unfinished input.
+At a terminal, Ctrl+C also interrupts a running expression and keeps the compiler alive.
+If compilation is in progress, the launcher discards its eventual reply without starting the expression.
 Send EOF to finish.
 EOF with an open group reports the innermost unclosed delimiter and exits with status 1.
 Use `--stdio` for a separate JSON reply to every line, including incomplete input.
@@ -266,7 +268,27 @@ Use builtins and local bindings within an expression.
 The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.
 Syntax errors, type errors and Wasm traps leave the next request usable.
 The compiler opens no directories and the evaluator rejects Wasm imports.
-Evaluation has no CPU or memory budget, so run only trusted expressions.
+Run only trusted expressions because compilation, memory and output size remain unbounded.
+
+### Execution deadlines
+
+Pass `--timeout MS` after any `--compiler FILE.wasm` and before the expression or `--stdio`.
+The optional limit applies separately to each call into the compiled expression.
+It excludes compilation, module instantiation and display formatting.
+Supply a positive decimal integer from 1 through 2147483647 in milliseconds.
+The default has no deadline.
+
+```sh
+printf '%s\n' '(while true ())' '(+ 40 2)' | ./dx eval --timeout 100 --stdio
+```
+
+```jsonl
+{"ok":false,"diagnostic":"execution timed out after 100 ms"}
+{"ok":true,"type":"i32/T","value":"42"}
+```
+
+A timeout ends a single-expression invocation with status 1.
+In a session it fails only the current request.
 
 ## Formatting and checking
 

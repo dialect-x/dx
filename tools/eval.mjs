@@ -1,40 +1,66 @@
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
+import {Worker} from 'node:worker_threads'
+import {execute} from './eval-runtime.mjs'
 import {evaluationSession} from './standalone-session.mjs'
 import {takeCompiler} from './standalone.mjs'
 
-function display(type, api) {
-  const value = api.value()
-  switch (type) {
-    case 'unit/T': return '()'
-    case 'bool/T': return value ? 'true' : 'false'
-    case 'text/T': {
-      const size = api.length(value)
-      const units = Buffer.alloc(size * 2)
-      for (let i = 0; i < size; i++) units.writeUInt16LE(api.unit(value, i), i * 2)
-      return JSON.stringify(units.toString('utf16le'))
-    }
-    default: return Object.is(value, -0) ? '-0' : String(value)
+// Terminal input must stay responsive while Wasm is running.
+// Each worker handles one request at a time and can be discarded independently of the compiler.
+function evaluator(compiler, timeout, terminal) {
+  const session = evaluationSession(compiler)
+  let worker, active, generation = 0
+  function interrupt() {
+    generation++
+    if (!active) return
+    active({ok: false, diagnostic: 'interrupted'})
+    active = undefined
+    worker.terminate()
+    worker = undefined
   }
-}
-
-async function evaluate(session, expression) {
-  const reply = await session.compile(expression)
-  if (!reply.ok) return reply
-  try {
-    const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
-    if (WebAssembly.Module.imports(module).length) throw new Error('expression requires host access')
-    const instance = new WebAssembly.Instance(module)
-    return {ok: true, type: reply.type, value: display(reply.type, instance.exports)}
-  } catch (error) {
-    return {ok: false, diagnostic: error.message}
+  function start() {
+    const thread = new Worker(new URL('./eval-runtime.mjs', import.meta.url), {execArgv: []})
+    function finish(reply) {
+      if (thread !== worker) return
+      active?.(reply)
+      active = undefined
+    }
+    thread.on('message', finish)
+    thread.on('error', error => {
+      finish({ok: false, diagnostic: error.message})
+      if (thread === worker) worker = undefined
+    })
+    thread.on('exit', code => {
+      finish({ok: false, diagnostic: 'execution worker exited with status ' + code})
+      if (thread === worker) worker = undefined
+    })
+    return thread
+  }
+  return {
+    interrupt,
+    async evaluate(expression) {
+      const request = generation
+      const reply = await session.compile(expression)
+      if (request !== generation) return {ok: false, diagnostic: 'interrupted'}
+      if (!reply.ok) return reply
+      if (!terminal) return execute(reply, timeout)
+      worker ??= start()
+      return new Promise(resolve => {
+        active = resolve
+        worker.postMessage({reply, timeout})
+      })
+    },
+    close() {
+      session.close()
+      worker?.terminate()
+    },
   }
 }
 
 async function interact(session, lines, terminal) {
-  let pending, submitted = 0, consumed = 0, cancelled = 0
+  let pending, busy = false, submitted = 0, consumed = 0, cancelled = 0
   function prompt() {
-    if (!terminal || lines.closed || submitted !== consumed) return
+    if (!terminal || busy || lines.closed || submitted !== consumed) return
     lines.setPrompt(pending ? '... ' : 'dx> ')
     lines.prompt(true)
   }
@@ -43,6 +69,7 @@ async function interact(session, lines, terminal) {
     lines.on('SIGINT', () => {
       // Discard lines already pasted, including a reply still in flight.
       cancelled = submitted
+      session.interrupt()
       pending = undefined
       lines.line = ''
       lines.cursor = 0
@@ -57,7 +84,9 @@ async function interact(session, lines, terminal) {
       pending = undefined
     } else {
       const source = pending ? pending.source + '\n' + line : line
-      const reply = await evaluate(session, source)
+      busy = true
+      const reply = await session.evaluate(source)
+      busy = false
       pending = undefined
       if (consumed > cancelled && !reply.empty) {
         if (reply.incomplete) pending = {source, diagnostic: reply.diagnostic}
@@ -76,16 +105,29 @@ async function interact(session, lines, terminal) {
 
 async function main(args) {
   const compiler = takeCompiler(args)
-  if (args.length > 1 || ['--help', '-h'].includes(args[0])) {
-    console.error('Usage: dx eval [--compiler FILE.wasm] [EXPR | --stdio]')
-    return args.length > 1 ? 2 : 0
+  let timeout
+  if (args[0] === '--timeout') {
+    args.shift()
+    const ms = args.shift()
+    if (!/^[1-9][0-9]*$/.test(ms) || Number(ms) > 2147483647) {
+      console.error('--timeout expects an integer from 1 to 2147483647 milliseconds')
+      return 2
+    }
+    timeout = Number(ms)
+  }
+  const help = ['--help', '-h'].includes(args[0])
+  if (args.length > 1 || help || (args[0]?.startsWith('--') && args[0] !== '--stdio')) {
+    console.error('Usage: dx eval [--compiler FILE.wasm] [--timeout MS] [EXPR | --stdio]')
+    if (help) console.error('Limit each expression to MS milliseconds of execution after compilation.')
+    return help && args.length === 1 ? 0 : 2
   }
   if (!compiler) throw new Error('dx eval requires a standalone dX compiler')
   const machine = args[0] === '--stdio'
-  const session = evaluationSession(compiler)
+  const terminal = !args.length && process.stdin.isTTY && process.stdout.isTTY
+  const session = evaluator(compiler, timeout, terminal)
   try {
     if (args.length && !machine) {
-      const reply = await evaluate(session, args[0])
+      const reply = await session.evaluate(args[0])
       if (!reply.ok) {
         console.error(reply.diagnostic)
         return 1
@@ -93,12 +135,11 @@ async function main(args) {
       console.log(reply.value + ' : ' + reply.type)
       return 0
     }
-    const terminal = !machine && process.stdin.isTTY && process.stdout.isTTY
     const lines = createInterface({input: process.stdin, output: process.stdout, terminal: !!terminal, prompt: 'dx> ', crlfDelay: Infinity})
     try {
       if (!machine) return await interact(session, lines, terminal)
       for await (const line of lines) {
-        const reply = await evaluate(session, line)
+        const reply = await session.evaluate(line)
         const result = reply.ok ? reply : {ok: false, diagnostic: reply.diagnostic}
         if (!process.stdout.write(JSON.stringify(result) + '\n')) await once(process.stdout, 'drain')
       }

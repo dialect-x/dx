@@ -3,15 +3,19 @@ import {execFileSync, spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 
+const args = process.argv.slice(2)
+if (args.length && (args.length !== 2 || args[0] !== '--timeout' || !/^[1-9][0-9]*$/.test(args[1]))) {
+  throw new Error('Usage: node bench/eval.mjs [--timeout MS]')
+}
 const expressions = Array.from({length: 251}, (_, i) => '(let x ' + i + ' (+ 1 (* x x)))')
 const samples = expressions.slice(0, 12)
 const start = performance.now()
 for (const [i, expression] of samples.entries()) {
-  assert.equal(execFileSync('./dx', ['eval', expression], {encoding: 'utf8'}), 1 + i * i + ' : i32/T\n')
+  assert.equal(execFileSync('./dx', ['eval', ...args, expression], {encoding: 'utf8'}), 1 + i * i + ' : i32/T\n')
 }
 const fresh = (performance.now() - start) / samples.length
 const launch = performance.now()
-const child = spawn('./dx', ['eval', '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
+const child = spawn('./dx', ['eval', ...args, '--stdio'], {stdio: ['pipe', 'pipe', 'inherit']})
 const closed = once(child, 'close')
 const replies = createInterface({input: child.stdout})[Symbol.asyncIterator]()
 try {
