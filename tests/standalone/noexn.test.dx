@@ -1,0 +1,32 @@
+(import std/noexn :as empty)
+
+(type/alias Missing (Nullable empty/T))
+(global missing Missing (ref/null empty/T))
+(global wide (Nullable exception) (global/get missing))
+(tag problem [i32/T])
+
+(fn/private absent [(x Missing)] bool/T
+  (match x (null true)))
+
+(test "null-only exceptions widen and narrow without losing their heap"
+  (let x (global/get wide)
+    (and
+      (ref/test Missing x)
+      (! (ref/test empty/T x))
+      (absent (ref/cast Missing x))
+      (ref/test (Nullable exception) (global/get missing)))))
+
+(test "a caught exception is distinct from the empty exception heap"
+  (try (throw problem 42)
+    (catch/ref problem [code caught]
+      (let/* [
+        (value (if (= code 42) caught (global/get missing)))
+        (source (array/new-default Missing 1))
+        (target (array/repeat value 2))
+        (_ (array/copy target 1 source 0 1))]
+        (and
+          (! (ref/test Missing caught))
+          (ref/test exception (array/get target 0))
+          (ref/is-null (array/get target 1))
+          (try (rethrow (ref/cast exception value))
+            (catch problem [n] (= n 42))))))))

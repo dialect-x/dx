@@ -45,6 +45,7 @@
     ({head (Builtin) name "funcref"} (variant _ Some (variant _ Nullable -16)))
     ({head (Builtin) name "non-null-funcref"} (variant _ Some (variant _ Ref -16)))
     ({head (Builtin) name "extern/T"} (variant _ Some (variant _ Ref -17)))
+    ({head (Builtin) name "noexn/T"} (variant _ Some (variant _ Ref -12)))
     ({head (Builtin) name "nofunc/T"} (variant _ Some (variant _ Ref -13)))
     ({head (Builtin) name "noextern/T"} (variant _ Some (variant _ Ref -14)))
     ({head (Builtin) name "none/T"} (variant _ Some (variant _ Ref -15)))

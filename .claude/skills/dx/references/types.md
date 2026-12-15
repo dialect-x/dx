@@ -1049,6 +1049,15 @@ For example, `(if enabled (ref/func identity) (ref/null nofunc/T))` preserves th
 Use `ref/require-non-null` before calling the result.
 See the [callback tests](../../../../tests/standalone/nofunc.test.dx) for choices, casts and array copies.
 
+### Null-only exception references
+
+Use `(Nullable noexn/T)` for Wasm `nullexnref`.
+Its only value is `(ref/null noexn/T)` and the non-null type `noexn/T` has no values.
+A null-only exception reference widens to `(Nullable exception)`.
+Use `(ref/test (Nullable noexn/T) x)` to test for null within the exception heap.
+A caught exception fails that test and a cast to the same target traps.
+See the [exception tests](../../../../tests/standalone/noexn.test.dx) for array copies and rethrowing a caught value.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.

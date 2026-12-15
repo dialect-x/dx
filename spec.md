@@ -1875,11 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend null-only references to the exception heap.
-Preserve `nullexnref` across signatures, globals and tables.
-Check widening to nullable exception references, traps on null throws and rejection of unrelated heaps.
+Extend null-only references to the continuation heap.
+Check widening to typed nullable continuations and rejection of unrelated heaps.
+Validate recovered modules with stack switching enabled and keep the ordinary runtime suite independent of that feature.
 
 ### Recent progress
+
+The self-hosted compiler and reader preserve [null-only exception references](.claude/skills/dx/references/types.md#null-only-exception-references) as `(Nullable noexn/T)`.
+Exception casts stay within the exception heap and throwing a null reference traps.
 
 The self-hosted compiler and reader preserve [null-only function references](.claude/skills/dx/references/types.md#null-only-function-references) as `(Nullable nofunc/T)`.
 Choosing between a native function and its null-only counterpart preserves the callback signature.

@@ -1438,6 +1438,10 @@ A nullable external global initialized with `ref.null noextern` can widen that n
 The `none` heap belongs to a different hierarchy and cannot initialize this global.
 See [opaque host references](wasm-interop.md#opaque-host-references) for the host contract.
 
+The self-hosted reader preserves [`nullexnref`](types.md#null-only-exception-references) as `(Nullable noexn/T)` and `(ref noexn)` as `noexn/T`.
+A null-only table can supply entries to a nullable exception table.
+The reverse transfer fails static checking.
+
 To test exception references, keep them inside Wasm.
 Catch a tagged payload with `catch_all_ref`, pass the exception through the recovered function, rethrow it and check the original tag and payload.
 See the `wasm-interface` tests.

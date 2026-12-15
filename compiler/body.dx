@@ -2128,14 +2128,16 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "nofunc/T" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "exception" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))
-    (arg (if (text/= (reference/kind heap) "funcref")
+    (kind (reference/kind heap))
+    (arg (if (or (text/= kind "funcref") (text/= kind "exception"))
       (let value (try/result (infer scope site))
-        (if (or (signature/exits (get value type)) (text/= (reference/kind (get value type)) "funcref"))
-          value (raise (error scope site "expected a function reference"))))
+        (if (or (signature/exits (get value type)) (text/= (reference/kind (get value type)) kind))
+          value (raise (error scope site (if (text/= kind "exception")
+            "expected an exception reference" "expected a function reference")))))
       (if (reference/external heap) (try/result (external-operand scope site))
         (try/result (reference-operand scope site (variant _ None) :allow-any true)))))
     (test-only (text/= name "ref/test"))
@@ -2303,7 +2305,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 
@@ -3730,7 +3732,7 @@
           (_ (try/result (check-count scope items 1 name 2)))
           (arg (try/result (infer scope (array/get items 2))))]
           (match (reference/heap (get arg type))
-            ((:or {head (Builtin) name "exception"} {head (Exit _)}) (array/literal Expr arg))
+            ((:or {head (Builtin) name (:or "exception" "noexn/T")} {head (Exit _)}) (array/literal Expr arg))
             (_ (raise (error scope (get arg form) "expected an exception reference"))))))))
     (args (array/init (+ (array/length payload) 1) (lambda [i] (if (= i 0) target (array/get payload (- i 1))))))]
     (variant _ Ok (strict-operation form result (variant Op ResumeThrow tag args) args))))
@@ -4158,7 +4160,7 @@
           (_ (try/result (check-count scope items 1 name 1)))
           (arg (try/result (infer scope (array/get items 1))))]
           (match (reference/heap (get arg type))
-            ({head (Builtin) name "exception"} (variant _ Ok (new Expr form (exit-type scope form) (variant Op Rethrow arg))))
+            ({head (Builtin) name (:or "exception" "noexn/T")} (variant _ Ok (new Expr form (exit-type scope form) (variant Op Rethrow arg))))
             (_ (raise (error scope (get arg form) "expected an exception reference"))))))
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))

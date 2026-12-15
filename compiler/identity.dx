@@ -33,6 +33,7 @@
     ("none/T" 21)
     ("noextern/T" 22)
     ("nofunc/T" 23)
+    ("noexn/T" 24)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T

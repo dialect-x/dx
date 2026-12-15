@@ -50,6 +50,13 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('run'), '42')
   }
+  if (standalone) {
+    assemble(compile(`(fn/private work [] i32/T 1)
+      (fn run [] i32/T
+        (cont/resume-throw-ref (cont/new (ref/func work)) (ref/null noexn/T)))`))
+    validate()
+    checkTrap('run', /wasm trap: null reference/)
+  }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
   validate()

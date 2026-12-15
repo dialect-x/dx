@@ -1373,6 +1373,8 @@ List additional catch arms in priority order.
 Use a final `(catch/all handler)` as the fallback for unmatched exceptions.
 Use `(catch/all [caught] handler)` when the handler needs the original reference of type `exception`.
 Calling `(rethrow caught)` preserves its identity.
+The self-hosted compiler accepts [null-only exception references](types.md#null-only-exception-references) as operands of `rethrow`.
+Evaluating `(rethrow (ref/null noexn/T))` traps before a handler can catch an exception.
 Wasm traps still propagate.
 The first matching tag wins, even if different imports share a tag.
 A throw from a handler propagates outward past its siblings.

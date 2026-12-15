@@ -5030,7 +5030,7 @@
   (result/T (pair/T RefType Expression) ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
     (match (try/result (resolve-heap ctx (get source heap) position))
-      ((:or (Extern) (NoExtern))
+      ((:or (Extern) (NoExtern) (Exn) (NoExn))
         (if (cast-compatible (get source heap) (get target heap))
           (variant _ Ok (pair/make target (variant Expression Fragment (gc-type-name target))))
           (variant _ Err failure)))
@@ -5056,11 +5056,12 @@
   (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array) (None)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Exn) (Extern) (NoExtern) (NoFunc)) true) (_ (internal-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (NoExn) (Extern) (NoExtern) (NoFunc)) true) (_ (internal-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
+    ((NoExn) "noexn/T")
     ((Extern) "extern/T")
     ((NoExtern) "noextern/T")
     ((NoFunc) "nofunc/T")
