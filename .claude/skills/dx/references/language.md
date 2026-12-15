@@ -265,6 +265,29 @@ A local binding that shadows `f` receives no permission from the parameter.
 When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
 
+A caller can pass a known callback through an optional parameter.
+The checker follows the payload of `option/T` into a direct `Some` binding, including when another helper forwards the option.
+
+```dx
+(import std/option)
+
+(fn run [(ready (option/T (-> i32/T)) :optional)] i32/T
+  (match ready
+    ((Some notify) (notify))
+    ((None) 0)))
+
+(fn local [] i32/T 42)
+
+(fn example [] i32/T :effects []
+  (+ (run) (run :ready local)))
+```
+
+Here the first call omits the callback and the second invokes a local function.
+An explicit `None` and `Some` on an ordinary option parameter work the same way.
+Passing a host import requires covering it in the caller’s bound.
+An unknown payload still leaves an unresolved call.
+The checker visits guards and other operations in every arm even when the callback is absent.
+
 For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
 It also tracks callbacks passed as method arguments.
 

@@ -1412,6 +1412,8 @@ It tracks known callback arguments through generic helpers, named arguments and 
 For example, a bounded caller can use `array/map` with a text transformation chosen by `if` or `match`.
 The checker follows arm results through local bindings and the final expression of `do`.
 It checks the match input, guards and intermediate expressions independently.
+A direct `Some` pattern on `option/T` carries known callback targets through aliases and forwarding calls.
+Omission and explicit `None` contribute no target, while an unknown payload leaves an unresolved call.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
@@ -1503,7 +1505,8 @@ The [callback model](verify/README.md#host-access-through-callbacks) checks the 
 Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
 Another 2,048 programs vary the written order of named arguments independently of their destinations on recursive calls.
 The model checks the exact path in the report and the bound diagnostic, including revisits with swapped callbacks.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay nine unsound checker changes against a Wasm host.
+A further 72 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay ten unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1632,11 +1635,13 @@ The [effect model](verify/README.md#host-access-through-callbacks) checks concre
 The report follows the same paths as explicit bounds before tree shaking.
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
-Next, follow known callbacks through `option/T` and a direct `Some` pattern.
-Start with the optional `ready` callback in `tcp/serve-loopback` and its forwarding call to `run`.
-Distinguish a known absence from an unknown payload and keep unrelated calls in match arms visible.
-Test omitted, local, imported and unknown callbacks through both reports and explicit bounds.
-Use `dx effects app/serve.dx main` to verify the path ending in `tcp/run` no longer reports an unresolved call.
+The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
+The report still includes unresolved calls through iterator and CLI records.
+
+Next, allow `(call ready)` in a helper’s effect bound when `ready` is an option containing a function.
+Report the named callback dependency for the helper and resolve it at each concrete call.
+Exercise omitted arguments, forwarded options and native function references.
+Keep unknown values from other sources unresolved and reject options containing nonfunctions.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1754,7 +1759,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [two-helper effect model](verify/README.md#host-access-through-callbacks) to callbacks carried in optional values.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to delegation through optional callback parameters.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

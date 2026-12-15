@@ -17,6 +17,7 @@
         ("app.dx" (variant _ Ok input))
         ("dep.dx" (variant _ Ok dependency))
         ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         ("std/default.dx" (variant _ Ok "(trait T (value [] Self :static))"))
         ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
         (_ (variant _ Err path)))) :standard true))
@@ -1201,3 +1202,44 @@
     "(enum Action (Use (-> i32/T)))"
     "(fn run [(a Action) (f (-> i32/T))] i32/T (+ (f) (match a ((Use task) (task)))))") "run")
     "(effects\n  (callback \"f\" (path \"run\"))\n  (unresolved \"indirect call\" (path \"run\")))"))
+
+(test "host effects follow optional callbacks through forwarding and aliases"
+  (let helpers (text/format
+    "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+    "(fn invoke [(o (option/T (-> i32/T)))] i32/T (match o ((Some f) (f)) ((None) 0))) "
+    "(fn forward [(o (option/T (-> i32/T)) :optional)] i32/T (let alias o (invoke alias))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (+ (forward) (forward :o local))) "
+        "(fn allowed [] i32/T :effects [read] (forward :o read)) "
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (forward :o f))") ""))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (+ (forward) (forward :o read)))") "")
+        ((Err {message "cannot verify :effects []: bad -> forward -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(o (option/T (-> i32/T)))] i32/T :effects [] (+ (forward) (invoke o)))") "")
+        ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects inspect guards and choice results even when a callback is absent"
+  (let helpers (text/format
+    "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+    "(type/alias Hook (option/T (-> i32/T))) ")
+    (and
+      (match (check (text/format helpers
+        "(fn bad [(flag bool/T)] i32/T :effects [] "
+        "  (let o (if flag (variant Hook Some read) (variant Hook None)) "
+        "    (let f (match o ((Some g) g) ((None) local)) (f))))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (match (variant Hook None) "
+        "  ((Some f) :when (= (read) 0) (f)) (_ 0)))") "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(o Hook)] i32/T :effects [] (match (if true (variant Hook None) o) "
+        "  ((Some f) (f)) (_ 0)))") "")
+        ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
+        (_ false)))))

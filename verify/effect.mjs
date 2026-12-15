@@ -117,6 +117,40 @@ ${functions.join('\n')}
   }
 }
 
+// Each invocation chooses one of two optional values, then forwards it to a consumer.
+function* optional() {
+  yield* optionalCases(false)
+  yield* optionalCases(true)
+}
+
+function* optionalCases(native) {
+  const call = native ? '(apply f)' : '(f)'
+  const values = [null, ...targets]
+  for (const left of values) for (const right of values) {
+    for (const explicit of [false, true]) for (const invoke of [false, true]) {
+      const argument = (label, target) => {
+        const value = native && target ? `(ref/func ${target})` : target
+        if (explicit) return ` :${label} (variant Hook ${value ? 'Some ' + value : 'None'})`
+        return value ? ` :${label} ${value}` : ''
+      }
+      const presence = explicit ? '' : ' :optional'
+      const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(type/alias Hook (option/T (${native ? 'FnRef' : '->'} i32/T)))
+(fn local [] i32/T 0)
+(fn consume [(hook Hook)] i32/T
+  (match hook ((Some f) ${invoke ? call : '0'}) ((None) 0)))
+(fn choose [(n i32/T) (a Hook${presence}) (b Hook${presence})] i32/T
+  (let selected (if (= n 0) a b) (consume selected)))
+(fn root [(n i32/T)] i32/T :effects []
+  (choose n${argument('b', right)}${argument('a', left)}))`
+      const input = [left, right].indexOf('read')
+      const expected = invoke && input !== -1
+      yield {text, expected, input, path: expected ? ['root', 'choose', 'consume', 'read'] : null}
+    }
+  }
+}
+
 // Each operation on the outer type visits exactly one field with a custom implementation.
 // The field accesses the host precisely when its bit is set in the access mask.
 function* derived() {
@@ -268,6 +302,8 @@ function* delegation() {
 }
 
 const models = [
+  [optional, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
+    '(optional-callback (get expr type)) (list/empty)'],
   [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],

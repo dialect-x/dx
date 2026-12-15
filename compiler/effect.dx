@@ -1,4 +1,5 @@
 (import body)
+(import default)
 (import demand)
 (import derive)
 (import function)
@@ -79,18 +80,39 @@
     (list/find entries (lambda [entry] (ref/same (get entry token) token)))))
 
 ; Avoid walking non-function control flow again just to collect callback targets.
-(fn/private callable [(expr body/Expr)] bool/T
-  (match (signature/underlying (get expr type))
+(fn/private callable [(type signature/Type)] bool/T
+  (match (signature/underlying type)
     ({head (Builtin) name (:or "->" "FnRef")} true)
     ({head (:or (Variable _ _) (Projection _ _ _))} true)
     (_ false)))
+
+(fn/private optional-callback [(type signature/Type)] bool/T
+  (match (default/payload type)
+    ((Some inner) (callable inner))
+    (_ false)))
+
+(fn/private tracked [(expr body/Expr)] bool/T
+  (or (callable (get expr type)) (optional-callback (get expr type))))
+
+; A known None has no possible target, while an unknown option may still carry a host call.
+; Learn the binder before inspecting a guard or collecting a callback returned by the match.
+(fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
+  (if (optional-callback (get subject type))
+    (array/for-each arms (lambda [arm]
+      (match (get (get arm pattern) op)
+        ((Case _ {name "Some"} _ (:array {op (Bind) form token}))
+          (match (lookup scope token)
+            ((Some _) ())
+            (_ (bind scope token (targets bindings scope subject)))))
+        (_ ()))))
+    ()))
 
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
 ; Resolve each initializer once, including unknown results, in declaration order.
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
     (let token (get entry token)
-      (if (callable (get entry value))
+      (if (tracked (get entry value))
         (match (lookup scope token)
           ((Some _) ())
           (_ (bind scope token (targets bindings scope (get entry value)))))
@@ -102,15 +124,21 @@
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
     ((Lambda _ _) (single (variant _ Closure)))
+    ((:or (Present value) (Variant _ {name "Some"} (:array value)))
+      :when (optional-callback (get expr type)) (targets bindings scope value))
+    ((:or (Absent) (Variant _ {name "None"} (:array)))
+      :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
       (match (lookup scope token)
         ((Some entry) (get entry targets))
         (_ (single (variant _ Unknown)))))
     ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
-    ((Match _ arms) :when (> (array/length arms) 0)
-      (array/fold arms ((list/empty Target)) (lambda [items arm]
-        (union items (targets bindings scope (get arm body))))))
+    ((Match subject arms) :when (> (array/length arms) 0)
+      (do
+        (unpack bindings scope subject arms)
+        (array/fold arms ((list/empty Target)) (lambda [items arm]
+          (union items (targets bindings scope (get arm body)))))))
     ((Let entries value) (do (learn bindings scope entries) (targets bindings scope value)))
     ((Do steps) :when (> (array/length steps) 0)
       (targets bindings scope (array/get steps (- (array/length steps) 1))))
@@ -119,7 +147,7 @@
 ; An absent binding already denotes an unknown target.
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    (if (callable (get arg value))
+    (if (tracked (get arg value))
       (let items (targets bindings scope (get arg value))
         (match items
           ((Link (Unknown) (Empty)) out)
@@ -278,6 +306,7 @@
   (scope Scope) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
+    ((Match subject arms) (unpack bindings scope subject arms))
     ((Call target args) (call search work bindings scope target args))
     ((TryResult _ _ (Some target)) (call search work bindings scope target (array/literal body/Argument)))
     ((Method decl name receiver extra inputs args)

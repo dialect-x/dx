@@ -2395,6 +2395,18 @@ async function checkAnnotations() {
       })
     }
     assert.deepEqual(await request('effects missing'), {ok: false, diagnostic: 'unknown function missing'})
+
+    writeFileSync(file, `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(type/alias Hook (option/T (-> i32/T)))
+(fn invoke [(o Hook)] i32/T (match o ((Some f) (f)) ((None) 0)))
+(fn run [(o Hook) (flag bool/T)] i32/T
+  (+ (invoke (variant Hook None)) (invoke (if flag (variant Hook Some read) o))))`)
+    assert.deepEqual(await request('effects run'), {
+      ok: true,
+      effects: '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read"))' +
+        '\n  (unresolved "indirect call" (path "run" "invoke")))'
+    })
   }
   // Reuse a checked caller while the dependency switches between identically typed imports.
   if (standalone && !reference) {
