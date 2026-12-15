@@ -1932,6 +1932,8 @@ function* resultRows() {
         const example = {text, expected, path: calls ? ['root', 'read'] : null, calls, result: (discard ? 3 : 6) + 4 * calls,
           unbounded, replay: expected ? unbounded : text, queries, reports: {keep: '(effects)'}}
         yield example
+        const named = code => code.replace('(f (-> A))', '(f (-> A :effects [(row E)]))').replace('(call f)', '(row E)')
+        yield {...example, text: named(text), replay: named(example.replay), unbounded: named(unbounded), sameAsPrevious: true}
         if (body === 'f' || body === '(let g f g)') {
           const infer = code => code.replace(' :effects [(call f)]', '')
           yield {...example, text: infer(text), replay: infer(example.replay), unbounded: infer(unbounded), sameAsPrevious: true}
@@ -1961,7 +1963,7 @@ ${wrap}
 }
 
 const models = [
-  [resultRows, 224, '(union items (list/map actual dependency))', 'items'],
+  [resultRows, 384, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],

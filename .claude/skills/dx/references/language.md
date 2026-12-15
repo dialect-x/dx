@@ -375,7 +375,29 @@ Otherwise the checker can conservatively count that call during construction too
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])
 ```
 
-Name a required callback parameter without its own bound.
+The self-hosted compiler also accepts a named row on the returned callback.
+
+```lisp
+(import/fn read "env" "read" [] i32/T)
+
+(fn (defer A) [(f (-> A :effects [(row E)]))] (-> A :effects [(row E)])
+  :effects []
+  (lambda [] (f)))
+
+(fn discard [] i32/T :effects []
+  (let _ (defer read) 0))
+
+(fn use [] i32/T :effects [read]
+  (apply (defer read)))
+```
+
+The row on the result grants permission to the returned closure.
+Moving `(f)` into the body of `defer` outside the lambda would violate its empty construction bound.
+A result may depend on several inputs sharing a name and include fixed imports such as `:effects [log (row E)]`.
+An optional callback result or a native `FnRef` can use the same rule.
+Listing `(row E)` and `(call f)` together when `f` binds `E` would count the same parameter twice and is rejected.
+
+For the individual `(call f)` form, name a required callback parameter without a fixed bound.
 Multiple dependencies and fixed imports can share a list such as `:effects [log (call f) (call g)]`.
 The caller must allow every listed effect when invoking the result, even if a particular branch skips a callback.
 The bound describes host access only.

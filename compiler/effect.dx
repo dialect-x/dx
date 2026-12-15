@@ -1229,18 +1229,12 @@
   (let/* [
     (file (get (get sig definition) source))
     (params (get sig parameters))
-    (slots (array/init (array/length params) (lambda [i] i)))
-    (matching (array/filter slots (lambda [slot]
-      (match (function/row-binder (get (get (array/get params slot) type) token))
-        ((Some {value (Symbol label)}) (text/= name label))
-        (_ false)))))]
-    (if (= (array/length matching) 0)
-      (raise (signature/problem file site (text/format "unknown callback row " name)))
-      (array/try-fold matching calls (lambda [(acc Callbacks) (slot i32/T)] (result/T Callbacks signature/Error)
-        (let binder (get (array/get params slot) token)
-          (match (list/find acc (lambda [arg] (= (get arg slot) slot)))
-            ((Some _) (raise (signature/problem file site (text/format "duplicate callback row " name))))
-            (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) acc))))))))))
+    (matching (try/result (function/named-slots (get sig body-context) params site name)))]
+    (array/try-fold matching calls (lambda [(acc Callbacks) (slot i32/T)] (result/T Callbacks signature/Error)
+      (let binder (get (array/get params slot) token)
+        (match (list/find acc (lambda [arg] (= (get arg slot) slot)))
+          ((Some _) (raise (signature/problem file site (text/format "duplicate callback row " name))))
+          (_ (variant _ Ok (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated binder)))) acc)))))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -1711,8 +1705,11 @@
     (allowed (get permissions imports))
     (slots (get permissions slots))
     (fixed (signature/effect-entries index (get root owner) allowed))
+    ; A shared row has one written entry even when it expands to several dependencies.
+    (seen ((set/create i32/T)))
+    (written (array/filter (get permissions calls) (lambda [dep] (set/insert seen (get (get dep entry) start)))))
     (entries (array/of-list (list/append (list/of-array fixed)
-      (list/of-array (array/map (get permissions calls) (lambda [dep] (get dep entry)))))))
+      (list/of-array (array/map written (lambda [dep] (get dep entry)))))))
     (bound (new Annotation site entries slots))
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))

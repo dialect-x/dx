@@ -1823,11 +1823,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Carry a named [host effect row](#row-polymorphic-host-effects) from a callback input into a returned closure.
-Check the effects of constructing and invoking the closure separately across a library boundary.
-Compare reported dependencies and emitted code with the equivalent `(call f)` contract.
+Allow a helper parameter’s own arrow to bind a named [host effect row](#row-polymorphic-host-effects) on a nested callback input.
+Resolve the name in the nearest arrow and compare it with the existing numeric row contract.
+Check shadowing, missing binders, higher-order calls and aliases across a library boundary.
 
 ### Recent progress
+
+A callback result can share a named row with one or more inputs.
+The [result tests](compiler/program.test.dx) check closure construction separately from invocation, including native and optional results.
+The [effect model](verify/README.md) compares named and positional dependencies through generic functions, aliases and early returns.
 
 A required callback can bind a named host row in a function signature.
 The [program tests](compiler/program.test.dx) check fresh substitutions through imported helpers and generic aliases.
@@ -2409,7 +2413,8 @@ Named functions can already declare a dependence on a callback’s effects with 
 Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
-A result bound may combine fixed host imports with `(call f)` for each required, unbounded callback parameter it depends on.
+A result bound may combine fixed host imports with `(call f)` for an individual callback or `(row E)` for a group of required callbacks.
+Each slot may occur only once in the bound, including when a named row overlaps an individual dependency.
 Each reference resolves to the enclosing parameter and uses that input’s effect row at the call site.
 The dependency says nothing about the arguments passed to that input or the value it returns.
 Only the proof of a returned callback can use these permissions.

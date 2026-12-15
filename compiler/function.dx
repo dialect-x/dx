@@ -177,27 +177,52 @@
         (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
       (variant _ Ok slot))))
 
+; Resolves a named effect row to every input slot that contributes to it.
+(fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
+  (result/T (array/T i32/T) signature/Error)
+  (let/* [
+    (slots (array/init (array/length params) (lambda [i] i)))
+    (matching (array/filter slots (lambda [slot]
+      (match (row-binder (get (get (array/get params slot) type) token))
+        ((Some {value (Symbol label)}) (text/= name label))
+        (_ false)))))]
+    (if (= (array/length matching) 0)
+      (raise (signature/error ctx site (text/format "unknown callback row " name)))
+      (variant _ Ok matching))))
+
+(fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
+  (result/T (array/T i32/T) signature/Error)
+  (match (get entry value)
+    ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
+      (named-slots ctx params token name))
+    ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
+      (let/* [
+        (slot (try/result (callback-slot index ctx params token name)))
+        (param (array/get params slot))]
+        (do
+          (match (get param presence)
+            ((Required) ())
+            (_ (raise (signature/error ctx token "a returned callback requires a non-optional callback parameter"))))
+          (match (signature/underlying (get param type))
+            ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
+            (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
+    (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
+
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
   (entries (array/T reader/Form))] (result/T (array/T signature/Dependency) signature/Error)
   (let/* [
     (seen ((set/create i32/T)))
-    (calls (try/result (array/try-map entries (lambda [(entry reader/Form)] (result/T signature/Dependency signature/Error)
-      (match (get entry value)
-        ((Group 40 (:array _ (:as {value (Symbol name)} token)))
-          (let/* [
-            (slot (try/result (callback-slot index ctx params token name)))
-            (param (array/get params slot))]
-            (do
-              (match (get param presence)
-                ((Required) ())
-                (_ (raise (signature/error ctx token "a returned callback requires a non-optional callback parameter"))))
-              (match (signature/underlying (get param type))
-                ({head (Builtin) name (:or "->" "FnRef")} ())
-                (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))
-              (if (set/insert seen slot) (variant _ Ok (new signature/Dependency slot entry))
-                (raise (signature/error ctx token (text/format "duplicate callback effect " name)))))))
-        (_ (raise (signature/error ctx entry "expected (call parameter) in returned callback effects"))))))))]
-    (variant _ Ok (array/sorted-by calls (lambda [dep] (get dep slot))))))
+    (calls ((vector/create signature/Dependency)))
+    (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
+      (let slots (try/result (result-slots index ctx params entry))
+        (array/try-for-each slots (lambda [(slot i32/T)] (result/T unit/T signature/Error)
+          (if (set/insert seen slot)
+            (variant _ Ok (vector/push calls (new signature/Dependency slot entry)))
+            (match (get entry value)
+              ((Group 40 (:array _ (:as {value (Symbol name)} token)))
+                (raise (signature/error ctx token (text/format "duplicate callback effect " name))))
+              (_ (trap)))))))))))]
+    (variant _ Ok (array/sorted-by (array/of-vector calls) (lambda [dep] (get dep slot))))))
 
 ; Resolves a callback and its host permissions while preserving native result slots.
 (fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
@@ -211,13 +236,16 @@
               (let/* [
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
                 (type (try/result (signature/annotation ctx plain)))
-                (rows (array/filter entries row-entry))
-                (slots (try/result (row-slots ctx type direct rows)))
+                ; Input rows index the helper’s own arguments while result rows refer to the enclosing parameters.
+                (slots (match parameters
+                  ((None) (try/result (row-slots ctx type direct (array/filter entries row-entry))))
+                  (_ (array/literal i32/T))))
+                (dependency (lambda [(entry reader/Form)] bool/T
+                  (or (row-entry entry) (match parameters ((Some _) (call-entry entry)) (_ false)))))
                 (calls (match parameters
-                  ((Some params) (try/result (result-calls index ctx params (array/filter entries call-entry))))
+                  ((Some params) (try/result (result-calls index ctx params (array/filter entries dependency))))
                   (_ (array/literal signature/Dependency))))
-                (fixed (array/filter entries (lambda [entry]
-                  (and (! (row-entry entry)) (or (= (array/length calls) 0) (! (call-entry entry)))))))
+                (fixed (array/filter entries (lambda [entry] (! (apply dependency entry)))))
                 (allowed (try/result (permissions index ctx fixed)))]
                 (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
@@ -325,7 +353,7 @@
 
 ; Finds the named host row bound by a direct callback parameter.
 ; Numeric rows inside a helper refer to that helper’s own inputs.
-(fn row-binder [(written reader/Form)] (option/T reader/Form)
+(fn/private row-binder [(written reader/Form)] (option/T reader/Form)
   (let end (signature/callback-bound written)
     (if (= end 0) (variant _ None)
       (match (get written value)
