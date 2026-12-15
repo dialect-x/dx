@@ -59,6 +59,8 @@ Reuse a visit only when the function, concrete type arguments and known callback
 Substitute type arguments at the call site and check expanding recursion before following a new specialization.
 Run `node verify/effect.mjs --mutate` to check the visit key against the recursive and derived-method models.
 Match arguments by resolved slot because source order changes with labels.
+Use `node verify/effect.mjs --model forwarding --mutate` to isolate changes to slot matching.
+A recursive call can carry the same set of targets in different slots even when both calls write the labels in the same order.
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.

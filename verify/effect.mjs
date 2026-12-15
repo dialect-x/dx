@@ -8,8 +8,8 @@ import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {parseArgs} from 'node:util'
 
-const {values: {compiler, mutate}} = parseArgs({options: {
-  compiler: {type: 'string'}, mutate: {type: 'boolean'},
+const {values: {compiler, mutate, model}} = parseArgs({options: {
+  compiler: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'},
 }})
 const selected = compiler ? ['--compiler', compiler] : []
 const targets = ['local', 'read']
@@ -71,6 +71,48 @@ function* recursiveCases(source) {
       const program = [a, b]
       const path = hostPath(program, entry, target)
       yield {text: source(program, entry, target), expected: path !== null, path}
+    }
+  }
+}
+
+// Follow the two argument values independently of the spelling order of the calls.
+// Each round either preserves the pair or swaps it, so two rounds suffice.
+function forwardedPath(first, second, invoked, swaps) {
+  const path = ['root']
+  for (let step = 0; step < 4; step++) {
+    const helper = step % 2
+    path.push('f' + helper)
+    const calls = invoked >> (2 * helper)
+    if (((calls & 1) && first === 'read') || ((calls & 2) && second === 'read')) {
+      return [...path, 'read']
+    }
+    if (swaps & (1 << helper)) [first, second] = [second, first]
+  }
+  return null
+}
+
+function* forwarding() {
+  function call(name, first, second, reverse) {
+    const args = reverse ? `:g ${second} :f ${first}` : `:f ${first} :g ${second}`
+    return `(${name} ${args})`
+  }
+  for (const first of targets) for (const second of targets) {
+    for (let invoked = 0; invoked < 16; invoked++) for (let swaps = 0; swaps < 4; swaps++) {
+      const path = forwardedPath(first, second, invoked, swaps)
+      for (let order = 0; order < 8; order++) {
+        const functions = [0, 1].map(i => {
+          const args = swaps & (1 << i) ? ['g', 'f'] : ['f', 'g']
+          const next = call('f' + (1 - i), ...args, order & (1 << i))
+          const body = ['f', 'g'].filter((_, j) => invoked & (1 << (2 * i + j))).map(f => `(${f})`)
+          body.push(next)
+          return `(fn f${i} [(f (-> i32/T)) (g (-> i32/T))] i32/T (do ${body.join(' ')}))`
+        })
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 0)
+${functions.join('\n')}
+(fn root [] i32/T :effects [] ${call('f0', first, second, order & 4)})`
+        yield {text, expected: path !== null, path}
+      }
     }
   }
 }
@@ -226,6 +268,7 @@ function* delegation() {
 }
 
 const models = [
+  [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
   [derived, 112, '(same-method (get known derived) derived)', 'true'],
@@ -239,6 +282,9 @@ const models = [
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]
+
+const chosen = models.filter(([source]) => model === undefined || source.name === model)
+if (!chosen.length) throw new Error('Expected --model ' + models.map(([source]) => source.name).join('|'))
 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
@@ -290,7 +336,10 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (bound) {
+        if (path) {
+          assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + path.join(' -> ') + ' -> env.read'),
+            text + '\n' + diagnostic)
+        } else if (bound) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> helper -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
@@ -312,21 +361,23 @@ async function verify(args, source, count, mutation = null) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  for (const [source, count] of models) await verify(selected, source, count)
+  for (const [source, count] of chosen) await verify(selected, source, count)
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})
     const path = join(dir, 'effect.dx')
     const original = readFileSync(path, 'utf8')
-    // A report can lose an import even if the checker still enforces the bound.
-    const missing = original.replace('(record-finding report work kind (array/literal _ module field))', '()')
-    assert.notEqual(missing, original)
-    writeFileSync(path, missing)
-    const silent = join(work, 'silent.wasm')
-    execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', silent])
-    await verify(['--compiler', silent], callbacks, 784, 'report')
+    if (!model || model === 'callbacks') {
+      // A report can lose an import even if the checker still enforces the bound.
+      const missing = original.replace('(record-finding report work kind (array/literal _ module field))', '()')
+      assert.notEqual(missing, original)
+      writeFileSync(path, missing)
+      const silent = join(work, 'silent.wasm')
+      execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', silent])
+      await verify(['--compiler', silent], callbacks, 784, 'report')
+    }
     // Change only the checker and require a counterexample that executes the missed call.
-    for (const [source, count, before, after] of models) {
+    for (const [source, count, before, after] of chosen) {
       const mutant = original.replace(before, after)
       assert.notEqual(mutant, original)
       writeFileSync(path, mutant)

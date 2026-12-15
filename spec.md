@@ -1501,7 +1501,9 @@ Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
 Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay eight unsound checker changes against a Wasm host.
+Another 2,048 programs vary the written order of named arguments independently of their destinations on recursive calls.
+The model checks the exact path in the report and the bound diagnostic, including revisits with swapped callbacks.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay nine unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1630,9 +1632,11 @@ The [effect model](verify/README.md#host-access-through-callbacks) checks concre
 The report follows the same paths as explicit bounds before tree shaking.
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
-Next, check recursive forwarding of two named callback arguments in the finite model.
-Vary their order at the call site and swap their destinations on a recursive edge.
-Compare the report and the bound with independent slot tracking and replay a counterexample when the compiler confuses the arguments.
+Next, follow known callbacks through `option/T` and a direct `Some` pattern.
+Start with the optional `ready` callback in `tcp/serve-loopback` and its forwarding call to `run`.
+Distinguish a known absence from an unknown payload and keep unrelated calls in match arms visible.
+Test omitted, local, imported and unknown callbacks through both reports and explicit bounds.
+Use `dx effects app/serve.dx main` to verify the path ending in `tcp/run` no longer reports an unresolved call.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1750,7 +1754,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [two-helper effect model](verify/README.md#host-access-through-callbacks) to multiple callback slots and named arguments.
+Extend the [two-helper effect model](verify/README.md#host-access-through-callbacks) to callbacks carried in optional values.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

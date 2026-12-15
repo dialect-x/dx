@@ -36,6 +36,14 @@ The callback either returns zero without effects or reaches the import immediate
 Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
+Run `node verify/effect.mjs --model forwarding --mutate` to isolate recursive calls with two named callbacks.
+Two helpers alternate forever, each invoking any subset of its two parameters before forwarding both.
+Each edge can preserve or swap their destinations.
+The root and both recursive calls can independently write the labels in either order.
+Four initial pairs, 16 invocation patterns, four forwarding patterns and eight label orders give 2,048 programs.
+After two rounds even a swapped pair returns to its original order, so the evaluator needs at most four helper visits.
+It predicts the exact path independently of label order and compares it with both the report and any bound diagnostic.
+
 The conditional callback model checks 324 programs.
 A helper takes two callbacks by label in reverse order and invokes neither, either or both.
 Each callback chooses between two branches using the same flag.
@@ -76,7 +84,7 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
-Eight checker mutations exercise enforcement.
+Nine checker mutations exercise enforcement.
 The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
@@ -85,6 +93,9 @@ A fifth omits the result of the guarded match arm.
 A sixth shares successful checks across distinct bounds of equal size.
 A seventh reuses the proof for an abstract callback parameter when the caller supplies a concrete target.
 An eighth hides record fields from the checker while leaving the emitted default intact.
+A ninth compares callback targets without checking their parameter slots.
+It can skip a second visit to the first helper when the same two callbacks arrive in opposite slots.
+The replay reaches `read` on that second visit.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.
