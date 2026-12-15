@@ -1821,12 +1821,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer host rows for optional callbacks that take a concrete enum like `tcp/Error` alongside scalar arguments.
-Start with non-generic enums whose variants contain only scalar payloads.
-Check a helper returning a scalar, preserve callback positions across imports and reject a denied host call through that callback.
-Keep enums containing closures, unresolved type variables or recursive payloads conservative.
+Extend optional callback input proofs to closed enum applications with scalar type arguments.
+Exercise `(option/T i32/T)` and a two-parameter enum at different specializations in the same caller.
+Inspect all specialized payloads and keep callback-bearing, recursive and unresolved applications conservative.
 
 ### Recent progress
+
+[Optional callback rows](compiler/position.test.dx) now accept non-generic enum inputs such as `tcp/Error` when all cases carry only scalars.
+[Resident tests](tests/check-session.mjs) invalidate the row when a library edit adds a closure-bearing case and check the denied import path after restoring the scalar cases.
 
 The [HTTP listener](app/http-server.dx) now continues after an accepted peer times out or disconnects while other slots remain.
 Both [TCP server functions](.claude/skills/dx/references/standard-library.md#serving-requests) expose opt-in recovery through `:on-peer-error`.
@@ -2378,7 +2380,9 @@ When checking a host bound, the compiler can prove a call by combining the helpe
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
 This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
-A standard option containing an unbounded closure with scalar inputs and a scalar result can also supply a row.
+A standard option containing an unbounded closure with a scalar result can also supply a row.
+The closure inputs and ordinary required value parameters can include a concrete non-generic enum whose cases have only scalar payloads.
+Check each case in the declaration namespace and fall back to concrete traversal if any payload is unresolved or non-scalar.
 Its parameter may be required, optional or defaulted to the absent case.
 For a generic helper, check the scalar inputs and results after substitution at each call.
 Only a closure declared inside the option supplies a row, even when a bare payload variable resolves to a closure.
@@ -2386,7 +2390,7 @@ An omitted callback contributes no invocation but host imports in the fallback s
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
 An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.
-Each invoked callback can resolve to one or more named functions or forwarded parameters with scalar inputs and a scalar result.
+Each invoked callback can resolve to one or more named functions or forwarded parameters with supported inputs and a scalar result.
 A choice joins all their imports and caller slots.
 An unresolved alternative prevents a proof from the remaining alternatives.
 An unused parameter contributes no invocation effects, even when its argument is a choice.

@@ -2665,6 +2665,33 @@ async function checkAnnotations() {
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }
 
+    // An added enum case can invalidate a row even when the client only constructs scalar cases.
+    {
+      const library = `(import std/option)
+(enum Failure (Timeout) (Host i32/T))
+(fn report [(failure Failure) (remaining i32/T) (notify (option/T (-> Failure i32/T unit/T)) :optional)] unit/T
+  (match notify ((Some f) (f failure remaining)) ((None) ())))`
+      const client = `(import dep :as api)
+(import std/option :as o)
+(import/fn log "env" "log" [i32/T] unit/T)
+(fn notify [(failure api/Failure) (left i32/T)] unit/T (log left))
+(fn run [] unit/T :effects [log] (api/report (variant api/Failure Timeout) 2 :notify notify))
+(fn pure [] unit/T :effects [] (api/report (variant api/Failure Host 42) 1))`
+      const row = '(-> api/Failure i32/T (o/T (-> api/Failure i32/T unit/T :effects [(row 2)])) unit/T :effects [(row 2)])'
+      const plain = '(-> api/Failure i32/T (o/T (-> api/Failure i32/T unit/T)) unit/T)'
+      writeFileSync(dep, library)
+      writeFileSync(file, client)
+      assert.deepEqual(await request('type 5 36'), {ok: true, type: row})
+      writeFileSync(dep, library.replace('(Timeout)', '(Timeout) (Later (-> unit/T))'))
+      assert.deepEqual(await request('type 5 36'), {ok: true, type: plain})
+      writeFileSync(dep, library)
+      assert.deepEqual(await request('type 5 36'), {ok: true, type: row})
+      writeFileSync(file, client.replace(':effects [log]', ':effects []'))
+      assert.match((await request()).diagnostic, /run -> api\/report -> notify -> log -> env.log/)
+      writeFileSync(file, client)
+      assert.equal((await request()).ok, true)
+    }
+
     // Specializations share a declaration but must account for their own callback imports.
     {
       writeFileSync(dep, `(import std/option)

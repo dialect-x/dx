@@ -265,8 +265,29 @@
       (text/= (query 7 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
       (text/= (query 9 5) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
 
-(test "optional host rows preserve slot numbers and require a scalar closure signature"
+(test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
+
+(fn/private enum-row [(cases text/T) (expected text/T)] bool/T
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(enum Event (Ready) " cases ")\n"
+      "(fn report [(event Event) (f (o/T (-> Event unit/T)) :optional)] unit/T\n"
+      "  (match f ((Some g) (g event)) ((None) ())))"))
+    (query (option-query code))]
+    (text/= (query 3 5) expected)))
+
+(test "optional host rows inspect all enum cases without traversing recursive payloads"
+  (let/* [
+    (row "(-> Event (o/T (-> Event unit/T :effects [(row 1)])) unit/T :effects [(row 1)])")
+    (plain "(-> Event (o/T (-> Event unit/T)) unit/T)")]
+    (and
+      (enum-row "(Closed)" row)
+      (enum-row "(Count i32/T bool/T) (Delay i64/T)" row)
+      (enum-row "(Count i32/T) (Work (-> unit/T))" plain)
+      (enum-row "(More Event)" plain)
+      (enum-row "(Later (o/T (-> unit/T)))" plain))))
 
 (test "generic optional host rows specialize declared callbacks at scalar call sites"
   (let/* [

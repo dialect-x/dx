@@ -1470,16 +1470,30 @@
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 
+; Inspect one enum layer only.
+; Every case must have scalar payloads so it cannot carry a callback.
+(fn/private row-data [(index symbol/T) (sig function/T) (type signature/Type)] bool/T
+  (if (signature/scalar type) true
+    (let base (signature/underlying type)
+      (and (= (array/length (get base args)) 0) (variant/is-enum base)
+        (let/* [
+          (item (get sig definition))
+          (ctx (signature/context index item (get item owner)))]
+          (match (variant/cases ctx base (get base source) (get base token))
+            ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/scalar))))
+            (_ false)))))))
+
 ; Only a standard option of a declared closure can delegate an optional host row.
-; An omitted argument must supply None and a supplied payload must have a scalar signature.
-(fn/private optional-row-input [(param function/Parameter) (bindings inference/T)] bool/T
+; An omitted argument must supply None and the callback must return a scalar.
+(fn/private optional-row-input [(index symbol/T) (sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
       (match (default/payload type)
         ((Some inner)
           (match (signature/underlying inner)
             ({head (Builtin) name "->" permissions (None) :args}
-              (array/all args (lambda [arg] (signature/scalar (specialize bindings arg)))))
+              (and (signature/scalar (specialize bindings (array/get args (- (array/length args) 1))))
+                (array/all args (lambda [arg] (row-data index sig (specialize bindings arg))))))
             (_ false)))
         (_ false)))
     (_ false)))
@@ -1502,7 +1516,9 @@
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
-            ((:as _ param) :when (and (! invocation) (signature/scalar (specialize bindings (get sig result))) (optional-row-input param bindings)) true)
+            ((:as _ param) :when (and (! invocation)
+              (signature/scalar (specialize bindings (get sig result)))
+              (optional-row-input index sig param bindings)) true)
             ({presence (Required) :type} (match (signature/underlying type)
               ({head (Builtin) name "->"} true)
               ({head (Builtin) name "FnRef"} invocation)
@@ -1511,19 +1527,19 @@
         (variant _ Some (new Row (array/of-vector (get out imports)) slots))
         (variant _ None)))))
 
-(fn/private simple [(sig function/T) (types (array/T signature/Type))] bool/T
+(fn/private simple [(index symbol/T) (sig function/T) (types (array/T signature/Type))] bool/T
   (if (!= (array/length (get sig variables)) (array/length types)) false
     (let bindings (substitutions sig types)
       (and (signature/scalar (specialize bindings (get sig result)))
         (array/all (get sig parameters) (lambda [param]
           (match param
-            (_ :when (optional-row-input param bindings) true)
+            (_ :when (optional-row-input index sig param bindings) true)
             ({presence (Required) :type}
               (let input (specialize bindings type)
                 (match input
                   ({head (Builtin) name "->" permissions (None) :args}
                     (and (callback-parameter type) (array/all args signature/scalar)))
-                  (_ (signature/scalar input)))))
+                  (_ (row-data index sig input)))))
             (_ false))))))))
 
 ; Trait dispatch can change the imports even when two instances have identical arrows.
@@ -1538,7 +1554,7 @@
         ((Some entry) (get entry row))
         (_
           (let value (match (checked-body index cache item resolve)
-            ((Ok checked) :when (simple (get checked signature) types)
+            ((Ok checked) :when (simple index (get checked signature) types)
               (match (infer index cache (get item owner) item resolve false types)
                 ((Ok row) row)
                 (_ (variant option/T None))))

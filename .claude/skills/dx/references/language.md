@@ -853,7 +853,10 @@ The repeated row inside the callback in query output shows the inferred relation
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 
 Type queries can also infer a host row for a closure wrapped in one standard option.
-The helper must return a scalar and the closure must have scalar inputs and a scalar result.
+The helper and closure must both return scalars.
+The closure can take scalars or non-generic enums whose cases contain only scalar payloads.
+For example, a callback of type `(-> tcp/Error i32/T unit/T)` can share a row with its helper.
+A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
 
 ```dx
