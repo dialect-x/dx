@@ -1,5 +1,6 @@
 (import call)
 (import std/array)
+(import std/iter)
 (import std/map)
 (import std/text)
 
@@ -44,10 +45,14 @@
     ((Err _) true)
     (_ false)))
 
+(fn/private edges [(facts call/T)] (array/T call/Flow)
+  (array/of-iter (iter/flat-map (iter/of-array (call/origins facts (call/default-budget)))
+    (lambda [input] (iter/of-array (get input flows))))))
+
 (test "each clock result reaches only its receiving slot even when call rows are out of source order"
   (match (call/try-parse (sources) (report))
     ((Ok facts)
-      (let edges (call/flows facts)
+      (let edges (edges facts)
         (and (= (array/length edges) 3)
           (array/any edges (lambda [edge]
             (match edge
@@ -69,7 +74,7 @@
   (match (call/try-parse (sources) (report))
     ((Ok facts)
       (and (= (array/length (get facts sites)) 8)
-        (! (array/any (call/flows facts) (lambda [edge] (= (get (get edge producer) id) 7))))))
+        (! (array/any (edges facts) (lambda [edge] (= (get (get edge producer) id) 7))))))
     (_ false)))
 
 (test "all source revisions must match before any declarations are exposed"

@@ -9,6 +9,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/queue)
 (import std/reader)
 (import std/result)
 (import std/set)
@@ -33,8 +34,14 @@
 ; Collects checked call sites in the entry file.
 (struct T [(entry File) (sites (array/T Site)) (bindings (option/T binding/T))])
 
-; Connects one nested result to the formal slot receiving that exact value.
-(struct Flow [(producer Site) (consumer Site) (slot i32/T) (reads (array/T binding/Read))])
+; Describes how a source expression forwards a value toward an argument.
+(enum Step (Read binding/Read) (Then binding/Span) (Else binding/Span) (Last binding/Span) (Body binding/Span))
+
+; Retains a shortest explanation in producer-to-consumer order.
+(struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
+
+; Reports distinct producers and independent coverage gaps for one supplied argument.
+(struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown bool/T) (exhausted bool/T)])
 
 (struct/private Source [(file File) (text text/T)])
 (struct/private Index [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
@@ -214,29 +221,77 @@
         (_ ()))
       out)))
 
-(fn/private trace [(results (map/T i32/T Site)) (aliases (map/T i32/T Link)) (value reader/Form)
-  (consumer Site) (slot i32/T) (reads (list/T binding/Read)) (out (vector/T Flow))] unit/T
-  (match (map/get results (get value start))
-    ((Some producer) :when (ref/same value (get producer form))
-      (vector/push out (new Flow producer consumer slot (array/of-list reads))))
-    (_ (match (map/get aliases (get value start))
-      ((Some link) :when (= (get (get (get link read) span) end) (get value end))
-        (trace results aliases (get link value) consumer slot (list/prepend (get link read) reads) out))
-      (_ ())))))
+(struct/private Pending [(value reader/Form) (steps (list/T Step))])
+(struct/private Search [(results (map/T i32/T Site)) (aliases (map/T i32/T Link)) (mut remaining i32/T)])
+(struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T i32/T))
+  (mut pending (queue/T Pending)) (mut unknown bool/T)])
 
-; Links complete call results to arguments, following simple immutable locals when bindings are present.
-; Read paths run from the original producer to the receiving argument.
-(fn flows [(facts T)] (array/T Flow)
+; Queue each form once per argument so shared aliases cannot multiply the work.
+(fn/private enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
+  (if (set/insert (get work seen) (get value start))
+    (set work pending (queue/push (get work pending) (new Pending value steps))) ()))
+
+(fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
+  (let span (new binding/Span (get value start) (get value end))
+    (match (get value value)
+      ((Group 40 (:array {value (Symbol "if")} _ yes no))
+        (do
+          (enqueue work yes (list/prepend (variant Step Then span) steps))
+          (enqueue work no (list/prepend (variant Step Else span) steps))))
+      ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
+        (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
+      ((Group 40 (:array {value (Symbol "let")} _ _ body))
+        (enqueue work body (list/prepend (variant Step Body span) steps)))
+      ((Group 40 (:array {value (Symbol "let/*")} _ body))
+        (enqueue work body (list/prepend (variant Step Body span) steps)))
+      (_ (set work unknown true)))))
+
+(fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
+  (match (map/get (get search results) (get value start))
+    ((Some producer) :when (ref/same value (get producer form))
+      (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))
+    (_ (match (map/get (get search aliases) (get value start))
+      ((Some link) :when (= (get (get (get link read) span) end) (get value end))
+        (enqueue work (get link value) (list/prepend (variant Step Read (get link read)) steps)))
+      (_ (forward work value steps))))))
+
+(fn/private walk [(search Search) (work Work)] bool/T
+  (match (queue/pop (get work pending))
+    ((None) false)
+    ((Some _) :when (<= (get search remaining) 0) true)
+    ((Some [{value value steps steps} rest])
+      (do
+        (set search remaining (- (get search remaining) 1))
+        (set work pending rest)
+        (visit search work value steps)
+        (walk search work)))))
+
+; Limits the total number of expression visits across selected arguments.
+(fn default-budget [] i32/T 65536)
+
+; Explores both conditional arms, sequence tails, let bodies and checked local aliases.
+; A shared budget is spent in consumer source order and then written argument order.
+; Unknown or exhausted alternatives do not discard producers already found.
+(fn origins [(facts T) (budget i32/T)
+  (include (option/T (-> Site i32/T bool/T)) :default (variant _ None))] (array/T Origins)
   (let/* [
     (results ((map/create i32/T Site)))
-    (aliases (links facts))
-    (out ((vector/create Flow)))]
+    (search (new Search results (links facts) budget))
+    (out ((vector/create Origins)))
+    (ordered (array/sorted-by (get facts sites) (lambda [item] (get (get item form) start))))]
     (do
-      (array/for-each (get facts sites) (lambda [item]
+      (array/for-each ordered (lambda [item]
         (map/put results (get (get item form) start) item)))
-      (array/for-each (get facts sites) (lambda [consumer]
+      (array/for-each ordered (lambda [consumer]
         (array/for-each (get consumer inputs) (lambda [input]
-          (match (get input value)
-            ((Some value) (trace results aliases value consumer (get input slot) (list/empty) out))
-            (_ ()))))))
+          (let slot (get input slot)
+            (match (get input value)
+              ((Some value) :when (match include ((Some keep) (keep consumer slot)) (_ true))
+                (let/* [
+                  (work (new Work consumer slot (vector/create) (set/create) (queue/empty) false))
+                  (_ (enqueue work value (list/empty)))
+                  (exhausted (walk search work))]
+                  (vector/push out (new Origins consumer slot (array/of-vector (get work found))
+                    (get work unknown) exhausted))))
+              (_ ())))))))
       (array/of-vector out))))

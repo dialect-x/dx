@@ -67,7 +67,9 @@ A direct target includes the defining file, declaration, name token and any atta
 Nested declarations without a top-level comment record have no documentation in this view.
 An indirect target keeps the callee expression so clients can explain gaps in coverage.
 
-Use `call/flows` to obtain producer, consumer and zero-based parameter slot for every exact nested result.
+Use `(call/origins facts (call/default-budget))` to obtain one result per supplied input.
+Each result contains the consumer, zero-based parameter slot, possible flows and independent `unknown` and `exhausted` flags.
+The optional `:include` argument accepts `Some` of a predicate on the consumer and slot so rules can skip unrelated arguments.
 In `(wait :delay (now) :id 0)`, the `now` invocation supplies the slot named `delay`, even if `id` is the first parameter.
 Two uses of `now` share a declaration but have separate call IDs.
 In `(wait :delay (+ 1 (now)) :id 0)`, the addition supplies the value and there is no direct edge from `now` to `wait`.
@@ -75,10 +77,23 @@ To follow immutable aliases, pass `dx calls --bindings FILE` output to the same 
 It checks the nested binding report against the entry path and digest and reuses the entry’s parsed forms.
 Each simple `let` or `let/*` local exposes its initializer through `initial`, including a name with an explicit type.
 Only a checked read of that binding can lead to its initializer.
-The `reads` array on each flow lists intermediate reads in order from the producer to the consumer.
-For a direct nested call the array is empty.
+The `steps` list records intermediate reads, conditional arms, sequence tails and binding bodies in producer-to-consumer order.
+For a direct nested call the list is empty.
 A captured alias keeps the original binding ID even if a later declaration shadows its name.
 Projections, mutable field reads and arithmetic stop the trace.
 
+The search follows both arms of `if`, the final expression of `do` and the result body of `let` or `let/*`.
+Breadth-first traversal visits each distinct form once per argument and retains one shortest path per producer.
+On equal-length paths the first arm wins.
+Flow paths share immutable list tails.
+A known origin in one arm can coexist with an unsupported expression in the other.
+An indirect call remains an explicit producer with an unresolved target.
 An edge describes a checked expression and makes no claim about runtime reachability.
+
+After indexing, the search spends its shared budget in consumer source order and then written input order.
+The default allows 65,536 visits.
+Each first visit to a form costs one unit, including a producer or an unknown expression.
+A nonpositive budget leaves every selected input exhausted.
+An input that finishes on the last available visit is complete.
+Unfinished inputs keep all flows found so far.
 See the [unit checker](../README.md#checking-unit-annotations) for a complete consumer.

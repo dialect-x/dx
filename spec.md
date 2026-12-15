@@ -1823,13 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Trace possible result origins through conditional arms and the final expression of a sequence.
-Preserve one deterministic explanation per producer and receiving slot.
-A known arm must not hide an unknown arm.
-Bound traversal work on deeply nested or repeatedly shared expressions and report exhaustion separately.
-Keep the analysis independent of type checking and code generation.
+Expose binding and call snapshots in the resident checker so repeated analysis can reuse the checked graph.
+Compare warm requests with fresh queries after unchanged input, dependency edits, invalid edits and recovery.
+Benchmark end-to-end response times on a small script and a compiler module.
+Keep cached results tied to the entire graph, including declaration comments in imported files.
 
 ### Recent progress
+
+The [analysis library](pkg/analysis) follows possible values through both conditional arms, sequence tails and local binding bodies.
+It keeps a shortest explanation for each producer and receiving slot.
+The [unit checker](pkg/README.md#checking-unit-annotations) reports unknown alternatives and budget exhaustion independently while retaining known mismatches.
 
 `dx calls --bindings FILE` captures calls and resolved local reads in one check.
 The [unit checker](pkg/README.md#checking-unit-annotations) follows simple immutable initializers through shadowing and closure captures.

@@ -68,7 +68,7 @@ The named argument goes to slot 1 even though it appears first.
 
 ```text
 units.dx:144..149 warning [unit-mismatch] Result in ms via 163..170 reaches slot 1 expecting s at 150..177.
-Checked 1, unknown inputs 0, indirect calls 0
+Checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0
 ```
 
 For multiple files, list each source path exactly as it appears in the report under the granted directory.
@@ -80,6 +80,17 @@ The rule reads leading top-level documentation and skips fenced examples and tai
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.
 Pass `--bindings` to follow simple immutable aliases through `let`, `let/*` and closure captures.
-Without this flag only direct nested calls supply result labels.
-A supplied annotated input with no known result label counts as unknown, including values passed through projections, arithmetic and unresolved callbacks.
-Indirect calls are counted separately because their parameter labels are unknown.
+With or without bindings, the checker follows both arms of `if`, the last expression of `do` and the body of a local binding.
+It does not try to prove which branches execute.
+For example, `(wait :delay (if fast (now) 0) :id 0)` can report a mismatch for `(now)` and an unknown input for the literal in the other arm.
+
+The summary counts known producer comparisons, inputs with at least one unknown alternative, inputs with unfinished searches and indirect calls.
+These counts can overlap.
+A producer that reaches the same slot along several routes contributes one comparison and at most one warning.
+The checker reports a shortest path and prefers the first branch on ties.
+Projections, arithmetic and calls without result labels leave the origin unknown.
+
+Use `pkg/check-unit.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across all annotated arguments.
+The default is 65,536.
+The limit applies to tracing after the snapshot is parsed and indexed.
+An exhausted search keeps earlier findings and counts unfinished inputs separately from unknown values.

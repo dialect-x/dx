@@ -14,11 +14,11 @@
 ; Explains a disagreement between a result annotation and a receiving parameter.
 (struct Mismatch [(flow call/Flow) (actual text/T) (expected text/T)])
 
-; Counts supplied annotated inputs with known and unknown origins separately.
-(struct Report [(warnings (array/T Mismatch)) (checked i32/T) (unknown i32/T) (indirect i32/T)])
+; Counts known comparisons, inputs with unknown alternatives and inputs with unfinished searches.
+(struct Report [(warnings (array/T Mismatch)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
 
 (struct/private Model [(parameters (map/T i32/T text/T)) (mut result (option/T text/T))])
-(struct/private Totals [(mut supplied i32/T) (mut checked i32/T) (mut indirect i32/T)])
+(struct/private Totals [(mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T) (mut indirect i32/T)])
 
 (fn/private parameter [(form reader/Form) (name text/T)] (result/T i32/T text/T)
   (match (get form value)
@@ -69,43 +69,41 @@
     ((Direct item) (map/get models (get item id)))
     (_ (variant _ None))))
 
-(fn/private count-site [(models (map/T i32/T Model)) (totals Totals) (site call/Site)] (result/T unit/T text/T)
-  (match (get site target)
-    ((Indirect _) (variant _ Ok (set totals indirect (+ 1 (get totals indirect)))))
-    ((Direct item)
-      (let model (try/result (collect models item))
+(fn/private expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T text/T)
+  (option/and-then (lookup models consumer) (lambda [m] (map/get (get m parameters) slot))))
+
+(fn/private compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
+  (match (expected models (get input consumer) (get input slot))
+    ((None) ())
+    ((Some wanted)
+      (let unknown (array/fold (get input flows) (get input unknown) (lambda [gap flow]
+        (match (option/and-then (lookup models (get flow producer)) (lambda [m] (get m result)))
+          ((None) true)
+          ((Some actual)
+            (do
+              (set totals checked (+ 1 (get totals checked)))
+              (if (text/= actual wanted) () (vector/push out (new Mismatch flow actual wanted)))
+              gap)))))
         (do
-          (array/for-each (get site inputs) (lambda [input]
-            (match (get input value)
-              ((Some _) :when (map/contains (get model parameters) (get input slot))
-                (set totals supplied (+ 1 (get totals supplied))))
-              (_ ()))))
-          (variant _ Ok ()))))))
+          (if unknown (set totals unknown (+ 1 (get totals unknown))) ())
+          (if (get input exhausted) (set totals exhausted (+ 1 (get totals exhausted))) ()))))))
 
-(fn/private compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (flow call/Flow)] unit/T
-  (let/* [
-    (actual (option/and-then (lookup models (get flow producer)) (lambda [m] (get m result))))
-    (expected (option/and-then (lookup models (get flow consumer))
-      (lambda [m] (map/get (get m parameters) (get flow slot)))))]
-    (match actual
-      ((Some a)
-        (match expected
-          ((Some e)
-            (do (set totals checked (+ 1 (get totals checked)))
-              (if (text/= a e) () (vector/push out (new Mismatch flow a e)))))
-          (_ ())))
-      (_ ()))))
-
-; Checks nested calls and resolved local aliases while leaving arithmetic and projections unknown.
+; Compares known origins of annotated arguments with a shared expression visit budget.
 ; Invalid annotations on referenced declarations stop the check before it returns diagnostics.
-(fn try-check [(facts call/T)] (result/T Report text/T)
+(fn try-check [(facts call/T) (budget i32/T)] (result/T Report text/T)
   (let/* [
     (models ((map/create i32/T Model)))
-    (totals (new Totals 0 0 0))
+    (totals (new Totals 0 0 0 0))
     (out ((vector/create Mismatch)))
-    (_ (try/result (array/try-for-each (get facts sites) (lambda [site] (count-site models totals site)))))
-    (_ (array/for-each (call/flows facts) (lambda [flow] (compare models totals out flow))))
+    (_ (try/result (array/try-for-each (get facts sites) (lambda [(site call/Site)] (result/T unit/T text/T)
+      (match (get site target)
+        ((Indirect _) (variant _ Ok (set totals indirect (+ 1 (get totals indirect)))))
+        ((Direct item) (do (try/result (collect models item)) (variant _ Ok ()))))))))
+    (include (lambda [(consumer call/Site) (slot i32/T)]
+      (match (expected models consumer slot) ((Some _) true) (_ false))))
+    (inputs (call/origins facts budget :include (variant _ Some include)))
+    (_ (array/for-each inputs (lambda [input] (compare models totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
       (lambda [item] (get (get (get (get item flow) producer) form) start))))]
-    (variant _ Ok (new Report warnings (get totals checked) (- (get totals supplied) (get totals checked))
+    (variant _ Ok (new Report warnings (get totals checked) (get totals unknown) (get totals exhausted)
       (get totals indirect)))))

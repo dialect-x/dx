@@ -1,11 +1,13 @@
 ; @module
 ; Checks unit annotations against a call snapshot supplied on standard input.
 
+(import analysis/binding)
 (import analysis/call)
 (import unit-lint)
 (import std/array)
 (import std/cli)
 (import std/map)
+(import std/pair)
 (import std/result)
 (import std/text)
 
@@ -13,31 +15,44 @@
   (let code (try/result (cli/read-file-text path) :map-error (lambda [_] (text/format "cannot read " path)))
     (variant _ Ok (map/put sources path code))))
 
-(fn/private run [(paths (array/T text/T))] (result/T unit/T text/T)
+(fn/private via [(label text/T) (span binding/Span)] text/T
+  (text/format " via " label (get span start) ".." (get span end)))
+
+(fn/private describe [(step call/Step)] text/T
+  (match step
+    ((Read use) (via "" (get use span)))
+    ((Then span) (via "then " span))
+    ((Else span) (via "else " span))
+    ((Last span) (via "do " span))
+    ((Body span) (via "body " span))))
+
+(fn/private run [(paths (array/T text/T)) (budget i32/T)] (result/T unit/T text/T)
   (let/* [
     (sources ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
     (facts (try/result (call/try-parse sources input)))
-    (report (try/result (unit-lint/try-check facts)))]
+    (report (try/result (unit-lint/try-check facts budget)))]
     (do
       (array/for-each (get report warnings) (lambda [item]
         (let/* [
           (flow (get item flow))
           (result (get (get flow producer) form))
           (use (get (get flow consumer) form))
-          (via (text/join (array/map (get flow reads) (lambda [step]
-            (let span (get step span) (text/format " via " (get span start) ".." (get span end))))) ""))]
+          (via (text/join (array/map (array/of-list (get flow steps)) describe) ""))]
           (cli/println (text/format (get (get facts entry) path) ":" (get result start) ".." (get result end)
             " warning [unit-mismatch] Result in " (get item actual) via " reaches slot " (get flow slot)
             " expecting " (get item expected) " at " (get use start) ".." (get use end) ".")))))
       (variant _ Ok (cli/println (text/format "Checked " (get report checked) ", unknown inputs " (get report unknown)
-        ", indirect calls " (get report indirect)))))))
+        ", exhausted inputs " (get report exhausted) ", indirect calls " (get report indirect)))))))
 
 ; Opens only explicitly listed files relative to the granted directory.
 (fn main [] unit/T
-  (let files (cli/parse-as "check-unit" "Check a dx calls snapshot from stdin."
-    (cli/rest "source" "Source paths as named in the report." :required true))
-    (match (run files)
+  (let [files budget] (cli/parse-as "check-unit" "Check a dx calls snapshot from stdin."
+    (cli/combine
+      (cli/rest "source" "Source paths as named in the report." :required true)
+      (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits across annotated inputs.")
+      (lambda [files budget] (pair/make files budget))))
+    (match (run files budget)
       ((Ok _) ())
       ((Err why) (do (cli/eprintln why) (cli/exit 1))))))
