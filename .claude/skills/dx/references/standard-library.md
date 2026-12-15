@@ -423,6 +423,49 @@ Here each producer immediately refills its slot so all three are always ready.
 
 Run `./dx test tests/channel.test.dx` for the [exhaustive short schedules](../../../../tests/channel.test.dx).
 
+## Broadcasting events
+
+Use [`std/broadcast`](../../../../std/broadcast.dx) to give several readers independent queues for the same events.
+A subscriber receives events published after it joins.
+Every publication succeeds for all current subscribers or leaves every queue unchanged.
+Subscribers share the event value, including any mutable references inside it.
+
+Start with `((broadcast/create Item))`.
+`subscribe` accepts a positive capacity and returns `(Subscribed key next)`, `InvalidCapacity` or `Closed`.
+Keep the returned snapshot and use the key to receive or cancel.
+Keys identify specific subscriptions even when two readers join separate branches of the same snapshot.
+
+| Publication | Action |
+| --- | --- |
+| `(Published next)` | Keep the new snapshot. |
+| `(Full item key)` | Make space on the first full queue in subscription order or cancel it, then retry the returned item. |
+| `(NoSubscribers item)` | Decide whether to retain the item until someone subscribes. |
+| `(Closed item)` | Stop publishing on this branch. |
+
+A retry targets the subscribers present at the time of that retry.
+`receive` returns `(Received item next)`, `Empty`, `Drained` or `Missing` for an absent handle.
+`close` stops publication and subscription while allowing readers to drain their queues.
+`cancel` removes the subscription and its backlog even after closing.
+`size` counts retained subscriptions and `pending` returns the queued count for a handle or `None` if absent.
+These operations use an ordered array of queues, so publishing and receiving take time linear in the number of subscribers plus queue work.
+The caller supplies scheduling and retry policy.
+
+```dx
+(import std/broadcast :as bus)
+
+(test "an editor can drain its last update after shutdown"
+  (match (bus/subscribe ((bus/create text/T)) 1)
+    ((Subscribed key state)
+      (match (bus/publish state "saved")
+        ((Published next)
+          (match (bus/receive (bus/close next) key)
+            ((Received "saved" rest)
+              (match (bus/receive rest key) ((Drained) true) (_ false)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+```
+
 ## Serial work
 
 Use [`std/serial`](../../../../std/serial.dx) to feed one worker from a bounded channel.

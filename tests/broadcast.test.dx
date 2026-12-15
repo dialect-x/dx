@@ -1,0 +1,178 @@
+(import std/array)
+(import std/bool)
+(import std/broadcast :as bus)
+(import std/gen)
+(import std/option)
+
+(type/alias/private State (bus/T i32/T))
+(type/alias/private Key (bus/Subscription i32/T))
+(struct/private Link [(key Key) (state State)])
+
+(fn/private join [(state State) (capacity i32/T)] Link
+  (match (bus/subscribe state capacity)
+    ((Subscribed key next) (new Link key next))
+    (_ (trap))))
+
+(fn/private send [(state State) (item i32/T)] State
+  (match (bus/publish state item)
+    ((Published next) next)
+    (_ (trap))))
+
+(fn/private expect [(state State) (key Key) (expected i32/T)] State
+  (match (bus/receive state key)
+    ((Received item next) :when (= item expected) next)
+    (_ (trap))))
+
+(test "a rejected event reaches neither subscriber until a successful retry"
+  (let/* [
+    ({key fast state first} (join ((bus/create i32/T)) 3))
+    ({key slow state both} (join (send first 10) 1))
+    (full (send both 20))
+    (waiting (expect (expect full fast 10) fast 20))]
+    (and
+      (match (bus/receive both slow) ((Empty) true) (_ false))
+      (match (bus/publish waiting 30)
+        ((Full pending blocker)
+          (let/* [
+            (ready (expect waiting slow 20))
+            (final (bus/close (send ready pending)))
+            (done (expect (expect final fast 30) slow 30))
+            (without (send (bus/cancel waiting blocker) pending))]
+            (and
+              (= pending 30)
+              (ref/same blocker slow)
+              (match (bus/receive waiting fast) ((Empty) true) (_ false))
+              (match (bus/receive done fast) ((Drained) true) (_ false))
+              (match (bus/receive done slow) ((Drained) true) (_ false))
+              (match (bus/receive without fast) ((Received 30 _) true) (_ false))
+              (match (bus/receive without slow) ((Missing) true) (_ false)))))
+        (_ false)))))
+
+(test "handles distinguish siblings and cancellation releases a full queue"
+  (let/* [
+    (empty ((bus/create i32/T)))
+    ({key a state one} (join empty 1))
+    ({key b state sibling} (join empty 1))
+    (full (send one 4))
+    (gone (bus/cancel full a))
+    ({key c state replacement} (join gone 1))
+    (closed (bus/close full))]
+    (and
+      (! (ref/same a b))
+      (! (ref/same a c))
+      (match (bus/subscribe empty 0) ((InvalidCapacity) true) (_ false))
+      (match (bus/subscribe empty -1) ((InvalidCapacity) true) (_ false))
+      (match (bus/subscribe closed 0) ((Closed) true) (_ false))
+      (match (bus/publish closed 7) ((Closed 7) true) (_ false))
+      (match (bus/publish gone 7) ((NoSubscribers 7) true) (_ false))
+      (match (bus/receive sibling a) ((Missing) true) (_ false))
+      (match (bus/receive (send replacement 7) a) ((Missing) true) (_ false))
+      (match (bus/receive replacement c) ((Empty) true) (_ false))
+      (match (bus/receive full a) ((Received 4 _) true) (_ false))
+      (ref/same gone (bus/cancel gone a))
+      (ref/same closed (bus/close closed))
+      (= (bus/size (bus/cancel closed a)) 0))))
+
+(test "publication shares the original reference and rejects a retry with the same payload"
+  (let/* [
+    (item (array/literal _ 7))
+    (other (array/literal _ 7))
+    (start ((bus/create (array/T i32/T))))]
+    (match (bus/subscribe start 1)
+      ((Subscribed a first)
+        (match (bus/subscribe first 2147483647)
+          ((Subscribed b both)
+            (match (bus/publish both item)
+              ((Published full)
+                (and
+                  (match (bus/receive full a) ((Received value _) (ref/same value item)) (_ false))
+                  (match (bus/receive full b) ((Received value _) (ref/same value item)) (_ false))
+                  (match (bus/publish full other)
+                    ((Full pending key) (and (ref/same pending other) (ref/same key a)))
+                    (_ false))))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+; The reference model stores one append-only log and an independent cursor per reader.
+(struct/private Reader [(key Key) (at i32/T) (capacity i32/T) (active bool/T)])
+(struct/private Model [(state State) (log (array/T i32/T)) (n i32/T)
+  (a Reader) (b Reader) (closed bool/T)])
+
+(fn/private full [(r Reader) (n i32/T)] bool/T
+  (and (get r active) (= (- n (get r at)) (get r capacity))))
+
+(fn/private agrees [(m Model) (r Reader)] bool/T
+  (match (bus/pending (get m state) (get r key))
+    ((None) (! (get r active)))
+    ((Some count) (and (get r active) (= count (- (get m n) (get r at)))))))
+
+(fn/private publish [(m Model) (value i32/T)] (option/T Model)
+  (let/* [
+    ({state state a a b b n n closed closed} m)
+    (blocked (or (full a n) (full b n)))
+    (any (or (get a active) (get b active)))]
+    (match (bus/publish state value)
+      ((Closed item) :when (and closed (= value item)) (variant _ Some m))
+      ((NoSubscribers item) :when (and (! closed) (! any) (= value item)) (variant _ Some m))
+      ((Full item key) :when (and (! closed) blocked (= value item)
+        (ref/same key (get (if (full a n) a b) key))) (variant _ Some m))
+      ((Published next) :when (and (! closed) any (! blocked))
+        (do
+          (array/set (get m log) n value)
+          (variant _ Some (with m {state next n (+ n 1)}))))
+      (_ (variant _ None)))))
+
+(fn/private take [(m Model) (first bool/T)] (option/T Model)
+  (let/* [
+    (r (if first (get m a) (get m b)))
+    ({key key at at active active} r)
+    (idle (and active (= at (get m n))))]
+    (match (bus/receive (get m state) key)
+      ((Missing) :when (! active) (variant _ Some m))
+      ((Empty) :when (and idle (! (get m closed))) (variant _ Some m))
+      ((Drained) :when (and idle (get m closed)) (variant _ Some m))
+      ((Received item next) :when (and active (! idle) (= item (array/get (get m log) at)))
+        (let updated (with r {at (+ at 1)})
+          (variant _ Some (if first (with m {a updated state next}) (with m {b updated state next})))))
+      (_ (variant _ None)))))
+
+(fn/private step [(m Model) (op i32/T) (i i32/T)] (option/T Model)
+  (let {state state a a b b} m
+    (match op
+      (0 (variant _ Some (with m {closed true state (bus/close state)})))
+      (1 (variant _ Some (with m {a (with a {active false}) state (bus/cancel state (get a key))})))
+      (2 (variant _ Some (with m {b (with b {active false}) state (bus/cancel state (get b key))})))
+      ((:range 3 7) (take m true))
+      ((:range 8 10) (take m false))
+      (_ (publish m i)))))
+
+(fn/private drain [(state State) (r Reader) (m Model) (i i32/T)] bool/T
+  (match (bus/receive state (get r key))
+    ((Received value next)
+      (and (get r active) (< i (get m n)) (= value (array/get (get m log) i))
+        (drain next r m (+ i 1))))
+    ((Missing) (! (get r active)))
+    ((Drained) (and (get r active) (= i (get m n))))
+    ((Empty) false)))
+
+(fn/private replay [(m Model) (ops (array/T i32/T)) (i i32/T)] bool/T
+  (and
+    (agrees m (get m a))
+    (agrees m (get m b))
+    (bool/= (bus/is-closed (get m state)) (get m closed))
+    (= (bus/size (get m state)) (+ (if (get (get m a) active) 1 0) (if (get (get m b) active) 1 0)))
+    (if (= i (array/length ops))
+      (let final (bus/close (get m state))
+        (and (drain final (get m a) m (get (get m a) at))
+          (drain final (get m b) m (get (get m b) at))))
+      (match (step m (array/get ops i) i)
+        ((Some next) (replay next ops (+ i 1)))
+        (_ false)))))
+
+(test "independent readers agree with a shared log across publish, receive, cancel and close" [seed]
+  (let/* [
+    (ops (gen/sample (gen/repeat (gen/integer 0 19) 40) seed))
+    ({key a state first} (join ((bus/create i32/T)) 1))
+    ({key b state both} (join first 3))]
+    (replay (new Model both (array/repeat 0 40) 0 (new Reader a 0 1 true) (new Reader b 0 3 true) false) ops 0)))

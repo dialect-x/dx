@@ -327,6 +327,7 @@ fn standard_source(name : String) -> String? {
       "std/wide" => wide_source
       "std/queue" => queue_source
       "std/channel" => channel_source
+      "std/broadcast" => broadcast_source
       "std/serial" => serial_source
       "std/task-group" => task_group_source
       "std/retry" => retry_source

@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Build pure event subscriptions on bounded channels for services and editor updates.
-Give each subscriber an independent queue and make the policy for a full subscriber explicit.
-Exercise subscription, delivery order, cancellation, closing and retry with two subscribers at different speeds.
-Compare generated histories against a simple model and verify unused imports leave Wasm unchanged.
+Extend `dx eval` to preview nested arrays under a shared output budget.
+Preserve existing scalar and flat array displays and report truncation for the whole value.
+Check empty children, wide arrays, deeply nested types and UTF-16 clipping through both one-shot and resident evaluation.
+Avoid reading elements beyond the preview budget and verify that the next request starts with a fresh budget.
 
 ### Recent progress
+
+[`std/broadcast`](.claude/skills/dx/references/standard-library.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
+A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
+The [model tests](tests/broadcast.test.dx) compare reader histories against independent cursors on an append-only log.
 
 [`selector/path`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and `(path N)` return written forms from the root through the innermost form covering offset N.
 Use [`dx select --spans`](.claude/skills/dx/references/commands.md#structural-editing) to stream compact S-expressions without repeating nested source text.
@@ -2433,7 +2437,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 3. **Testing and tools.**
    Extend interactive evaluation with nested value previews and explicit output budgets.
 4. **Concurrency and services.**
-   Build event subscriptions alongside bounded channels, circular selection, serial work and task groups.
+   Exercise event subscriptions with real service workloads alongside bounded channels, circular selection, serial work and task groups.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
    Build supervised actors, remote request handling and clock synchronization on those contracts.
 

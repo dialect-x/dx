@@ -785,6 +785,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-broadcast",
+  command: "moon tool embed --text --name broadcast_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-broadcast",
+  input: "../std/broadcast.dx",
+  output: "broadcast_source.mbt",
+)
+
+rule(
   name: "embed-serial",
   command: "moon tool embed --text --name serial_source -i $input -o $output",
 )

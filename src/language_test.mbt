@@ -14222,6 +14222,24 @@ test "composed ordering infers the projection source from the result" {
 }
 
 ///|
+test "bounded broadcast delivers without host imports" {
+  let source =
+    #|(import std/broadcast :as bus)
+    #|(fn run [(event i32/T)] bool/T
+    #|  (match (bus/subscribe ((bus/create i32/T)) 1)
+    #|    ((Subscribed key state)
+    #|      (match (bus/publish state event)
+    #|        ((Published next)
+    #|          (match (bus/receive next key)
+    #|            ((Received value _) (= event value))
+    #|            (_ false)))
+    #|        (_ false)))
+    #|    (_ false)))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "sorted streams and sparse ranges need no host imports" {
   let source =
     #|(import std/diff)

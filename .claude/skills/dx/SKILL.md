@@ -114,6 +114,7 @@ See [protocols and host access](../../../spec.md#protocols-and-host-access).
 | Dates, UTC instants and time zones | [Calendar operations](references/standard-library.md#dates-and-instants) and [IANA updates](references/standard-library.md#refreshing-time-zone-data) |
 | Binary integrity and decompression | [Checksums and compressed data](references/standard-library.md#checksums-and-compressed-data) |
 | Binary identifiers and text encodings | [UUIDs](references/standard-library.md#uuids), [hexadecimal bytes](references/standard-library.md#hexadecimal-bytes) and [Base64](references/standard-library.md#base64) |
+| Queues, subscriptions and backpressure | [Bounded channels](references/standard-library.md#bounded-channels) and [broadcasting events](references/standard-library.md#broadcasting-events) |
 | Domain rules, nested paths and alternative failures | [Typed validation](references/standard-library.md#typed-validation) |
 | HTTP services | [URLs](references/standard-library.md#url-components-and-query-fields), [HTTP requests](references/standard-library.md#http-requests) and [TCP](references/standard-library.md#tcp) |
 | Resolving runtime offsets with `./dx locate OFFSET... < FILE.wasm.map` | [Looking up a backtrace](references/commands.md#looking-up-a-backtrace) |
