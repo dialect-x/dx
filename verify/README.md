@@ -59,6 +59,14 @@ The generator varies positional and reversed named initializers, direct and alia
 The verifier removes the root bound and builds every case in a single `dx build --module --stdio` session.
 It compares both the return value and the number of host calls with the model, including for programs rejected under `:effects []`.
 
+Run `node verify/effect.mjs --model records --mutate` to check 128 recursive programs with record arguments.
+A helper calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
+The forwarding step uses either a concrete helper or a generic helper with a callback parameter.
+Both visits invoke the selected field.
+Querying the field reader on its own must still report an unresolved call.
+The result weights the first invocation twice so the Wasm replay detects a change in order.
+The checker must report the shortest path to a host call, including the second visit when only the swap reaches the import.
+
 The conditional callback model checks 324 programs.
 A helper takes two callbacks by label in reverse order and invokes neither, either or both.
 Each callback chooses between two branches using the same flag.
@@ -99,7 +107,7 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
-Eleven checker mutations exercise enforcement.
+Twelve checker mutations exercise enforcement.
 The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
@@ -114,6 +122,8 @@ The replay reaches `read` on that second visit.
 A tenth treats every present callback as absent, so the replay can invoke an import through a supplied optional argument.
 An eleventh ignores the field index when selecting a callback from a record.
 The faulty checker accepts a local callback as evidence for a different field that invokes the host.
+A twelfth ignores field identity when comparing visits.
+The resulting executable reaches the forbidden import after a recursive swap.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

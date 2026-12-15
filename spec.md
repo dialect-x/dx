@@ -1416,7 +1416,8 @@ The checker follows arm results through local bindings and the final expression 
 It checks the match input, guards and intermediate expressions independently.
 A direct `Some` pattern on `option/T` carries known callback targets through aliases and forwarding calls.
 Omission and explicit `None` contribute no target, while an unknown payload leaves an unresolved call.
-For a locally constructed record the checker follows immutable callback fields through direct reads and local aliases.
+For a locally constructed record the checker follows immutable callback fields through direct reads, local aliases and named helper arguments.
+It revisits a helper when a field changes targets, including when two fields exchange callbacks.
 It selects the field by declaration and checks every initializer in the construction.
 Invoking a callback from a mutable field or an unknown record remains unresolved.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
@@ -1513,7 +1514,8 @@ The model checks the exact path in the report and the bound diagnostic, includin
 A further 144 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
 They check the reports and caller verdicts with and without callback declarations on the forwarding helpers.
 The record model compares 144 field selections with the return values and host calls of the emitted modules.
-Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay eleven unsound checker changes against a Wasm host.
+Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay twelve unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1645,11 +1647,13 @@ Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
 The report still includes unresolved calls through iterator and CLI records.
 
-Next, carry immutable callback fields through record arguments to named helpers.
-Start with a locally constructed record passed to a helper that reads one field.
-Keep visits distinct when two calls pass different callbacks in the same field or swap the fields.
-Check transitive forwarding, recursive calls and unknown records against the field model and executable Wasm.
-Exercise the `iter/next` pattern with an opaque iterator constructed inside its own namespace before tackling records returned by factories.
+The checker follows immutable callbacks through record arguments, including the pull field of a generic opaque cursor constructed in its own namespace.
+
+Next, follow records returned by a named factory whose body ends in a record constructor, possibly inside a `let`.
+Start with `(iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item)))`.
+This currently reports an unresolved call through `iter/next` even though the emitted Wasm has no imports and returns 45.
+Keep factory calls and callback captures visible to the checker, including host access in initializers.
+Test distinct calls with different callback arguments and leave unsupported or recursive return paths unresolved.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1767,7 +1771,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to record arguments forwarded through recursive helpers.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to factories returning records with callback fields.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

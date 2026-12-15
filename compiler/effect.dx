@@ -27,7 +27,7 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure) (Delegated reader/Form) (Unknown))
 (type/alias/private Targets (list/T Target))
-(struct/private Callback [(slot i32/T) (targets Targets)])
+(struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
 (struct/private Field [(field record/Field) (targets Targets)])
 (enum/private Known (Direct Targets) (Fields (list/T Field)))
@@ -125,19 +125,29 @@
         (_ (list/empty))))
     (_ (list/empty))))
 
+; Preserve field bindings even when a generic helper only sees an abstract parameter.
+(fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
+  (match (get value op)
+    ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
+    ((New _)
+      (match (fields bindings scope value)
+        ((Empty) (variant _ None))
+        ((:as (Link _ _) known) (variant _ Some (variant _ Fields known)))))
+    (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
+    (_ (variant _ None))))
+
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
-; Resolve each initializer once, including unknown results, in declaration order.
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
-    (let/* [
-      (token (get entry token))
-      (value (get entry value))]
+    (let token (get entry token)
       (match (lookup scope token)
         ((Some _) ())
-        (_ :when (tracked value) (bind scope token (variant _ Direct (targets bindings scope value))))
-        (_ (match (fields bindings scope value)
-          ((Empty) ())
-          ((:as (Link _ _) known) (bind scope token (variant _ Fields known))))))))))
+        (_ (match (known-value bindings scope (get entry value))
+          ((Some value) (bind scope token value))
+          (_ ()))))))))
+
+(fn/private same-field [(a record/Field) (b record/Field)] bool/T
+  (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
@@ -155,8 +165,7 @@
         (_ (single (variant _ Unknown)))))
     ((Get receiver _ field)
       (match (list/find (fields bindings scope receiver) (lambda [item]
-        (and (ref/same (get (get item field) record) (get field record))
-          (= (get (get item field) index) (get field index)))))
+        (same-field (get item field) field)))
         ((Some item) (get item targets))
         (_ (single (variant _ Unknown)))))
     ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
@@ -174,21 +183,35 @@
 ; An absent binding already denotes an unknown target.
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    (if (tracked (get arg value))
-      (let items (targets bindings scope (get arg value))
-        (match items
-          ((Link (Unknown) (Empty)) out)
-          (_ (list/prepend (new Callback (get arg slot) items) out))))
-      out))))
+    (match (known-value bindings scope (get arg value))
+      ((Some (Direct (Link (Unknown) (Empty)))) out)
+      ((Some value) (list/prepend (new Callback (get arg slot) value) out))
+      (_ out)))))
+
+(fn/private same-targets [(a Targets) (b Targets)] bool/T
+  (and (= (list/length a) (list/length b))
+    (list/all a (lambda [item] (contains b item)))))
+
+; Swapping two fields changes the reachable calls even if the set of targets is unchanged.
+(fn/private same-known [(a Known) (b Known)] bool/T
+  (match a
+    ((Direct left) (match b ((Direct right) (same-targets left right)) (_ false)))
+    ((Fields left)
+      (match b
+        ((Fields right)
+          (and (= (list/length left) (list/length right))
+            (list/all left (lambda [x]
+              (list/any right (lambda [y]
+                (and (same-field (get x field) (get y field))
+                  (same-targets (get x targets) (get y targets)))))))))
+        (_ false)))))
 
 ; Named arguments and the alternatives in each slot can arrive in different orders.
 (fn/private same-callbacks [(a Callbacks) (b Callbacks)] bool/T
   (and (= (list/length a) (list/length b))
     (list/all a (lambda [x]
       (list/any b (lambda [y]
-        (and (= (get x slot) (get y slot))
-          (= (list/length (get x targets)) (list/length (get y targets)))
-          (list/all (get x targets) (lambda [item] (contains (get y targets) item))))))))))
+        (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value)))))))))
 
 ; The same concrete type can have separate equality, ordering and hashing implementations.
 (fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T
@@ -326,7 +349,7 @@
   (let scope ((map/create i32/T (list/T Alias)))
     (do
       (list/for-each (get work callbacks) (lambda [arg]
-        (bind scope (get (array/get parameters (get arg slot)) token) (variant _ Direct (get arg targets)))))
+        (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
       (demand/inspect expr (lambda [node] (observe index search work bindings scope node))))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
@@ -418,7 +441,7 @@
         (raise (signature/problem file token (text/format name " is not a callback parameter"))))
       (symbol/refer index file token file binder)
       (signature/report (get sig body-context) token (get param type))
-      (variant _ Ok (new Callback slot (single (variant _ Delegated binder)))))))
+      (variant _ Ok (new Callback slot (variant _ Direct (single (variant _ Delegated binder))))))))
 
 (fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
   (result/T Allowance signature/Error)
@@ -536,7 +559,7 @@
       (let param (array/get params slot)
         (match (get (get param token) value)
           ((Symbol name) :when (and (! (text/= name "_")) (callback-parameter (get param type)))
-            (list/prepend (new Callback slot (single (variant _ Delegated (get param token)))) calls))
+            (list/prepend (new Callback slot (variant _ Direct (single (variant _ Delegated (get param token))))) calls))
           (_ calls)))))))
 
 ; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.

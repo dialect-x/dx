@@ -79,6 +79,11 @@ Cache resolved targets on each binding so reading both fields of an earlier reco
 Use the `fields` case in `node bench/effect.mjs` to exercise 500 successive swaps.
 Run `node verify/effect.mjs --model fields --mutate` to compare reports with executed Wasm and replay an incorrect field selection.
 
+Use `effect/known-value` for both local bindings and call arguments.
+Preserve the field map on a forwarded local even when its declared type is generic.
+Compare each field by declaration and index in the visit key, then compare its callback targets.
+Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
+
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.

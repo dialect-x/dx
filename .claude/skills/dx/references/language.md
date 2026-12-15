@@ -292,7 +292,8 @@ Passing a host import requires covering it in the caller’s bound.
 An unknown payload still leaves an unresolved call.
 The checker visits guards and other operations in every arm even when the callback is absent.
 
-The checker follows an immutable callback field when it can see the record’s construction directly or through local aliases.
+The checker follows immutable callback fields through local aliases and calls to named helpers.
+When a recursive call swaps the callbacks, the checker follows the new field assignments too.
 It uses the field’s declaration even when named initializers appear in a different order.
 
 ```dx
@@ -302,15 +303,17 @@ It uses the field’s declaration even when named initializers appear in a diffe
 
 (fn local [] i32/T 42)
 
+(fn invoke [(hooks Hooks)] i32/T
+  (apply (get hooks first)))
+
 (fn run [] i32/T :effects []
-  (let/* [
-    (hooks (new Hooks {second read first local}))
-    (alias hooks)
-    (f (get alias first))]
-    (f)))
+  (let hooks (new Hooks {second read first local})
+    (invoke hooks)))
 ```
 
-Here `run` calls `local`.
+Here `run` passes a record to `invoke`, which calls `local`.
+Querying `run` returns `(effects)`.
+Querying `invoke` on its own leaves the call unresolved because its input could contain any callback.
 Selecting `second` instead would require `:effects [read]`.
 Putting `(do (read) local)` in either initializer also requires `read` because construction evaluates both fields.
 Calling a mutable field or a field of an unknown record still leaves an unresolved call.

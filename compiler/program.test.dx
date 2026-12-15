@@ -1307,3 +1307,44 @@
         "(fn bad [(hooks Hooks)] i32/T :effects [] (let f (get hooks first) (f)))") "")
         ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
         (_ false)))))
+
+(test "host effects revisit forwarded record arguments when callbacks change or swap"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(first (-> i32/T)) (second (-> i32/T))]) "
+    "(fn invoke [(h Hooks)] i32/T (apply (get h first))) "
+    "(fn via [(h Hooks)] i32/T (let alias h (invoke alias))) "
+    "(fn rotate [(h Hooks) (n i32/T)] i32/T "
+    "  (if (= n 0) (via h) (rotate (new Hooks (get h second) (get h first)) (- n 1)))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (via (new Hooks local read))) "
+        "(fn allowed [(f (-> i32/T))] i32/T :effects [(call f)] (via (new Hooks f read)))") ""))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (do (via (new Hooks local local)) (via (new Hooks read local))))") "")
+        ((Err {message "cannot verify :effects []: bad -> via -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (rotate (new Hooks local read) 1))") "")
+        ((Err {message "cannot verify :effects []: bad -> rotate -> rotate -> via -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(h Hooks)] i32/T :effects [] (do (via (new Hooks local read)) (via h)))") "")
+        ((Err {message "cannot verify :effects []: bad -> via -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects follow a generic opaque cursor through next in another namespace"
+  (let cursor (text/format
+    "(import std/option) (struct/opaque (T A) [(pull (-> (option/T A)))]) "
+    "(fn (next A) [(cursor (T A))] (option/T A) (apply (get cursor pull))) "
+    "(fn (once A) [(f (-> (option/T A)))] (option/T A) (next (new T f))) ")
+    (and
+      (result/is-ok (check (text/format
+        "(import dep) (import std/option) (fn value [] (option/T i32/T) (variant _ Some 42)) "
+        "(fn clean [] (option/T i32/T) :effects [] (dep/once value))") cursor))
+      (match (check (text/format
+        "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn poll [] (option/T i32/T) (variant _ Some (read))) "
+        "(fn bad [] (option/T i32/T) :effects [] (dep/once poll))") cursor)
+        ((Err {message "cannot verify :effects []: bad -> dep/once -> dep/next -> poll -> read -> env.read"}) true)
+        (_ false)))))

@@ -152,6 +152,50 @@ function* fields() {
   }
 }
 
+// One recursive edge visits every permutation reachable under the chosen swap.
+// Weight the first result to distinguish the two invocation orders at runtime.
+function* records() {
+  yield* recordCases('(fn via [(h Hooks)] i32/T (let alias h (invoke alias)))', '(via h)')
+  yield* recordCases(
+    '(fn (via A) [(h A) (f (-> A i32/T))] i32/T :effects [(call f)] (let alias h (f alias)))',
+    '(via h invoke)')
+}
+
+function* recordCases(helper, use) {
+  const reports = {invoke: '(effects\n  (unresolved "indirect call" (path "invoke")))'}
+  for (const native of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const call = native ? '(apply f)' : '(f)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    for (const first of targets) for (const second of targets) {
+      for (const reversed of [false, true]) for (const swap of [false, true]) {
+        const args = reversed
+          ? `{second ${ref(second)} first ${ref(first)}}`
+          : `${ref(first)} ${ref(second)}`
+        const next = swap ? '(new Hooks (get h second) (get h first))' : 'h'
+        for (const field of ['first', 'second']) {
+          const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(first ${type}) (second ${type})])
+(fn local [] i32/T 42)
+(fn invoke [(h Hooks)] i32/T (let f (get h ${field}) ${call}))
+${helper}
+(fn rotate [(h Hooks) (n i32/T)] i32/T
+  (let x ${use}
+    (if (= n 0) x (+ (* 2 x) (rotate ${next} (- n 1))))))
+(fn root [] i32/T :effects [] (rotate (new Hooks ${args}) 1))`
+          const before = field === 'first' ? first : second
+          const after = swap ? (field === 'first' ? second : first) : before
+          const calls = Number(before === 'read') + Number(after === 'read')
+          const result = 2 * (before === 'read' ? 7 : 42) + (after === 'read' ? 7 : 42)
+          const prefix = before === 'read' ? ['root', 'rotate'] : ['root', 'rotate', 'rotate']
+          const path = calls ? [...prefix, 'via', 'invoke', 'read'] : null
+          yield {text, expected: calls > 0, path, calls, result, reports}
+        }
+      }
+    }
+  }
+}
+
 // Each invocation chooses one of two optional values, then forwards it to a consumer.
 function* optional() {
   for (const declared of [true, false]) {
@@ -347,7 +391,8 @@ function* delegation() {
 }
 
 const models = [
-  [fields, 144, '(= (get (get item field) index) (get field index))', 'true'],
+  [fields, 144, '(same-field (get item field) field)', 'true'],
+  [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
@@ -373,15 +418,15 @@ const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayFields(args) {
-  const output = join(work, 'fields.wasm')
+async function replayFields(args, source) {
+  const output = join(work, source.name + '-replay.wasm')
   const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let executed = 0
   try {
-    for (const {text, calls, result} of fields()) {
+    for (const {text, calls, result} of source()) {
       writeFileSync(file, text.replace(' :effects []', ''))
       proc.stdin.write('build\n')
       const reply = JSON.parse((await lines.next()).value)
@@ -396,7 +441,7 @@ async function replayFields(args) {
       assert.equal(reads, calls, text)
       executed++
     }
-    console.log(`Matched field results and host calls in ${executed} Wasm modules`)
+    console.log(`Matched results and host calls in ${executed} Wasm modules (${source.name})`)
   } finally {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
@@ -482,7 +527,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if (source === fields) await replayFields(selected)
+    if (source === fields || source === records) await replayFields(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

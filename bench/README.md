@@ -41,6 +41,7 @@ The `choices` case passes a conditional callback through 500 immutable bindings.
 Each step chooses between two references to the previous binding, so the checker should keep just two distinct targets.
 The `fields` case swaps two callbacks through 500 record constructions using reversed named fields.
 Each step reads both fields of the previous record.
+The final record passes to a helper that calls the selected field.
 The checker should reuse the targets stored with each binding.
 Even the safe version stores a host import in the unselected field.
 

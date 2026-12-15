@@ -33,11 +33,12 @@ function choices(value, host) {
 
 // Both projections reuse the preceding record, so rewalking its construction would double work.
 function fields(value, host) {
+  const selected = size % 2 ? 'first' : 'second'
   const lines = [
     '(import/fn read "host" "read" [] i32/T)',
     '(struct Hooks [(first (-> i32/T)) (second (-> i32/T))])',
     '(fn local [] i32/T ' + value + ')',
-    '(fn invoke [(f (-> i32/T))] i32/T (f))',
+    `(fn invoke [(h Hooks)] i32/T (apply (get h ${selected})))`,
     '(fn root [] i32/T :effects []',
     '  (let/* [',
     `    (h0 (new Hooks ${host ? 'local read' : 'read local'}))`,
@@ -45,8 +46,7 @@ function fields(value, host) {
   for (let i = 1; i <= size; i++) {
     lines.push(`    (h${i} (new Hooks {second (get h${i - 1} first) first (get h${i - 1} second)}))`)
   }
-  const selected = size % 2 ? 'first' : 'second'
-  lines.push('    ]', `    (invoke (get h${size} ${selected}))))`)
+  lines.push('    ]', `    (invoke h${size})))`)
   return lines.join('\n')
 }
 
