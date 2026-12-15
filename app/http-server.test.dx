@@ -3,10 +3,11 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private response [(method text/T) (target text/T) (expected text/T) (input text/T :default "hello")] bool/T
+(fn/private response [(method text/T) (target text/T) (expected text/T) (input text/T :default "hello")
+  (headers (array/T http/Header) :default (array/literal _))] bool/T
   (let/* [
     (body (match (utf8/encode input) ((Ok bytes) bytes) (_ (trap))))
-    (request (new http/Request method target (array/literal http/Header) body))]
+    (request (new http/Request method target headers body))]
     (match (router/route request)
       ((Ok bytes)
         (match (utf8/decode bytes) ((Ok wire) (text/= wire expected)) (_ false)))
@@ -31,23 +32,42 @@
 (test "RPC echo preserves Unicode and exact numeric identifiers"
   (response "POST" "/rpc"
     "HTTP/1.1 200 OK\r\nContent-Length: 57\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":[\"🙂\"]}"
+    :headers (array/literal _ (new http/Header "Content-Type" "application/json"))
     :input "{\"jsonrpc\":\"2.0\",\"method\":\"echo\",\"params\":[\"🙂\"],\"id\":9007199254740993}"))
 
 (test "RPC notifications have no response body or length"
   (response "POST" "/rpc"
     "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+    :headers (array/literal _ (new http/Header "Content-Type" "application/json"))
     :input "{\"jsonrpc\":\"2.0\",\"method\":\"echo\"}"))
 
 (test "RPC syntax errors use the protocol error envelope"
   (response "POST" "/rpc"
     "HTTP/1.1 200 OK\r\nContent-Length: 75\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"
+    :headers (array/literal _ (new http/Header "Content-Type" "application/json"))
     :input "{"))
 
 (test "RPC batches omit notifications and keep method errors"
   (response "POST" "/rpc"
     "HTTP/1.1 200 OK\r\nContent-Length: 79\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n[{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}]"
+    :headers (array/literal _ (new http/Header "Content-Type" "application/json"))
     :input "[{\"jsonrpc\":\"2.0\",\"method\":\"echo\"},{\"jsonrpc\":\"2.0\",\"method\":\"missing\",\"id\":1}]"))
 
 (test "RPC rejects other methods with the allowed method"
   (response "GET" "/rpc"
     "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\nAllow: POST\r\n\r\n"))
+
+(test "RPC requires a JSON media type before decoding the request"
+  (let/* [
+    (unsupported "HTTP/1.1 415 Unsupported Media Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    (bad "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    (json (new http/Header "Content-Type" "application/json"))]
+    (and
+      (response "POST" "/rpc" unsupported)
+      (response "POST" "/rpc" unsupported :headers (array/literal _ (new http/Header "Content-Type" "text/plain")))
+      (response "POST" "/rpc" unsupported :headers (array/literal _ (new http/Header "Content-Type" "application/json;charset=latin1")))
+      (response "POST" "/rpc" bad :headers (array/literal _ json json))
+      (response "POST" "/rpc" bad :headers (array/literal _ (new http/Header "Content-Type" "application/json, text/plain")))
+      (response "POST" "/rpc" "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+        :headers (array/literal _ (new http/Header "cONTENT-tYPE" "Application/JSON; charset=\"UTF-8\""))
+        :input "{\"jsonrpc\":\"2.0\",\"method\":\"echo\"}"))))

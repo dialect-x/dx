@@ -3628,7 +3628,10 @@ Give `rpc/handle` one complete message as text and a handler.
 The [echo command](../../../../app/jsonrpc.dx) handles the transport separately using one message per line.
 The [TCP service](../../../../app/serve.dx) and [HTTP router](../../../../app/shared/http-route.dx) use the same [handler](../../../../app/shared/rpc.dx).
 
-Send one UTF-8 document or batch to `POST /rpc`.
+Send one UTF-8 document or batch to `POST /rpc` with `Content-Type: application/json`.
+The [shared check](../../../../app/shared/json-http.dx) accepts a UTF-8 charset parameter and ignores other well-formed parameters.
+Missing or unsupported media types and unsupported charsets produce 415.
+Repeated or malformed Content-Type fields produce 400.
 The HTTP example returns 200 with JSON for protocol results and errors, including malformed JSON.
 Notifications and notification-only batches produce 204 without a body.
 Invalid UTF-8 produces 400 and other methods produce 405 with `Allow: POST`.
@@ -4135,10 +4138,30 @@ The reader copies input as it consumes it, so a producer can reuse its buffer.
 - `(Err error)` ends parsing.
   Stop reading the stream on malformed or ambiguous input.
 
-Use `(http/header-values request "X-Id")` to collect matching field values in wire order.
+Use `(http/header-values message "X-Id")` to collect matching field values in wire order.
+The `http/Headers` trait supplies an ordered array of fields for both `http/Request` and `http/Response`.
 The lookup ignores ASCII case in names and returns an empty array for an absent field.
 Duplicate and empty values stay separate.
 The request retains the original spelling of the method, target and field names.
+
+Use `http/content-type` for a single media type.
+It returns `(result/T http/MediaType http/MediaTypeError)`.
+The type/subtype and parameter names are lowercase.
+Values retain their case after removing quotes and decoding backslash escapes.
+The parser accepts up to 128 parameters in a field of up to 16 KiB.
+It distinguishes `Missing`, `Repeated`, `Malformed`, `(RepeatedParameter name)` and `Limit`.
+A comma-separated list or a parameter without a value is malformed.
+
+```dx
+(import std/http)
+
+(test "read a response media type"
+  (let fields (array/literal http/Header
+    (new http/Header "content-type" "Application/JSON; Charset=\"UTF-8\""))
+    (match (http/content-type (new http/Response 200 fields (byte-array/literal)))
+      ((Ok {name "application/json" parameters (:array {name "charset" value "UTF-8"})}) true)
+      (_ false))))
+```
 
 Call `http/finish` at EOF to detect an `Incomplete` request.
 It succeeds after completion.
@@ -4247,7 +4270,7 @@ Ordinary replies need one decimal Content-Length.
 HEAD and 304 can omit it or advertise a length without sending bytes.
 A 204 must omit the field and a 205 must declare zero.
 A short reply yields `Incomplete` and any bytes after the expected body yield `TrailingBytes`.
-The [JSON-RPC client](../../../../app/request.dx) uses `--http` to check framing and status before decoding the reply.
+The [JSON-RPC client](../../../../app/request.dx) uses `--http` to check framing, status and the JSON media type before decoding the reply.
 
 Run the [stream example](../../../../app/http.dx) with `--mode echo` to send the first request body back as binary data.
 

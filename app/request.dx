@@ -1,3 +1,4 @@
+(import shared/json-http)
 (import std/cli)
 (import std/http)
 (import std/json)
@@ -41,10 +42,19 @@
     (result/map-error (http/write-request (new http/Request "POST" "/rpc" fields body))
       (lambda [_] "cannot encode HTTP request"))))
 
+(fn/private json-body [(reply http/Response)] (result/T text/T text/T)
+  (match (json-http/check reply)
+    ((Ok _) (decode (get reply body)))
+    ((Err (Missing)) (raise "missing HTTP Content-Type"))
+    ((Err (Repeated)) (raise "repeated HTTP Content-Type"))
+    ((Err (Malformed)) (raise "invalid HTTP Content-Type"))
+    ((Err (WrongCharset)) (raise "expected UTF-8 JSON"))
+    ((Err (WrongType)) (raise "expected application/json"))))
+
 (fn/private response [(data byte-array/T)] (result/T text/T text/T)
   (match (http/read-response "POST" data)
     ((Err _) (raise "invalid HTTP reply"))
-    ((Ok {status 200 :body}) (decode body))
+    ((Ok (:as {status 200} reply)) (json-body reply))
     ((Ok {:status}) (raise (text/format "HTTP status " status)))))
 
 (fn/private request [(port i32/T) (message text/T) (timeout i32/T) (over-http bool/T)] (result/T text/T text/T)

@@ -2,6 +2,7 @@
 (import std/bool)
 (import std/byte-array)
 (import std/http :as wire)
+(import std/result)
 (import std/text)
 (import std/utf8)
 
@@ -451,3 +452,55 @@
     (invalid-request (array/literal _ (host) (new wire/Header "X" "x\r\nY: z")))
     (match (wire/write-request (new wire/Request "POST" "/" (array/literal _ (host)) (byte-array/repeat 0 1048577)))
       ((Err (BodyLimit)) true) (_ false))))
+
+(fn/private (lookup-type (Message wire/Headers)) [(message Message)] bool/T
+  (and
+    (match (wire/header-values message "X-ID") ((:array "a" "B") true) (_ false))
+    (match (wire/content-type message)
+      ((Ok {name "application/json" parameters (:array {name "charset" value "Utf-8"} {name "tag" value "a;B, \"C\"\\D"})}) true)
+      (_ false))))
+
+(test "HTTP header lookup works through a generic bound on both message types"
+  (let fields (array/literal wire/Header
+    (new wire/Header "X-id" "a")
+    (new wire/Header "cOnTeNt-TyPe" "\tApplication/JSON ; Charset=Utf-8; TAG=\"a;B, \\\"C\\\"\\\\D\" ")
+    (new wire/Header "x-Id" "B"))
+    (and
+      (lookup-type (new wire/Request "GET" "/" fields (bytes "")))
+      (lookup-type (new wire/Response 200 fields (bytes ""))))))
+
+(fn/private media [(value text/T)] (result/T wire/MediaType wire/MediaTypeError)
+  (wire/content-type (new wire/Response 200
+    (array/literal wire/Header (new wire/Header "Content-Type" value)) (bytes ""))))
+
+(test "HTTP content type distinguishes missing fields and duplicates from malformed values"
+  (let h (new wire/Header "Content-Type" "application/json")
+    (and
+      (match (wire/content-type (new wire/Response 200 (array/literal _) (bytes "")))
+        ((Err (Missing)) true) (_ false))
+      (match (wire/content-type (new wire/Response 200 (array/literal _ h h) (bytes "")))
+        ((Err (Repeated)) true) (_ false))
+      (match (media "text/plain; CHARSET=utf-8; charset=utf-8")
+        ((Err (RepeatedParameter "charset")) true) (_ false))
+      (match (media "X-Type/Sub+Type; empty=\"\"")
+        ((Ok {name "x-type/sub+type" parameters (:array {name "empty" value ""})}) true) (_ false))
+      (array/all (array/literal text/T "" "/" "text/" "/plain" "text /plain" "text/ plain"
+        "text/plain, text/html" "text/plain;" "text/plain; key=" "text/plain; key =value"
+        "text/plain; key=\"open" "text/plain; key=\"end\\" "text/plain; key=\"line\nbreak\""
+        "text/plain; key=\"x\"trailing" "text/plain; key=🙂")
+        (lambda [value] (match (media value) ((Err (Malformed)) true) (_ false)))))))
+
+(test "HTTP content type bounds field length and parameter count"
+  (let/* [
+    (prefix "text/plain;tag=\"")
+    (size (- 16383 (text/code-unit-length prefix)))
+    (value (text/from-code-units (array/repeat 65 size) 0 size))
+    (field (text/format prefix value "\""))
+    (params (array/init 128 (lambda [i] (text/format ";p" i "=a"))))
+    (many (text/format "text/plain" (text/join params "")))]
+    (and
+      (match (media field)
+        ((Ok {parameters (:array {:value})}) (= (text/code-unit-length value) size)) (_ false))
+      (match (media (text/format field " ")) ((Err (Limit)) true) (_ false))
+      (match (media many) ((Ok {:parameters}) (= (array/length parameters) 128)) (_ false))
+      (match (media (text/format many ";more=b")) ((Err (Limit)) true) (_ false)))))

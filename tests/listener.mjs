@@ -162,6 +162,7 @@ try {
     return Buffer.concat([Buffer.from(head), bytes])
   }
   const invalidUtf8 = rpcPost([255])
+  const missingType = 'POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}'
   const samples = [
     'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
     'HEAD /query?x=1 HTTP/1.1\r\nHost: localhost\r\n\r\n',
@@ -171,6 +172,7 @@ try {
     rpcPost(note),
     rpcPost('{'),
     invalidUtf8,
+    missingType,
   ]
   const replies = samples.map(input => {
     const replay = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', replayCommand, '--mode', 'replay'], {input, timeout: 30000})
@@ -178,6 +180,9 @@ try {
     assert.equal(replay.stderr.length, 0)
     if (input === invalidUtf8) {
       assert.equal(replay.stdout.toString(), 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+    }
+    if (input === missingType) {
+      assert.equal(replay.stdout.toString(), 'HTTP/1.1 415 Unsupported Media Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
     }
     return replay.stdout
   })

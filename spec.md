@@ -1819,11 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let callers query repeated fields on both HTTP requests and responses through the same typed interface.
-Exercise trait dispatch across library boundaries and use the API to validate the JSON media type in the HTTP client.
-Test missing, mixed-case and duplicate Content-Type fields separately from status, framing and JSON failures.
+Allow a bounded HTTP listener to serve a second peer after the first peer times out.
+Keep the per-exchange deadline and connection budget intact.
+Distinguish a timeout waiting for a connection from one while reading or writing an accepted peer.
+Verify cleanup in one host instance and retain the existing single-peer timeout diagnostic.
 
 ### Recent progress
+
+The [HTTP header API](.claude/skills/dx/references/standard-library.md#http-requests) uses `http/Headers` for requests and responses.
+The [JSON media-type check](app/shared/json-http.dx) instantiates the same generic function on both sides of the exchange.
+[Client tests](tests/tcp.mjs) separate framing errors, unexpected status, media-type failures and invalid JSON.
 
 The [request writer](.claude/skills/dx/references/standard-library.md#http-requests) validates typed requests and calculates framing before sending any bytes.
 Both writers use `http/WriteError`.
@@ -1836,7 +1841,7 @@ The [typed client](app/request.dx) now accepts `--http` for a JSON-RPC call over
 
 The [HTTP server](app/http-server.dx) now exposes `POST /rpc` using the [same handler](app/shared/rpc.dx) as the line command and TCP service.
 The [router tests](app/http-server.test.dx) preserve numeric IDs, notification semantics and UTF-8 byte lengths.
-The [listener checks](tests/listener.mjs) compare replay and loopback bytes for eight requests using one compiled replay command.
+The [listener checks](tests/listener.mjs) compare replay and loopback bytes for nine requests using one compiled replay command.
 
 [HTTP replay](app/http.dx) runs the server router on the first request from stdin without a socket grant.
 Use `--mode summary` for the default description, `--mode echo` for binary echo or `--mode replay` for the full router.

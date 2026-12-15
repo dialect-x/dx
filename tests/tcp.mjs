@@ -42,14 +42,24 @@ function accept(socket) {
       assert.ok(head.includes('\r\nContent-Type: application/json\r\n'))
       assert.ok(head.endsWith('Content-Length: ' + body.length))
       assert.deepEqual(JSON.parse(body), {jsonrpc: '2.0', method: 'echo', params: ['hi 🙂'], id: 1})
-      const json = JSON.stringify({jsonrpc: '2.0', id: 1, result: ['hi 🙂']})
+      const json = mode === 'http-json' ? '{' : JSON.stringify({jsonrpc: '2.0', id: 1, result: ['hi 🙂']})
       const length = Buffer.byteLength(json)
       const response = `HTTP/1.1 200 OK\r\nContent-Length: ${length}\r\n`
       if (mode === 'http-status') return socket.end('HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n')
       if (mode === 'http-duplicate') return socket.end(response + 'Content-Length: ' + length + '\r\n\r\n' + json)
       if (mode === 'http-short') return socket.end(response + '\r\n' + json.slice(0, -1))
       if (mode === 'http-extra') return socket.end(response + '\r\n' + json + ' ')
-      return socket.end(response + '\r\n' + json)
+      const fields = {
+        'http-ok': 'cOnTeNt-TyPe: Application/JSON; Charset="Utf-8"\r\n',
+        'http-json': 'Content-Type: application/json\r\n',
+        'http-missing': '',
+        'http-repeated': 'Content-Type: application/json\r\ncontent-type: application/json\r\n',
+        'http-combined': 'Content-Type: application/json, text/plain\r\n',
+        'http-charset': 'Content-Type: application/json; charset=latin1\r\n',
+        'http-other': 'Content-Type: application/jsonp\r\n',
+      }
+      assert.ok(Object.hasOwn(fields, mode))
+      return socket.end(response + fields[mode] + '\r\n' + json)
     }
     const request = JSON.parse(data)
     assert.deepEqual(request, {jsonrpc: '2.0', method: 'echo', params: ['hi 🙂'], id: 1})
@@ -159,13 +169,24 @@ try {
   await check('./dx', ['run', ...grant, ...call, '--http'], 0, success)
   await check('./dx', ['run', ...call, '--http'], 1, '', denied(port))
   assert.equal(connections - beforeHttp, 1)
-  for (const scenario of ['http-status', 'http-duplicate', 'http-short', 'http-extra']) {
+  const failures = [
+    ['http-status', 'HTTP status 503'],
+    ['http-duplicate', 'invalid HTTP reply'],
+    ['http-short', 'invalid HTTP reply'],
+    ['http-extra', 'invalid HTTP reply'],
+    ['http-missing', 'missing HTTP Content-Type'],
+    ['http-repeated', 'repeated HTTP Content-Type'],
+    ['http-combined', 'invalid HTTP Content-Type'],
+    ['http-charset', 'expected UTF-8 JSON'],
+    ['http-other', 'expected application/json'],
+    ['http-json', 'invalid JSON reply'],
+  ]
+  for (const [scenario, error] of failures) {
     mode = scenario
-    const error = scenario === 'http-status' ? 'HTTP status 503' : 'invalid HTTP reply'
     await check(client, [port, 'hi 🙂', '--http'], 1, '', error + '\n')
   }
 
-  assert.equal(connections - beforeHttp, 5)
+  assert.equal(connections - beforeHttp, 1 + failures.length)
   const beforeBinary = connections
   // Repeated successes and failures must close the descriptor before returning to dX.
   mode = 'binary'

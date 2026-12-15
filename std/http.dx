@@ -12,10 +12,22 @@
 ; Holds one HTTP/1.1 request with ordered headers and an uninterpreted body.
 (struct Request [(method text/T) (target text/T) (headers (array/T Header)) (body byte-array/T)])
 
+; Holds a final HTTP/1.1 response with ordered fields and an owned body.
+(struct Response [(status i32/T) (headers (array/T Header)) (body byte-array/T)])
+
+; Supplies the ordered header fields of an HTTP message.
+(trait Headers (fields [Self] (array/T Header)))
+
+(fn/private request-fields [(request Request)] (array/T Header) (get request headers))
+(fn/private reply-fields [(response Response)] (array/T Header) (get response headers))
+
+(impl Headers Request (fields request-fields))
+(impl Headers Response (fields reply-fields))
+
 ; Returns every matching header value in wire order, preserving duplicates and original case.
 ; Field names compare without regard to ASCII letter case.
-(fn header-values [(request Request) (name text/T)] (array/T text/T)
-  (array/map (array/filter (get request headers)
+(fn (header-values (Message Headers)) [(message Message) (name text/T)] (array/T text/T)
+  (array/map (array/filter (method Headers fields message)
     (lambda [field] (ascii/equal-ignore-case (get field name) name)))
     (lambda [field] (get field value))))
 
@@ -78,6 +90,77 @@
   (match (code s i)
     ((:or 9 32) (skip s (+ i step) step))
     (_ i)))
+
+; Holds a lowercase parameter name and its unquoted, case-preserving value.
+(struct Parameter [(name text/T) (value text/T)])
+
+; Holds a lowercase type/subtype and the parameters in field order.
+(struct MediaType [(name text/T) (parameters (array/T Parameter))])
+
+; Distinguishes absent, repeated, malformed and oversized Content-Type fields.
+(enum MediaTypeError (Missing) (Repeated) (Malformed) (RepeatedParameter text/T) (Limit))
+
+(fn/private quoted [(s text/T) (start i32/T) (i i32/T) (out text/Builder)] (result/T i32/T MediaTypeError)
+  (match (code s i)
+    (34 (do (text/append out (text/slice s start i)) (variant _ Ok (+ i 1))))
+    (92
+      (match (code s (+ i 1))
+        ((:or 9 (:range 32 126))
+          (do
+            (text/append out (text/slice s start i))
+            (quoted s (+ i 1) (+ i 2) out)))
+        (_ (raise (variant MediaTypeError Malformed)))))
+    ((:or 9 (:range 32 126)) (quoted s start (+ i 1) out))
+    (_ (raise (variant MediaTypeError Malformed)))))
+
+(fn/private parameter [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T i32/T MediaTypeError)
+  (let/* [
+    (end (token-end s at))
+    (_ (if (or (= end at) (!= (code s end) 61)) (raise (variant MediaTypeError Malformed)) ()))
+    (name (ascii/lowercase (text/slice s at end)))
+    (_ (if (vector/any items (lambda [item] (text/= (get item name) name)))
+      (raise (variant MediaTypeError RepeatedParameter name)) ()))
+    (start (+ end 1))]
+    (if (= (code s start) 34)
+      (let/* [
+        (out (text/builder))
+        (next (try/result (quoted s (+ start 1) (+ start 1) out)))]
+        (do
+          (vector/push items (new Parameter name (text/of-builder out)))
+          (variant _ Ok next)))
+      (let next (token-end s start)
+        (if (= next start) (raise (variant MediaTypeError Malformed))
+          (do
+            (vector/push items (new Parameter name (text/slice s start next)))
+            (variant _ Ok next)))))))
+
+(fn/private parameters [(s text/T) (at i32/T) (items (vector/T Parameter))] (result/T (array/T Parameter) MediaTypeError)
+  (let i (skip s at 1)
+    (match (code s i)
+      (-1 (variant _ Ok (array/of-vector items)))
+      (59
+        (if (= (vector/length items) 128) (raise (variant MediaTypeError Limit))
+          (parameters s (try/result (parameter s (skip s (+ i 1) 1) items)) items)))
+      (_ (raise (variant MediaTypeError Malformed))))))
+
+(fn/private media-type [(s text/T)] (result/T MediaType MediaTypeError)
+  (let/* [
+    (_ (if (> (text/code-unit-length s) 16384) (raise (variant MediaTypeError Limit)) ()))
+    (start (skip s 0 1))
+    (slash (token-end s start))
+    (end (token-end s (+ slash 1)))]
+    (if (or (= start slash) (!= (code s slash) 47) (= end (+ slash 1)))
+      (raise (variant MediaTypeError Malformed))
+      (variant _ Ok (new MediaType (ascii/lowercase (text/slice s start end))
+        (try/result (parameters s end (vector/create))))))))
+
+; Parses one Content-Type field on a request or response without combining duplicate fields.
+; Accepts token and quoted parameter values with up to 128 distinct names and 16 KiB of ASCII input.
+(fn (content-type (Message Headers)) [(message Message)] (result/T MediaType MediaTypeError)
+  (match (header-values message "Content-Type")
+    ((:array) (raise (variant MediaTypeError Missing)))
+    ((:array value) (media-type value))
+    (_ (raise (variant MediaTypeError Repeated)))))
 
 (fn/private decimal [(s text/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
   (let c (code s i)
@@ -207,9 +290,6 @@
   (and (! (text/= method "")) (! (text/= method "CONNECT"))
     (= (token-end method 0) (text/code-unit-length method))))
 
-; Holds a final HTTP/1.1 response with ordered fields and an owned body.
-(struct Response [(status i32/T) (headers (array/T Header)) (body byte-array/T)])
-
 (fn/private response-line [(r Reader) (data byte-array/T)] (result/T text/T Error)
   (let i (get r total)
     (if (= i 16384) (raise (variant Error HeaderLimit))
@@ -313,6 +393,7 @@
     (404 "Not Found")
     (405 "Method Not Allowed")
     (413 "Content Too Large")
+    (415 "Unsupported Media Type")
     (417 "Expectation Failed")
     (431 "Request Header Fields Too Large")
     (500 "Internal Server Error")

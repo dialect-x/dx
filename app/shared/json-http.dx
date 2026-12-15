@@ -1,0 +1,21 @@
+(import std/array)
+(import std/ascii)
+(import std/http)
+(import std/result)
+(import std/text)
+
+; Identifies why an HTTP message cannot carry a UTF-8 JSON-RPC document.
+(enum Error (Missing) (Repeated) (Malformed) (WrongType) (WrongCharset))
+
+; Requires one application/json field and accepts only UTF-8 when a charset is supplied.
+(fn (check (Message http/Headers)) [(message Message)] (result/T unit/T Error)
+  (match (http/content-type message)
+    ((Err (Missing)) (raise (variant Error Missing)))
+    ((Err (Repeated)) (raise (variant Error Repeated)))
+    ((Err _) (raise (variant Error Malformed)))
+    ((Ok {name "application/json" :parameters})
+      (if (array/any parameters (lambda [param]
+        (and (text/= (get param name) "charset") (! (ascii/equal-ignore-case (get param value) "utf-8")))))
+        (raise (variant Error WrongCharset))
+        (variant _ Ok ())))
+    ((Ok _) (raise (variant Error WrongType)))))

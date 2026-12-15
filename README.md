@@ -605,6 +605,7 @@ Start the server again and run this command from a second terminal.
 ```
 
 The client checks HTTP framing and status before decoding the JSON-RPC reply.
+Both ends require one `Content-Type: application/json` field and UTF-8 data.
 The loopback exchange allows 65,536 bytes in each direction including headers.
 
 To call the same [JSON-RPC handler](app/shared/rpc.dx) over HTTP, start the server again and send a request.
