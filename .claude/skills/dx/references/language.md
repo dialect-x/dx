@@ -448,6 +448,12 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
+For a standard `result/T` with a scalar error, the checker can infer the row of a closure or native reference in `Ok`.
+For example, `(if flag (variant _ Ok (lambda [] (f))) (variant _ Err (tick)))` requires permission for `tick` during construction.
+The caller needs the permissions of `f` when invoking the extracted callback.
+A type alias for the standard result works too.
+If any success branch supplies an unknown callback, the checker leaves the invocation row unspecified.
+
 The self-hosted compiler also accepts a named row on the returned callback.
 
 ```lisp

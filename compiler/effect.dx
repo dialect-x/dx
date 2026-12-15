@@ -6,6 +6,7 @@
 (import inference)
 (import instance)
 (import pattern)
+(import propagation)
 (import std/reader)
 (import record)
 (import signature)
@@ -1091,6 +1092,13 @@
 (fn/private callback-type [(type signature/Type)] signature/Type
   (signature/underlying (option/value-or (default/payload type) type)))
 
+; A standard result keeps its enum summary for pattern matching.
+; Only its success payload can supply the returned callback.
+(fn/private output-type [(type signature/Type)] signature/Type
+  (match (propagation/parts type)
+    ((Some {success success failure failure}) :when (signature/scalar failure) (signature/underlying success))
+    (_ (callback-type type))))
+
 ; Only a declared function type can promise a callback dependency.
 ; A generic value may carry a target during specialization without making that promise.
 (fn/private callback-parameter [(type signature/Type)] bool/T
@@ -1551,7 +1559,7 @@
           (saved-target uses (array/get steps last) out))))
     ; A return leaves the factory before the binding takes effect.
     ; Let the surrounding sequence split those paths before simplifying the continuing arms.
-    ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name "Some"} _))
+    ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok")} _))
       :when (single-exit value)
       (forwarding-result uses value (list/empty)))
     (_ value)))
@@ -1574,6 +1582,9 @@
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
+    ((Variant _ {name "Ok"} (:array value))
+      :when (propagation/scalar-error (get expr type))
+      (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((Return value) (forwarding-result uses value parents))
     ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) body parents))
     ((Do steps) :when (> (array/length steps) 0)
@@ -1590,7 +1601,7 @@
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
 (fn/private effect-body [(checked body/Function)] body/Function
-  (match (callback-type (get (get checked signature) result))
+  (match (output-type (get (get checked signature) result))
     ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
       (match (get checked body)
         ((Some expr)
@@ -1779,11 +1790,22 @@
     (output (get (get checked signature) result))
     (actual (if (array/all types signature/scalar) types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
-    (result (match (callback-type output)
+    (result (match (output-type output)
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
         (try/result (infer index cache owner root resolve true actual :invocation true)))
       (_ (variant _ None))))]
     (variant _ Ok (new Rows call result))))
+
+; An Err-only summary has no invocation.
+; An unknown result or an Ok with an unknown payload cannot prove an empty row.
+(fn/private success-targets [(bindings inference/T) (scope Scope) (value body/Expr)] Targets
+  (match (known-value bindings scope value)
+    ((Some (Aggregate {partial false content (Choices cases)}))
+      (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Ok")))
+        ((None) (list/empty))
+        ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
+        (_ (single (variant _ Unknown)))))
+    (_ (single (variant _ Unknown)))))
 
 ; Give each possible result the same abstract inputs and accumulate all its reachable imports.
 (fn/private infer-invocation [(index symbol/T) (cache Bodies) (checked body/Function) (resolve Resolver)
@@ -1797,10 +1819,11 @@
         (bindings (substitutions sig types))
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
-        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))]
+        (work (new Work (new instance/T root types (variant _ None)) calls (variant _ None)))
+        (wrapped (propagation/scalar-error (get sig result)))]
         (do
           (array/for-each (exits bindings scope expr) (lambda [value]
-            (invoke search work (targets bindings scope value) (list/empty))))
+            (invoke search work (if wrapped (success-targets bindings scope value) (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
 

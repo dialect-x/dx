@@ -21,6 +21,7 @@
       ((:or "std/i32.dx" "std/i64.dx") (variant _ Ok ""))
       ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
       ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
       ("std/default.dx" (variant _ Ok "(trait T (value [] Self :static))"))
       ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
       (_ (variant _ Err path)))) :standard true)
@@ -4013,3 +4014,33 @@
       (match (check (text/replace input "] h))" "] (let _ (new Box alias) h)))") "")
         ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
         (_ false)))))
+
+(test "success callback rows require the standard result declaration"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (let wrapped (variant (result/T (-> i32/T) i32/T) Ok (lambda [] (f))) wrapped)) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0)) "
+    "(fn run [] i32/T (match (make read) ((Ok h) (h)) ((Err n) n)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
+      (match (check (text/replace
+        (text/replace input "(import std/result)" "(enum (Other A B) (Ok A) (Err B))")
+        "result/T" "Other") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false)))))
+
+(test "unknown success callbacks preserve known imports and an unresolved invocation"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (if flag (variant _ Ok (lambda [] (f))) "
+    "    (variant _ Ok (array/get (array/literal (-> i32/T) f) 0)))) "
+    "(fn discard [] i32/T :effects [] (let _ (make true read) 0)) "
+    "(fn run [] i32/T (match (make true read) ((Ok h) (h)) ((Err n) n)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))")))))

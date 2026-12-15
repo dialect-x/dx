@@ -1,5 +1,6 @@
 (import body)
 (import function)
+(import propagation)
 (import signature)
 (import std/reader)
 (import std/array)
@@ -234,6 +235,8 @@
             (need subject (array/fold arms rest (lambda [stack arm]
               (list/prepend (variant _ Visit (get arm body) false)
                 (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
+          ((Variant _ {name "Ok"} (:array value)) :when (and (! ordinary) (propagation/scalar-error (get expr type)))
+            (list/prepend (variant _ Visit value false) rest))
           ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
             (list/prepend (variant _ Visit value false) rest))
           (_ (children uses expr true (lambda [_] false) rest true)))))))

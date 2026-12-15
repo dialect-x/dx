@@ -2833,6 +2833,46 @@ async function checkAnnotations() {
       assert.equal((await request()).ok, true)
     }
 
+    // Unknown success targets prevent a partial row even when another arm is known.
+    for (const known of [true, false, true]) {
+      const other = known ? '(variant _ Err 5)' : '(variant _ Ok (array/get (array/literal (-> i32/T) f) 0))'
+      writeFileSync(file, `(import std/result)
+(type/alias R (result/T (-> i32/T) i32/T))
+(fn make [(flag bool/T) (f (-> i32/T))] R
+  (if flag (variant _ Ok (lambda [] (f))) ${other}))`)
+      const type = known
+        ? '(-> bool/T (-> i32/T :effects [(row 1)]) (result/T (-> i32/T :effects [(row 1)]) i32/T) :effects [])'
+        : '(-> bool/T (-> i32/T) (result/T (-> i32/T) i32/T))'
+      assert.deepEqual(await request('type 3 5'), {ok: true, type})
+    }
+
+    // Editing only the factory must invalidate the success row without mixing the two calls.
+    writeFileSync(file, `(import std/result)
+(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn run [(flag bool/T)] i32/T :effects [api/tick]
+  (let/* [
+    (via api/make)
+    (_ (via flag read))
+    (value (via flag local))]
+    (match value ((Ok h) (h)) ((Err n) n))))`)
+    for (const known of [true, false, true]) {
+      const other = known ? '(variant _ Err (tick))' : '(variant _ Ok (array/get (array/literal (-> i32/T) f) 0))'
+      writeFileSync(dep, `(import std/result)
+(import/fn tick "env" "tick" [] i32/T)
+(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
+  (if flag (variant _ Ok (lambda [] (f))) ${other}))`)
+      if (known) {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 7 11'), {
+          ok: true, type: '(-> bool/T (-> i32/T :effects [(row 1)]) (result/T (-> i32/T :effects [(row 1)]) i32/T) :effects [api/tick])',
+        })
+      } else {
+        assert.match((await request()).diagnostic, /run -> indirect call/)
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

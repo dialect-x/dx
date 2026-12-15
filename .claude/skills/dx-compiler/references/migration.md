@@ -170,6 +170,9 @@ Compare an unused copy of a callback with the same copy stored in a mutable fiel
 For saved choices, split early returns before simplifying the continuing arms so a later call cannot reach an early result.
 When lifting an initializer’s setup into the enclosing sequence, compute the guard scan bounds from the rewritten sequence.
 Exercise an early return before the saved lambda with both branches selected.
+For callback results inside `result/T`, recognize the standard declaration through `propagation/parts` and project the success slot from the enum summary.
+Distinguish an absent success case from an unknown slot and check a user enum with the same case names.
+When a program test traps before checking source, verify that its in-memory loader supplies every imported namespace.
 For optional callback results, keep the wrapper in the checked effect view and attach the displayed row to the payload.
 Test a known, unknown and absent payload separately.
 Compare inferred and explicitly bounded versions for identical emitted bytes.

@@ -2065,6 +2065,50 @@ function* resultRows() {
   }
 }
 
+// Only the success case carries a callback and only the error path runs setup.
+function* successResults() {
+  for (const [kind, ok] of [
+    ['->', '(variant _ Ok (lambda [] (f)))'],
+    ['->', '(let h (lambda [] (f)) (variant _ Ok h))'],
+    ['FnRef', '(variant _ Ok f)'],
+  ]) {
+    const type = `(${kind} i32/T)`
+    const marked = `(${kind} i32/T :effects [(row 1)])`
+    const argument = name => kind === '->' ? name : `(ref/func ${name})`
+    const match = name => `(match ${name} ((Ok h) (apply h)) ((Err n) n))`
+    for (const early of [false, true]) for (const success of [false, true]) for (const setup of [false, true]) {
+      const err = `(variant _ Err ${setup ? '(tick)' : '5'})`
+      const yes = success ? ok : err
+      const body = `(if flag ${early ? `(return ${yes})` : yes} ${success ? err : ok})`
+      for (const target of ['local', 'read']) for (const mode of ['discard', 'match', 'invoke']) {
+        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match('value')
+        const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(flag bool/T) (f ${type})] (result/T ${type} i32/T) ${body})
+(fn invoke [(v (result/T ${type} i32/T))] i32/T ${match('v')})
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let/* [
+    (via make)
+    (_ (via flag ${argument('read')}))
+    (value (via flag ${argument(target)}))]
+    ${use}))`
+        const runs = [0, 1].map(input => {
+          const selected = Boolean(input) === success
+          const calls = Number(selected && mode !== 'discard' && target === 'read')
+          const ticks = setup && !selected ? 2 : 0
+          const result = mode === 'discard' ? 0 : selected ? 3 + 4 * calls : setup ? 11 : 5
+          return {input, calls, ticks, result}
+        })
+        const queries = [['5 5', `(-> bool/T ${marked} (result/T ${marked} i32/T) :effects [${setup ? 'tick' : ''}])`]]
+        yield {text, replay: text.replace(' :effects [tick]', ''), expected: runs.some(run => run.calls > 0),
+          runs, queries, input: Number(success), slot: mode}
+      }
+    }
+  }
+}
+
 // The inner callback owns the inferred row even when the factory sometimes returns None.
 function* optionalResults() {
   for (const kind of ['->', 'FnRef']) for (const early of [false, true]) {
@@ -2294,6 +2338,8 @@ ${wrap}
 }
 
 const models = [
+  [successResults, 144, '(project scope child (with-unknown (get slot value) partial))',
+    '(project scope child (variant _ Direct (list/empty)))'],
   [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [resultComposition, 120, '(list/prepend yes (list/prepend no rest))', '(list/prepend yes rest)'],
@@ -2567,7 +2613,7 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === resultSequences || source === optionalResults) {
+        } else if (source === resultSequences || source === optionalResults || source === successResults) {
           const via = slot === 'invoke' ? 'invoke -> ' : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === resultChoices) {
@@ -2619,7 +2665,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, optionalResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, optionalResults, successResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

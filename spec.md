@@ -1621,6 +1621,8 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
+For `result/T` with a scalar error the checker infers the invocation row of a callback inside `Ok`.
+The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
@@ -1843,12 +1845,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer a callback row on the success payload of a standard `result/T` with a scalar error.
-Start with `(variant _ Ok (lambda [] (f)))` and an `Err` branch that runs setup.
-Keep the result wrapper in type queries and link the invocation to the extracted callback after a match.
-Exercise separate calls through an imported factory, unknown targets and a user enum with the same case names.
+Follow a callback through `try/result` when a helper unwraps and returns it again.
+Start with `(let h (try/result (make flag f)) (variant _ Ok h))` and a scalar error.
+Preserve setup on both paths, skip later work on failure and keep unknown success payloads unresolved.
+Check a mapper that performs host calls and a caller that invokes the callback before wrapping it.
 
 ### Recent progress
+
+The checker infers an invocation row on the success payload of a standard result with a scalar error.
+It preserves setup on the error branch and uses the enum summary to recover callback targets after a match.
+Imported factories specialize independently at each call and an unknown success payload prevents a partial row.
 
 The checker follows locally saved choices of forwarding closures through aliases.
 It keeps setup in the factory and combines invocation rows across branches, including choices between previously saved closures.
