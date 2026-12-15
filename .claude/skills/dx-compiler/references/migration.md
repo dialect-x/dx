@@ -180,6 +180,10 @@ For an unmapped `try/result`, merge only the operand’s `Err` slots into the en
 When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
 Test a helper that calls its mapper and also returns it.
 Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
+When a lambda forwards part of an argument, identify the parameter by its binder and slot and replay the selected fields at the call site.
+Check the same saved lambda with reversed inputs in both call orders.
+Exercise a mutable intermediate field and recheck the recursion guard after substitution because the argument can introduce new nested types.
+
 When transforming nested callback summaries, cache each child by object identity within one transformation.
 Check both a shared child repeated at every level and independent children of the same type carrying different targets.
 Reuse across calls can substitute the wrong argument.

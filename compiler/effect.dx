@@ -34,11 +34,12 @@
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
+(struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
   (ProducedShape Shape)
-  (Produced Targets) (FromFactory reader/Form i32/T) (FromInput reader/Form i32/T)
+  (Produced Targets) (FromFactory reader/Form i32/T) (FromInput InputPath)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
@@ -48,6 +49,7 @@
 (struct/private Payload [(tag variant/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
 (enum/private Content (Record (list/T Field)) (Choices Cases)
+  (Argument InputPath)
   (Inputs function/T text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
 ; Excluded means the pattern cannot match any known case.
@@ -95,6 +97,9 @@
       ((Link b more) :when (same-field (get a field) (get b field)) (same-path rest more))
       (_ false)))))
 
+(fn/private same-input [(a InputPath) (b InputPath)] bool/T
+  (and (= (get a slot) (get b slot)) (ref/same (get a token) (get b token)) (same-path (get a steps) (get b steps))))
+
 ; Lambda bodies are inspected in their defining environment, including captured callbacks.
 (fn/private same-target [(a Target) (b Target)] bool/T
   (match a
@@ -114,7 +119,7 @@
     ((CheckedHelper calls results) (match b
       ((CheckedHelper other outputs) (and (same-targets calls other) (same-targets results outputs)))
       (_ false)))
-    ((FromInput token _) (match b ((FromInput other _) (ref/same token other)) (_ false)))
+    ((FromInput input) (match b ((FromInput other) (same-input input other)) (_ false)))
     ((FromFactory token _) (match b ((FromFactory other _) (ref/same token other)) (_ false)))
     ((ProducedShape shape)
       (match b
@@ -336,9 +341,13 @@
   (args (array/T body/Argument))] Targets
   (list/flat-map items (lambda [item]
     (match item
-      ((FromInput _ slot)
+      ((FromInput {slot slot steps steps})
         (match (array/find args (lambda [arg] (= (get arg slot) slot)))
-          ((Some arg) (single (variant _ Produced (targets bindings scope (get arg value)))))
+          ((Some arg)
+            (let result (match steps
+              ((Empty) (targets bindings scope (get arg value)))
+              (_ (input-targets (known-value bindings scope (get arg value)) steps)))
+              (single (variant _ Produced result))))
           (_ (single (variant _ Unknown)))))
       ((FromFactory _ slot)
         (match (array/find args (lambda [arg] (= (get arg slot) slot)))
@@ -365,6 +374,7 @@
               (lambda [value] (new Callback (get slot slot) value)))))
             (new Payload (get entry tag) slots))))
           (aggregate type (variant _ Choices entries))))
+      ((Argument _) (apply transform (variant _ Aggregate shape)))
       ((Inputs _ _ _ _) (variant _ None)))))
 
 ; One entry per source object in this transformation, including unsupported children.
@@ -382,7 +392,7 @@
     ((Record fields) (list/fold fields rest (lambda [steps field] (queue-child steps (get field value)))))
     ((Choices cases) (list/fold cases rest (lambda [steps entry]
       (list/fold (get entry slots) steps (lambda [pending slot] (queue-child pending (get slot value)))))))
-    ((Inputs _ _ _ _) rest)))
+    ((:or (Argument _) (Inputs _ _ _ _)) rest)))
 
 (fn/private mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
   (vector/find seen (lambda [entry] (ref/same (get entry source) shape))))
@@ -402,10 +412,16 @@
     ((Link (Finish entry) rest)
       (let/* [
         (shape (get entry source))
-        (result (map-children shape (lambda [child]
-          (match child
-            ((Aggregate nested) (option/and-then (mapped-child seen nested) (lambda [item] (get item value))))
-            (_ (apply transform child))))))]
+        (result (match (get shape nested)
+          ((Empty) (map-children shape transform))
+          (_ (map-children shape (lambda [child]
+            (match child
+              ; Substituting a whole argument can introduce a previously hidden recursive edge.
+              ((Aggregate nested)
+                (match (mapped-child seen nested)
+                  ((Some {value (Some value)}) :when (! (repeats value (get shape type))) (variant _ Some value))
+                  (_ (variant _ None))))
+              (_ (apply transform child))))))))]
         (do
           (set entry value (option/map result (lambda [value] (with-unknown value (get shape partial)))))
           (map-steps rest seen transform))))))
@@ -426,6 +442,11 @@
 (fn/private produced-shape [(shape Shape) (actual Callbacks)] (option/T Known)
   (map-shape shape (lambda [child]
     (match child
+      ((Aggregate {content (Argument input) type type})
+        (match (input-value-at actual input)
+          ((Some (:as (Aggregate other) value)) :when (signature/same (get other type) type)
+            (variant _ Some value))
+          (_ (variant _ None))))
       ((Direct items) (variant _ Some (variant _ Direct (mapped-targets items actual))))
       (_ (variant _ None))))))
 
@@ -528,6 +549,7 @@
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
+    ((Argument _) (list/empty))
     ((Inputs _ _ _ concrete)
       (match concrete
         ((Some (Aggregate shape)) (get shape nested))
@@ -567,6 +589,10 @@
 (fn/private merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
   (option/T Known)
   (match left
+    ((Argument input)
+      (match right
+        ((Argument other) :when (same-input input other) (aggregate type left))
+        (_ (variant _ None))))
     ((Inputs sig owner roots concrete)
       (let/* [
         (paths (match right ((Inputs _ _ more _) (union roots more)) (_ roots)))
@@ -584,7 +610,7 @@
     ((Record fields)
       (match right
         ((Inputs _ _ _ _) (merge-content type right left seen))
-        ((Choices _) (variant _ None))
+        ((:or (Argument _) (Choices _)) (variant _ None))
         ((Record others)
           (let common (list/filter-map fields (lambda [field]
             (let key (get field field)
@@ -650,14 +676,33 @@
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
     (merge-result (variant _ Some normal) (aggregate type (variant _ Choices cases)))))
 
+; A lambda stores projections in reverse order, just like a delegated effect path.
+; Replay them against this invocation only, using the same field identities as ordinary reads.
+(fn/private read-input [(value (option/T Known)) (steps (list/T Step))] (option/T Known)
+  (list/fold (list/reverse steps) value (lambda [current step]
+    (match current
+      ((Some (Aggregate shape))
+        (let key (get step field)
+          (select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))))
+      (_ (variant _ None))))))
+
+(fn/private input-targets [(value (option/T Known)) (steps (list/T Step))] Targets
+  (match (read-input value steps)
+    ((Some (Direct targets)) targets)
+    (_ (single (variant _ Unknown)))))
+
+(fn/private input-value-at [(actual Callbacks) (input InputPath)] (option/T Known)
+  (let arg (list/find actual (lambda [arg] (= (get arg slot) (get input slot))))
+    (read-input (option/map arg (lambda [item] (get item value))) (get input steps))))
+
 ; A saved mapper can return its argument without invoking it.
 ; The error has already been evaluated, so substitute the slot directly.
 (fn/private mapped-targets [(items Targets) (slots Callbacks)] Targets
   (list/flat-map items (lambda [item]
     (match item
-      ((FromInput _ slot)
-        (match (list/find slots (lambda [arg] (= (get arg slot) slot)))
-          ((Some {value (Direct targets)}) targets)
+      ((FromInput input)
+        (match (input-value-at slots input)
+          ((Some (Direct targets)) targets)
           (_ (single (variant _ Unknown)))))
       ((FromFactory _ _) (single (variant _ Unknown)))
       (_ (single item))))))
@@ -863,7 +908,7 @@
   (list/all items (lambda [item]
     (match item
       ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure) (Unknown)) true)
-      ((:or (FromFactory token slot) (FromInput token slot)) (match (array/maybe-get params slot)
+      ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
         ((Some param) (ref/same token (get param token)))
         (_ false)))
       (_ false)))))
@@ -880,19 +925,30 @@
       (let/* [
         (inner (new Scope (map/create) (get scope factory) (map/create) (variant _ Some scope)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
-          (let param (array/get params slot)
-            (match (signature/underlying (specialize bindings (get param type)))
+          (let/* [
+            (param (array/get params slot))
+            (token (get param token))
+            (input (new InputPath token slot (list/empty)))
+            (type (specialize bindings (get param type)))]
+            (match type
               ({head (Builtin) name "->" args (:array result)} :when (callback-parameter result)
-                (let source (variant Target FromFactory (get param token) slot)
-                  (bind inner (get param token) (variant _ Direct (single (variant _ Produced (single source)))))))
+                (let source (variant Target FromFactory token slot)
+                  (bind inner token (variant _ Direct (single (variant _ Produced (single source)))))))
               ({head (Builtin) name (:or "->" "FnRef")}
-                (bind inner (get param token) (variant _ Direct (single (variant _ FromInput (get param token) slot)))))
+                (bind inner token (variant _ Direct (single (variant _ FromInput input)))))
+              ; Keep whole inputs symbolic until the helper supplies the actual argument.
+              (_ :when (or (record-type type) (variant/is-enum type))
+                (bind inner token (variant _ Aggregate (new Shape type (list/empty) (variant _ Argument input) false))))
               (_ ()))))))]
         (match (known-value bindings inner body)
           ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
           ((Some (Aggregate (:as {partial false} shape)))
             (match (map-shape shape (lambda [child]
               (match child
+                ((Aggregate {content (Argument {token token slot slot})})
+                  (match (array/maybe-get params slot)
+                    ((Some param) :when (ref/same token (get param token)) (variant _ Some child))
+                    (_ (variant _ None))))
                 ((Direct items) :when (stable-targets params items) (variant _ Some child))
                 (_ (variant _ None)))))
               ((Some (Aggregate stable)) (variant _ ProducedShape stable))
@@ -1020,6 +1076,9 @@
 
 (fn/private same-content [(left Content) (right Content) (seen Comparisons)] bool/T
   (match left
+    ((Argument input) (match right
+      ((Argument other) (same-input input other))
+      (_ false)))
     ((Inputs _ _ roots concrete) (match right
       ((Inputs _ _ other extra)
         (and (same-targets roots other) (match concrete
@@ -1165,7 +1224,7 @@
               ((Symbol name) (record-finding report work "callback" (array/literal _ name)))
               (_ (trap))))
           (_ ())))
-      ((:or (Unknown) (FromFactory _ _) (FromInput _ _)) (unknown search work "indirect call"))))))
+      ((:or (Unknown) (FromFactory _ _) (FromInput _)) (unknown search work "indirect call"))))))
 
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut nested bool/T)])
 
@@ -1421,6 +1480,16 @@
 (fn/private select-field [(shape Shape) (key record/Field) (site reader/Form) (matches (-> Field bool/T))]
   (option/T Known)
   (let value (match (get shape content)
+    ((Argument input) :when (! (get key mutable))
+      (let/* [
+        (type (signature/underlying (get key type)))
+        (steps (get input steps))
+        (next (with input {steps (list/prepend (new Step key site) steps)}))]
+        (match type
+          (_ :when (list/any steps (lambda [step] (ref/same (get step site) site))) (variant _ None))
+          (_ :when (callback-parameter type) (variant _ Some (variant _ Direct (single (variant _ FromInput next)))))
+          (_ :when (or (record-type type) (variant/is-enum type)) (aggregate type (variant _ Argument next)))
+          (_ (variant _ None)))))
     ((Record entries) (option/map (list/find entries matches) (lambda [item] (get item value))))
     ((Inputs sig owner roots concrete)
       (let selected (input-field sig owner roots (get shape type) key site)

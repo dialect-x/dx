@@ -164,6 +164,14 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model aggregateInputs --mutate` for 128 programs passing records and enums through lambdas.
+Two arguments of the same type carry opposite targets, and the mutation resolves both to the first argument.
+The programs reverse field order and write through aliases after wrapping the values.
+
+Run `node verify/effect.mjs --model projectedInputs --mutate` for 48 programs selecting immutable and mutable paths inside a lambda.
+Each lambda returns a callback, a new record holding the callback or the original nested record.
+The mutation always reads field zero and admits a reachable import from the other field.
+
 Run `node verify/effect.mjs --model nestedResults --mutate` for 98 programs returning nested callbacks through a generic helper.
 The model checks mixed enum and record paths, alias writes to mutable fields and shared children.
 Two programs use 27 records to represent over 67 million paths to one callback.

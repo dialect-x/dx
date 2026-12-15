@@ -1388,6 +1388,13 @@ Named initializers preserve the same targets when written in a different order.
 A mutable field can change through an alias, so the checker keeps an unbounded call through it unresolved.
 The immutable sibling keeps its own target.
 
+A lambda can also return its record or enum argument unchanged or wrap it in a new value.
+For example, `(visit (new Pair read local) (lambda [p] (new Box p)))` preserves both callbacks in the boxed pair.
+Selecting a field inside the lambda works too.
+With the same input, `(lambda [p] (get p right))` returns `local`.
+The checker resolves the path separately for every call, including repeated uses of a saved lambda.
+Matching an enum argument inside the lambda can still lose precision.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

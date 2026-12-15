@@ -4117,6 +4117,30 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "saved record wrappers resolve each imported call against its own arguments"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Pair [(left (-> i32/T)) (right (-> i32/T))]) (struct Box [(pair Pair)]) "
+      "(fn root [] i32/T :effects [] (let/* [\n"
+      "(wrap (lambda [(p Pair)] (new Box p))) "))
+    (a "(a (api/visit (new Pair read local) wrap)) ")
+    (b "(b (api/visit (new Pair local read) wrap)) ")
+    (suffix "] (+ (apply (get (get a pair) right)) (apply (get (get b pair) left)))))")
+    (denied (lambda [(code text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (array/all (array/literal text/T (text/format a b) (text/format b a))
+      (lambda [calls]
+        (let code (text/format prefix calls suffix)
+          (and
+            (result/is-ok (check code dep))
+            (denied (text/replace code "a pair) right" "a pair) left"))
+            (denied (text/replace code "b pair) left" "b pair) right"))
+            (denied (text/replace code "new Box p" "new Box (new Pair (get p right) (get p left))"))))))))
+
 (test "nested lambda results keep immutable siblings at recursive edges across imports"
   (let/* [
     (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
