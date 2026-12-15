@@ -498,7 +498,7 @@ Process events in order and store each replacement snapshot before delivering re
    A `Stale` completion changes nothing.
 4. Read `outcome` after each transition.
    Expect `Pending` while admission is open or `active` is positive.
-   The first failure or explicit cancellation decides between `(Failed error)` and `Cancelled`.
+   The first stop cause decides between `(Failed error)`, `Cancelled` and `TimedOut`.
    A normal drain yields `Succeeded`.
 
 A worker that ignores cancellation keeps the group pending.
@@ -527,6 +527,53 @@ The following example acknowledges a second worker after the first fails and pre
 ```
 
 The [schedule tests](../../../../tests/task-group.test.dx) cover completion order, cancellation races, duplicate replies and slot reuse.
+
+### Task group deadlines
+
+Pass `:timeout` to `create` for one budget shared across all workers.
+A negative duration is invalid and zero creates an already timed out group.
+Omit the argument to run without a deadline.
+
+Keep one monotonic start reading and supply total elapsed time on each check.
+A host adapter can pass `(clock/since start)` from `std/clock` with `--allow-clock`.
+The group itself never reads a clock or wakes a worker.
+`maybe-remaining` returns `None` when no timer is needed or `(Some delay)` with a nonnegative duration.
+A negative elapsed reading counts as zero.
+
+At or beyond the budget, `check-deadline` stops admission and requests cancellation of the remaining workers once.
+Keep the returned state and acknowledge every worker as usual.
+If completion and expiry arrive together, process the deadline first to give it priority.
+Completing the last worker of a closed group first preserves its final result.
+An open group with no workers can still time out.
+
+This simulated clock advances from four milliseconds to the five millisecond deadline.
+Cleanup finishes later without changing the timeout into a success.
+
+```dx
+(import std/array)
+(import std/duration :as d)
+(import std/result)
+(import std/task-group :as group)
+
+(test "a simulated clock triggers a task group deadline"
+  (let open (match ((group/create i32/T) 1 :timeout (d/of-milliseconds 5))
+    ((Some state) state) (_ (trap)))
+    (match (group/admit open)
+      ((Admitted worker active)
+        (let/* [
+          (closed (group/close active))
+          (early (match (group/check-deadline closed (d/of-milliseconds 4))
+            ((Updated state) state) (_ (trap))))]
+          (match (group/check-deadline early (d/of-milliseconds 5))
+            ((Stop ids waiting)
+              (and (= (array/length ids) 1) (ref/same worker (array/get ids 0))
+                (match (group/outcome waiting) ((Pending) true) (_ false))
+                (match (group/complete waiting worker (variant _ Ok ()))
+                  ((Updated final) (match (group/outcome final) ((TimedOut) true) (_ false)))
+                  (_ false))))
+            (_ false))))
+      (_ false))))
+```
 
 ## Persistent ordered collections
 

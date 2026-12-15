@@ -3,6 +3,7 @@
 ; The caller launches workers and delivers stop requests between transitions.
 
 (import std/array)
+(import std/duration)
 (import std/list)
 (import std/option)
 (import std/pair)
@@ -12,10 +13,11 @@
 ; Identifies one worker even after another worker reuses its slot.
 (struct/opaque Handle [(slot i32/T)])
 
-(enum/private (Phase E) (Open) (Closing) (Cancelling) (Failing E))
+(enum/private (Phase E) (Open) (Closing) (Cancelling) (Expiring) (Failing E))
 
 ; Tracks live handles and the first reason for stopping the group.
-(struct/opaque (T E) [(limit i32/T) (live (tree/T i32/T Handle)) (free (list/T i32/T)) (phase (Phase E))])
+(struct/opaque (T E) [(limit i32/T) (live (tree/T i32/T Handle)) (free (list/T i32/T))
+  (phase (Phase E)) (timeout (option/T duration/T))])
 
 ; Reserves a worker slot or reports why admission failed.
 (enum (Admission E) (Admitted Handle (T E)) (Full) (Closed))
@@ -25,13 +27,18 @@
 (enum (Update E) (Updated (T E)) (Stop (array/T Handle) (T E)) (Stale))
 
 ; Reports a final outcome only after admission ends and every worker acknowledges termination.
-(enum (Outcome E) (Pending) (Succeeded) (Failed E) (Cancelled))
+(enum (Outcome E) (Pending) (Succeeded) (Failed E) (Cancelled) (TimedOut))
 
-; Creates an open group without allocating slots up front.
-; @returns None for a nonpositive concurrency limit.
-(fn (create E) [(limit i32/T)] (option/T (T E))
+; Creates a group without allocating slots up front.
+; @param timeout Optional total time budget shared by all workers, including later admissions.
+; @returns None for a nonpositive concurrency limit or negative budget.
+(fn (create E) [(limit i32/T) (timeout (option/T duration/T) :optional)] (option/T (T E))
   (if (<= limit 0) (variant _ None)
-    (variant _ Some (new T limit (tree/empty) (list/empty) (variant _ Open)))))
+    (let phase (match timeout
+      ((Some budget) :when (i64/< (duration/nanoseconds budget) (i64/from-i32 0)) (return (variant _ None)))
+      ((Some budget) :when (i64/= (duration/nanoseconds budget) (i64/from-i32 0)) (variant (Phase E) Expiring))
+      (_ (variant (Phase E) Open)))
+      (variant _ Some (new T limit (tree/empty) (list/empty) phase timeout)))))
 
 ; Counts workers that still owe an acknowledgement, including workers asked to stop.
 (fn (active E) [(group (T E))] i32/T
@@ -65,21 +72,47 @@
     ((Open) (with group {phase (variant _ Closing)}))
     (_ group)))
 
-; Only the first cancellation or failure sends stop requests.
+; Only the first stop cause sends requests to live workers.
 (fn/private (stop E) [(group (T E)) (reason (Phase E))] (Update E)
   (match (get group phase)
     ((Cancelling) (variant _ Updated group))
     ((Failing _) (variant _ Updated group))
+    ((Expiring) (variant _ Updated group))
     (_
       (let next (with group {phase reason})
         (if (= (active next) 0) (variant _ Updated next)
           (variant _ Stop (array/map (tree/entries (get next live)) (lambda [entry] (get entry second))) next))))))
 
+(fn/private (can-stop E) [(group (T E))] bool/T
+  (match (get group phase)
+    ((Open) true)
+    ((Closing) (> (active group) 0))
+    (_ false)))
+
 ; Requests cancellation of every live worker unless the group has already stopped.
 (fn (cancel E) [(group (T E))] (Update E)
-  (match (get group phase)
-    ((Closing) :when (= (active group) 0) (variant _ Updated group))
-    (_ (stop group (variant _ Cancelling)))))
+  (if (can-stop group) (stop group (variant _ Cancelling)) (variant _ Updated group)))
+
+; Computes the time until the next deadline check without reading a clock.
+; @param elapsed Total time since group creation, with negative readings treated as zero.
+; @returns None when no timer is needed or a nonnegative duration with zero meaning due now.
+(fn (maybe-remaining E) [(group (T E)) (elapsed duration/T)] (option/T duration/T)
+  (if (! (can-stop group)) (variant _ None)
+    (let/* [
+      (budget (try/option (get group timeout)))
+      (ticks (duration/nanoseconds elapsed))]
+      (variant _ Some
+        (if (i64/<= ticks (i64/from-i32 0)) budget
+          (if (i64/>= ticks (duration/nanoseconds budget)) (duration/of-milliseconds 0)
+            (duration/- budget elapsed)))))))
+
+; Requests a stop at or after the deadline and waits for cleanup before reporting TimedOut.
+; At a tie, process the deadline before completion to give the timeout priority.
+(fn (check-deadline E) [(group (T E)) (elapsed duration/T)] (Update E)
+  (match (maybe-remaining group elapsed)
+    ((Some left) :when (i64/= (duration/nanoseconds left) (i64/from-i32 0))
+      (stop group (variant _ Expiring)))
+    (_ (variant _ Updated group))))
 
 ; Acknowledges termination and asks surviving workers to stop on the first failure.
 ; @returns Stale for a duplicate, foreign or superseded handle.
@@ -102,4 +135,5 @@
       ((Open) (variant _ Pending))
       ((Closing) (variant _ Succeeded))
       ((Cancelling) (variant _ Cancelled))
+      ((Expiring) (variant _ TimedOut))
       ((Failing error) (variant _ Failed error)))))

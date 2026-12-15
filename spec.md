@@ -1819,12 +1819,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add deterministic deadline handling for supervised work.
-Use elapsed durations supplied by the caller and keep clock reads in a thin adapter.
-Exercise task group cancellation at a deadline, a completion at the same instant and late cleanup acknowledgements.
-Drive one runnable example with a simulated clock before attaching a host timer.
+Drive supervised work from a host event loop that can wake on a deadline without polling.
+Start with a WasmGC example whose host delivers elapsed time and worker completions to dX exports.
+Keep scheduling and clock access in the adapter and let dX decide which workers to stop.
+Exercise early completion, timeout, stale wakeups and cleanup with deterministic host checks and a real timer.
 
 ### Recent progress
+
+[Task group deadlines](.claude/skills/dx/references/standard-library.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.
+A timeout requests cancellation once and waits for every acknowledgement before reporting `TimedOut`.
+At a tie the caller chooses whether to process the deadline or the completion first.
+[Clock integration](tests/commands/clock.sh) checks the final nanosecond and expiry with a controlled monotonic clock and verifies that pure checks need no host imports.
 
 [Bounded task groups](.claude/skills/dx/references/standard-library.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
 Final outcomes wait for every worker to terminate.

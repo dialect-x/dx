@@ -2,6 +2,7 @@
 (import std/array)
 (import std/iter)
 (import std/result)
+(import std/duration :as d)
 
 (type/alias/private Group (g/T i32/T))
 (struct/private Worker [(id g/Handle) (state Group)])
@@ -83,6 +84,7 @@
           ((Succeeded) (and (= cause 0) (! cancel-empty)))
           ((Cancelled) (or (= cause -1) cancel-empty))
           ((Failed code) (= code cause))
+          ((TimedOut) false)
           ((Pending) false))))
     (and (pending state) (= (g/active state) (- 3 at))
       (if (= cancel-at at)
@@ -125,3 +127,78 @@
               (iter/all (iter/range 0 5) (lambda [when]
                 (and (replay state order mask false when 0 0)
                   (replay (g/close state) order mask true when 0 0))))))))))))))
+
+(fn/private timed [(budget d/T)] Group
+  (match ((g/create i32/T) 2 :timeout budget) ((Some state) state) (_ (trap))))
+
+(fn/private untimed [(state Group)] bool/T
+  (match (g/maybe-remaining state (d/of-milliseconds 0)) ((None) true) (_ false)))
+
+(fn/private expired [(state Group)] bool/T
+  (match (g/outcome state) ((TimedOut) true) (_ false)))
+
+(test "timeouts reject negative budgets and clamp elapsed time before subtracting"
+  (let/* [
+    (zero (d/of-milliseconds 0))
+    (max (d/of-nanoseconds (i64/literal "9223372036854775807")))
+    (min (d/of-nanoseconds (i64/literal "-9223372036854775808")))
+    (instant (timed zero))
+    (open (timed max))
+    (plain (create 1))]
+    (and
+      (match ((g/create i32/T) 1 :timeout min) ((None) true) (_ false))
+      (expired instant) (untimed instant)
+      (match (g/admit instant) ((Closed) true) (_ false))
+      (untimed plain)
+      (ref/same plain (updated (g/check-deadline plain max)))
+      (match (g/maybe-remaining open min)
+        ((Some left) (i64/= (d/nanoseconds left) (d/nanoseconds max))) (_ false))
+      (match (g/maybe-remaining open max)
+        ((Some left) (i64/= (d/nanoseconds left) (i64/from-i32 0))) (_ false))
+      (expired (updated (g/check-deadline open max))))))
+
+(test "a completion and a deadline at the same instant follow caller event order"
+  (let/* [
+    (budget (d/of-milliseconds 1))
+    (worker (add (timed budget)))
+    (closed (g/close (get worker state)))
+    (id (get worker id))
+    (early (d/of-nanoseconds (i64/literal "999999")))
+    (success (done closed id))]
+    (and
+      (ref/same closed (updated (g/check-deadline closed early)))
+      (match (g/maybe-remaining closed early)
+        ((Some left) (i64/= (d/nanoseconds left) (i64/from-i32 1))) (_ false))
+      (untimed success)
+      (match (g/outcome (updated (g/check-deadline success budget))) ((Succeeded) true) (_ false))
+      (match (g/check-deadline closed budget)
+        ((Stop ids next)
+          (and (= (array/length ids) 1) (ref/same (array/get ids 0) id)
+            (pending next) (expired (done next id))))
+        (_ false)))))
+
+(test "timeouts stop only survivors once and cleanup cannot overwrite the first cause"
+  (let/* [
+    (budget (d/of-milliseconds 5))
+    (late (d/of-milliseconds 6))
+    (a (add (timed budget)))
+    (b (add (get a state)))
+    (both (get b state))
+    (first (get a id))
+    (last (get b id))
+    (waiting (done both first))
+    (failed (match (g/complete both first (variant _ Err 7)) ((Stop _ next) next) (_ (trap))))
+    (cancelled (match (g/cancel both) ((Stop _ next) next) (_ (trap))))]
+    (and
+      (untimed failed) (untimed cancelled)
+      (ref/same failed (updated (g/check-deadline failed late)))
+      (ref/same cancelled (updated (g/check-deadline cancelled late)))
+      (match (g/check-deadline waiting late)
+        ((Stop ids next)
+          (and (= (array/length ids) 1) (ref/same (array/get ids 0) last)
+            (pending next) (untimed next) (stale next first)
+            (ref/same next (updated (g/check-deadline next late)))
+            (ref/same next (updated (g/cancel next)))
+            (match (g/admit next) ((Closed) true) (_ false))
+            (expired (updated (g/complete next last (variant _ Err 99))))))
+        (_ false)))))

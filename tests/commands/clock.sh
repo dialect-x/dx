@@ -9,11 +9,19 @@ cat > pure.dx <<'DX'
 (import std/clock)
 (import std/duration)
 (import std/text)
+(import std/task-group :as group)
 (fn unused [] clock/T (clock/now))
+(fn/private timeout [] bool/T :effects []
+  (match ((group/create i32/T) 1 :timeout (duration/of-milliseconds 1))
+    ((Some open)
+      (match (group/check-deadline open (duration/of-milliseconds 1))
+        ((Updated state) (match (group/outcome state) ((TimedOut) true) (_ false)))
+        (_ false)))
+    (_ false)))
 (fn main [] unit/T
   (match (duration/parse "0.012345678s")
     ((Some elapsed)
-      (if (and (i64/= (duration/milliseconds elapsed) (i64/from-i32 12))
+      (if (and (timeout) (i64/= (duration/milliseconds elapsed) (i64/from-i32 12))
         (text/= (text/of elapsed) "12.345678 ms")) () (trap)))
     ((None) (trap))))
 DX
@@ -23,14 +31,32 @@ cat > sample.dx <<'DX'
 (import std/clock)
 (import std/duration)
 (import std/text)
+(import std/task-group :as group)
+
+(fn/private check-timer [(origin clock/T)] bool/T
+  (let/* [
+    (open (match ((group/create i32/T) 1 :timeout (duration/of-milliseconds 1))
+      ((Some state) state) (_ (trap))))
+    (active (match (group/admit open) ((Admitted _ next) next) (_ (trap))))
+    (elapsed (clock/since origin))]
+    (and
+      (match (group/maybe-remaining active elapsed)
+        ((Some left) (i64/= (duration/nanoseconds left) (i64/from-i32 1)))
+        (_ false))
+      (match (group/check-deadline active (clock/since origin))
+        ((Stop _ waiting) (= (group/active waiting) 1))
+        (_ false)))))
+
 (fn main [] unit/T
-  (let/* [(start (clock/now))
+  (let/* [
+    (start (clock/now))
     (end (clock/now))
     (same (clock/between start end))
     (total (clock/since start))]
     (if (and (i64/= (duration/nanoseconds same) (i64/from-i32 0))
       (i64/= (duration/nanoseconds total) (i64/literal "1234567890"))
-      (text/= (text/of total) "1.23456789 s"))
+      (text/= (text/of total) "1.23456789 s")
+      (check-timer (clock/now)))
       () (trap))))
 DX
 "$dx" build sample.dx -o sample.wasm
@@ -43,7 +69,8 @@ const sample = load('sample.wasm')
 const clock = 'wasi:clocks/monotonic-clock@0.2.0'
 assert.deepEqual(WebAssembly.Module.imports(sample), [{module: clock, name: 'now', kind: 'function'}])
 const base = (1n << 63n) - 1n
-const ticks = [base, base, base + 1234567890n]
+const origin = base + 1234567890n
+const ticks = [base, base, origin, origin, origin + 999999n, origin + 1000000n]
 const instance = new WebAssembly.Instance(sample, {[clock]: {now: () => ticks.shift()}})
 instance.exports._start()
 assert.equal(ticks.length, 0)
