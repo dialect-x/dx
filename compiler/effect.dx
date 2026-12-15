@@ -12,6 +12,7 @@
 (import variant)
 (import std/array)
 (import std/iter)
+(import std/json)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -37,7 +38,9 @@
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
-(struct/private Search [(queue (vector/T Work)) (seen Visits)
+(struct/private Report [(index symbol/T) (owner text/T) (found (set/T text/T)) (rows (set/T text/T))])
+(enum/private Mode (Enforce Annotation Imports) (Collect Report))
+(struct/private Search [(mode Mode) (queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
 
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
@@ -156,11 +159,28 @@
           (map/put seen key (list/prepend next prior))
           (vector/push (get search queue) next))))))
 
-; Prefer a concrete host import over an uncertain callback on another branch.
+(fn/private names [(index symbol/T) (owner text/T) (work Work)] (array/T text/T)
+  (array/map (array/of-list (path (get work origin) (list/empty)))
+    (lambda [item] (symbol/display-name index owner item))))
+
+; The breadth-first queue supplies a shortest path for each external operation.
+; Keep distinct unresolved paths even when the reasons coincide.
+(fn/private record-finding [(report Report) (work Work) (tag text/T) (fields (array/T text/T))] unit/T
+  (let head (text/format "(" tag " " (text/join (array/map fields json/quote) " "))
+    (if (or (text/= tag "unresolved") (set/insert (get report found) head))
+      (let chain (names (get report index) (get report owner) work)
+        (do (set/insert (get report rows)
+          (text/format head " (path " (text/join (array/map chain json/quote) " ") "))")) ()))
+      ())))
+
+; Prefer a concrete host import over an uncertain callback in a bound diagnostic.
 (fn/private unknown [(search Search) (work Work) (why text/T)] unit/T
-  (match (get search unknown)
-    ((Some _) ())
-    ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))
+  (match (get search mode)
+    ((Collect report) (record-finding report work "unresolved" (array/literal _ why)))
+    ((Enforce _ _)
+      (match (get search unknown)
+        ((Some _) ())
+        ((None) (do (set search unknown (variant _ Some work)) (set search reason why)))))))
 
 (fn/private follow [(search Search) (work Work) (item symbol/Definition)
   (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))] unit/T
@@ -175,7 +195,14 @@
     (list/for-each (targets bindings scope target) (lambda [item]
       (match item
         ((Named decl types) (follow search work decl types actual))
-        ((:or (Closure) (Delegated _)) ())
+        ((Closure) ())
+        ((Delegated token)
+          (match (get search mode)
+            ((Collect report)
+              (match (get token value)
+                ((Symbol name) (record-finding report work "callback" (array/literal _ name)))
+                (_ (trap))))
+            (_ ())))
         ((Unknown) (unknown search work "indirect call")))))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
@@ -369,26 +396,28 @@
 
 (fn/private problem [(index symbol/T) (root symbol/Definition) (bound Annotation) (work Work) (reason text/T)] signature/Error
   (let/* [
-    (names (array/map (array/of-list (path (get work origin) (list/empty)))
-      (lambda [item] (symbol/display-name index (get root owner) item))))
+    (chain (names index (get root owner) work))
     (labels (array/map (get bound entries) (lambda [entry]
       (match (get entry value)
         ((Symbol name) name)
         ((Group 40 (:array _ {value (Symbol name)})) (text/format "(call " name ")"))
         (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
-      (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join names " -> ") " -> " reason))))
+      (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join chain " -> ") " -> " reason))))
 
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
-  (root symbol/Definition) (bound Annotation) (imports Imports)
+  (root symbol/Definition)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let item (get (get work origin) target)
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
         :when (text/starts-with kind "import/")
-        (if (permits imports item) (variant _ Ok ())
-          (raise (problem index root bound work (text/format module "." field)))))
+        (match (get search mode)
+          ((Collect report) (variant _ Ok (record-finding report work kind (array/literal _ module field))))
+          ((Enforce bound imports)
+            (if (permits imports item) (variant _ Ok ())
+              (raise (problem index root bound work (text/format module "." field)))))))
       (_
         (let/* [
           (key (symbol/result-key item))
@@ -402,19 +431,17 @@
           (bindings (if (= (array/length types) 0) (inference/create sig)
             (inference/of-arguments (get sig variables) types)))]
           (match (get checked body)
-            ((None) (raise (problem index root bound work "host import")))
+            ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings expr (get sig parameters))))))))))
 
 ; Standard library bodies are normally checked on demand.
-; A failed search stops the pass, so earlier searches have proved every node they visited.
-; Share the visited set across roots with the same resolved bound.
-(fn/private verify [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition)
-  (bound Annotation) (calls Callbacks)
+(fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
+  (mode Mode) (calls Callbacks)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let/* [
-    (search (new Search (vector/create) (get proof seen) (variant _ None) ""))
+    (search (new Search mode (vector/create) seen (variant _ None) ""))
     (queue (get search queue))
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
@@ -425,10 +452,50 @@
         (match (get work derived)
           ((Some derived) (inspect-derived index search work derived))
           ((None)
-            (inspect-function index cache search work root bound (get proof imports) resolve))))))
-      (match (get search unknown)
-        ((Some work) (raise (problem index root bound work (get search reason))))
-        ((None) (variant _ Ok ()))))))
+            (inspect-function index cache search work root resolve))))))
+      (match mode
+        ((Enforce bound _)
+          (match (get search unknown)
+            ((Some work) (raise (problem index root bound work (get search reason))))
+            (_ (variant _ Ok ()))))
+        (_ (variant _ Ok ()))))))
+
+(fn/private bodies [(items (array/T body/Function))] Bodies
+  (let cache ((map/create Key body/Function))
+    (do
+      (array/for-each items (lambda [item]
+        (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
+      cache)))
+
+; Treat each named callback as an input and record it only if a call uses it.
+(fn/private inputs [(sig function/T)] Callbacks
+  (let params (get sig parameters)
+    (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
+      (let param (array/get params slot)
+        (match (signature/underlying (get param type))
+          ({head (Builtin) name (:or "->" "FnRef")}
+            (match (get (get param token) value)
+              ((Symbol name) :when (! (text/= name "_"))
+                (list/prepend (new Callback slot (single (variant _ Delegated (get param token)))) calls))
+              (_ calls)))
+          (_ calls)))))))
+
+; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.
+(fn report [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T text/T signature/Error)
+  (let/* [
+    (cache (bodies items))
+    (checked (match (map/get cache (symbol/result-key root))
+      ((Some item) item)
+      (_ (let fresh (try/result (apply resolve index root))
+        (do (map/put cache (symbol/result-key root) fresh) fresh)))))
+    (out (new Report index owner (set/create) (set/create)))
+    (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
+      (inputs (get checked signature)) resolve)))
+    (rows (set/values (get out rows)))]
+    (variant _ Ok (if (= (array/length rows) 0) "(effects)"
+      (text/format "(effects\n  " (text/join rows "\n  ") ")")))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.
 (fn check [(index symbol/T) (items (array/T body/Function))
@@ -438,15 +505,14 @@
     (match (annotation (get (get item signature) definition)) ((Some _) true) (_ false))))
     (if (! bounded) (variant _ Ok ())
       (let/* [
-        (cache ((map/create Key body/Function)))
+        (cache (bodies items))
         (proofs ((vector/create Proof)))]
-        (do
-          (array/for-each items (lambda [item]
-            (map/put cache (symbol/result-key (get (get item signature) definition)) item)))
-          (array/try-for-each items (lambda [item]
-            (let root (get (get item signature) definition)
-              (match (annotation root)
-                ((Some bound)
-                  (let allowed (try/result (resolve-bound index (get item signature) bound))
-                    (verify index cache (proof-for proofs (get allowed imports)) root bound (get allowed callbacks) resolve)))
-                (_ (variant _ Ok ())))))))))))
+        (array/try-for-each items (lambda [item]
+          (let root (get (get item signature) definition)
+            (match (annotation root)
+              ((Some bound)
+                (let allowed (try/result (resolve-bound index (get item signature) bound))
+                  (let proof (proof-for proofs (get allowed imports))
+                    (walk index cache (get proof seen) root (variant _ Enforce bound (get proof imports))
+                      (get allowed callbacks) resolve))))
+              (_ (variant _ Ok ()))))))))))

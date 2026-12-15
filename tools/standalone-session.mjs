@@ -38,6 +38,7 @@ export function standaloneSession(compiler, entry, workspace) {
     check(position) {
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
+    effects(name) { return request('effects ' + name) },
     build(module) { return request(module ? 'module' : 'build') },
   }
 

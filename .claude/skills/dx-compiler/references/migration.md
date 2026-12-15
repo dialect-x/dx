@@ -40,7 +40,13 @@ Follow the set only when called and compare it independently of branch order in 
 Collect callback targets from the results of `if`, `match`, `let` and `do` in `effect/targets`.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
-`effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
+Both `effect/check` and `effect/report` use `effect/walk`.
+Enforcement rejects an uncovered import and remembers the first unresolved call as a fallback diagnostic.
+Collection continues after each finding and uses a fresh visit set for the queried root.
+Deduplicate external operations by kind, module and field only for reporting.
+Keep declaration identity for enforcement even when two declarations point at the same host field.
+
+The traversal follows the growing queue with a lazy cursor because vector folds capture their initial length.
 Resolve bare entries to visible host function declarations in the root’s namespace.
 Resolve `(call f)` to a named function parameter and seed its slot with `Delegated` only when checking that declaration as a root.
 When following calls, pass the actual argument targets through the ordinary slots.

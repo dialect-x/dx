@@ -1,5 +1,6 @@
 (import body)
 (import emit)
+(import effect)
 (import global :as cell)
 (import line-map)
 (import position)
@@ -171,16 +172,26 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-; Checks declarations, exports and test bodies without emitting code.
-; @returns The checked functions for the CLI signature listing.
-(fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
+(fn/private check-in [(input source/Program) (index symbol/T)] (result/T (array/T body/Function) text/T)
   (let/* [
-    (input (get prepared graph))
-    (index (symbol/for-pass (get prepared index) (variant _ None)))
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (explicit-exports input index false)))
     (_ (try/result (test-case/check input index) :map-error signature/format-error))]
     (variant _ Ok (get checked functions))))
+
+; Checks declarations, exports and test bodies without emitting code.
+; @returns The checked functions for the CLI signature listing.
+(fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
+  (check-in (get prepared graph) (symbol/for-pass (get prepared index) (variant _ None))))
+
+; Inspects the host dependencies of one visible function without emitting code.
+(fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)
+  (let/* [
+    (index (symbol/for-pass (get prepared index) (variant _ None)))
+    (items (try/result (check-in (get prepared graph) index)))
+    (root (try/result (symbol/lookup index owner (variant _ Function) name)
+      :map-error (lambda [error] (explain "function" name error))))]
+    (result/map-error (effect/report index items owner root graph/check-definition) signature/format-error)))
 
 ; Looks up a type or definition using one-based Unicode scalar coordinates.
 (fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)

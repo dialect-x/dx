@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -1500,7 +1500,8 @@ Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
-Run `node verify/effect.mjs --mutate` to replay both kinds of unsound compiler changes against a Wasm host.
+Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
+Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay eight unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
 
@@ -1625,11 +1626,13 @@ The [command checks](tests/select.mjs) verify that the complete source transform
 [Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support `:effects [(call f)]` on higher-order helpers.
 The [effect model](verify/README.md#host-access-through-callbacks) checks concrete calls after checking the helper’s own declaration.
 
-Next, expose the checker’s findings with a read-only `dx effects FILE NAME` query for a named function.
-Start with an unannotated command and report each reachable host import with a call path in deterministic order.
-Distinguish host independence from unresolved calls and include the imported module and field even for transitive dependencies.
-Reuse the checked call traversal and compare its results with the diagnostics from explicit bounds.
-Keep `dx inspect FILE.wasm` focused on the compiled module and its runtime requirements.
+[`dx effects FILE NAME`](.claude/skills/dx/references/commands.md#querying-host-access) and the checker session’s `effects NAME` return a sorted S-expression of reachable imports, callback dependencies and unresolved calls.
+The report follows the same paths as explicit bounds before tree shaking.
+Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
+
+Next, check recursive forwarding of two named callback arguments in the finite model.
+Vary their order at the call site and swap their destinations on a recursive edge.
+Compare the report and the bound with independent slot tracking and replay a counterexample when the compiler confuses the arguments.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

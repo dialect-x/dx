@@ -170,6 +170,9 @@ Run `./dx test std/comment.dx` separately to check its examples.
 
 ## Finding and editing code
 
+Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands.md#querying-host-access) to trace a function’s host imports without running it.
+Try `./dx effects app/serve.dx respond` to see how a request handler can stay independent of its network host.
+
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
 Try `10 69` to trace `problem` back to the match pattern on line 9.
 Compare `10 78` and `11 39` to see which record declares each `path` field.

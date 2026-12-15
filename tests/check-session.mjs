@@ -2383,6 +2383,19 @@ async function checkGrowth() {
   }
 }
 async function checkAnnotations() {
+  if (standalone && !reference) {
+    writeFileSync(file, `(import dep :as api)
+(fn run [] i32/T (api/helper))`)
+    for (const host of [false, true, false]) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn helper [] i32/T ${host ? '(read)' : '0'})`)
+      assert.deepEqual(await request('effects run'), {
+        ok: true,
+        effects: host ? '(effects\n  (import/fn "env" "read" (path "run" "api/helper" "api/read")))' : '(effects)'
+      })
+    }
+    assert.deepEqual(await request('effects missing'), {ok: false, diagnostic: 'unknown function missing'})
+  }
   // Reuse a checked caller while the dependency switches between identically typed imports.
   if (standalone && !reference) {
     writeFileSync(file, `(import dep :as api)
@@ -3220,7 +3233,9 @@ async function checkAll() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: standalone
+    ? 'expected check, effects NAME, type LINE COLUMN or definition LINE COLUMN'
+    : 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 try {
   const groups = {names: checkDiagnosticNames, suggestions: checkNameSuggestions, items: checkItems, propagation: checkPropagation,

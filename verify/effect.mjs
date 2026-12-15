@@ -21,15 +21,17 @@ const helpers = [false, true].flatMap(invoke => edges.map(edge => ({invoke, edge
 
 // There are four possible (helper, callback) states.
 // After four visits execution has stopped or it must revisit a deterministic state.
-function callsHost(program, entry, target) {
+function hostPath(program, entry, target) {
+  const path = ['root']
   for (let depth = 0; depth < 4; depth++) {
     const {invoke, edge} = program[entry]
-    if (invoke && target === 'read') return true
-    if (!edge) return false
+    path.push('f' + entry)
+    if (invoke && target === 'read') return [...path, 'read']
+    if (!edge) break
     entry = edge.next
     if (edge.arg !== 'callback') target = edge.arg
   }
-  return false
+  return null
 }
 
 function callbacks(program, entry, target) {
@@ -67,7 +69,8 @@ function* recursiveCases(source) {
   for (const a of helpers) for (const b of helpers) {
     for (const entry of [0, 1]) for (const target of targets) {
       const program = [a, b]
-      yield {text: source(program, entry, target), expected: callsHost(program, entry, target)}
+      const path = hostPath(program, entry, target)
+      yield {text: source(program, entry, target), expected: path !== null, path}
     }
   }
 }
@@ -241,21 +244,35 @@ const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
-async function verify(args, source, count, witness = false) {
+async function verify(args, source, count, mutation = null) {
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, input = 0, denied: forbidden = ['read'], bound} of cases) {
+      if (path !== undefined && mutation !== 'bound') {
+        writeFileSync(file, text.replace(' :effects []', ''))
+        proc.stdin.write('effects root\n')
+        const answer = JSON.parse((await lines.next()).value)
+        const effects = path
+          ? `(effects\n  (import/fn "env" "read" (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
+          : '(effects)'
+        if (mutation === 'report' && path) {
+          assert.deepEqual(answer, {ok: true, effects: '(effects)'}, text)
+          console.log('Mutation hid a reachable import from the report:\n' + text)
+          return
+        }
+        assert.deepEqual(answer, {ok: true, effects}, text)
+      }
       writeFileSync(file, text)
       proc.stdin.write('check\n')
       const reply = await lines.next()
       assert.ok(!reply.done, 'checker stopped before answering')
       const {ok, diagnostic} = JSON.parse(reply.value)
       if (ok) {
-        if (witness && expected) {
+        if (mutation === 'bound' && expected) {
           // Stop at the first disallowed host call, even if the program would recurse forever.
           const wasm = join(work, 'witness.wasm')
           execFileSync('./dx', ['build', ...args, '--module', file, '-o', wasm])
@@ -284,7 +301,7 @@ async function verify(args, source, count, witness = false) {
       }
       assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))
     }
-    assert.ok(!witness, 'mutation escaped detection')
+    assert.ok(!mutation, 'mutation escaped detection')
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
@@ -301,6 +318,13 @@ try {
     cpSync('compiler', dir, {recursive: true})
     const path = join(dir, 'effect.dx')
     const original = readFileSync(path, 'utf8')
+    // A report can lose an import even if the checker still enforces the bound.
+    const missing = original.replace('(record-finding report work kind (array/literal _ module field))', '()')
+    assert.notEqual(missing, original)
+    writeFileSync(path, missing)
+    const silent = join(work, 'silent.wasm')
+    execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', silent])
+    await verify(['--compiler', silent], callbacks, 784, 'report')
     // Change only the checker and require a counterexample that executes the missed call.
     for (const [source, count, before, after] of models) {
       const mutant = original.replace(before, after)
@@ -308,7 +332,7 @@ try {
       writeFileSync(path, mutant)
       const output = join(work, source.name + '.wasm')
       execFileSync('./dx', ['build', ...selected, join(dir, 'lookup.dx'), '-o', output])
-      await verify(['--compiler', output], source, count, true)
+      await verify(['--compiler', output], source, count, 'bound')
     }
   }
 } finally {

@@ -613,6 +613,44 @@ This runner does not supply the streams or process imports used by the timing ex
 The source and native flags control this specific adapter.
 Their existing Preview 1 host remains available.
 
+## Querying host access
+
+Run `./dx effects FILE NAME` with the self-hosted compiler to trace what a function can reach before tree shaking.
+Use a local name or a qualified name visible from the entry file.
+The compiler checks the program first, including any explicit bounds.
+It neither emits Wasm nor runs the program.
+
+```sh
+./dx effects app/serve.dx respond
+./dx effects app/hello.dx main
+./dx effects app/hello.dx cli/println
+```
+
+The request handler returns `(effects)`, meaning the checker found no host dependency.
+This still allows local mutation, traps and nontermination.
+The greeting command reaches several imports, including this row.
+
+```sexp
+(import/fn "wasi_snapshot_preview1" "proc_exit" (path "main" "cli/println" "cli/exit"))
+```
+
+Parse the full report with `sexp/try-read`.
+The children of `effects` are sorted by their printed form.
+
+- Each `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` row gives the module, field and one shortest call path for that combination.
+- A `callback` row names an invoked parameter of the queried function.
+  Query a caller to follow a concrete argument.
+- An `unresolved` row gives the reason and path where analysis stopped.
+  Querying `cli/println` directly leaves the generic `display` method unresolved, while `main` supplies a concrete type.
+
+A report can contain all three kinds of findings.
+Only an empty report establishes host independence under the checker’s rules.
+Use `dx inspect FILE.wasm` for runtime requirements after compilation.
+
+Send `effects NAME` to `./dx check --stdio FILE` for repeated queries.
+The reply carries the report as a string, for example `{"ok":true,"effects":"(effects)"}`.
+An unknown name or invalid program produces a diagnostic and leaves the session open.
+
 ## Querying types
 
 Use `./dx type FILE LINE COLUMN` to print a type.

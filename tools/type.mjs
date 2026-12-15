@@ -5,7 +5,8 @@ import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN`
+const effects = mode === 'effects'
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : 'LINE COLUMN'}`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -13,24 +14,29 @@ if (args[0] === '--compiler' && !args[1]) {
 }
 const standalone = takeCompiler(args)
 const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1] : null
-const [file, line, column] = args
+const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
-  console.log(definition
-    ? 'Print the source path, line and column of a binding, function, field, enum case, type, trait or trait member referenced at a one-based position.'
-    : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
+  console.log(effects
+    ? 'Report host imports, callback dependencies and unresolved calls for a function as an S-expression.'
+    : definition
+      ? 'Print the source path, line and column of a binding, function, field, enum case, type, trait or trait member referenced at a one-based position.'
+      : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
   process.exit(0)
 }
-if (workspace === '' || args.length !== 3 || !coordinate(line) || !coordinate(column)) {
+const valid = effects ? args.length === 2 && value : args.length === 3 && coordinate(value) && coordinate(column)
+if (workspace === '' || !file || !valid) {
   console.error(usage)
   process.exit(2)
 }
 function query() {
   const entry = resolve(file)
-  if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(line), Number(column))
+  if (effects && !standalone) throw new Error('dx effects requires the self-hosted compiler.')
+  if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
-    const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column], layout}).toString().trimEnd()
+    if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
+    const answer = compileStandalone(standalone, entry, mode + '-at', {names: [value, column], layout}).toString().trimEnd()
     if (!definition || !answer) return answer
     return definitionPath(answer, layout)
   } catch (error) {
@@ -42,7 +48,7 @@ try {
   const result = query()
   if (result) console.log(result)
   else {
-    console.error(`${file}:${line}:${column}: no ${mode} at this position`)
+    console.error(effects ? `No effect report for ${value}` : `${file}:${value}:${column}: no ${mode} at this position`)
     process.exitCode = 1
   }
 } catch (error) {

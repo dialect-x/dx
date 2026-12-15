@@ -26,7 +26,7 @@ Use the local compiler test to catch extra process launches and the [payment ben
 Clearing `_build` keeps the seed intact.
 The command and self-hosting suites clear the inherited selection and set `DX_MOONBIT=1` for reference runs.
 
-Use `session` with `--entry` to run repeated `check`, `build`, `module`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
+Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
@@ -135,6 +135,10 @@ Run `node tests/type-query.mjs --compiler dx.wasm --cross` to compare those answ
 For an edited standard module, copy the launcher and tools beside the test library so the standalone launcher recognizes it as installed.
 An unrelated project directory named `std` must remain local.
 Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
+The standalone `effects NAME` query checks the graph through `pipeline/effects` and resolves one visible function in the entry namespace.
+Return the same [S-expression](../../dx/references/commands.md#querying-host-access) in the session’s JSON `effects` string.
+Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.wasm --annotations`.
+
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
 The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
 

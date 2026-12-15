@@ -25,6 +25,9 @@ The root chooses one helper and one of the two concrete callbacks.
 This gives 14 bodies per helper and four roots, or 784 programs.
 A second encoding replaces each callback argument with a type argument whose static trait method performs the same operation.
 The evaluator is shared across these 1,568 programs.
+For each program the verifier first removes the root bound and asks for `effects root`.
+It compares the entire report with the expected path to `read` or `(effects)` when no host call is reachable.
+It then restores the bound and checks the verdict in the same session.
 
 The reference evaluator takes at most four steps.
 At a helper entry the only state is the helper identity and the callback identity.
@@ -70,7 +73,11 @@ For each pair of choices the model checks all four subsets of default methods th
 A host call is reachable only through a required field without a written case.
 
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
-One mutation ignores callback bindings when revisiting a helper.
+One reporting mutation drops reachable imports while leaving enforcement intact.
+The verifier requires a falsely empty report for a graph that reaches `read`.
+
+Eight checker mutations exercise enforcement.
+The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
 A fourth drops the false branch when combining callback targets.

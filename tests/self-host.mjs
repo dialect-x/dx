@@ -96,6 +96,17 @@ function checkScripts(command, cwd) {
   (text/replace input "a" "b"))
 (fn main [] unit/T (cli/print (edit "abc")))`)
   assert.equal(invoke('run', ['transform.dx'], 0).stdout, 'bbc')
+  assert.equal(invoke('effects', ['transform.dx', 'edit'], 0).stdout, '(effects)\n')
+  assert.equal(invoke('effects', ['transform.dx', 'missing'], 1).stdout, '')
+  invoke('effects', ['transform.dx'], 2)
+  const access = `(import/fn read "env" "read" [] i32/T)
+(fn helper [] i32/T (read))
+(fn run [] i32/T (helper))`
+  write('access.dx', access)
+  assert.equal(invoke('effects', ['access.dx', 'run'], 0).stdout,
+    '(effects\n  (import/fn "env" "read" (path "run" "helper" "read")))\n')
+  write('bounded.dx', access.replace('(helper)', ':effects [] (helper)'))
+  assert.match(invoke('check', ['bounded.dx'], 1).stderr, /run -> helper -> read -> env\.read/)
   write('host.dx', `(import std/cli)
 (fn helper [] text/T
   (match (cli/read-file-text "input") ((Ok s) s) (_ "")))

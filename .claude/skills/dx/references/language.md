@@ -170,6 +170,8 @@ Constant initializers require constant operations.
 
 ### Host-access bounds
 
+Run [`dx effects FILE NAME`](commands.md#querying-host-access) on an unannotated function to see reachable imports and calls that still need a concrete target.
+
 In the self-hosted compiler, put `:effects []` between the result type and the body of a named `fn` or `fn/private` to require host-independent execution.
 To allow specific host calls, list the names of their `import/fn` or `import/values` declarations.
 An empty list disallows all host calls.

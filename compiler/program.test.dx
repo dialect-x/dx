@@ -1,10 +1,12 @@
 (import body)
+(import effect)
 (import program)
 (import signature)
 (import source)
 (import symbol)
 (import std/array)
 (import std/result)
+(import std/sexp)
 (import std/text)
 
 (fn/private check [(input text/T) (dependency text/T)]
@@ -1173,3 +1175,29 @@
     (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f 1)] 1)" "")
       ((Err {message "expected a host function name or (call parameter)"}) true)
       (_ false))))
+
+(fn/private report-effects [(code text/T) (name text/T)] text/T
+  (let/* [
+    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok value) value) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
+    (root (match (symbol/lookup index "" (variant _ Function) name) ((Ok item) item) (_ (trap))))]
+    (match (effect/report index items "" root program/check-definition) ((Ok answer) answer) (_ (trap)))))
+
+(test "host effects choose a shortest path through cycles and omit unused imports"
+  (let report (report-effects (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)"
+    "(import/fn unused \"env\" \"unused\" [] i32/T)"
+    "(import/memory storage \"env\" \"storage\" 1)"
+    "(fn helper [] i32/T (+ (run) (+ (read) (memory/load-i32 storage 0))))"
+    "(fn run [] i32/T (+ (helper) (read)))") "run")
+    (and (result/is-ok (sexp/try-read report))
+      (text/= report (text/format "(effects"
+        "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (import/memory \"env\" \"storage\" (path \"run\" \"helper\" \"storage\")))")))))
+
+(test "host effects distinguish callback parameters from unknown indirect calls"
+  (text/= (report-effects (text/format
+    "(enum Action (Use (-> i32/T)))"
+    "(fn run [(a Action) (f (-> i32/T))] i32/T (+ (f) (match a ((Use task) (task)))))") "run")
+    "(effects\n  (callback \"f\" (path \"run\"))\n  (unresolved \"indirect call\" (path \"run\")))"))

@@ -22,7 +22,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -30,6 +30,7 @@
     ((Signature) "signature")
     ((Body) "body")
     ((Check) "check")
+    ((Effects) "effects")
     ((Session) "session")
     ((Emit) "emit")
     ((EmitInputs) "emit-inputs")
@@ -53,7 +54,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -227,6 +228,11 @@
               (answer (try/result (pipeline/query prepared line column (match query ((DefinitionAt) true) (_ false)))))]
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
           (_ (raise "position queries take a line and column without --from"))))
+      ((Effects)
+        (match names
+          ((:array name)
+            (variant _ Ok (variant _ Lines (array/literal text/T (try/result (pipeline/effects prepared start name))))))
+          (_ (raise "effects expects one function name"))))
       ((Check)
         (let functions (try/result (pipeline/check prepared))
           (variant _ Ok (variant _ Lines (array/map functions describe)))))
@@ -281,6 +287,10 @@
         (do
           (try/result (batch entry none (variant _ Check) (array/literal text/T)))
           (variant _ Ok "{\"ok\":true}")))
+      ((:array "effects" name)
+        (match (try/result (batch entry none (variant _ Effects) (array/literal text/T name)))
+          ((Lines (:array answer)) (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}")))
+          (_ (raise "expected an effect report"))))
       ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
         (let/* [
           (kind (if (text/= mode "type") (variant Query TypeAt) (variant Query DefinitionAt)))
@@ -290,7 +300,7 @@
             (_ (raise "expected a position result"))))]
           (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
             (if (text/= value "") "null" (json/quote value)) "}"))))
-      (_ (raise "expected check, build, module, type LINE COLUMN or definition LINE COLUMN")))))
+      (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN")))))
 
 ; Reloads the source graph for every request while keeping the compiler instance alive.
 (fn/private session [(entry Input)] unit/T
@@ -330,6 +340,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, build, build-inputs, module, tests, test-list or deps. Give public functions for emit.")
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check, build, build-inputs, module, tests, test-list or deps. Give one function for effects or public functions for emit.")
       run)))
