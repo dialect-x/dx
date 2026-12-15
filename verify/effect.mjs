@@ -2182,6 +2182,45 @@ function* mapperCases(library, binding) {
   }
 }
 
+// Both cases carry the same payload types but select different slots.
+function* matchedInputs() {
+  for (const native of [false, true]) for (const wrapped of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const result = name => wrapped ? `(new Hook ${name})` : name
+    for (const first of [false, true]) for (const fallback of [false, true]) {
+      const pair = read => `(new Pair ${ref(read ? 'read' : 'local')} ${ref(read ? 'local' : 'read')})`
+      const payload = `${pair(first)} ${pair(!first)}`
+      const a = `(variant Action A ${payload})`
+      const b = `(variant Action B ${payload})`
+      for (const saved of [false, true]) for (const [subject, yes, no] of [
+        [b, !first, !first], [a, first, first], ['(variant Action Skip)', fallback, fallback],
+        [`(if flag ${a} (variant Action Skip))`, first, fallback],
+        [`(if flag ${a} ${b})`, first, !first]
+      ]) {
+        const choose = `(lambda [(x Action)]
+      (match x
+        ((A {left run} _) ${result('run')})
+        ((B _ p) ${result('(get p left)')})
+        (_ ${result(ref(fallback ? 'read' : 'local'))})))`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(struct Pair [(left ${type}) (right ${type})])
+(enum Action (A Pair Pair) (B Pair Pair) (Skip))
+(struct Hook [(run ${type})])
+(fn (visit A B) [(x A) (k (-> A B))] B (k x))
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    ${saved ? `(choose ${choose})\n    ` : ''}(value (visit ${subject} ${saved ? 'choose' : choose}))]
+    (apply ${wrapped ? '(get value run)' : 'value'})))`
+        const expected = yes || no
+        const runs = [no, yes].map((calls, input) => ({input, calls: Number(calls), result: calls ? 7 : 3}))
+        yield {text, expected, path: expected ? ['root', 'read'] : null, input: Number(yes), runs}
+      }
+    }
+  }
+}
+
 // Read the same nested field before or after wrapping the selected value.
 function* projectedInputs() {
   for (const native of [false, true]) for (const mutable of [false, true]) {
@@ -2867,6 +2906,7 @@ ${wrap}
 }
 
 const models = [
+  [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
   [projectedInputs, 48, '(select-field shape key (get step site) (lambda [item] (same-field (get item field) key)))',
     '(select-field shape key (get step site) (lambda [item] (= (get (get item field) index) 0)))'],
   [aggregateInputs, 128, '(list/find actual (lambda [arg] (= (get arg slot) (get input slot))))',
@@ -2878,7 +2918,7 @@ const models = [
     '(new Field (get (array/get items (- 1 i)) field) child)'],
   [caseResults, 48, '(new Callback i child)', '(new Callback (- 1 i) child)'],
   [chainedResults, 256, '(mapped-targets items actual)', '(list/empty)'],
-  [savedPropagation, 96, '(mapped-targets items slots)', '(list/empty)'],
+  [savedPropagation, 96, '(instantiate-result result slots)', '(variant _ Some (variant _ Direct (list/empty)))'],
   [savedMappers, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [libraryMappers, 48, '((Empty) (targets bindings scope (get arg value)))', '((Empty) (list/empty))'],
   [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
@@ -3216,7 +3256,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

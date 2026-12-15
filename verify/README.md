@@ -168,6 +168,11 @@ Run `node verify/effect.mjs --model aggregateInputs --mutate` for 128 programs p
 Two arguments of the same type carry opposite targets, and the mutation resolves both to the first argument.
 The programs reverse field order and write through aliases after wrapping the values.
 
+Run `node verify/effect.mjs --model matchedInputs --mutate` for 160 programs matching enum arguments in inline and saved lambdas.
+Each program runs both values of a boolean flag and returns a callback directly or inside a record.
+Two cases carry identical payload types but select different slots.
+The mutation ignores the case identity and permits a reachable import.
+
 Run `node verify/effect.mjs --model projectedInputs --mutate` for 48 programs selecting immutable and mutable paths inside a lambda.
 Each lambda returns a callback, a new record holding the callback or the original nested record.
 The mutation always reads field zero and admits a reachable import from the other field.

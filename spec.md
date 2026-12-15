@@ -1640,6 +1640,9 @@ Do not infer a mutable field’s current target from its initializer.
 Substitute symbolic inputs separately at each call and retain the declaring case and slot index through a match.
 A lambda can forward a whole record or enum argument and select an immutable record path before returning or wrapping the value.
 Use the parameter binding, slot and field identities to resolve each path at the call site.
+For a final unguarded match on an enum argument, specialize the returned value by the possible cases when payload patterns always match.
+Keep payload slots separate from the original arguments and merge results across every possible case.
+The ordinary effect walk still checks setup expressions and the match bodies.
 Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
@@ -1866,12 +1869,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track callbacks selected by matching an enum argument inside a lambda.
-For `(visit (variant Action Some (new Pair read local)) (lambda [a] (match a ((Some p) (get p left)) ((Skip) local))))` applying the result still reports an indirect call.
-Use the supplied case and payload slot to resolve the call to `read`.
-Check the absent case, an unknown case and distinct payloads with the same type.
+Audit binary recovery against the self-hosted compiler, starting with the executable scalar, SIMD and atomic round trips.
+Trace the focused tests from the selected compiler through recovery, recompilation and execution.
+Identify any instruction family covered only by the bootstrap or by decoding without execution.
+Close the first verified gap with a small executable regression and record the remaining work by family.
 
 ### Recent progress
+
+A lambda can select a returned callback by matching its enum argument, including through local aliases and record destructuring.
+The checker distinguishes payload slots from other parameters and joins the possible returned targets for a branch-dependent input.
+Guards and refutable payload patterns keep the conservative result.
 
 Lambdas can return whole record and enum arguments, wrap them or select fields along an immutable record path.
 Each call supplies its own values, even when two slots have the same type or a saved lambda is reused.

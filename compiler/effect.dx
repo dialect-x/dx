@@ -35,10 +35,12 @@
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
+(struct/private ArmResult [(pattern pattern/T) (result Target)])
+(struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
-  (ProducedShape Shape)
+  (Matched Selection) (ProducedShape Shape)
   (Produced Targets) (FromFactory reader/Form i32/T) (FromInput InputPath)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
@@ -121,6 +123,13 @@
       (_ false)))
     ((FromInput input) (match b ((FromInput other) (same-input input other)) (_ false)))
     ((FromFactory token _) (match b ((FromFactory other _) (ref/same token other)) (_ false)))
+    ((Matched choice) (match b
+      ((Matched other)
+        (and (same-input (get choice input) (get other input))
+          (= (get choice base) (get other base))
+          (same-target (get choice fallback) (get other fallback))
+          (same-arms (get choice arms) (get other arms))))
+      (_ false)))
     ((ProducedShape shape)
       (match b
         ((ProducedShape other) (same-shape shape other (vector/create)))
@@ -128,6 +137,14 @@
     ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
+
+(fn/private same-arms [(left (list/T ArmResult)) (right (list/T ArmResult))] bool/T
+  (match left
+    ((Empty) (match right ((Empty) true) (_ false)))
+    ((Link a rest) (match right
+      ((Link b more) (and (ref/same (get a pattern) (get b pattern))
+        (same-target (get a result) (get b result)) (same-arms rest more)))
+      (_ false)))))
 
 (fn/private contains [(items Targets) (target Target)] bool/T
   (list/any items (lambda [item] (same-target item target))))
@@ -457,6 +474,9 @@
   (match choices
     ((Link (CheckedHelper _ results) rest)
       (factory-results bindings scope results args (variant _ None) (producer-stack rest args prior stack)))
+    ((Link (Matched choice) rest)
+      (resume-value bindings scope (producer-stack rest args prior stack)
+        (matched-result choice (callbacks bindings scope args))))
     ((Link (ProducedShape shape) rest)
       (resume-value bindings scope (producer-stack rest args prior stack)
         (produced-shape shape (callbacks bindings scope args))))
@@ -695,6 +715,34 @@
   (let arg (list/find actual (lambda [arg] (= (get arg slot) (get input slot))))
     (read-input (option/map arg (lambda [item] (get item value))) (get input steps))))
 
+(fn/private instantiate-result [(result Target) (args Callbacks)] (option/T Known)
+  (match result
+    ((Produced items) (variant _ Some (variant _ Direct (mapped-targets items args))))
+    ((ProducedShape shape) (produced-shape shape args))
+    (_ (variant _ None))))
+
+; Payload slots follow the lambda parameters so the two sets of inputs stay distinct.
+(fn/private selected-result [(choice Selection) (actual Callbacks) (entry Payload)] (option/T Known)
+  (let/* [
+    (args (list/fold (get entry slots) actual (lambda [out slot]
+      (list/prepend (new Callback (+ (get choice base) (get slot slot)) (get slot value)) out))))
+    (selected (list/find (get choice arms) (lambda [arm]
+      (match (get (get arm pattern) op)
+        ((Case _ tag _ _) (same-case tag (get entry tag)))
+        ((Wildcard) true)
+        (_ false)))))]
+    (option/and-then selected (lambda [arm] (instantiate-result (get arm result) args)))))
+
+; A missing result for any possible case invalidates the join.
+(fn/private matched-result [(choice Selection) (actual Callbacks)] (option/T Known)
+  (match (input-value-at actual (get choice input))
+    ((Some (Aggregate {partial false content (Choices cases)}))
+      (list/fold cases (variant (option/T Known) Some (variant _ Excluded)) (lambda [prior entry]
+        (option/and-then prior (lambda [left]
+          (option/and-then (selected-result choice actual entry) (lambda [right]
+            (merge-known left right (vector/create)))))))))
+    (_ (instantiate-result (get choice fallback) actual))))
+
 ; A saved mapper can return its argument without invoking it.
 ; The error has already been evaluated, so substitute the slot directly.
 (fn/private mapped-targets [(items Targets) (slots Callbacks)] Targets
@@ -716,8 +764,10 @@
       (let inner (environment (get scope factory) params slots)
         (descend bindings (with inner {outer (variant _ Some scope)}) body stack)))
     (_ (match (targets bindings scope target)
-      ((Link (Produced items) (Empty))
-        (resume-value bindings scope stack (variant _ Some (variant _ Direct (mapped-targets items slots)))))
+      ((Link (Matched choice) (Empty))
+        (resume-value bindings scope stack (matched-result choice slots)))
+      ((Link (:as (:or (Produced _) (ProducedShape _)) result) (Empty))
+        (resume-value bindings scope stack (instantiate-result result slots)))
       ((Link (Named item types) (Empty))
         (named-result bindings scope item types (array/literal body/Argument) slots stack))
       (_ (resume-value bindings scope stack (variant _ None)))))))
@@ -904,17 +954,99 @@
 
 ; Keep symbolic inputs local to the lambda that binds them.
 ; Nested summaries could grow without bound on a recursive edge.
-(fn/private stable-targets [(params (array/T function/Parameter)) (items Targets)] bool/T
+(fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
       ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure) (Unknown)) true)
       ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
-        ((Some param) (ref/same token (get param token)))
+        ((Some param) (ref/same token param))
         (_ false)))
       (_ false)))))
 
 (fn/private callback-output [(type signature/Type)] bool/T
   (or (callback-parameter type) (variant/is-enum type) (record-type (signature/underlying type))))
+
+(fn/private stable-result [(params (array/T reader/Form)) (value (option/T Known))] Target
+  (match value
+    ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
+    ((Some (Aggregate (:as {partial false} shape)))
+      (match (map-shape shape (lambda [child]
+        (match child
+          ((Aggregate {content (Argument {token token slot slot})})
+            (match (array/maybe-get params slot)
+              ((Some param) :when (ref/same token param) (variant _ Some child))
+              (_ (variant _ None))))
+          ((Direct items) :when (stable-targets params items) (variant _ Some child))
+          (_ (variant _ None)))))
+        ((Some (Aggregate stable)) (variant _ ProducedShape stable))
+        (_ (variant _ Closure))))
+    (_ (variant _ Closure))))
+
+(fn/private accepts-all [(part pattern/T)] bool/T
+  (match (get part op)
+    ((:or (Wildcard) (Bind)) true)
+    ((Alias child _) (accepts-all child))
+    ((Record _ fields) (array/all fields (lambda [field] (accepts-all (get field pattern)))))
+    (_ false)))
+
+; A summary can select a single arm by tag only when the payload always matches.
+; Guards and refutable subpatterns still use the ordinary union of possible results.
+(fn/private by-tag [(arm body/Arm)] bool/T
+  (match (get arm guard)
+    ((Some _) false)
+    (_ (match (get (get arm pattern) op)
+      ((Case _ _ _ parts) (array/all parts accepts-all))
+      ((Wildcard) true)
+      (_ false)))))
+
+(fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
+  (arm body/Arm)] ArmResult
+  (let/* [
+    (scope (new Scope (map/create) (get outer factory) (map/create) (variant _ Some outer)))
+    (pattern (get arm pattern))
+    (base (array/length tokens))
+    (extended (match (get pattern op)
+      ((Case _ tag _ parts)
+        (let/* [
+          (slots (iter/fold (iter/range 0 (array/length parts)) ((list/empty Callback)) (lambda [out i]
+            (let/* [
+              (part (array/get parts i))
+              (type (specialize bindings (get part type)))
+              (input (new InputPath (get part form) (+ base i) (list/empty)))]
+              (add-callback out i (symbolic-input input type))))))
+          (_ (project-slots scope tag parts slots false))]
+          (array/init (+ base (array/length parts)) (lambda [i]
+            (if (< i base) (array/get tokens i) (get (array/get parts (- i base)) form))))))
+      (_ tokens)))]
+    (new ArmResult pattern (stable-result extended (known-value bindings scope (get arm body))))))
+
+(fn/private symbolic-input [(input InputPath) (type signature/Type)] (option/T Known)
+  (match type
+    (_ :when (callback-parameter type) (variant _ Some (variant _ Direct (single (variant _ FromInput input)))))
+    (_ :when (or (record-type type) (variant/is-enum type)) (aggregate type (variant _ Argument input)))
+    (_ (variant _ None))))
+
+; Learn aliases on the way to the final expression without losing setup effects from the ordinary walk.
+(fn/private lambda-result [(bindings inference/T) (scope Scope) (tokens (array/T reader/Form))
+  (body body/Expr)] Target
+  (match (get body op)
+    ((Let entries value) (do (learn bindings scope entries) (lambda-result bindings scope tokens value)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (lambda-result bindings scope tokens (array/get steps (- (array/length steps) 1))))
+    ((Match subject arms) :when (and (> (array/length arms) 0) (array/all arms by-tag))
+      (match (known-value bindings scope subject)
+        ((Some (Aggregate {partial false content (Argument input)}))
+          :when (match (array/maybe-get tokens (get input slot))
+            ((Some token) (ref/same token (get input token)))
+            (_ false))
+          (let/* [
+            (results (list/map (list/of-array arms) (lambda [arm]
+              (summarize-arm bindings scope tokens arm))))
+            ; Learn unknown payloads only after each arm has its own symbolic bindings.
+            (fallback (stable-result tokens (known-value bindings scope body)))]
+            (variant _ Matched (new Selection input (array/length tokens) results fallback))))
+        (_ (stable-result tokens (known-value bindings scope body)))))
+    (_ (stable-result tokens (known-value bindings scope body)))))
 
 ; Eager inspection accounts for the body’s own calls.
 ; Keep only its returned callbacks so repeated captures compare by value.
@@ -934,26 +1066,10 @@
               ({head (Builtin) name "->" args (:array result)} :when (callback-parameter result)
                 (let source (variant Target FromFactory token slot)
                   (bind inner token (variant _ Direct (single (variant _ Produced (single source)))))))
-              ({head (Builtin) name (:or "->" "FnRef")}
-                (bind inner token (variant _ Direct (single (variant _ FromInput input)))))
-              ; Keep whole inputs symbolic until the helper supplies the actual argument.
-              (_ :when (or (record-type type) (variant/is-enum type))
-                (bind inner token (variant _ Aggregate (new Shape type (list/empty) (variant _ Argument input) false))))
-              (_ ()))))))]
-        (match (known-value bindings inner body)
-          ((Some (Direct items)) :when (stable-targets params items) (variant _ Produced items))
-          ((Some (Aggregate (:as {partial false} shape)))
-            (match (map-shape shape (lambda [child]
-              (match child
-                ((Aggregate {content (Argument {token token slot slot})})
-                  (match (array/maybe-get params slot)
-                    ((Some param) :when (ref/same token (get param token)) (variant _ Some child))
-                    (_ (variant _ None))))
-                ((Direct items) :when (stable-targets params items) (variant _ Some child))
-                (_ (variant _ None)))))
-              ((Some (Aggregate stable)) (variant _ ProducedShape stable))
-              (_ (variant _ Closure))))
-          (_ (variant _ Closure)))))
+              (_ (match (symbolic-input input type)
+                ((Some value) (bind inner token value))
+                (_ ()))))))))]
+        (lambda-result bindings inner (array/map params (lambda [param] (get param token))) body)))
     (_ (variant _ Closure))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
@@ -1005,7 +1121,7 @@
 
 (fn/private delayed-helper [(item Target)] bool/T
   (match item
-    ((:or (Closure) (Produced _) (ProducedShape _) (Captured _ _ _)) true)
+    ((:or (Closure) (Produced _) (Matched _) (ProducedShape _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Factory summaries need the helper’s result even when invocation uses a checked row.
@@ -1022,8 +1138,8 @@
           (_ item))))
         (match (get arg contract)
           ((Some {type {permissions (Some bound)}})
-            :when (and (list/any results (lambda [item] (match item ((Produced _) true) (_ false))))
-              (list/all results (lambda [item] (match item ((:or (Produced _) (Named _ _)) true) (_ false)))))
+            :when (and (list/any results (lambda [item] (match item ((:or (Produced _) (Matched _)) true) (_ false))))
+              (list/all results (lambda [item] (match item ((:or (Produced _) (Matched _) (Named _ _)) true) (_ false)))))
             ; A helper can itself escape, so preserve the row for subsequent invocations.
             (match (permitted-targets bound)
               ((Direct calls)
@@ -1201,7 +1317,7 @@
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
-      ((:or (Closure) (Produced _) (ProducedShape _)) ())
+      ((:or (Closure) (Produced _) (Matched _) (ProducedShape _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual))
       ((Projected token path)
         (match (get search mode)

@@ -1393,7 +1393,12 @@ For example, `(visit (new Pair read local) (lambda [p] (new Box p)))` preserves 
 Selecting a field inside the lambda works too.
 With the same input, `(lambda [p] (get p right))` returns `local`.
 The checker resolves the path separately for every call, including repeated uses of a saved lambda.
-Matching an enum argument inside the lambda can still lose precision.
+
+A final `match` inside the lambda can pick a callback from the supplied enum case.
+For example, `(lambda [a] (match a ((Some p) (get p left)) ((Skip) local)))` returns the left callback for `Some` and the local function for `Skip`.
+The checker also follows a local alias of the argument and record destructuring in the payload.
+If several cases can reach the helper, the caller needs permission for every possible returned callback it invokes.
+Guards, payload patterns that can fail and unknown inputs still require conservative checking.
 
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.

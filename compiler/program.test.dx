@@ -4117,6 +4117,28 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "an imported helper distinguishes match payloads from other lambda inputs"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (other B) (k (-> A B B))] B (k x other))")
+    (code (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(enum Action (Some (-> i32/T)) (Skip)) "
+      "(fn root [(source Action) (flag bool/T)] i32/T :effects [] "
+      "(let run (api/visit (variant Action Some local) read "
+      "(lambda [a fallback] (let saved a (match saved ((Some f) f) (_ fallback))))) (apply run)))"))
+    (denied (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace code before after) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (denied "Some local) read" "Some read) local" "root -> read -> env.read")
+      (denied "Some local)" "Skip)" "root -> read -> env.read")
+      (denied "(Some f) f" "(Some f) :when flag f" "root -> read -> env.read")
+      (denied "(variant Action Some local) read" "source local" "root -> indirect call")
+      (denied "read (lambda [a fallback] (let saved a" "local (lambda [a fallback] (let saved (do (read) a)"
+        "root -> read -> env.read"))))
+
 (test "saved record wrappers resolve each imported call against its own arguments"
   (let/* [
     (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
