@@ -27,7 +27,21 @@ for (let i = 0; i < body.length; ++i) body[i] = i % 256
 const response = Buffer.from('HTTP/1.1 200 OK\r\nContent-Length: 5000\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\n')
 const suffix = Buffer.from('GET /next HTTP/1.1\r\nHost: x\r\n\r\n')
 await inspect(Buffer.concat([Buffer.from(head), body, suffix]), false, 0,
-  Buffer.concat([response, body]), '--echo')
+  Buffer.concat([response, body]), '--mode', 'echo')
 await inspect(Buffer.concat([Buffer.from(head.replace('POST', 'HEAD')), body]), false, 0,
-  response, '--echo')
-await inspect(head + 'x', true, 1, 'incomplete request\n', '--echo')
+  response, '--mode', 'echo')
+await inspect(head + 'x', true, 1, 'incomplete request\n', '--mode', 'echo')
+
+const replay = ['--mode', 'replay']
+const query = 'GET /query?a=x%20y&a=z HTTP/1.1\r\nHost: localhost\r\n\r\n'
+const normalized = 'HTTP/1.1 200 OK\r\nContent-Length: 9\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n'
+await inspect(query + suffix, false, 0, normalized + 'a=x+y&a=z', ...replay)
+await inspect(query.replace('GET', 'HEAD'), false, 0, normalized, ...replay)
+await inspect(Buffer.concat([Buffer.from(head), body]), false, 0, Buffer.concat([response, body]), ...replay)
+// An application rejection is still a successful replay of a complete request.
+await inspect(query.replace('x%20y', '%FF'), false, 0,
+  'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n', ...replay)
+await inspect(head + 'x', true, 1, 'incomplete request\n', ...replay)
+await inspect('GET / HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n', false, 1, 'invalid or unsupported request\n', ...replay)
+await inspect('', true, 2, "http: invalid --mode 'wrong', expected one of summary, echo, replay\nTry 'http --help' for usage.\n",
+  '--mode', 'wrong')

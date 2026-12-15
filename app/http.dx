@@ -1,17 +1,31 @@
 (import shared/http-route :as router)
 (import std/cli)
 (import std/http)
+(import std/result)
 (import std/text)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-(fn/private respond [(request http/Request)] unit/T
-  (match (router/echo request)
-    ((Ok data) (cli/write-bytes data))
-    ((Err _) (fail "cannot encode response"))))
+(enum/private Mode (Summary) (Echo) (Replay))
 
-(fn/private inspect [(reader http/Reader) (send-reply bool/T)] unit/T
+(fn/private spelling [(mode Mode)] text/T
+  (match mode ((Summary) "summary") ((Echo) "echo") ((Replay) "replay")))
+
+(fn/private write [(response (result/T byte-array/T text/T))] unit/T
+  (match response
+    ((Ok data) (cli/write-bytes data))
+    ((Err message) (fail message))))
+
+(fn/private respond [(request http/Request) (mode Mode)] unit/T
+  (match mode
+    ((Summary)
+      (cli/println (text/format (get request method) " " (get request target)
+        " " (byte-array/length (get request body)) " bytes")))
+    ((Echo) (write (router/echo request)))
+    ((Replay) (write (router/route request)))))
+
+(fn/private inspect [(reader http/Reader) (mode Mode)] unit/T
   (match (cli/read-bytes)
     ((Err _) (fail "cannot read input"))
     ((Ok chunk)
@@ -20,11 +34,8 @@
           ((Ok _) ())
           ((Err _) (fail "incomplete request")))
         (match (http/feed reader chunk)
-          ((Ok (More)) (inspect reader send-reply))
-          ((Ok (Complete request _))
-            (if send-reply (respond request)
-              (cli/println (text/format (get request method) " " (get request target)
-                " " (byte-array/length (get request body)) " bytes"))))
+          ((Ok (More)) (inspect reader mode))
+          ((Ok (Complete request _)) (respond request mode))
           ((Err (HeaderLimit)) (fail "request head too large"))
           ((Err (BodyLimit)) (fail "request body too large"))
           ((Err _) (fail "invalid or unsupported request")))))))
@@ -32,5 +43,7 @@
 ; Inspects or answers the first HTTP/1.1 request without waiting for EOF.
 (fn main [] unit/T
   (inspect (http/reader)
-    (cli/parse-as "http" "Summarize one HTTP/1.1 request from stdin."
-      (cli/flag "echo" :help "Write an HTTP response with the request body."))))
+    (cli/parse-as "http" "Read one HTTP/1.1 request from stdin."
+      (cli/choice-or "mode" (variant Mode Summary)
+        (array/literal Mode (variant _ Echo) (variant _ Replay)) spelling
+        :label "MODE" :help "Print a summary, echo the body or replay the server routes."))))

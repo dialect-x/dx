@@ -4198,11 +4198,22 @@ Field names must be nonempty HTTP tokens and values can contain printable ASCII 
 `InvalidField` identifies the first malformed field by zero-based index.
 `ReservedField` identifies a caller-supplied Content-Length, Transfer-Encoding, Connection, Keep-Alive, Proxy-Connection, Trailer or Upgrade field regardless of case.
 
-Run the [stream example](../../../../app/http.dx) with `--echo` to send the first request body back as binary data.
+Run the [stream example](../../../../app/http.dx) with `--mode echo` to send the first request body back as binary data.
 
 ```sh
-printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run app/http.dx --echo
+printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\nabc' | ./dx run app/http.dx --mode echo
 ```
+
+Use `--mode replay` to send the first complete request through the loopback server’s router without granting network access.
+The command writes the raw response and exits successfully even for an application error such as HTTP 400.
+Malformed or incomplete HTTP input instead produces a diagnostic on stderr and exit status 1.
+
+```sh
+printf 'GET /query?a=x%%20y&a=z HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run app/http.dx --mode replay
+```
+
+The response body is `a=x+y&a=z`.
+With no mode or with `--mode summary`, the command prints the method, target and body size.
 
 ## TCP
 

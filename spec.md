@@ -1819,11 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Replay the loopback service’s request handling from standard input.
-Let the [HTTP command](app/http.dx) select the same router as the listener and test identical response bytes for the same request.
-Keep parser failures distinct from application responses and check that replay requires no socket permissions.
+Expose the existing JSON-RPC echo handler at `POST /rpc` through the shared HTTP router.
+Reuse one host-independent handler across stdin, TCP and HTTP.
+Test notifications, errors and ordinary responses through both HTTP transports.
 
 ### Recent progress
+
+[HTTP replay](app/http.dx) runs the server router on the first request from stdin without a socket grant.
+Use `--mode summary` for the default description, `--mode echo` for binary echo or `--mode replay` for the full router.
+[Stream checks](tests/http.mjs) separate malformed requests from application errors and verify completion before EOF.
+[Listener checks](tests/listener.mjs) compare the raw response bytes for identical requests over stdin and TCP.
 
 The [HTTP router](app/shared/http-route.dx) now accepts a complete request independently of TCP framing and returns a complete encoded response.
 [Application tests](app/http-server.test.dx) exercise query normalization, malformed input, HEAD responses and escaped delimiters without a listener.

@@ -1,6 +1,6 @@
 // Run a dX listener on a temporary loopback port and wait for its readiness callback.
 import assert from 'node:assert/strict'
-import {execFile, spawn} from 'node:child_process'
+import {execFile, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {request as httpRequest} from 'node:http'
@@ -15,6 +15,7 @@ const run = promisify(execFile)
 const host = '127.0.0.1'
 const server = 'app/serve.dx'
 const httpServer = 'app/http-server.dx'
+const inspector = 'app/http.dx'
 const client = 'app/request.dx'
 const active = new Set()
 
@@ -126,8 +127,8 @@ try {
   await check('./dx', ['build', ...connect, client, '--format', 'native', '-o', request])
   await check(service, [other], 1, '', denied(other))
   if (process.env.DX_COMPILER) {
-    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']]]) {
-      const file = join(work, source === server ? 'listen.wasm' : 'connect.wasm')
+    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']], [inspector, []]]) {
+      const file = join(work, source.slice(4, -3) + '.wasm')
       await check('./dx', ['build', source, '-o', file])
       const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(file)))
       assert.deepEqual(imports.filter(i => i.module === 'dx_tcp_v1').map(i => i.name).sort(), expected)
@@ -150,8 +151,22 @@ try {
   assert.equal(invalid.error.code, -32700)
   await native.finish()
 
-  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', '10'])
+  // Replay identical bytes without a socket grant before starting the listener's accept timer.
+  const samples = [
+    'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
+    'HEAD /query?x=1 HTTP/1.1\r\nHost: localhost\r\n\r\n',
+    'GET /query?name=%FF HTTP/1.1\r\nHost: localhost\r\n\r\n',
+    Buffer.concat([Buffer.from('POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n'), Buffer.from([0, 255, 1])]),
+  ]
+  const replies = samples.map(input => {
+    const replay = spawnSync('./dx', ['run', inspector, '--mode', 'replay'], {input, timeout: 30000})
+    assert.equal(replay.status, 0, replay.stderr.toString())
+    assert.equal(replay.stderr.length, 0)
+    return replay.stdout
+  })
+  const web = start('./dx', ['run', ...grant, httpServer, port, '--count', String(10 + samples.length)])
   await web.ready(ready)
+  for (const [i, input] of samples.entries()) assert.deepEqual(await exchange(port, input), replies[i])
   // The host must read and write several pages even when TCP coalesces the writes.
   const body = Buffer.alloc(1048576)
   for (let i = 0; i < body.length; ++i) body[i] = i % 251

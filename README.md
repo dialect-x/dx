@@ -570,6 +570,13 @@ It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-
 Run `./dx test app/http-server.test.dx` to exercise the router without opening a socket.
 Use `./dx effects app/shared/http-route.dx route` to check that routing needs no host permissions.
 
+Replay one request from stdin without a network grant.
+The response body is `tag=one+two&tag=dX`.
+
+```sh
+printf 'GET /query?tag=one%%20two&tag=dX HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run app/http.dx --mode replay
+```
+
 Start the server and run the second command in another terminal after the readiness message.
 
 ```sh
