@@ -3,6 +3,26 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Validate a directory of server configurations
+
+[check-directory](check-directory.dx) applies the [stdin checker](check-config.dx) to visible `.json` files under a read-only directory grant.
+Each file should contain a nonempty `servers` array whose entries have a nonempty string `host` and an integer `port` from 1 through 65535.
+
+```sh
+./dx run --read-dir ./configs app/check-directory.dx --json
+```
+
+Run the command from the repository root with the directory containing your configurations in place of `./configs`.
+An optional positional path selects a subtree relative to the grant.
+The checker visits siblings in name order and finishes each subtree before the next sibling.
+It skips symlinks, dot-prefixed entries and directories named `node_modules` or `_build`.
+
+The checker continues after a listing, reading or validation failure and exits with status 1 if any failed.
+With `--json` it writes one JSON line per failing path to stderr.
+Each line carries the file name, up to eight issues with typed paths and a truncation flag.
+Without `--json` it prefixes each diagnostic with the quoted path.
+Success produces no output, including when no files match.
+
 ## Latest event per UUID
 
 [latest-event](latest-event.dx) reads one JSON object per line and selects the latest instant for each UUID.

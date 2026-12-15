@@ -1780,6 +1780,39 @@ Pull again to continue with siblings.
 A root failure ends the walk after the error.
 Inject a `directory/Reader` for virtual trees and tests.
 It takes a path and returns the same result as `cli/read-directory` with entry names that are single path components.
+Use `(directory/read-files steps read :select predicate)` to process regular files as you pull the stream.
+The optional predicate receives a `directory/Visit` and the reader receives its path.
+The reader returns `(result/T A E)` and each `(directory/Read A E)` pairs the path with a result.
+Match `(Err (Listing cause))` for a directory error or `(Err (Reading cause))` for a reader error.
+Both errors leave later siblings available.
+The traversal skips symlink entries.
+For host reads, also pass `:follow false` to `cli/read-file-text` to reject a final component replaced by a symlink after listing.
+
+```dx
+(import std/array)
+(import std/directory :as dir)
+(import std/iter)
+(import std/json)
+(import std/result)
+
+(fn entries [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (variant _ Ok (array/literal dir/Entry
+    (new dir/Entry "b.json" (variant _ File))
+    (new dir/Entry "a.json" (variant _ File)))))
+
+(fn read [(path text/T)] (result/T i32/T json/ReadError)
+  ((json/read-as i32/T) (match path ("a.json" "null") (_ "42"))))
+
+(test "a bad file leaves its sibling available"
+  (let rows (dir/read-files (dir/walk "." entries) read)
+    (match (array/of-iter rows)
+      ((:array
+        {path "a.json" result (Err (Reading (Decode (UnexpectedKind (Number) (Null)))))}
+        {path "b.json" result (Ok 42)}) true)
+      (_ false))))
+```
+
+See [check-directory](../../../../app/check-directory.dx) for typed validation with a real directory grant.
 The [walk tests](../../../../tests/directory-walk.test.dx) count reads and pruning decisions.
 
 ## Packaging

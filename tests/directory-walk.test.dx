@@ -2,6 +2,7 @@
 (import std/directory :as dir)
 (import std/equal)
 (import std/iter)
+(import std/json)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -89,3 +90,66 @@
 
 (test "a deep chain exhausts its pending siblings"
   (= (iter/fold (dir/walk "r" deep) 0 (lambda [count _] (+ count 1))) 512))
+
+(fn/private listing [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (match path
+    ("." (variant _ Ok (array/literal dir/Entry
+      (new dir/Entry "z.json" (variant _ File))
+      (new dir/Entry "link.json" (variant _ Symlink))
+      (new dir/Entry "x.txt" (variant _ File))
+      (new dir/Entry "bad" (variant _ Directory))
+      (new dir/Entry "a" (variant _ Directory))
+      (new dir/Entry ".hidden" (variant _ Directory)))))
+    ("a" (variant _ Ok (array/literal dir/Entry
+      (new dir/Entry "2.json" (variant _ File))
+      (new dir/Entry "1.json" (variant _ File)))))
+    ("bad" (variant _ Err (variant _ Io 7)))
+    (_ (trap))))
+
+(fn/private read [(path text/T)] (result/T i32/T text/T)
+  (match path
+    ("a/1.json" (variant _ Ok 1))
+    ("a/2.json" (variant _ Err "unreadable"))
+    ("z.json" (variant _ Ok 3))
+    (_ (trap))))
+
+(test "typed file reads retain paths through listing and reading failures"
+  (let/* [
+    (steps (dir/walk "." listing :descend (lambda [entry] (! (text/starts-with (get entry name) ".")))))
+    (reads (dir/read-files steps read :select (lambda [entry] (text/ends-with (get entry name) ".json"))))]
+    (match (array/of-iter reads)
+      ((:array
+        {path "a/1.json" result (Ok 1)}
+        {path "a/2.json" result (Err (Reading "unreadable"))}
+        {path "bad" result (Err (Listing (Io 7)))}
+        {path "z.json" result (Ok 3)}) true)
+      (_ false))))
+
+(test "a single pull visits only the first file and never reads a pruned directory"
+  (let/* [
+    (steps (dir/walk "." listing :descend (lambda [entry] (text/= (get entry name) "a"))))
+    (reads (dir/read-files steps (lambda [(path text/T)] (result/T i32/T text/T)
+      (if (text/= path "a/1.json") (variant _ Ok 42) (trap)))))]
+    (match (iter/next reads)
+      ((Some {path "a/1.json" result (Ok 42)}) true)
+      (_ false))))
+
+(struct/private Service [(port i32/T)] :derive [json/Decode])
+
+(fn/private service [(path text/T)] (result/T Service json/ReadError)
+  ((json/read-as Service) (match path
+    ("a/1.json" "{")
+    ("a/2.json" "{\"port\":null}")
+    ("z.json" "{\"port\":443}")
+    (_ (trap)))))
+
+(test "typed reads keep malformed JSON and nested decode failures separate from valid siblings"
+  (let/* [
+    (steps (dir/walk "." listing :descend (lambda [entry] (text/= (get entry name) "a"))))
+    (services (dir/read-files steps service :select (lambda [entry] (text/ends-with (get entry name) ".json"))))]
+    (match (array/of-iter services)
+      ((:array
+        {path "a/1.json" result (Err (Reading (Syntax 1)))}
+        {path "a/2.json" result (Err (Reading (Decode (AtField "port" (UnexpectedKind (Number) (Null))))))}
+        {path "z.json" result (Ok {port 443})}) true)
+      (_ false))))

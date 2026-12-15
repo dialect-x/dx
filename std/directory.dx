@@ -140,3 +140,24 @@
               (iter/of-array (array/literal Step))))
           (_ (iter/of-array (array/literal Step))))))
       1)))
+
+; Distinguishes a failed directory listing from a failed file reader.
+(enum (ReadError E) (Listing Error) (Reading E))
+
+; Associates a traversal path with the typed value or error produced there.
+(struct (Read A E) [(path text/T) (result (result/T A (ReadError E)))])
+
+; Reads selected regular files lazily in traversal order and skips symbolic links.
+; Listing and reading errors stay in the stream so later siblings remain available.
+(fn (read-files A E) [(steps (iter/T Step)) (read (-> text/T (result/T A E)))
+  (select (option/T (-> Visit bool/T)) :optional)] (iter/T (Read A E))
+  (iter/filter-map steps (lambda [step]
+    (match step
+      ((Err problem)
+        (variant _ Some (new Read (get problem path) (variant _ Err (variant _ Listing (get problem cause))))))
+      ((Ok (:as {kind (File)} visit))
+        (if (match select ((None) true) ((Some keep) (apply keep visit)))
+          (let path (get visit path)
+            (variant _ Some (new Read path (result/map-error (read path) (variant/fn ReadError Reading)))))
+          (variant _ None)))
+      (_ (variant _ None))))))

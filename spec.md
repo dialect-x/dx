@@ -1810,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Connect deterministic repository traversal to typed JSON decoding.
-Build a command that validates configuration files in stable path order and identifies the file and field for each failure.
-Test pruning, unreadable inputs and malformed data with in-memory readers and a real directory.
+Pair typed directory reads with a previewable JSON formatting command.
+Preserve number spellings, duplicate properties and member order.
+Make writing explicit, skip unchanged files and check malformed inputs and replacement failures.
 
 ### Recent progress
+
+[`directory/read-files`](.claude/skills/dx/references/commands.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
+[check-directory](app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
+Run `tests/commands.sh codec` to exercise the complete command with a directory grant.
 
 [`shrink/trace`](.claude/skills/dx/references/standard-library.md#shrinking-operation-traces) reduces failing operation sequences with a fresh model per replay.
 The [queue model](tests/shrink.test.dx) rejects invalid operations and distinguishes two failures.
@@ -2204,7 +2208,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Combine deterministic file traversal with typed readers and writers.
+   Connect typed file readers to previewable writers.
    Keep structured logs and progress events independent of terminal rendering.
    Use resident compiler sessions for interactive evaluation.
 4. **Concurrency and services.**

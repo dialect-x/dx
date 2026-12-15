@@ -1,6 +1,7 @@
 (import std/array)
 (import std/cli)
 (import std/json)
+(import std/result)
 (import std/text)
 (import std/validation :as v)
 
@@ -20,6 +21,14 @@
       (v/rule "expected at least one server" (lambda [items] (> (array/length items) 0)))
       (v/collect-each (server))))))
 
+; Validates one JSON server configuration and retains typed paths for each issue.
+(fn try-check [(source text/T)] (result/T unit/T v/Error)
+  (match ((json/read-as Config) source)
+    ((Err (Syntax at)) (raise (v/root-error (text/format "invalid JSON at offset " at))))
+    ((Err (Decode error)) (raise (v/of-json-error error)))
+    ((Ok value)
+      (do (try/result (v/try-check (config) value)) (variant _ Ok ())))))
+
 (fn/private report [(error v/Error)] text/T
   (match (json/write error)
     ((Ok line) line)
@@ -27,25 +36,19 @@
 
 (fn/private fail [(structured bool/T) (error v/Error)] unit/T
   (do
-    (cli/eprintln (if structured (report error) (text/of error)))
+    (cli/eprintln (if structured (report error)
+      (match error
+        ({issues (:array {path (:array) reason message}) truncated false} message)
+        (_ (text/of error)))))
     (cli/exit 1)))
-
-(fn/private root-error [(structured bool/T) (message text/T)] unit/T
-  (if structured
-    (fail true (new v/Error (array/literal _ (new v/Issue (array/literal v/Segment) message)) false))
-    (do (cli/eprintln message) (cli/exit 1))))
 
 ; Checks the structure and values of a JSON server configuration from stdin.
 (fn main [] unit/T
   (let structured (cli/parse-as "check-config" "Validate a JSON server configuration from stdin."
     (cli/flag "json" :help "Write a JSON report with typed paths."))
     (match (cli/read-stdin-text)
-      ((Err _) (root-error structured "could not read UTF-8 input"))
+      ((Err _) (fail structured (v/root-error "could not read UTF-8 input")))
       ((Ok source)
-        (match ((json/read-as Config) source)
-          ((Err (Syntax at)) (root-error structured (text/format "invalid JSON at offset " at)))
-          ((Err (Decode error)) (fail structured (v/of-json-error error)))
-          ((Ok value)
-            (match (v/try-check (config) value)
-              ((Err error) (fail structured error))
-              ((Ok _) (cli/println (if structured (report (new v/Error (array/literal v/Issue) false)) "valid"))))))))))
+        (match (try-check source)
+          ((Err error) (fail structured error))
+          ((Ok _) (cli/println (if structured (report (new v/Error (array/literal v/Issue) false)) "valid"))))))))

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 function check(name, args, output, error = '', input = '') {
   const result = spawnSync('./dx', ['run', 'app/' + name + '.dx', ...args], {input, encoding: 'utf8', timeout: 30000})
@@ -66,3 +69,50 @@ check('latest-event', [], '', 'line 6, $["id"]: validation failed: "expected a h
   lines + '\n' + JSON.stringify({...event, id: id.replace('-', '_')}))
 check('latest-event', [], '', 'line 2, $["at"]: expected string, got number\n',
   JSON.stringify(first) + '\n' + JSON.stringify({...event, at: 0}))
+
+const work = mkdtempSync(join(tmpdir(), 'dx config '))
+try {
+  const wasm = join(work, 'check.wasm')
+  const root = join(work, 'configs')
+  const file = (path, data) => writeFileSync(join(root, path), data, {flag: 'wx'})
+  const run = (status, args, grant = true) => {
+    const result = spawnSync('wasmtime', ['run', ...(grant ? ['--dir', root + '::.'] : []), wasm, ...args],
+      {encoding: 'utf8', timeout: 15000})
+    assert.equal(result.status, status, result.stderr)
+    assert.equal(result.stdout, '')
+    return result.stderr
+  }
+  execFileSync('./dx', ['build', 'app/check-directory.dx', '-o', wasm])
+  mkdirSync(root)
+  assert.equal(run(0, []), '')
+  for (const name of ['.hidden', 'node_modules', '_build', 'a', 'clean']) {
+    mkdirSync(join(root, name))
+    file(name + '/config.json', name === 'clean' ? JSON.stringify({servers: [local]}) : '{')
+  }
+  file('z.json', JSON.stringify({servers: [local, invalid]}))
+  file('b.json', Buffer.from([0x7b, 0xff]))
+  file('a.json', '{}')
+  file('a/quoted"\n.json', '{"servers":[]}')
+  file('.ignored.json', '{')
+  file('wrong.txt', '{')
+  symlinkSync('z.json', join(root, 'alias.json'))
+  symlinkSync('..', join(root, 'a/loop'))
+  assert.equal(run(0, ['--json', 'clean']), '')
+  const rows = run(1, ['--json']).trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(rows.map(row => row.file), ['a/config.json', 'a/quoted"\n.json', 'a.json', 'b.json', 'z.json'])
+  assert.deepEqual(rows.map(row => row.issues.map(issue => issue.path)),
+    [[[]], [['servers']], [['servers']], [[]], [['servers', 1, 'host'], ['servers', 1, 'port']]])
+  assert.equal(rows[0].issues[0].reason, 'invalid JSON at offset 1')
+  assert.equal(rows[3].issues[0].reason, 'invalid UTF-8 at byte 1')
+  assert.ok(rows.every(row => !row.truncated))
+  const plain = run(1, [])
+  assert.ok(plain.includes('"a/quoted\\"\\n.json": $["servers"]: expected at least one server\n'), plain)
+  assert.ok(plain.endsWith(issues(1).replaceAll('$[', '"z.json": $[')), plain)
+  for (const [args, grant, path] of [[['--json', 'missing'], true, 'missing'], [['--json'], false, '.']]) {
+    const failure = JSON.parse(run(1, args, grant))
+    assert.equal(failure.file, path)
+    assert.match(failure.issues[0].reason, /^cannot list directory, I\/O error \d+$/)
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}

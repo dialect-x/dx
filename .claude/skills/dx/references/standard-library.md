@@ -3189,6 +3189,8 @@ Alternatives still run until one succeeds or all have failed.
 Field names are quoted in the displayed path and reasons appear verbatim.
 Keep sensitive data out of reasons.
 
+Use `v/root-error` for a single problem with the entire input, such as a file read failure.
+
 Use `(text/= (v/diagnostics rule value) "")` as a [test assertion](commands.md#running-tests).
 The helper returns empty text on success and a JSON report on failure.
 It accepts the same `:limit` as `v/try-check`.
@@ -3477,6 +3479,7 @@ The transition performs no I/O.
 ## Trees and graphs
 
 For a [directory walk](commands.md#walking-a-directory), use `directory/walk` with a listing function and optional descent predicate.
+Pass that stream to `directory/read-files` to associate each typed read result with its path and retain listing errors.
 
 `(iter/of-tree root children)` returns a lazy preorder traversal.
 The callback takes one item and returns a fresh `(iter/T Item)` of its children.

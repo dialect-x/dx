@@ -22,6 +22,10 @@
 ; Records failed checks in evaluation order and flags omitted issues.
 (struct Error [(issues (array/T Issue)) (truncated bool/T)] :derive [json/Encode])
 
+; Reports one problem with the entire input at the empty path.
+(fn root-error [(message text/T)] Error
+  (new Error (array/literal Issue (new Issue (array/literal Segment) message)) false))
+
 (fn/private issue [(path (list/T Segment)) (reason text/T)] Issue
   (new Issue (array/of-list (list/reverse path)) reason))
 
