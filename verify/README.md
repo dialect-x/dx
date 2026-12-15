@@ -101,6 +101,14 @@ The verifier runs each unbounded module with both flag values and compares the r
 Run `node verify/effect.mjs --model arms --mutate` for the same 256 choices with a guarded `match`.
 Each module runs once with the guard satisfied and once with the fallback selected.
 
+Run `node verify/effect.mjs --model tags --mutate` for 192 programs that choose between distinct enum cases.
+The first two branches cover every ordered pair of `First`, `Second` and `Skip` with different tags.
+`First` invokes the first callback and `Second` invokes the second, while `Skip` returns zero.
+The unused slot always contains the opposite callback.
+The helper uses separate patterns or a shared `:or` pattern with ordinary functions or native references.
+The 64 conditionals run with both inputs and the 128 guarded matches add a third input that repeats a payload case with an independently chosen callback.
+Only 48 programs avoid the host on every input.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -185,6 +193,8 @@ A twentieth keeps only the first branch’s targets when combining an immutable 
 The replay selects the branch that invokes the missing import.
 A twenty-first keeps only the first arm of a guarded match.
 The replay fails the guard and reaches the omitted import in the fallback.
+A twenty-second discards enum cases introduced by the second branch.
+The replay selects a discarded case that invokes the host.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

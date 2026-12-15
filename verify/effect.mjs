@@ -359,6 +359,47 @@ ${helper}
   }
 }
 
+// Each constructor carries the opposite callback in the slot selected by the other case.
+// Repeat a payload case in the fallback to exercise joins after another tag has appeared.
+function* tags() {
+  for (const native of [false, true]) for (const combined of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const arms = combined
+      ? '((:or (First f _) (Second _ f)) (apply f))'
+      : '((First f _) (apply f))\n    ((Second _ f) (apply f))'
+    const choices = [{tag: 'Skip', expr: '(variant Action Skip)', calls: 0, result: 0}]
+    for (const tag of ['First', 'Second']) for (const target of targets) {
+      const other = target === 'read' ? 'local' : 'read'
+      const args = tag === 'First' ? [target, other] : [other, target]
+      const expr = `(variant Action ${tag} ${args.map(ref).join(' ')})`
+      choices.push({tag, expr, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42})
+    }
+    for (const a of choices) for (const b of choices) {
+      if (a.tag === b.tag) continue
+      const repeat = a.tag === 'Skip' ? b.tag : a.tag
+      for (const c of [null, ...choices.filter(item => item.tag === repeat)]) {
+        const choice = c
+          ? `(match n (0 ${a.expr}) (_ :when (= n 1) ${b.expr}) (_ ${c.expr}))`
+          : `(if (= n 0) ${a.expr} ${b.expr})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(enum Action (First ${type} ${type}) (Second ${type} ${type}) (Skip))
+(fn local [] i32/T 42)
+(fn invoke [(action Action)] i32/T
+  (match action
+    ${arms}
+    ((Skip) 0)))
+(fn root [(n i32/T)] i32/T :effects []
+  (invoke ${choice}))`
+        const runs = (c ? [a, b, c] : [a, b]).map(({calls, result}, input) => ({input, calls, result}))
+        const input = runs.findIndex(run => run.calls > 0)
+        const expected = input !== -1
+        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
+      }
+    }
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -611,6 +652,7 @@ function* delegation() {
 }
 
 const models = [
+  [tags, 192, '(list/append shared extras)', 'shared'],
   [arms, 256, '(array/map arms (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get arms 0) body))'],
   [branches, 256, '(union first second)', 'first'],
   [payloads, 128, '(same-case item other)', 'true'],
@@ -772,7 +814,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, payloads, patterns, alternatives, branches, arms, factories, wrappers].includes(source)) await replayValues(selected, source)
+    if ([fields, records, nested, mutable, payloads, patterns, alternatives, branches, arms, tags, factories, wrappers].includes(source)) await replayValues(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

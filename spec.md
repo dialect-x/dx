@@ -1431,7 +1431,8 @@ An alternative whose callback source is unknown still contributes an unresolved 
 A matching case with an unknown payload still leaves an unresolved call.
 The checker continues to inspect every initializer, guard and arm body.
 A named factory can return a record or enum through local bindings, the final expression of a `do` or a call to another named factory.
-For an `if` or a `match`, the checker combines callback targets by immutable field and payload position across all branches that construct the same case.
+For an `if` or a `match`, the checker keeps every possible enum case and combines callback targets by immutable field and payload position within each case.
+A branch that constructs `Skip` leaves the callbacks of `Use` unchanged, while a branch that constructs `Use` with an unknown payload prevents a proof about that payload.
 Expansion stops at recursive calls and reuses completed field summaries for matching types and callback arguments.
 The checker specializes each call separately and inspects factory initializers and captured lambda bodies.
 It conservatively skips this inference when the body contains early returns, propagation or a different final expression.
@@ -1531,6 +1532,8 @@ They check the reports and caller verdicts with and without callback declaration
 The record model compares 144 field selections with the return values and host calls of the emitted modules.
 Two more models check 256 conditional constructors each with `if` and guarded `match`.
 Each module runs with both values of the flag so a missing target in either branch is observable.
+The tags model adds 192 programs with different cases, including a repeated case in a guarded match.
+It compares the result and host calls of all 512 executions with the selected payload.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
@@ -1704,10 +1707,13 @@ The [alternatives model](verify/README.md#host-access-through-callbacks) checks 
 For `if` and guarded `match`, a helper that invokes `f` in `(Use {run f})` now sees all possible targets of `run` when each branch constructs `Use`.
 The [session test](tests/check-session.mjs) edits one branch of a 40-level shared record tree to check that the checker reuses repeated pairs within a query and invalidates them across edits.
 
-Next, distinguish a missing enum case from an unknown callback in a possible case.
-For `(if flag (variant Action Use (new Hook local read)) (variant Action Skip))`, invoking `run` in the `Use` arm still reports an unresolved call.
-Preserve targets by case, combine repeated cases and check each reachable payload independently.
-Test both flag values, including a host callback in just one case and an unknown callback in a reachable case.
+For `(if flag (variant Action Use (new Hook local read)) (variant Action Skip))`, invoking `run` in the `Use` arm now has an empty host effect report.
+The [tags model](verify/README.md#host-access-through-callbacks) checks both ordinary and native callbacks across distinct cases.
+
+Next, preserve whole records bound by `:or` patterns.
+The checker resolves `f` in `(:or (First {run f}) (Second {run f}))` but reports an unresolved call for `(apply (get hook run))` after `(:or (First hook) (Second hook))`.
+Compare the two spellings on the same inputs, including an absent case, a possible case with an unknown record and a mutable field.
+Check both the guard and the body.
 
 ## Design goals
 

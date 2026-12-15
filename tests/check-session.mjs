@@ -2432,6 +2432,29 @@ async function checkAnnotations() {
       })
     }
 
+    // An absent case and an unknown payload must stay distinct across edits.
+    for (const [branch, effects] of [
+      ['Skip', '(effects)'],
+      ['Second (new Hook read local)', '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read")))'],
+      ['Second other', '(effects\n  (unresolved "indirect call" (path "run" "invoke")))'],
+      ['Skip', '(effects)'],
+    ]) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(struct Hook [(run (-> i32/T)) (unused (-> i32/T))])
+(enum Action (First Hook) (Second Hook) (Skip))
+(fn local [] i32/T 42)
+(fn invoke [(x Action)] i32/T
+  (match x
+    ((:or (First {run f}) (Second {run f})) (f))
+    ((Skip) 0)))
+(fn run [(flag bool/T) (other Hook)] i32/T
+  (invoke
+    (if flag
+      (variant Action First (new Hook local read))
+      (variant Action ${branch}))))`)
+      assert.deepEqual(await request('effects run'), {ok: true, effects})
+    }
+
     // A text line cursor stores the input iterator inside another record.
     writeFileSync(file, readFileSync(new URL('../app/read-integers.dx', import.meta.url)))
     const lines = await request('effects main')

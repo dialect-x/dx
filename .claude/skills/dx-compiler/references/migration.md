@@ -75,7 +75,10 @@ Use `node verify/effect.mjs --model optional --mutate` to exercise both represen
 Use `effect/known-value` to collect an enum constructor and its payload slots.
 Keep the original payload indices even when some arguments carry no callback.
 Match the enum declaration and case index in both `effect/project` and `effect/same-content`.
-Only a known different case rules out a target for a nested callback binder.
+Keep one entry per possible case in `effect/merge-cases`, including entries with no known slots.
+Merge slots only for repeated cases and compare case sets independently of branch order.
+Only the absence of the requested case from a known set rules out a target for a nested callback binder.
+Run `node verify/effect.mjs --model tags --mutate` to catch a lost case from the second branch.
 Pass `Excluded` through its children and use `Selected` for known matching slots.
 Match record projections by declaration and field index even when initializers or pattern fields change order.
 Leave a missing slot in a matching case unknown.
@@ -104,7 +107,7 @@ Compare record summaries at visit and cache lookups using the concrete type, fie
 Reuse successful pairs within one comparison to avoid expanding every path through shared children.
 Check the `fields` benchmark before moving this work into record construction because many intermediate records never reach a call.
 When a child already contains the parent’s concrete type, drop that edge and retain unrelated fields.
-A depth cutoff also loses information on acyclic data, so test distinct generic instantiations and shared subtrees with `tests/check-session.mjs --annotations`.
+A depth cutoff also loses information on acyclic data, so test distinct generic instantiations and shared subtrees with the standalone annotation checks.
 Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
 Use the `nested` model for records inside records and `mutable` for updates through aliases.
 
@@ -113,7 +116,8 @@ Use a fresh environment for each call’s argument slots and type substitutions.
 Follow a final constructor or named factory call through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
 Keep direct and optional callback resolution in `targets`.
 For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
-Run `node tests/check-session.mjs --annotations` to check sharing and invalidation after an edit.
+Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.
+Pass the rebuilt compiler explicitly because the reference session skips the standalone effect assertions.
 Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
 Guard active expansions by declaration so a recursive call that swaps arguments still stops.
 Reuse completed field summaries only when concrete types and callback slots agree.

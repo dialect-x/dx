@@ -31,7 +31,9 @@
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
 (struct/private Field [(field record/Field) (value Known)])
-(enum/private Content (Record (list/T Field)) (Choice variant/Case Callbacks))
+(struct/private Payload [(tag variant/Case) (slots Callbacks)])
+(type/alias/private Cases (list/T Payload))
+(enum/private Content (Record (list/T Field)) (Choices Cases))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)])
 (enum/private Known (Direct Targets) (Aggregate Shape))
 (struct/private Alias [(token reader/Form) (value Known)])
@@ -137,6 +139,9 @@
             (_ (union items (single (variant _ Unknown))))))))
         (bind-pattern scope (get param token) (get param type) (variant _ Selected (variant _ Direct targets))))))))
 
+(fn/private find-case [(cases Cases) (tag variant/Case)] (option/T Payload)
+  (list/find cases (lambda [entry] (same-case (get entry tag) tag))))
+
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
 (fn/private project [(scope Scope) (part pattern/T) (source Evidence)] unit/T
@@ -157,12 +162,15 @@
           (_ ())))))
     ((Case _ expected _ parts)
       (match source
-        ((Selected (Aggregate {content (Choice item slots)})) :when (same-case item expected)
-          (list/for-each slots (lambda [slot]
-            (project scope (array/get parts (get slot slot)) (variant _ Selected (get slot value))))))
+        ((Selected (Aggregate {content (Choices cases)}))
+          (match (find-case cases expected)
+            ((Some entry)
+              (list/for-each (get entry slots) (lambda [slot]
+                (project scope (array/get parts (get slot slot)) (variant _ Selected (get slot value))))))
+            ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
         ((Selected (Direct _)) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (project scope (array/get parts 0) source))
-        ((:or (Excluded) (Selected (Aggregate {content (Choice _ _)})))
+        ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
         (_ ())))
     (_ ())))
@@ -250,8 +258,9 @@
   (let nested (match content
     ((Record entries) (list/fold entries ((list/empty signature/Type)) (lambda [types item]
       (include-child types (get item value)))))
-    ((Choice _ slots) (list/fold slots ((list/empty signature/Type)) (lambda [types slot]
-      (include-child types (get slot value))))))
+    ((Choices cases) (list/fold cases ((list/empty signature/Type)) (lambda [types entry]
+      (list/fold (get entry slots) types (lambda [prior slot]
+        (include-child prior (get slot value))))))))
     (variant _ Some (variant _ Aggregate (new Shape type nested content)))))
 
 ; A shared record may occur through many paths in each branch.
@@ -292,17 +301,31 @@
               ((Empty) (variant _ None))
               (_ (aggregate type (variant _ Record common))))))
         (_ (variant _ None))))
-    ((Choice tag slots)
+    ((Choices cases)
       (match right
-        ((Choice other args) :when (same-case tag other)
-          (let common (list/filter-map slots (lambda [slot]
-            (let index (get slot slot)
-              (option/and-then (list/find args (lambda [entry] (= index (get entry slot))))
-                (lambda [entry]
-                  (option/map (merge-known (get slot value) (get entry value) seen)
-                    (lambda [value] (new Callback index value))))))))
-            (aggregate type (variant _ Choice tag common))))
+        ((Choices others) (aggregate type (variant _ Choices (merge-cases cases others seen))))
         (_ (variant _ None))))))
+
+; A case stays possible even when none of its callback slots are known.
+; Only branches producing the same case constrain one another's payloads.
+(fn/private merge-cases [(left Cases) (right Cases) (seen (vector/T Merge))] Cases
+  (let/* [
+    (shared (list/map left (lambda [entry]
+      (let tag (get entry tag)
+        (match (find-case right tag)
+          ((None) entry)
+          ((Some other) (new Payload tag (merge-slots (get entry slots) (get other slots) seen))))))))
+    (extras (list/filter right (lambda [entry]
+      (match (find-case left (get entry tag)) ((None) true) (_ false)))))]
+    (list/append shared extras)))
+
+(fn/private merge-slots [(slots Callbacks) (args Callbacks) (seen (vector/T Merge))] Callbacks
+  (list/filter-map slots (lambda [slot]
+    (let index (get slot slot)
+      (option/and-then (list/find args (lambda [entry] (= index (get entry slot))))
+        (lambda [entry]
+          (option/map (merge-known (get slot value) (get entry value) seen)
+            (lambda [value] (new Callback index value)))))))))
 
 (fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
   (option/T Known)
@@ -346,7 +369,7 @@
 (fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item variant/Case)
   (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (= i (array/length args))
-    (resume-value bindings scope stack (aggregate type (variant _ Choice item slots)))
+    (resume-value bindings scope stack (aggregate type (variant _ Choices (list/prepend (new Payload item slots) (list/empty)))))
     (descend bindings scope (array/get args i)
       (list/prepend (variant _ CaseSlot type item args i slots) stack))))
 
@@ -475,8 +498,15 @@
     ((Record entries) (match right
       ((Record other) (same-fields entries other seen))
       (_ false)))
-    ((Choice item slots) (match right
-      ((Choice other args) (and (same-case item other) (same-slots slots args seen)))
+    ((Choices cases) (match right
+      ((Choices others)
+        (and (= (list/length cases) (list/length others))
+          (list/all cases (lambda [entry]
+            (list/any others (lambda [candidate]
+              (let/* [
+                (item (get entry tag))
+                (other (get candidate tag))]
+                (and (same-case item other) (same-slots (get entry slots) (get candidate slots) seen)))))))))
       (_ false)))))
 
 ; Swapping two fields changes the reachable calls even if the set of targets is unchanged.

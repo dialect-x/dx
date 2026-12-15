@@ -1634,7 +1634,7 @@
             ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
             (_ false)))))))
 
-(test "host effects join if branches conservatively for unknown and mutable fields or different cases"
+(test "host effects join if branches conservatively for unknown and mutable fields"
   (let unknown (lambda [(field text/T) (branch text/T)]
     (match (check (text/format
       "(fn local [] i32/T 42) (struct Hook [(run (-> i32/T)) (mut other (-> i32/T))]) "
@@ -1646,7 +1646,6 @@
       (_ false)))
     (and
       (unknown "run" "(variant Action Use unknown)")
-      (unknown "run" "(variant Action Skip)")
       (unknown "other" "(variant Action Use (new Hook local local))"))))
 
 (test "host effects join guarded match results without dropping the middle arm or eager work"
@@ -1670,3 +1669,36 @@
               (match (check input "")
                 ((Err {message "cannot verify :effects []: bad -> choose -> read -> env.read"}) true)
                 (_ false)))))))))
+
+(test "host effects distinguish an absent case from an unknown payload on a possible case"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(struct Hook [(run (-> i32/T)) (unused (-> i32/T))]) "
+      "(enum Action (Use Hook) (Skip)) "
+      "(fn invoke [(x Action)] i32/T (match x ((Use {run f}) (f)) ((Skip) 0))) "
+      "(fn root [(n i32/T) (unknown Hook)] i32/T :effects [] "
+      "  (invoke (match n (0 (variant Action Use (new Hook local read))) "
+      "    (1 (variant Action Skip)) (_ (variant Action Use "))
+    (probe (lambda [(hook text/T)] (check (text/format helpers hook ")))))") "")))]
+    (and
+      (result/is-ok (probe "(new Hook local read)"))
+      (match (probe "(new Hook read local)")
+        ((Err {message "cannot verify :effects []: root -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (probe "unknown")
+        ((Err {message "cannot verify :effects []: root -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects revisit factories with the same possible cases but different payloads"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(enum Action (Use (-> i32/T)) (Skip)) "
+    "(fn wrap [(action Action)] Action (do () (if true action (variant Action Skip)))) "
+    "(fn invoke [(x Action)] i32/T (match x ((Use f) (f)) ((Skip) 0))) "
+    "(fn root [(x bool/T)] i32/T :effects [] "
+    "  (+ (invoke (wrap (if x (variant Action Skip) (variant Action Use local)))) "
+    "    (invoke (wrap (if x (variant Action Use read) (variant Action Skip))))))")
+    (match (check input "")
+      ((Err {message "cannot verify :effects []: root -> invoke -> read -> env.read"}) true)
+      (_ false))))

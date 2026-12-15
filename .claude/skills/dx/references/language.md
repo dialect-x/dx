@@ -429,7 +429,8 @@ The checker still inspects initializers and captured lambda bodies.
 An early return or a cycle of factory calls can leave a field unresolved.
 
 When an `if` or a guarded `match` returns a record, the checker combines the possible callbacks for each immutable field separately.
-This also works inside the same enum case on every branch.
+For enums it keeps the possible callbacks separate by case.
+A branch that produces `Skip` contributes no callback to the `Use` arm.
 Here `clean` never invokes the import stored in `unused`, while `host` needs permission for both possible values of `run`.
 
 ```dx
@@ -446,7 +447,7 @@ Here `clean` never invokes the import stored in `unused`, while `host` needs per
   (invoke
     (if flag
       (variant Action Use (new Hook local read))
-      (variant Action Use (new Hook local write)))))
+      (variant Action Skip))))
 (fn host [(flag bool/T)] i32/T :effects [read write]
   (invoke
     (if flag
@@ -454,7 +455,8 @@ Here `clean` never invokes the import stored in `unused`, while `host` needs per
       (variant Action Use (new Hook write local)))))
 ```
 
-A mutable field, an unknown source on either branch or a choice between different enum cases can leave the call unresolved.
+If another branch can produce `Use` with an unknown `Hook`, the checker cannot verify the call to `f`.
+A mutable `run` field also leaves the call unresolved.
 
 A helper can pass its callback through a chain of iterator factories.
 This one sums the running totals of two consecutive ranges.
