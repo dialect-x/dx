@@ -496,25 +496,27 @@
 
 (struct/private Resolution [(answer text/T) (binder i32/T)])
 
-; Returns the local binder offset for each written occurrence or -1 for a nonlocal.
-(fn local-binders [(input source/Program) (index symbol/T) (offsets (array/T i32/T))]
-  (result/T (array/T i32/T) text/T)
-  (let file (get (array/get (get input units) 0) source)
-    (variant _ Ok (array/map (try/result (inspect input index file offsets true) :map-error signature/format-error)
-      (lambda [hit] (get hit binder))))))
+; Creates source cursors in request order for a single checking pass.
+(fn cursors [(file source/Source) (offsets (array/T i32/T)) (definition bool/T)] (array/T symbol/Cursor)
+  (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" (variant _ None)))))
+
+; Returns local binder offsets from checked bodies or -1 where no editable local was found.
+(fn local-binders [(input source/Program) (index symbol/T) (items (array/T body/Function))
+  (tests (array/T body/Function)) (requests (array/T symbol/Cursor))] (result/T (array/T i32/T) signature/Error)
+  (array/try-map requests (lambda [cursor]
+    (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
+      (variant _ Ok (get hit binder))))))
 
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T text/T) signature/Error)
-  (variant _ Ok (array/map (try/result (inspect input index file offsets definition)) (lambda [hit] (get hit answer)))))
-
-(fn/private inspect [(input source/Program) (index symbol/T) (file source/Source)
-  (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T Resolution) signature/Error)
   (let/* [
-    (cursors (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" (variant _ None)))))
-    (index (symbol/for-pass index cursors))
+    (requests (cursors file offsets definition))
+    (index (symbol/for-pass index requests))
     (items (get (try/result (program/check input index)) functions))
     (tests (try/result (test-case/check input index)))]
-    (array/try-map cursors (lambda [cursor] (resolve input (symbol/focus index cursor) items tests cursor)))))
+    (array/try-map requests (lambda [cursor]
+      (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
+        (variant _ Ok (get hit answer)))))))
 
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T Resolution signature/Error)

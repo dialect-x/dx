@@ -1821,11 +1821,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose local rename previews on unsaved editor snapshots.
-Share the CLI implementation and compare exact source text and failures with the on-disk command.
-Exercise changing dependencies, stale anchors and recovery after invalid edits.
+Reuse checked bodies across position queries on an unchanged editor snapshot.
+Start with local binding lookups and measure repeated queries on a compiler module.
+Compare answers with fresh snapshots and invalidate on entry, dependency and standard library changes.
 
 ### Recent progress
+
+The [in-memory compiler](tools/in-memory.mjs) previews local renames on unsaved snapshots by position, offset or selector.
+The same dX implementation serves the command and editor with dependencies from the original graph.
+Each revision shares one checking pass for exports, tests and local binder resolution.
+The [rename benchmark](bench/rename.mjs) exercises different replacements on the same snapshot.
+The [editor checks](tests/editor.mjs) compare output and diagnostics through dependency changes, invalid edits and recovery.
 
 The [local rename command](compiler/rename.dx) previews changes to explicit local bindings and required parameters without writing files.
 It rechecks the proposed source with the original dependencies and compares local binder offsets for both spellings after adjusting for every edit.

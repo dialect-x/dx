@@ -929,14 +929,27 @@ For the source above, column 5 is the start of `double`.
 | `project.selectTypes('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, type: '(-> i32/T i32/T)'}]}` |
 | `project.selectDefinitions('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, definition: 'math.dx:1:5'}]}` |
 
+To preview an edit to an unsaved buffer, pass a position or a selector and a replacement name.
+
+```js
+const project = compiler.snapshot(files)
+const preview = project.renameAt('math.dx', 1, 14, 'n')
+// {ok: true, source: '(fn double [(n i32/T)] i32/T (+ n n))'}
+```
+
+The same preview is available through `project.renameAtOffset('math.dx', 13, 'n')` or `project.renameSelected('math.dx', '(inside (form x) (atom x))', 'n')`.
+The original snapshot stays unchanged.
+Use the returned source only if the editor still has the revision that supplied the anchor.
+
 Lines and columns start at one and columns count Unicode scalar values.
 Offsets start at zero and count UTF-16 code units in the original source, just like JavaScript string indices.
 A position with no answer returns `null` in the requested field.
 Failures return `{ok: false, diagnostic}`.
 Use `check` to validate the whole program since a symbol can resolve even with an invalid export.
-Each snapshot keeps its 64 most recently used replies, including diagnostics.
+Each snapshot keeps up to 64 recent replies including diagnostics and at most one full rename preview.
 When you move the cursor within an entry, the compiler reuses the loaded sources and resolved declarations.
-It checks function bodies once per uncached request, including batches of positions.
+It checks function bodies once per uncached position query, including batches of positions.
+Rename previews also check the proposed source against the snapshot’s dependencies.
 Changing the entry or standard library setting on a cache miss replaces the prepared graph.
 For a single request, pass the sources first as in `compiler.check(files, 'math.dx')`.
 

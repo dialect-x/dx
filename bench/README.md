@@ -207,6 +207,12 @@ The paired run used Linux x86-64, an Intel i9-9980HK, Node 26.15.0 and Moon 0.1.
 These edits leave the specialization queue unchanged.
 Dependency edits still use the full concrete pass.
 
+Run `node bench/rename.mjs ADAPTER.wasm [OTHER.wasm]` from the repository root to measure local rename previews.
+The benchmark checks the full output against explicit edits in a small tool and a compiler module.
+It reports the first request and the median of six further requests in milliseconds.
+Each request uses a fresh replacement name on the same snapshot to avoid answer cache hits.
+Passing two adapters alternates their order between requests.
+
 Run `node bench/type-query.mjs` to measure three distinct local type queries in `tools/find-files.dx`.
 The first request includes startup.
 The next two first visits run the checker in the open session.

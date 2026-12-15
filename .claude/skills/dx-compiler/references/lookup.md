@@ -153,6 +153,9 @@ Compare hits with independent definition queries on same-spelling symbols in the
 For [rename previews](../../../../compiler/rename.dx), track local binder offsets independently of the definition displayed by the editor.
 A shorthand keyword can point to a field and refer to a local at the same time.
 Check both spellings after adjusting for replacement lengths and test capture in both directions with equal types.
+For unsaved source use `project.renameAt(entry, line, column, name)`, `project.renameAtOffset(entry, offset, name)` or `project.renameSelected(entry, selector, name)`.
+Use the snapshot that supplied the anchor and discard a preview if the revision has changed.
+Compare the exact source and diagnostics against the CLI after the snapshot request so the on-disk source cannot supply the answer.
 Keep the reader document from the entry before namespace and trait expansion.
 Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
 Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.

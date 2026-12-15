@@ -160,6 +160,41 @@ assert.equal(project.check(entry, false), unavailable)
 assert.deepEqual(project.typeAt(entry, 1, call, false), unavailable)
 assert.deepEqual(project.typeAt(entry, 1, call), {ok: true, type: '(-> i32/T)'})
 assert.notEqual(project.check('missing.dx', false), unavailable)
+const unsaved = {[entry]: '(import std/sample)\r\n(fn f [(x i32/T)] i32/T (do "🙂" (+ x (sample/value))))'}
+const revision = withLibrary.snapshot(unsaved)
+const use = unsaved[entry].indexOf('x (sample')
+const chosen = '(inside (form +) (atom x))'
+const replacement = {ok: true, source: unsaved[entry].replaceAll('x', 'amount')}
+const preview = revision.renameAtOffset(entry, use, 'amount')
+assert.deepEqual(preview, replacement)
+assert.ok(Object.isFrozen(preview))
+assert.equal(revision.renameAtOffset(entry, use, 'amount'), preview)
+assert.deepEqual(revision.renameAt(entry, 2, 9, 'amount'), replacement)
+assert.deepEqual(revision.renameSelected(entry, chosen, 'amount'), replacement)
+assert.deepEqual(withLibrary.renameAt(unsaved, entry, 2, 9, 'amount'), replacement)
+assert.deepEqual(withLibrary.renameAtOffset(unsaved, entry, use, 'amount'), replacement)
+assert.deepEqual(withLibrary.renameSelected(unsaved, entry, chosen, 'amount'), replacement)
+assert.equal(revision.renameSelected(entry, chosen, 'amount', false).ok, false)
+assert.equal(revision.renameSelected(entry, chosen, 'count').source, unsaved[entry].replaceAll('x', 'count'))
+assert.equal(revision.renameSelected(entry, '(atom x)', 'amount').ok, false)
+assert.equal(revision.renameAtOffset(entry, use + 2 ** 32, 'n').ok, false)
+assert.equal(revision.renameAt(entry, 2, 9.5, 'n').ok, false)
+assert.throws(() => revision.renameSelected(entry, null, 'n'), TypeError)
+assert.throws(() => revision.renameAtOffset(entry, use, undefined), TypeError)
+unsaved[entry] = '('
+assert.equal(withLibrary.renameAtOffset(unsaved, entry, use, 'n').ok, false)
+assert.deepEqual(revision.renameAtOffset(entry, use, 'amount'), replacement)
+assert.deepEqual(revision.definitionAtOffset(entry, use), {ok: true, definition: 'app.dx:2:9'})
+assert.deepEqual(revision.check(entry), {ok: true})
+for (const invalid of ['(export "missing" ghost)', '(test "invalid" 1)']) {
+  const broken = compiler.snapshot({[entry]: '(fn f [(x i32/T)] i32/T x) ' + invalid})
+  const failure = broken.check(entry)
+  assert.equal(failure.ok, false)
+  assert.deepEqual(broken.renameAt(entry, 1, 9, 'amount'), failure)
+}
+const testSource = '(test "local" (let x true x))'
+assert.deepEqual(compiler.renameAtOffset({[entry]: testSource}, entry, testSource.indexOf('x'), 'flag'),
+  {ok: true, source: testSource.replaceAll('x', 'flag')})
 const badExport = compiler.snapshot({[entry]: '(fn answer [] i32/T 42) (export "answer" answer)'})
 assert.deepEqual(badExport.typeAt(entry, 1, 5), {ok: true, type: '(-> i32/T)'})
 assert.deepEqual(badExport.definitionAt(entry, 1, 5), {ok: true, definition: 'app.dx:1:5'})

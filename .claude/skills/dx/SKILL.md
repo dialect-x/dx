@@ -24,6 +24,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Use `./dx references FILE --offset N` to find same-spelling uses of one binding in the entry file.
   Preview an explicit local rename with `./dx rename FILE --offset N NEW-NAME` before editing.
+  For an unsaved buffer, [preview on its snapshot](../../../README.md#compile-dx-in-memory) and discard the answer if the buffer changes.
   For a broader change, use `./dx definition FILE --select '(atom NAME)'` to distinguish bindings that share a spelling.
   Use `./dx type FILE --select '(inside (form fn NAME) (atom TOKEN))'` to inspect types in one function.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.

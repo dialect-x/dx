@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -64,6 +64,25 @@ async function request(line = 'check') {
   }
   compared++
   return result
+}
+
+function compareRename(files, anchor, name, expected) {
+  const snapshot = compiler.snapshot(files)
+  const args = anchor.map(String)
+  const result = anchor[0] === '--select' ? snapshot.renameSelected(entry, anchor[1], name)
+    : anchor[0] === '--offset' ? snapshot.renameAtOffset(entry, anchor[1], name)
+      : snapshot.renameAt(entry, ...anchor, name)
+  assert.equal(result.ok, expected, JSON.stringify(result))
+  // Write the same revision only after the in-memory request has finished.
+  writeFileSync(file, files[entry])
+  if ('dep.dx' in files) writeFileSync(dep, files['dep.dx'])
+  else rmSync(dep, {force: true})
+  const cli = spawnSync(dx, ['rename', '--compiler', resolve(command), entry, ...args, name], {cwd: root, encoding: 'utf8'})
+  assert.equal(cli.status, expected ? 0 : 1, cli.stderr)
+  assert.equal(cli.stdout, expected ? result.source : '')
+  assert.equal(cli.stderr.trimEnd().replaceAll(root + '/', ''), expected ? '' : result.diagnostic)
+  assert.equal(readFileSync(file, 'utf8'), files[entry])
+  compared++
 }
 
 async function compare(ok) {
@@ -281,6 +300,19 @@ ${use}
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
+  const revision = {
+    [entry]: '(import dep)\r\n(fn f [(x i32/T)] i32/T (let y (dep/value) (do "🙂" (+ x y)))) ; x  ',
+    'dep.dx': '(fn value [] i32/T 42)',
+  }
+  const cursor = ['--offset', revision[entry].indexOf('x y')]
+  compareRename(revision, cursor, 'amount', true)
+  compareRename(revision, [2, 9], 'y', false)
+  compareRename(revision, ['--select', '(inside (form +) (atom x))'], 'z', true)
+  compareRename({...revision, [entry]: '; moved\n' + revision[entry]}, cursor, 'amount', false)
+  compareRename({[entry]: revision[entry]}, cursor, 'amount', false)
+  compareRename({...revision, 'dep.dx': '(fn value [] bool/T true)'}, cursor, 'amount', false)
+  compareRename({...revision, [entry]: '('}, cursor, 'amount', false)
+  compareRename(revision, cursor, 'amount', true)
   console.log('Matched ' + compared + ' in-memory and CLI checker replies')
 } finally {
   child.stdin.end()

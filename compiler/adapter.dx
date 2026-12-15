@@ -1,4 +1,5 @@
 (import pipeline)
+(import rename :as edit)
 (import source)
 (import std/array)
 (import std/map)
@@ -49,6 +50,28 @@
 ; Finds references from a selector that identifies one written symbol.
 (fn references-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
   (pipeline/references (try/result input) (variant _ Selector expression)))
+
+(fn/private preview [(input (result/T pipeline/Prepared text/T)) (standard bool/T)
+  (anchor pipeline/Anchor) (name text/T)] (result/T text/T text/T)
+  (let/* [
+    (before (try/result input))
+    (file (get (array/get (get (get before graph) units) 0) source))]
+    (edit/preview-prepared before (get file path) standard (variant _ None) anchor name)))
+
+; Previews a local rename at a one-based line and Unicode scalar column.
+(fn rename [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (line i32/T) (column i32/T)
+  (name text/T)] (result/T text/T text/T)
+  (preview input standard (variant _ Coordinates line column) name))
+
+; Previews a local rename at a zero-based UTF-16 offset.
+(fn rename-offset [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (at i32/T)
+  (name text/T)] (result/T text/T text/T)
+  (preview input standard (variant _ Offset at) name))
+
+; Previews a local rename from a selector matching one written symbol.
+(fn rename-selector [(input (result/T pipeline/Prepared text/T)) (standard bool/T) (expression text/T)
+  (name text/T)] (result/T text/T text/T)
+  (preview input standard (variant _ Selector expression) name))
 
 ; Reads the diagnostic from a failed check or position query.
 (fn diagnostic [(reply (result/T text/T text/T))] text/T

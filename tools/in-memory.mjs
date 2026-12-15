@@ -51,6 +51,7 @@ export function createCompiler(module, standardLibrary) {
     if (diagnostic) return {ok: false, diagnostic}
     if (field === 'check') return {ok: true}
     const answer = unpack(host.answer(result))
+    if (field === 'rename') return {ok: true, source: answer}
     if (field === 'matches' || field === 'references') {
       return {ok: true, matches: Object.freeze(JSON.parse(answer).map(Object.freeze))}
     }
@@ -68,7 +69,14 @@ export function createCompiler(module, standardLibrary) {
     return Array.from(values, n => coordinate(n, 0))
   }
 
-  function inspect(input, field, position) {
+  function inspect({input, enabled}, field, position) {
+    if (field === 'rename') {
+      const [target, second, third] = position
+      const name = pack(position.at(-1))
+      if (typeof target === 'string') return host['rename-selector'](input, enabled, pack(target), name)
+      if (third === undefined) return host['rename-offset'](input, enabled, target, name)
+      return host.rename(input, enabled, target, second, name)
+    }
     if (field === 'check') return host.check(input)
     if (field === 'references') {
       if (typeof position[0] === 'string') return host['references-selector'](input, pack(position[0]))
@@ -93,11 +101,14 @@ export function createCompiler(module, standardLibrary) {
     const loader = standard => host.loader(files, standard ? library : empty)
     // The tables never change within this snapshot, but cursor positions are unbounded.
     let answers
+    // Keep at most one full source preview while the user tries different names.
+    let previewKey
     // Keep only the active graph since each entry may bring its own import tree.
     let active
     function query(field, path, standard, ...position) {
       if (typeof path !== 'string') throw new TypeError('Expected a string')
       if (field === 'matches' && typeof position[0] !== 'string') throw new TypeError('Expected a selector string')
+      if (field === 'rename' && typeof position.at(-1) !== 'string') throw new TypeError('Expected a replacement name')
       const key = JSON.stringify([field, path, Boolean(standard), ...position])
       let answer = answers?.get(key)
       if (answer) {
@@ -107,9 +118,13 @@ export function createCompiler(module, standardLibrary) {
         if (active?.path !== path || active.enabled !== enabled) {
           active = {path, enabled, input: host.open(pack(path), loader(standard), enabled)}
         }
-        const result = inspect(active.input, field, position)
+        const result = inspect(active, field, position)
         answer = Object.freeze(reply(result, field))
         answers ??= new Map()
+        if (field === 'rename') {
+          answers.delete(previewKey)
+          previewKey = key
+        }
         if (answers.size === 64) answers.delete(answers.keys().next().value)
       }
       answers.set(key, answer)
@@ -152,6 +167,16 @@ export function createCompiler(module, standardLibrary) {
       selectReferences(path, selector, standard = standardLibrary !== undefined) {
         if (typeof selector !== 'string') throw new TypeError('Expected a selector string')
         return query('references', path, standard, selector)
+      },
+      renameAt(path, line, column, name, standard = standardLibrary !== undefined) {
+        return query('rename', path, standard, coordinate(line), coordinate(column), name)
+      },
+      renameAtOffset(path, offset, name, standard = standardLibrary !== undefined) {
+        return query('rename', path, standard, coordinate(offset, 0), name)
+      },
+      renameSelected(path, selector, name, standard = standardLibrary !== undefined) {
+        if (typeof selector !== 'string') throw new TypeError('Expected a selector string')
+        return query('rename', path, standard, selector, name)
       },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
@@ -203,6 +228,15 @@ export function createCompiler(module, standardLibrary) {
     },
     selectReferences(sources, path, selector, standard) {
       return snapshot(sources).selectReferences(path, selector, standard)
+    },
+    renameAt(sources, path, line, column, name, standard) {
+      return snapshot(sources).renameAt(path, line, column, name, standard)
+    },
+    renameAtOffset(sources, path, offset, name, standard) {
+      return snapshot(sources).renameAtOffset(path, offset, name, standard)
+    },
+    renameSelected(sources, path, selector, name, standard) {
+      return snapshot(sources).renameSelected(path, selector, name, standard)
     },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)
