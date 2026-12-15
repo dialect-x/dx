@@ -4,6 +4,14 @@ Run `node bench/run.mjs > /tmp/dx-bench.json` from the repository root.
 The runner uses the MoonBit compiler from the current checkout, works in a temporary directory and writes JSON after the measurements pass their correctness checks.
 The report includes raw wall-clock samples in milliseconds, their median, tool versions, CPU, kernel, binary sizes and SHA-256 hashes.
 
+## Expression evaluation
+
+Run `node bench/eval.mjs` with a current standalone compiler.
+Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
+The benchmark checks 12 different expressions in separate launcher processes and repeats them in order through one resident session.
+It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean of the remaining sequential round trips.
+The engine may cache compiler code between processes.
+
 ## Stored prefix lookup
 
 Run `node bench/prefix.mjs` from the repository root.

@@ -29,6 +29,13 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "private result inference preserves explicit host effect bounds"
+  (and
+    (result/is-ok (check "(fn/private f [] _ :effects [] (+ 1 2)) (fn g [] i32/T (f))" ""))
+    (match (check "(import/fn read \"host\" \"read\" [] i32/T) (fn/private f [] _ :effects [] (read))" "")
+      ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
+      (_ false))))
+
 (test "private recursion points at the unresolved result of the original declaration"
   (match (check "(fn/private f [] _ (g)) (fn/private g [] _ (f))" "")
     ((Err {token {start 17} message "cannot infer the result type of 'f'. Replace '_' with an explicit result type"}) true)

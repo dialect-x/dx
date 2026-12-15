@@ -4770,7 +4770,7 @@
       (variant _ None) false (variant _ Some request) (variant _ None) (list/empty)))
     (body (match (get sig body) ((Some form) form) (_ (trap))))
     (written (match (get (get item form) value)
-      ((Group 40 (:array _ _ _ result _)) result)
+      ((Group 40 (:array _ _ _ result :rest)) result)
       (_ (trap))))
     (type (try/result (probe-result scope (get sig parameters) body guide (new Output plan written))))]
     (lambda-type/resolve ctx plan type "private result")))

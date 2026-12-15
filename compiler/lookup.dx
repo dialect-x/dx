@@ -377,27 +377,34 @@
       "\",\"sources\":[" (text/join paths ",") "]}"))))
 
 (fn/private reply [(cache SessionCache) (entry Input) (line text/T)] (result/T text/T text/T)
-  (match (text/split line " ")
-    ((:array "build") (build-reply cache entry false))
-    ((:array "module") (build-reply cache entry true))
-    ((:array "check")
-      (inspect cache entry line (variant _ Check) ""
-        (lambda [prepared]
-          (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
-    ((:array "effects" name)
-      (inspect cache entry line (variant _ Effects) name
-        (lambda [prepared]
-          (let answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) name))
-            (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
-    ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
-      (let definition (text/= mode "definition")
-        (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
+  (if (text/starts-with line "eval ")
+    (let/* [
+      (expression (try/result (json/read-string (text/slice line 5 (text/code-unit-length line)))
+        :map-error (lambda [_] "expected a JSON string containing one expression")))
+      (value (try/result (pipeline/evaluate expression)))]
+      (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote (get value type))
+        ",\"wasm\":\"" (base64/encode (get value bytes)) "\"}")))
+    (match (text/split line " ")
+      ((:array "build") (build-reply cache entry false))
+      ((:array "module") (build-reply cache entry true))
+      ((:array "check")
+        (inspect cache entry line (variant _ Check) ""
           (lambda [prepared]
-            (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
-              (option/value-or (text/parse-i32 col) 0) definition))
-              (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
-                (if (text/= value "") "null" (json/quote value)) "}")))))))
-    (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN"))))
+            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+      ((:array "effects" name)
+        (inspect cache entry line (variant _ Effects) name
+          (lambda [prepared]
+            (let answer (try/result (pipeline/effects prepared (get (get prepared graph) entry) name))
+              (variant _ Ok (text/format "{\"ok\":true,\"effects\":" (json/quote answer) "}"))))))
+      ((:array mode row col) :when (or (text/= mode "type") (text/= mode "definition"))
+        (let definition (text/= mode "definition")
+          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
+            (lambda [prepared]
+              (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
+                (option/value-or (text/parse-i32 col) 0) definition))
+                (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
+                  (if (text/= value "") "null" (json/quote value)) "}")))))))
+      (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

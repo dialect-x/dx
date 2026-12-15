@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process'
 import {statSync} from 'node:fs'
 import {createInterface} from 'node:readline'
-import {compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
+import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard} from './standalone.mjs'
 
 function start(args, key) {
   const child = spawn('wasmtime', args)
@@ -67,5 +67,14 @@ export function standaloneSession(compiler, entry, workspace) {
       close()
       return {ok: false, diagnostic: error.message}
     }
+  }
+}
+
+/** Runs an expression compiler with no filesystem preopens. */
+export function evaluationSession(compiler) {
+  const worker = start(['run', '-W', compilerFeatures, compiler, '--entry', 'eval.dx', 'session'])
+  return {
+    close: worker.close,
+    compile(expression) { return worker.request('eval ' + JSON.stringify(expression)) },
   }
 }

@@ -48,6 +48,8 @@ Keep compiler sources stable during the full Wasm suite.
 
 For a new language construct, implement typing, lowering and target validation.
 Test successful lowering and rejected input in the affected compiler stage.
+When a construct exceeds the reference parser, pass the new syntax as source text in a compiler test and exercise the standalone launcher.
+Check discovery with `DX_MOONBIT=1 ./dx test --list` after unsetting `DX_COMPILER`.
 For a port of existing behavior, test the migrated stage against the bootstrap.
 Keep the relevant reference and the milestone in the live spec current.
 

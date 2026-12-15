@@ -160,6 +160,48 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Plain) (get declared externals))
         signature/format-error))))
 
+; Holds the inferred result type and an import-free module for one evaluation.
+(struct Evaluation [(type text/T) (bytes byte-array/T)])
+
+; Keep synthetic bindings out of the expression's vocabulary.
+(fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
+  (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
+
+; Checks one complete expression in isolation and exports its inferred value.
+(fn evaluate [(expression text/T)] (result/T Evaluation text/T)
+  (let/* [
+    (doc (try/result (reader/read expression)
+      :map-error (lambda [error] (reader/format-error "<eval>" expression error))))
+    (_ (if (= (array/length (get doc roots)) 1) () (raise "expected one expression")))
+    (prefix (fresh-prefix expression "dx-eval-"))
+    (name (text/format prefix "value"))
+    (length (text/format prefix "length"))
+    (unit (text/format prefix "unit"))
+    (header (text/format "(fn/private " name " [] _ :effects []\n"))
+    (wrapper (text/format header expression "\n)\n"
+      "(fn " length " [(s text/T)] i32/T (text/code-unit-length s))\n"
+      "(fn " unit " [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))"))
+    (report (lambda [(problem signature/Error)] text/T
+      (let at (- (get (get problem token) start) (text/code-unit-length header))
+        (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
+    (input (try/result (source/single (new source/Source "<eval>" wrapper)) :map-error source/format-error))
+    (prepared (try/result (prepare input "function" name)))
+    (index (get prepared index))
+    (checked (try/result (graph/check (get prepared graph) index) :map-error report))
+    (target (try/result (symbol/lookup index "" (variant _ Function) name)
+      :map-error (lambda [error] (explain "function" name error))))
+    (sig (try/result (body/resolve index target) :map-error report))
+    (type (signature/render-type (get sig result)))
+    (main (new emit/Export "value" target false))
+    (exports (match type
+      ("text/T" (array/literal _ main
+        (new emit/Export "length" (try/result (export-target index "" length)) false)
+        (new emit/Export "unit" (try/result (export-target index "" unit)) false)))
+      ((:or "i32/T" "i64/T" "f32/T" "f64/T" "unit/T" "bool/T") (array/literal _ main))
+      (_ (raise (text/format "cannot display evaluation result of type " type)))))
+    (bytes (try/result (emit/module "" index checked exports) :map-error report))]
+    (variant _ Ok (new Evaluation type bytes))))
+
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
 (fn command [(input source/Program) (index symbol/T)
   (mapping (option/T line-map/T) :default (variant _ None))] (result/T byte-array/T text/T)

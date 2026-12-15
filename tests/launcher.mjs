@@ -32,6 +32,32 @@ function invoke(args, {status = 0, input, selected = compiler} = {}) {
   return status ? result.stderr : result.stdout
 }
 
+function checkEvaluation() {
+  assert.equal(invoke(['eval', '(+ 20 22)'], {selected: ''}), '42 : i32/T\n')
+  assert.equal(invoke(['eval', '--compiler', compiler], {input: 'true\n()\n'}), 'true : bool/T\n() : unit/T\n')
+  assert.match(invoke(['eval', '(+ 1\n false)'], {status: 1}), /^<eval>:2:2:/)
+  const input = [
+    '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal i32/T 1)',
+    '(dx-eval-value)', '(import std/cli)', '(let x 42 x)', 'x',
+    '(i64/literal "9223372036854775807")', '(f64/literal -0.0)', '(f32/literal "3.5")',
+    '"π🌱\\n"', '(let f (lambda [(n i32/T)] (+ n 1)) (apply f 41)) ; done',
+  ].join('\n')
+  const replies = invoke(['eval', '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  for (const [i, error] of [/unclosed/, /one expression/, /expects bool/, /zero/, /cannot display/, /unbound/, /import/].entries()) {
+    assert.equal(replies[i].ok, false)
+    assert.match(replies[i].diagnostic, error)
+  }
+  assert.deepEqual(replies[7], {ok: true, type: 'i32/T', value: '42'})
+  assert.match(replies[8].diagnostic, /unbound name 'x'/)
+  assert.deepEqual(replies.slice(9), [
+    {ok: true, type: 'i64/T', value: '9223372036854775807'},
+    {ok: true, type: 'f64/T', value: '-0'},
+    {ok: true, type: 'f32/T', value: '3.5'},
+    {ok: true, type: 'text/T', value: '"π🌱\\n"'},
+    {ok: true, type: 'i32/T', value: '42'},
+  ])
+}
+
 function checkCommandCache() {
   const cache = join(checkout, '_build', 'dx-standalone-v1')
   const main = join(app, 'main.dx')
@@ -341,6 +367,7 @@ try {
   write('lib/dx.wasm', 'untrusted project file')
   const local = join(checkout, 'lib/dx.wasm')
   assert.deepEqual(readFileSync(local), readFileSync(compiler))
+  checkEvaluation()
   const auto = {selected: ''}
   invoke(['check', 'main.dx'], auto)
   assert.equal(invoke(['run', 'main.dx'], auto), '42\n')

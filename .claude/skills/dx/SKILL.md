@@ -15,6 +15,8 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 
 ## Short feedback loop
 
+- Try a closed expression with `./dx eval '(+ 20 22)'` using a current standalone compiler.
+  For repeated queries use [`./dx eval --stdio`](references/commands.md#evaluating-expressions).
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
   See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.

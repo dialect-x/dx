@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -26,6 +26,11 @@ The [distribution tool](tools/distribute.mjs) copies a trusted compiler into a n
 The resulting directory can move independently of the source checkout.
 The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
+
+[`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants.
+The launcher sends `eval` followed by a JSON string to the compiler for each expression.
+The compiler checks one form under `:effects []` with an inferred private result and returns its type and Wasm bytes.
+The launcher checks for imports and runs each result in a fresh instance.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
@@ -1810,11 +1815,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Use resident compiler sessions for interactive expression evaluation.
-Start with pure expressions, render typed results and recover after syntax or type errors.
-Verify isolation between evaluations and measure repeated evaluation against fresh invocations.
+Support multiline expressions at the interactive prompt.
+Use the dX reader to distinguish incomplete input from an invalid expression and preserve positions in diagnostics.
+Keep one request per line for `--stdio` and test recovery after an abandoned expression.
 
 ### Recent progress
+
+The standalone [evaluator](tools/eval.mjs) displays typed scalar and text results in single requests and resident sessions.
+The [launcher checks](tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.
+Compare fresh and resident latency with [the evaluation benchmark](bench/README.md#expression-evaluation).
 
 [`diagnostic/process`](.claude/skills/dx/references/standard-library.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
 The [directory commands](app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
@@ -2217,7 +2226,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Use resident compiler sessions for interactive evaluation.
+   Extend interactive evaluation with multiline editing, bounded execution and structured value display.
 4. **Concurrency and services.**
    Model bounded channels, selection, serial work, task groups and event subscriptions with deterministic transitions.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.

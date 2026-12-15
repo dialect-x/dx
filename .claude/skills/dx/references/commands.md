@@ -1,6 +1,6 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
 The path must be absolute and readable.
@@ -228,6 +228,36 @@ Lines and UTF-16 columns in this command start at one.
 The [library API](standard-library.md#wasm-source-map-segments) uses zero-based coordinates.
 Use the sidecar from the same build as the backtrace.
 The tool does not open the source files or check which binary produced the offsets.
+
+## Evaluating expressions
+
+Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
+Quote the whole expression for the shell.
+A failed evaluation writes its diagnostic to stderr and exits with status 1.
+Omit the argument for a prompt on a terminal or one expression per line on a pipe.
+Send EOF to finish.
+
+```sh
+printf '%s\n' '(+ 40 2)' 'x' '(let x 2 (= x 2))' | ./dx eval --stdio
+```
+
+```jsonl
+{"ok":true,"type":"i32/T","value":"42"}
+{"ok":false,"diagnostic":"<eval>:1:1: unbound name 'x'"}
+{"ok":true,"type":"bool/T","value":"true"}
+```
+
+The `--stdio` input is one raw dX expression per line.
+Each reply is a single JSON object.
+The value is display text so large integers and negative zero retain their spelling.
+Text results include their JSON quotes and escapes.
+Results can be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T` or `text/T`.
+
+Use builtins and local bindings within an expression.
+The session keeps the compiler alive and starts each expression with fresh bindings and a fresh Wasm instance.
+Syntax errors, type errors and Wasm traps leave the next request usable.
+The compiler opens no directories and the evaluator rejects Wasm imports.
+Evaluation has no CPU or memory budget, so run only trusted expressions.
 
 ## Formatting and checking
 
