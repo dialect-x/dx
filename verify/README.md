@@ -156,6 +156,10 @@ Compare declaration and call-site rows for inferred and explicit types with both
 The named helper preserves the returned host function while an inline helper still leaves the call unresolved.
 Both replays reach the same host read.
 
+Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
+Compare aliases, shadowing, conditional results, calls inside the factory and early returns.
+Run both branches of every program and require a forbidden host read when the checker treats distinct factory results as equal.
+
 Run `node verify/effect.mjs --model factoryInputs --mutate` to check 48 programs that select a named factory and pass it to a generic function.
 Execute both branches with the result discarded, invoked directly or invoked through an alias.
 Dropping an alternative from the result must allow a forbidden read at runtime.

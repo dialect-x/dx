@@ -30,6 +30,7 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
+  (Produced Targets)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
@@ -101,6 +102,7 @@
       ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
       (_ false)))
     ((RowInput slot) (match b ((RowInput other) (= slot other)) (_ false)))
+    ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
 
@@ -301,17 +303,24 @@
       (_ (factory-results bindings scope (targets bindings scope target) args (variant _ None)
         (list/prepend (variant _ Remember value) stack))))))
 
-; Resolve each named producer in its own specialization.
+(fn/private producer-stack [(rest Targets) (args (array/T body/Argument)) (prior (option/T Known))
+  (stack (list/T Parent))] (list/T Parent)
+  (match rest
+    ((Empty) :when (match prior ((None) true) (_ false)) stack)
+    (_ (list/prepend (variant _ Producers rest args prior) stack))))
+
+; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
 (fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
   (args (array/T body/Argument)) (prior (option/T Known)) (stack (list/T Parent))] (option/T Known)
   (match choices
+    ((Link (Produced items) rest)
+      (resume-value bindings scope (producer-stack rest args prior stack)
+        (variant _ Some (variant _ Direct items))))
     ((Link (Named item types) rest)
       (match (apply (get (get scope factory) lookup) item)
         ((Some {signature sig body (Some expr)})
-          (let next (match rest
-            ((Empty) :when (match prior ((None) true) (_ false)) stack)
-            (_ (list/prepend (variant _ Producers rest args prior) stack)))
+          (let next (producer-stack rest args prior stack)
             (match (signature/permissions (get sig result))
               ((Some allowed) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
               (_ (arguments bindings scope (new Invocation sig expr types args) 0 (list/empty) next)))))
@@ -558,7 +567,7 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
-    ((Call (:as {op (:or (Function _ _) (Local _))} target) args)
+    ((Call (:as {op (:or (Function _ _) (Local _) (Lambda (:array) _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         (_ false))
@@ -604,6 +613,22 @@
 (fn/private same-field [(a record/Field) (b record/Field)] bool/T
   (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
 
+; Eager inspection accounts for the body’s own calls.
+; Keep only its returned callbacks so repeated captures compare by value.
+(fn/private eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
+  (match (get expr op)
+    ((Lambda (:array) body)
+      :when (and (callback-parameter (specialize bindings (get body type))) (single-exit body))
+      (let inner (new Scope (map/create) (get scope factory) (map/create) (variant _ Some scope))
+        (match (known-value bindings inner body)
+          ((Some (Direct items))
+            ; Recursive wrappers cannot grow an unbounded chain of result summaries.
+            :when (list/all items (lambda [item]
+              (match item ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure)) true) (_ false))))
+            (variant _ Produced items))
+          (_ (variant _ Closure)))))
+    (_ (variant _ Closure))))
+
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
   (match (get expr op)
@@ -615,7 +640,7 @@
       (match (local-alias scope (get expr form))
         ((Some {value (Direct (:as (Link (Captured saved _ _) _) delayed))}) :when (ref/same saved expr)
           delayed)
-        (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (variant _ Closure))))))
+        (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (eager-lambda bindings scope expr))))))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -653,7 +678,7 @@
 
 (fn/private delayed-helper [(item Target)] bool/T
   (match item
-    ((:or (Closure) (Captured _ _ _)) true)
+    ((:or (Closure) (Produced _) (Captured _ _ _)) true)
     (_ false)))
 
 ; Use the checked call-site row because an alias can narrow the receiver’s allowance.
@@ -819,7 +844,7 @@
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
-      ((Closure) ())
+      ((:or (Closure) (Produced _)) ())
       ((Captured expr types outer) (capture search work item expr types outer actual))
       ((Projected token path)
         (match (get search mode)
@@ -1181,23 +1206,25 @@
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
-      (Call {op (:or (Function _ _) (Local _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
+      (Call {op (:or (Function _ _) (Local _) (Lambda (:array) _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.
 ; Conservatively include nested lambdas when ruling out early exits.
+(fn/private single-exit [(expr body/Expr)] bool/T
+  (and (factory-tail expr)
+    (let early (array/literal bool/T false)
+      (do
+        (demand/inspect expr (lambda [node]
+          (match (get node op)
+            ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
+            (_ ()))))
+        (! (array/get early 0))))))
+
 (fn/private factory-body [(item body/Function)] (option/T body/Function)
   (match (get item body)
-    ((Some _) :when (signature/bounded (get (get item signature) result))
+    ((Some expr) :when (or (signature/bounded (get (get item signature) result)) (single-exit expr))
       (variant _ Some item))
-    ((Some expr) :when (factory-tail expr)
-      (let early (array/literal bool/T false)
-        (do
-          (demand/inspect expr (lambda [node]
-            (match (get node op)
-              ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
-              (_ ()))))
-          (if (array/get early 0) (variant _ None) (variant _ Some item)))))
     (_ (variant _ None))))
 
 ; Check eligibility once per declaration in this walk.

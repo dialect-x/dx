@@ -291,6 +291,8 @@ Use a fresh environment for each call’s argument slots and type substitutions.
 Use the type arguments already specialized by `effect/targets` when a parameter supplies the factory.
 Merge every possible producer result and abandon the proof when even one alternative is unknown.
 Run `factoryInputs` to compare creating a callback with invoking it on both branches.
+For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
+Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.
 Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
 Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
 Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.

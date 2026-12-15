@@ -1711,7 +1711,47 @@ function* rowChoices() {
   }
 }
 
-// The same arrow can have different host requirements at two sites in one proof.
+// The same lambda can capture different callbacks at successive calls.
+function* inlineFactories() {
+  const bodies = {
+    direct: 'f',
+    alias: '(let g f (let f local g))',
+    shadow: '(let f local f)',
+    choice: '(if (= flag 1) f local)',
+    eager: '(do (f) local)',
+    early: '(do (return f) local)',
+  }
+  for (const [mode, body] of Object.entries(bodies)) {
+    for (const x of ['local', 'read']) for (const y of ['read', 'local']) {
+      for (const use of ['direct', 'alias', 'discard']) {
+        const call = name => {
+          const make = `(wrap flag ${name})`
+          if (use === 'discard') return `(let _ ${make} 0)`
+          return use === 'direct' ? `(apply ${make})` : `(let f ${make} (f))`
+        }
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private (produce A) [(make (-> A))] A (make))
+(fn/private wrap [(flag i32/T) (f (-> i32/T))] (-> i32/T)
+  (produce (lambda [] ${body})))
+(fn root [(flag i32/T)] i32/T :effects []
+  (+ (* 2 ${call(x)}) ${call(y)}))`
+        const runs = [0, 1].map(input => {
+          const invoke = use !== 'discard' && mode !== 'shadow' && (mode !== 'choice' || input === 1)
+          const reads = name => name === 'read' && (mode === 'eager' || invoke)
+          const value = name => use === 'discard' ? 0 : mode !== 'eager' && reads(name) ? 7 : 3
+          return {input, calls: Number(reads(x)) + Number(reads(y)), result: 2 * value(x) + value(y)}
+        })
+        const unresolved = mode === 'early' && use !== 'discard'
+        const expected = unresolved || runs.some(run => run.calls)
+        const path = unresolved ? ['root'] : !expected ? null
+          : mode === 'eager' ? ['root', 'wrap', 'read'] : ['root', 'read']
+        yield {text, expected, runs, input: 1, path, unresolved}
+      }
+    }
+  }
+}
+
 function* factoryInputs() {
   for (const x of ['host', 'safe']) for (const y of ['safe', 'host']) {
     for (const alias of [false, true]) for (const explicit of [false, true]) {
@@ -1738,6 +1778,7 @@ function* factoryInputs() {
   }
 }
 
+// The same arrow can have different host requirements at two sites in one proof.
 function* genericHelperRows() {
   const prefix = `(import/fn read "env" "read" [] i32/T)
 (fn/private (invoke A) [(f (-> A))] A (f))
@@ -1811,6 +1852,7 @@ function* genericRows() {
 }
 
 const models = [
+  [inlineFactories, 72, '(same-targets items other)', 'true'],
   [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
   [genericHelperRows, 20, '(invoke search work choices (list/empty))', '()'],
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
@@ -1880,7 +1922,7 @@ const models = [
   [patterns, 128, '(same-field (get entry field) (get member field))',
     '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
-  [factories, 40, '(if (array/get early 0)', '(if false'],
+  [factories, 40, '(! (array/get early 0))', 'true'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
@@ -2114,7 +2156,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

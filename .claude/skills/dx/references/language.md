@@ -1054,12 +1054,22 @@ A generic function can also call a named factory and return its callback.
   (let _ (produce host) (apply (produce safe))))
 (fn online [(flag bool/T)] i32/T :effects [read]
   (apply (produce (if flag safe host))))
+
+(fn/private wrap [(f (-> i32/T))] (-> i32/T)
+  (produce (lambda [] f)))
+(fn both [] i32/T :effects [read]
+  (+ (apply (wrap local)) (apply (wrap read))))
 ```
 
 Creating the callback in `offline` never invokes `read`.
 The checker accounts for any calls made inside the factory even if the caller discards its result.
 Invoking the result in `online` requires permission for both possible targets.
 An unknown factory in either branch leaves the indirect call unresolved.
+
+The zero-argument lambda in `wrap` returns the callback captured at each call site.
+Only the second invocation in `both` reads from the host.
+The checker also follows direct application such as `(apply (apply (lambda [] read)))`.
+An early return can bypass the final expression, so the checker leaves that factory’s result unresolved unless a checked contract supplies the bound.
 
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.

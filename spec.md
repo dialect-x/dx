@@ -2043,9 +2043,13 @@ The [genericHelperRows model](verify/README.md#host-access-through-callbacks) ch
 A generic function that calls a named factory now preserves the returned callback through local aliases and choices between named factories.
 The [factoryInputs model](verify/README.md#host-access-through-callbacks) checks both branches and distinguishes producer effects from later invocation.
 
-Next, resolve a callback returned by an inline factory such as `(lambda [] read)`.
-Keep the factory’s captured bindings separate from the consumer’s scope and test shadowing and repeated calls at the same site with different captures.
-Reject unproven results on recursive edges and early exits.
+The checker follows callbacks returned by zero-argument inline factories through both direct application and generic calls.
+The [inlineFactories model](verify/README.md#host-access-through-callbacks) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
+
+Next, preserve a callback returned through a parameterized inline helper such as `(lambda [make] (make))`.
+Substitute each actual factory independently and distinguish it from captured bindings.
+Compare the same program with a named helper and an inline helper in the generic row verifier.
+Keep ambiguous results unresolved and bound the analysis of recursive wrappers.
 
 ## Design goals
 

@@ -3206,5 +3206,28 @@
       (result/is-ok (apply run "(let _ (api/produce host) (apply (api/produce safe)))"))
       (apply bad "(let _ (api/produce safe) (apply (api/produce host)))" "root -> read -> env.read")
       (apply bad "(let _ (api/produce eager) 0)" "root -> api/produce -> eager -> read -> env.read")
-      (apply bad "(apply (api/produce (if flag safe (lambda [] read))))" "root -> indirect call")
-      (apply bad "(apply (api/produce (if flag (lambda [] read) safe)))" "root -> indirect call"))))
+      (result/is-ok (apply run "(apply (api/produce (if flag safe (lambda [] local))))"))
+      (apply bad "(apply (api/produce (if flag safe (lambda [] read))))" "root -> read -> env.read")
+      (apply bad "(apply (api/produce (if flag (lambda [] read) safe)))" "root -> read -> env.read")
+      (apply bad "(apply (api/produce (if flag safe (lambda [] (do (return read) local)))))" "root -> indirect call")
+      (apply bad "(apply (api/produce (if flag (lambda [] (do (return read) local)) safe)))" "root -> indirect call"))))
+
+(test "host rows separate inline factory results from their own effects"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn/private (produce A) [(make (-> A))] A (make)) "
+      "(fn/private loop [(f (-> i32/T)) (flag bool/T)] (-> i32/T) "
+      "(if flag (produce (lambda [] (loop read false))) f)) "
+      "(fn root [] i32/T :effects [] "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") "")))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run "(apply (apply (lambda [] local)))"))
+      (result/is-ok (apply run "(let _ (produce (lambda [] read)) 0)"))
+      (apply bad "(apply (apply (lambda [] read)))" "root -> read -> env.read")
+      (apply bad "(let _ (produce (lambda [] (do (read) local))) 0)" "root -> read -> env.read")
+      (apply bad "(apply (loop local true))" "root -> indirect call"))))
