@@ -318,7 +318,9 @@ For a callback that can be absent, put the bound inside one standard option.
 ```
 
 Here `(apply use (variant option/T Some read))` matches the labeled call.
-Without `:optional`, supply the full option even in direct calls.
+With `:default (variant _ None)` in place of `:optional`, you can still write `(use)`.
+Supply a full option when giving an argument, as in `(use :callback (variant option/T Some read))`.
+With neither modifier, the full option is required.
 An omitted callback or a known `None` cannot invoke a host function.
 Constructing the option can still perform host calls.
 The checker verifies every possible payload even when the helper ignores its argument.

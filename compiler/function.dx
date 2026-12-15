@@ -127,6 +127,16 @@
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ (input-type index ctx written))))
 
+; Omitted arguments bypass call-site proofs, so they must never supply a callback.
+(fn/private callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
+  (result/T unit/T signature/Error)
+  (if (! (restricted-input type)) (variant _ Ok ())
+    (match mode
+      ((Required) (variant _ Ok ()))
+      ((:or (Optional _) (CaseDefault _ _ {name "None"}))
+        :when (match (default/payload type) ((Some _) true) (_ false)) (variant _ Ok ()))
+      (_ (raise (signature/error ctx site "a bounded callback can only default to an absent standard option"))))))
+
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
 (fn alias [(index symbol/T) (ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
@@ -154,8 +164,7 @@
             (raise (signature/error ctx site "alias drops a bounded callback requirement")) ())
           (if (! (signature/accepts-bound actual type))
             (raise (signature/error ctx site "alias widens the permitted callback effects")) ())
-          (if (and (signature/bounded type) (match (get param presence) ((:or (Required) (Optional _)) false) (_ true)))
-            (raise (signature/error ctx site "a bounded callback must be a required parameter")) ())
+          (try/result (callback-presence ctx site type (get param presence)))
           (variant _ Ok (with param {type type}))))))))
     (output (try/result (signature/annotation ctx (array/get parts (+ count 1)))))]
     (if (signature/same output (get sig result))
@@ -173,12 +182,8 @@
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
           (type (try/result (parameter-type index ctx written)))
-          (_ (if (and (restricted-input type) (> (array/length parts) 2)
-            (match parts
-              ((:array _ _ {value (Keyword "optional")}) (match (default/payload type) ((Some _) false) (_ true)))
-              (_ true)))
-            (raise (signature/error ctx token "a bounded callback must be a required parameter")) ()))
-          (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
+          (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))
+          (_ (try/result (callback-presence ctx token type mode)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
 

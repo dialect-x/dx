@@ -1439,7 +1439,9 @@ An `apply` call takes the full option in either case.
 Every possible present callback must meet its bound even when the helper ignores it.
 Omission and known absence contribute no invocation effects.
 The expressions constructing the option still contribute their own effects.
-Nested options, other containers and defaulted parameters cannot carry this guarantee.
+With `:default (variant _ None)`, omission supplies the absent case and a written argument must be a full option.
+The declaration and any checked alias must agree on how arguments are supplied.
+Other defaults, nested options and other containers cannot carry this guarantee.
 
 The guarantee applies to a named declaration or a local alias of that declaration.
 An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
@@ -1634,7 +1636,7 @@ The aliases model checks 64 programs where two names for one declaration require
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
 The permissions model checks 108 named callback bounds against direct and captured choices with two independent host counters.
 The native model checks 144 typed reference choices under empty and named bounds.
-The optionalBounds model checks 128 combinations of presence, invocation, call syntax and callback permissions.
+The optionalBounds model checks 192 combinations of presence, invocation, call syntax and callback permissions.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
@@ -1861,10 +1863,15 @@ The [self-host suite](tests/self-host.mjs) checks erasure, export rejection and 
 Required and optional parameters now accept a bounded callback in one standard option.
 The [optionalBounds model](verify/README.md#host-access-through-callbacks) checks both representations and counts host calls after replay.
 
-Next, support a known absent default such as `(f (option/T (-> i32/T :effects [read])) :default (variant _ None))`.
-Keep explicit option arguments distinct from the labeled payload convention of `:optional`.
-Check default omission, supplied values, aliases and forwarding without permitting arbitrary callback factories.
-Compare host effects and emitted bytes with the equivalent explicit calls.
+A bounded callback in a standard option can default to `(variant _ None)`.
+The [self-host suite](tests/self-host.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
+
+Next, let a named function promise a bound on its returned callback, starting with a single closure result such as `(-> i32/T :effects [read])`.
+Check the producer even when no caller invokes the result.
+Cover captured parameters, conditional choices, explicit early returns and imported producers.
+Keep effects incurred while constructing the result separate from those incurred when invoking it.
+Reject unchecked producers and prevent the result annotation from relaxing a stricter receiving slot.
+Compare host traces with the equivalent unannotated program and exercise the editor across a dependency edit.
 
 ## Design goals
 
@@ -1968,7 +1975,7 @@ General effect inference remains planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Extend function types with effect sets so those guarantees can travel with function values.
-Required callbacks support empty and named effect bounds without knowing their callers.
+Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Extend those guarantees to stored and returned functions with explicit checks at each boundary.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.

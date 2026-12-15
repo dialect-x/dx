@@ -197,17 +197,22 @@ function checkScripts(command, cwd) {
   assert.deepEqual(helperBytes, readFileSync(join(script, 'plain-higher.wasm')))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(helperBytes)).exports.run(41), 42)
   for (const [kind, argument, call] of [['->', 'read', '(f)'], ['FnRef', '(ref/func read)', '(apply f)']]) {
-    for (const optional of [false, true]) {
-      const permitted = optional ? `(import std/option)
+    for (const mode of ['', 'optional', 'default']) {
+      const modifier = mode === 'default' ? ':default (variant _ None)' : ':optional'
+      const supplied = mode === 'default' ? `(variant option/T Some ${argument})` : argument
+      const permitted = mode ? `(import std/option)
 (import/fn read "env" "read" [] i32/T)
-(fn/private use [(callback (option/T (${kind} i32/T :effects [read])) :optional)] i32/T :effects [read]
+(fn/private use [(callback (option/T (${kind} i32/T :effects [read])) ${modifier})] i32/T :effects [read]
   (match callback ((Some f) ${call}) ((None) 0)))
-(fn run [] i32/T :effects [read] (+ (use) (use :callback ${argument})))` : `(import/fn read "env" "read" [] i32/T)
+(fn run [] i32/T :effects [read] (+ (use) (use :callback ${supplied})))` : `(import/fn read "env" "read" [] i32/T)
 (fn/private use [(f (${kind} i32/T :effects [read]))] i32/T :effects [read] ${call})
 (fn run [] i32/T :effects [read] (use ${argument}))`
-      const base = (optional ? 'optional-' : '') + (kind === 'FnRef' ? 'native-permitted' : 'permitted')
+      const base = (mode ? mode + '-' : '') + (kind === 'FnRef' ? 'native-permitted' : 'permitted')
       write(base + '.dx', permitted)
-      write('plain-' + base + '.dx', permitted.replaceAll(' :effects [read]', ''))
+      const plain = permitted.replaceAll(' :effects [read]', '')
+      write('plain-' + base + '.dx', mode === 'default'
+        ? plain.replace(' ' + modifier, '').replace('(use)', '(use (variant option/T None))')
+        : plain)
       for (const name of [base, 'plain-' + base]) {
         invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
       }

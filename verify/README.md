@@ -165,10 +165,11 @@ Choose between typed references with `if` or an aliased `select` and vary the bo
 Check each flag value even when the helper discards its argument.
 Treating every native reference as host-independent must let a forbidden call execute.
 
-Run `node verify/effect.mjs --model optionalBounds --mutate` for 128 programs with a bounded callback in a standard option.
-Check required and optional arguments with omitted values, labeled payloads and explicit cases.
+Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 programs with a bounded callback in a standard option.
+Check required, optional and defaulted arguments with omitted values, labeled payloads and explicit cases.
+A defaulted slot takes a complete option on both direct and indirect calls.
 Compare closure and native results with the exact host counters even when the helper ignores the argument.
-Skipping the payload check must allow a forbidden call to execute.
+Skipping the payload check only on defaulted parameters must allow a forbidden call to execute.
 
 Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
 Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.

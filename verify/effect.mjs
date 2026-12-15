@@ -939,17 +939,17 @@ function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
     const invoke = raw ? '(apply g)' : '(g)'
-    for (const used of [true, false]) for (const optional of [true, false]) {
+    for (const used of [true, false]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
       for (const name of ['local', 'read', 'tick', null]) for (const indirect of [false, true]) {
         const value = raw ? `(ref/func ${name})` : name
         const option = name ? `(variant option/T Some ${value})` : '(variant option/T None)'
-        const call = indirect ? `(apply helper ${option})` : !optional ? `(helper :f ${option})`
-          : name ? `(helper :f ${value})` : '(helper)'
+        const call = indirect ? `(apply helper ${option})` : mode && !name ? '(helper)'
+          : `(helper :f ${mode === ' :optional' ? value : option})`
         const text = `(import std/option)
 (import/fn read "env" "read" [] i32/T)
 (import/fn tick "env" "tick" [] i32/T)
 (fn local [] i32/T 42)
-(fn/private helper [(f (option/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${optional ? ' :optional' : ''})] i32/T
+(fn/private helper [(f (option/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${mode})] i32/T
   ${used ? `(match f ((Some g) ${invoke}) ((None) 0))` : '0'})
 (fn root [] i32/T :effects [read tick] ${call})`
         const expected = name !== null && name !== 'local' && !bound.includes(name)
@@ -1033,8 +1033,8 @@ function* delegation() {
 }
 
 const models = [
-  [optionalBounds, 128, '(vector/push pending (new Obligation (get arg value) param))',
-    '(if (optional-callback (get param type)) () (vector/push pending (new Obligation (get arg value) param)))'],
+  [optionalBounds, 192, '(vector/push pending (new Obligation (get arg value) param))',
+    '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
     '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],
   [permissions, 108, '(if (permits imports item) (variant _ Ok ())',

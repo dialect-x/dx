@@ -1952,7 +1952,7 @@
       (bad (text/format helper "(fn escape [] (-> (-> i32/T) i32/T) use)") "must be called directly")
       (bad (text/format helper "(fn escape [] (FnRef (-> i32/T) i32/T) (ref/func use))") "must be called directly")
       (bad "(fn use [(f (-> i32/T :effects [read]))] i32/T (f))" "unknown host function read")
-      (bad "(fn use [(f (-> i32/T :effects []) :optional)] i32/T (f))" "required parameter")
+      (bad "(fn use [(f (-> i32/T :effects []) :optional)] i32/T (f))" "expects (option/T Item)")
       (bad "(fn use [(f (-> i32/T :effects []))] i32/T :effects [(call f)] (f))" "needs no call permission")
       (bad (text/format "(trait Apply (run [Self (-> i32/T)] i32/T)) (impl Apply i32/T (run use)) "
         "(fn use [(x i32/T) (f (-> i32/T :effects []))] i32/T (f))") "method requires a bounded callback"))))
@@ -2228,6 +2228,33 @@
       (bad "(use :f read)" "run -> use -> read -> env.read")
       (bad "(apply use (do (tick) (variant o/T None)))" "run -> tick -> env.tick")
       (bad "(let (k (-> (o/T (-> i32/T :effects [read])) i32/T)) skip (k))" "widens"))))
+
+(test "host effects distinguish a None default from an optional callback payload"
+  (let/* [
+    (source (text/format
+      "(import std/option) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn/private use [(f (option/T (-> i32/T :effects [read])) :default (variant _ None))] i32/T :effects [read] "
+      "(match f ((Some g) (g)) ((None) 0))) "
+      "(fn/private forward [(g (-> i32/T :effects [read]))] i32/T :effects [read] "
+      "(use :f (variant option/T Some g))) "
+      "(fn run [] i32/T :effects [] (let (k (-> (option/T (-> i32/T :effects [])) i32/T)) use (k))) "
+      "(fn host [] i32/T :effects [read] (forward read))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "run") "(effects)")
+      (text/= (report-effects source "host")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"host\" \"forward\" \"use\" \"read\")))")
+      (bad "(k)" "(k :f (variant option/T Some read))" "must be host-independent")
+      (bad "(forward read)" "(use :f read)" "expects (option/T")
+      (bad "(forward read)" "(use :f (variant option/T Some tick))" "host -> tick -> env.tick")
+      (bad "(variant _ None)" "(variant _ Some)" "requires a payload")
+      (bad "(variant _ None)" "(variant _ Some read)" "default"))))
 
 (test "host effects reject hidden bounds in unsupported containers"
   (let valid (lambda [(type text/T)] bool/T
