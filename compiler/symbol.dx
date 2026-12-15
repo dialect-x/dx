@@ -222,7 +222,7 @@
 ; @returns the name of the program’s entry namespace.
 (fn entry [(index T)] text/T (get index root))
 
-; Reports whether a record field or enum payload declares a callback requirement.
+; Reports whether storage may have a callback requirement, including through an alias.
 (fn has-checked-storage [(index T)] bool/T (get index checked-storage))
 
 ; Prepares a program for name resolution.
@@ -238,6 +238,9 @@
           (owner (get body owner))]
           (array/for-each (get body declarations) (lambda [form]
             (match (get form value)
+              ; An alias can be used in storage through another namespace or alias chain.
+              ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ written))
+                (if (signature/written-bound written) (set index checked-storage true) ()))
               ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))} _
                 {value (Group _ fields)} :rest))
                 (if (array/any fields (lambda [field]

@@ -33,14 +33,11 @@
       (if (set/insert seen name)
         (let/* [
           (count (- (array/length items) 1))
-          (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any items signature/written-bound))
-            (array/init count (lambda [i] (signature/written-bound (array/get items (+ i 1)))))
-            (array/literal bool/T)))
           (payload (try/result (array/try-init count (lambda [i]
-            (let written (array/get items (+ i 1))
-              (if (and (> (array/length checked) 0) (array/get checked i))
-                (function/contract-type (signature/index ctx) ctx written)
-                (signature/annotation ctx written)))))))]
+            (function/storage-type ctx (array/get items (+ i 1)))))))
+          (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any payload signature/bounded))
+            (array/map payload signature/bounded)
+            (array/literal bool/T)))]
           (variant _ Ok (new Case item token name index payload checked)))
         (raise (signature/problem (get item source) token (text/format "duplicate case '" name "'")))))
     (_ (raise (signature/problem (get item source) form "invalid enum case")))))

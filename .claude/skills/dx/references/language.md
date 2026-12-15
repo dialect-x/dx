@@ -334,6 +334,9 @@ In the self-hosted compiler, use a type alias for a fixed callback contract shar
 (type/alias (Hook A) (-> A :effects [read]))
 (type/alias (MaybeHook A) (o/T (Hook A)))
 
+(struct Hooks [(mut run (Hook i32/T)) (fallback (MaybeHook i32/T) :optional)])
+(enum Event (Run (Hook i32/T)) (Idle))
+
 (fn make [] (MaybeHook i32/T) :effects []
   (variant _ Some read))
 
@@ -349,6 +352,8 @@ In the self-hosted compiler, use a type alias for a fixed callback contract shar
 Here `make` returns the host function without calling it.
 The result contract permits `read` when the consumer invokes the callback.
 The same checks apply whether the alias names the callback or the whole option.
+Constructing a record, copying it with `with`, assigning a field with `set` or constructing an enum checks the stored callback even if nobody calls it.
+A generic field declared as `A` does not promise any host permissions just because the supplied callback has a bound.
 A private function can infer a type argument in a result such as `(Hook _)` while retaining the permission list.
 Use a fixed list of host imports or `:effects []` for these aliases.
 
@@ -829,7 +834,8 @@ Use `dx type` on the alias name to inspect the expanded arrow and `dx definition
 Use helper contracts with callback positions directly on checked parameters.
 A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
 Only fixed callback contracts can appear in a [result or standard option](#host-access-bounds).
-The compiler rejects contract aliases in unchecked storage and other generic containers.
+Use fixed contracts on record fields and enum payloads as well.
+The compiler rejects contract aliases inside arbitrary generic containers.
 
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.

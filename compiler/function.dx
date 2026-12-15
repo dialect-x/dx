@@ -315,10 +315,11 @@
 
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))] (result/T signature/Type signature/Error)
-  (let/* [
-    (type (try/result (signature/type-form ctx written holes (variant _ Some alias-contract))))
-    (actual (signature/underlying type))]
-    (variant _ Ok (if (signature/bounded actual) actual type))))
+  (let type (try/result (signature/type-form ctx written holes (variant _ Some alias-contract)))
+    ; A substitution carries the caller’s type but cannot declare a contract on a generic slot.
+    (match (get type head)
+      ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
+      (_ (variant _ Ok type)))))
 
 ; A standard option can carry a single fixed callback contract across a function boundary.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
@@ -336,6 +337,18 @@
             (_ ()))
           (signature/callback-option ctx head kind payload))))
     (_ (outer-alias ctx written holes))))
+
+; Resolves a field or payload contract at the declaration that checks all writes.
+; A positional helper row needs a call boundary and cannot be stored as a fixed permission.
+(fn storage-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (let index (signature/index ctx)
+    (if (! (symbol/has-checked-storage index)) (signature/annotation ctx written)
+      (if (signature/written-bound written) (contract-type index ctx written)
+        (let type (try/result (checked-alias ctx written))
+          (match (signature/permissions type)
+            ((Some {slots (:array _ :rest)})
+              (raise (signature/error ctx written "a helper row contract requires a checked parameter")))
+            (_ (variant _ Ok type))))))))
 
 ; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)

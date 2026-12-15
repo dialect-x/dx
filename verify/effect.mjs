@@ -1082,7 +1082,29 @@ function* native() {
 }
 
 // Construction and replacement require the same proof, including for discarded records.
+// Declare the alias after its use so discovery cannot depend on declaration order.
+function* storageContracts(examples) {
+  for (const example of examples) {
+    yield example
+    const text = example.text.replace(/^\((?:struct|enum) .+$/m, declaration => {
+      const [callback] = declaration.match(/\((->|FnRef) i32\/T :effects \[[^\]]*\]\)/)
+      const alias = '(type/alias (Hook A) ' + callback.replace('i32/T', 'A') + ')'
+      const optional = '(o/T ' + callback + ')'
+      if (declaration.includes(optional)) {
+        return declaration.replace(optional, '(Maybe i32/T)') + '\n' + alias + '\n(type/alias (Maybe A) (o/T (Hook A)))'
+      }
+      return declaration.replace(callback, '(Hook i32/T)') + '\n' + alias
+    })
+    assert.notEqual(text, example.text)
+    yield {...example, text, replay: example.expected ? example.replay : text, sameAsPrevious: true}
+  }
+}
+
 function* fieldBounds() {
+  yield* storageContracts(inlineFieldBounds())
+}
+
+function* inlineFieldBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
     const ref = name => raw ? `(ref/func ${name})` : name
@@ -1110,6 +1132,10 @@ function* fieldBounds() {
 
 // Named optional construction wraps a payload while positional construction and copies take an option.
 function* optionalFields() {
+  yield* storageContracts(inlineOptionalFields())
+}
+
+function* inlineOptionalFields() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
     for (const modifier of ['', ' :optional', ' :default (variant _ None)']) {
@@ -1140,6 +1166,10 @@ function* optionalFields() {
 
 // Replace a known local callback through one reference and observe the record through another.
 function* fieldWrites() {
+  yield* storageContracts(inlineFieldWrites())
+}
+
+function* inlineFieldWrites() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
     const callback = `(${raw ? 'FnRef' : '->'} i32/T${clause})`
@@ -1174,6 +1204,10 @@ function* fieldWrites() {
 
 // A case can carry its callback in either slot and a discarded constructor still needs a proof.
 function* payloadBounds() {
+  yield* storageContracts(inlinePayloadBounds())
+}
+
+function* inlinePayloadBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
     const callback = `(${raw ? 'FnRef' : '->'} i32/T${clause})`
@@ -1209,6 +1243,10 @@ function* payloadBounds() {
 
 // The same alias must protect calls before and after a generic specialization.
 function* constructorAliases() {
+  yield* storageContracts(inlineConstructorAliases())
+}
+
+function* inlineConstructorAliases() {
   for (const owner of ['Event', '(Event i32/T)']) for (const raw of [false, true]) {
     for (const optional of [false, true]) for (const apply of [false, true]) {
       const callback = `(${raw ? 'FnRef' : '->'} i32/T :effects [read])`
@@ -2080,13 +2118,13 @@ const models = [
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 288, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [constructorAliases, 96, '(vector/push pending (argument-proof (get arg value) param))',
+  [constructorAliases, 192, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
-  [payloadBounds, 224, '(if (variant/bounded item i)\n                    (vector/push pending',
+  [payloadBounds, 448, '(if (variant/bounded item i)\n                    (vector/push pending',
     '(if false\n                    (vector/push pending'],
-  [fieldWrites, 168, '(field-proof pending field value)', '()'],
-  [optionalFields, 288, '(field-proof pending (get input field) (get input value))', '()'],
-  [fieldBounds, 144, '(field-proof pending (get input field) (get input value))', '()'],
+  [fieldWrites, 336, '(field-proof pending field value)', '()'],
+  [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
+  [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
   [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',

@@ -72,12 +72,11 @@
             (if (set/insert seen name)
               (let/* [
                 (written (array/get parts (+ at 1)))
-                ; A generic substitution cannot add a guarantee to a field declaration.
-                (checked (signature/written-bound written))
-                (_ (if (and (> (signature/callback-bound written) 0) (!= (array/length parts) (+ at 2)))
+                (type (try/result (function/storage-type ctx written)))
+                (checked (signature/bounded type))
+                (_ (if (and checked (!= (array/length parts) (+ at 2))
+                  (match (default/payload type) ((None) true) (_ false)))
                   (raise (signature/error ctx token "a checked callback field requires an explicit initializer")) ()))
-                (type (try/result (if checked (function/contract-type (signature/index ctx) ctx written)
-                  (signature/annotation ctx written))))
                 (declared (if (or checked (= (array/length parts) (+ at 2))) type
                   (try/result (signature/annotation declaration (array/get parts (+ at 1))))))
                 (bits (try/result (width declaration name declared parts (+ at 2))))

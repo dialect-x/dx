@@ -1,6 +1,9 @@
 (import body)
 (import effect)
+(import function)
 (import program)
+(import record)
+(import variant :as choice)
 (import signature)
 (import source)
 (import symbol)
@@ -2622,6 +2625,51 @@
       (! (valid "(Box (-> i32/T :effects []))"))
       (! (valid "(option/T (option/T (FnRef i32/T :effects [])))")))))
 
+(test "host effects never promote a substituted callback to a storage contract"
+  (let/* [
+    (input (load-program (text/format
+      "(type/alias/private Hook (-> i32/T :effects [])) (type/alias (Id A) A) "
+      "(struct (Box A) [(direct A) (through (Id A))]) (enum (Event A) (Run A (Id A))) "
+      "(fn/private f [(k Hook) (b (Box i32/T)) (e (Event i32/T))] unit/T ())") ""))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (item (match (symbol/lookup index (get input entry) (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (decl (match (function/check index item) ((Ok fn-type) fn-type) (_ (trap))))
+    (ctx (get decl body-context))
+    (param (lambda [(i i32/T)] signature/Type (get (array/get (get decl parameters) i) type)))
+    (args (array/literal signature/Type (param 0)))
+    (fields (record/fields ctx (get item owner) (with (param 1) {args args}) (get item source) (get item token)))
+    (cases (choice/cases ctx (with (param 2) {args args}) (get item source) (get item token)))]
+    (and (symbol/has-checked-storage index) (signature/bounded (param 0))
+      (match fields ((Ok (:array {checked false} {checked false})) true) (_ false))
+      (match cases ((Ok (:array run)) (and (! (choice/bounded run 0)) (! (choice/bounded run 1)))) (_ false)))))
+
+(test "host effects discover aliased storage without inline contracts"
+  (let/* [
+    (common (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (struct Plain [(n i32/T)]) "
+      "(type/alias (Action A) (Hook A)) (type/alias (Hook A) (-> A :effects [read]))"))
+    (record (text/format "(struct Hooks [(mut run (Action i32/T))]) " common))
+    (event (text/format "(enum Event (Run (Action i32/T))) " common))
+    (valid (lambda [(dep text/T) (body text/T)] bool/T
+      (result/is-ok (check (text/format "(import dep :as d) (import/fn read \"env\" \"read\" [] i32/T) " body) dep))))]
+    (and
+      (valid record "(fn/private make [] d/Hooks :effects [] (new d/Hooks d/read))")
+      (valid record "(fn/private install [(h d/Hooks)] unit/T :effects [] (let a h (set a run d/read)))")
+      (valid record "(fn/private invoke [(h d/Hooks)] i32/T :effects [d/read] (apply (get h run)))")
+      (! (valid record "(fn/private invoke [(h d/Hooks)] i32/T :effects [read] (apply (get h run)))"))
+      (! (valid record "(fn/private make [] d/Hooks (new d/Hooks read))"))
+      (! (valid record "(fn/private swap [(h d/Hooks)] d/Hooks (with h {run read}))"))
+      (! (valid record "(fn/private install [(h d/Hooks)] unit/T (let a h (set a run read)))"))
+      (valid record "(fn/private cast [(x eq/T)] d/Plain (ref/cast d/Plain x))")
+      (! (valid record "(fn/private cast [(x eq/T)] d/Hooks (ref/cast d/Hooks x))"))
+      (! (valid record "(import/fn make \"env\" \"make\" [] d/Hooks)"))
+      (valid event "(fn/private make [] d/Event :effects [] (variant d/Event Run d/read))")
+      (valid event "(fn/private make [] d/Event (apply (variant/fn d/Event Run) d/read))")
+      (! (valid event "(fn/private make [] d/Event (variant d/Event Run read))"))
+      (! (valid event "(fn/private make [] d/Event (apply (variant/fn d/Event Run) read))"))
+      (! (valid event "(fn/private cast [(x eq/T)] d/Event (ref/cast d/Event x))"))
+      (! (valid event "(import/fn make \"env\" \"make\" [] d/Event)")))))
+
 (test "host effects retain checked fields through nested records and imported cases"
   (let/* [
     (dep (text/format
@@ -3052,6 +3100,7 @@
       (bad "(type/alias Bad (-> (-> i32/T) i32/T :effects [(row 1)]))" "outside the helper inputs")
       (bad "(type/alias Bad (-> i32/T :effects [missing]))" "unknown host function missing")
       (bad "(fn use [(k Helper)] i32/T 0)" "expects 1 type argument")
+      (bad "(enum Event (Run (Helper i32/T)))" "requires a checked parameter")
       (bad "(struct Box [(k (Helper i32/T))])" "requires a checked parameter")
       (bad "(fn bad [] (Helper i32/T) (trap))" "requires a checked parameter")
       (bad "(fn bad [(a (array/T (Helper i32/T)))] i32/T 0)" "requires a checked parameter")

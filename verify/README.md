@@ -351,30 +351,34 @@ Match the result, forward it to a checked helper or discard it.
 Check both input values against the expected number of calls for construction and invocation.
 Skipping the result proof must allow a forbidden host call in the present branch.
 
-Run `node verify/effect.mjs --model fieldBounds --mutate` for 144 immutable record programs.
+The five storage models pair each inline contract with a generic alias declared after its use.
+Compare diagnostics for rejected pairs and require identical Wasm for accepted pairs.
+Replay rejected inputs without bounds to observe the forbidden calls.
+
+Run `node verify/effect.mjs --model fieldBounds --mutate` for 144 pairs of immutable record programs.
 Supply a closure or native reference at construction or replace it in a copy.
 Read the field directly, destructure the record or discard it.
 Check both host counters and the result after removing bounds from rejected programs.
 Skipping the field proof must let a forbidden callback execute.
 
-Run `node verify/effect.mjs --model optionalFields --mutate` for 288 fields containing an optional closure or native reference.
+Run `node verify/effect.mjs --model optionalFields --mutate` for 288 pairs of fields containing an optional closure or native reference.
 Vary the bound, target, presence modifier and whether the record is used.
 Supply the field by name, by position or in a copy.
 Check absent values against both host counters and require an executed counterexample when the field proof is removed.
 
-Run `node verify/effect.mjs --model fieldWrites --mutate` for 168 assignments to bounded mutable fields.
+Run `node verify/effect.mjs --model fieldWrites --mutate` for 168 pairs of assignments to bounded mutable fields.
 Start with a local callback and write through the original record or a second reference.
 Read the field directly, destructure it or discard the write result without invoking a callback.
 Include clearing an optional field and assigning closures and native references.
 Removing just the assignment check must expose a forbidden host call even with construction checks intact.
 
-Run `node verify/effect.mjs --model payloadBounds --mutate` for 224 enum constructions.
+Run `node verify/effect.mjs --model payloadBounds --mutate` for 224 pairs of enum constructions.
 Place a closure or native reference in either slot directly or inside one standard option.
 Use `variant` or immediate `apply` and either match the result in a helper or discard it.
 Check the case name and one-based position in each rejection.
 The mutation skips the payload proof and must execute a forbidden callback through a match.
 
-Run `node verify/effect.mjs --model constructorAliases --mutate` to check 96 constructor alias calls.
+Run `node verify/effect.mjs --model constructorAliases --mutate` to check 96 pairs of constructor alias calls.
 Vary the owner, callback representation, option wrapper, call syntax and whether the program uses the result.
 The generic case first specializes at a different type.
 Check the alias name and the forbidden import in each rejection.

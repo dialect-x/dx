@@ -406,6 +406,17 @@
       (text/= (query 5 17) "(o/T (-> i32/T :effects [read]))")
       (text/= (query 5 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)"))))
 
+(test "stored alias annotations expose the specialized callback permissions"
+  (let/* [
+    (code (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias (Hook A) (-> A :effects [read]))\n"
+      "(struct Hooks [(run (Hook i32/T))])\n"
+      "(enum Event (Run (o/T (Hook i32/T))))"))
+    (query (option-query code))]
+    (and
+      (text/= (query 4 22) "(-> i32/T :effects [read])")
+      (text/= (query 5 24) "(-> i32/T :effects [read])"))))
+
 (test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
 

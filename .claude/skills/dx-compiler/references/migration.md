@@ -124,6 +124,10 @@ Run the `optionalRows` model to compare immediate calls, returned closures and d
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and one standard option.
 Keep all other generic arguments on the ordinary annotation path.
+For storage, flag possible contracts during symbol collection even when only a later alias spells out the bound.
+Resolve actual field and payload guarantees with `function/storage-type`.
+Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
+Run the storage models in [the verification guide](../../../../verify/README.md) and check alias-only programs against both casts and host imports.
 A result alias must preserve its fixed permissions through private hole inference and reject positional helper rows.
 Run `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
 Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.

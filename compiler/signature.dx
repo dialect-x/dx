@@ -146,7 +146,7 @@
       (value (match contract
         ((Some resolve-body) (try/result (apply resolve-body child body)))
         (_ :when (> (callback-bound body) 0)
-          (raise (error ctx token "a callback contract alias requires a checked parameter or result")))
+          (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload")))
         (_ (try/result (annotation child body)))))]
       (do
         (if (bounded (underlying value)) (report ctx token (underlying value)) ())

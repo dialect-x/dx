@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Enforce fixed callback contract aliases on record fields, including one standard option.
-Cover construction, replacement and mutation through an alias to the same record.
-Use the declaring namespace for host permissions and ensure that generic substitution cannot turn an unchecked field into a checked one.
-Check the storage discovery pass with no inline bounds anywhere in the program.
+Build a pure range map for editor tooling on the half-open intervals used by source spans.
+Support point lookup and replacement, splitting older ranges where the new value overlaps and preserving unaffected fragments.
+Test against a small per-position reference model and exercise it on labeled source spans.
+Check that importing the module without using it leaves Wasm unchanged.
 
 ### Recent progress
+
+Record fields and enum payloads now enforce fixed callback contracts written through type aliases.
+The checker follows aliases across namespaces and through one standard option, even if no field or payload spells out its permissions.
+The [program tests](compiler/program.test.dx) cover writes through another reference and prevent generic substitution from granting a storage guarantee.
+The [effect models](verify/README.md) compare 920 pairs of inline and aliased declarations.
 
 A fixed callback contract alias can now describe an input or a returned callback, directly or inside one standard option.
 An alias can also name the entire option.
@@ -2497,9 +2502,10 @@ The caller still accounts for effects incurred while evaluating its arguments.
 A type alias for a callback arrow can carry fixed host imports and local row positions.
 Check each alias body with its own type variables and resolve permissions in its declaring namespace.
 A parameter using an alias enforces the expanded contract, including through another alias or a typed local binding.
-Fixed callback contracts also work on function results and on the payload of one standard option in either position.
+Fixed callback contracts also work on function results, record fields and enum payloads.
+Each position accepts one standard option around a fixed contract.
 A helper row that depends on input positions still requires a checked parameter.
-The checker rejects contract aliases in unchecked fields and other generic containers.
+The checker rejects contract aliases inside arbitrary generic containers.
 
 In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
 A helper with local row binders resolves its row names only against its own inputs.
