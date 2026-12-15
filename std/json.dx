@@ -433,6 +433,14 @@
     ((String s) (variant result/T Ok s))
     (_ (variant result/T Err (unexpected (variant Kind String) value)))))
 
+(fn/private (parsed-error (E text/Display)) [(error E)] DecodeError
+  (variant DecodeError Validation (text/of error)))
+
+; Parses a decoded JSON string and reports parser failures as validation errors.
+; Non-string inputs fail before the parser runs.
+(fn (decode-parsed Item (E text/Display)) [(value T) (parse (-> text/T (result/T Item E)))] (result/T Item DecodeError)
+  (result/map-error (parse (try/result (decode-text value))) parsed-error))
+
 ; Requires a JSON boolean.
 ; Extracts true or false without coercing strings or numbers.
 (fn decode-bool [(value T)] (result/T bool/T DecodeError)

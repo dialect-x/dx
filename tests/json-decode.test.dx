@@ -1,8 +1,11 @@
+(import std/date)
 (import std/default)
 (import std/json)
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/timestamp)
+(import std/uuid)
 
 (struct User [(name text/T) (active bool/T) (score (option/T i32/T))] :derive [json/Encode])
 
@@ -202,4 +205,40 @@
     ((Ok value)
       (match (json/decode-field-or-else value "label" json/decode-text default/value)
         ((Ok label) (text/= label "")) (_ false)))
+    (_ false)))
+
+(struct/private Event [(id uuid/T) (day date/T) (at timestamp/T)] :derive [json/Decode json/Encode])
+(struct/private Batch [(events (array/T Event))] :derive [json/Decode json/Encode])
+
+(test "derived JSON records normalize escaped UUIDs and offsets without changing civil dates"
+  (let/* [
+    (source "{\"events\":[{\"id\":\"\\u0041bcDeF01-2345-6789-AbCd-Ef0123456789\",\"day\":\"2024-02-29\",\"at\":\"2024-02-29T00:30:00.000000010+01:00\"}]}")
+    (expected "{\"events\":[{\"id\":\"abcdef01-2345-6789-abcd-ef0123456789\",\"day\":\"2024-02-29\",\"at\":\"2024-02-28T23:30:00.00000001Z\"}]}")]
+    (match ((json/read-as Batch) source)
+      ((Ok batch)
+        (match (json/write batch)
+          ((Ok encoded) (text/= encoded expected))
+          (_ false)))
+      (_ false))))
+
+(test "invalid UUIDs retain field and array context with a decoded string offset"
+  (let source "{\"events\":[{\"id\":\"00000000-0000-0000-0000-000000000000\",\"day\":\"0000-01-01\",\"at\":\"0000-01-01T00:00:00Z\"},{\"id\":\"abcdef01\\u005f2345-6789-abcd-ef0123456789\"}]}"
+    (match ((json/read-as Batch) source)
+      ((Err (Decode (AtField "events" (AtIndex 1 (AtField "id" (Validation "expected a hyphen at offset 8")))))) true)
+      (_ false))))
+
+(test "JSON string codecs distinguish invalid values from incorrect kinds"
+  (and
+    (match ((json/read-as uuid/T) "null")
+      ((Err (Decode (UnexpectedKind (String) (Null)))) true) (_ false))
+    (match ((json/read-as date/T) "\"1900-02-29\"")
+      ((Err (Decode (Validation "invalid day for this month"))) true) (_ false))
+    (match ((json/read-as timestamp/T) "\"0000-01-01T00:00:00+01:00\"")
+      ((Err (Decode (Validation "UTC year outside 0000 through 9999"))) true) (_ false))))
+
+(fn/private unreachable-parser [(source text/T)] (result/T date/T date/Error) (trap))
+
+(test "decode-parsed checks the JSON kind before invoking the string parser"
+  (match (json/decode-parsed (variant json/T Bool true) unreachable-parser)
+    ((Err (UnexpectedKind (String) (Bool))) true)
     (_ false)))

@@ -2,6 +2,7 @@
 (import std/datetime :as dt)
 (import std/equal)
 (import std/hash)
+(import std/json)
 (import std/option)
 (import std/order)
 (import std/text)
@@ -98,3 +99,15 @@
     (and (equal/same a b) (= (hash/of a) (hash/of b))
       (match (order/compare a b) ((Equal) true) (_ false))
       (match (order/compare a c) ((Less) true) (_ false)))))
+
+(test "JSON local date-times trim fractional zeros and refuse UTC suffixes"
+  (and
+    (match ((json/read-as dt/T) "\"2024-10-27T02:30:00.1200\"")
+      ((Ok value)
+        (match (json/write value)
+          ((Ok "\"2024-10-27T02:30:00.12\"") true)
+          (_ false)))
+      (_ false))
+    (match ((json/read-as dt/T) "\"2024-10-27T02:30:00Z\"")
+      ((Err (Decode (Validation "expected a local time without an offset or zone"))) true)
+      (_ false))))

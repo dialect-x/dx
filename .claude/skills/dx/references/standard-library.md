@@ -2717,6 +2717,9 @@ A text argument to `json/write` becomes a quoted JSON string.
 | dX input | JSON value |
 |---|---|
 | `text/T`, `bool/T` | String or boolean |
+| `uuid/T` | Lowercase hyphenated string |
+| `date/T`, `datetime/T` | Calendar date or local date-time string without an offset |
+| `timestamp/T` | UTC timestamp string with a `Z` suffix |
 | `i32/T`, `i64/T` | Exact decimal number token |
 | `f32/T`, `f64/T` | Shortest round-trip decimal token for finite values, including `-0` |
 | `unit/T`, `None` | Null |
@@ -2774,6 +2777,35 @@ The result is `(result/T Type json/ReadError)`.
 - `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
 
 Use `text/of` to display either error or match them separately as in [the payments command](../../../../app/json-total.dx).
+
+Use `uuid/T`, `date/T`, `datetime/T` and `timestamp/T` directly in derived records.
+Each decoder requires a JSON string and applies the type’s usual parser after JSON escape processing.
+A local date-time rejects offsets while a timestamp requires one.
+A parser failure becomes `Validation` at the existing field or array path.
+Offsets inside parser messages refer to the decoded string.
+
+```dx
+(import std/json)
+(import std/text)
+(import std/timestamp)
+(import std/uuid)
+
+(struct Event [(id uuid/T) (at timestamp/T)] :derive [json/Decode json/Encode])
+
+(test "an event normalizes its UUID and UTC instant"
+  (let source "{\"id\":\"01234567-89AB-4CDE-8012-3456789ABCDE\",\"at\":\"2024-03-01T00:30:00+01:00\"}"
+    (match ((json/read-as Event) source)
+      ((Ok event)
+        (match (json/write event)
+          ((Ok line) (text/= line "{\"id\":\"01234567-89ab-4cde-8012-3456789abcde\",\"at\":\"2024-02-29T23:30:00Z\"}"))
+          (_ false)))
+      (_ false))))
+```
+
+Use `(json/decode-parsed value try-parse)` to give another string-backed type the same behavior.
+The parser returns a result whose error implements `text/Display`.
+Its displayed message becomes part of the diagnostic, so avoid including sensitive inputs.
+Pass `(as (json/Decoder Event) json/decode)` to `json/try-lines` to read typed records as in [latest-event](../../../../app/latest-event.dx).
 
 For a custom decoder use `(json/read-with source decoder)` on one document or `(json/try-lines chunks decoder)` on a stream such as `(cli/stdin-chunks)`.
 The iterator accepts LF, CR and CRLF across chunks and reads a final unterminated line.

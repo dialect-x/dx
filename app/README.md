@@ -3,6 +3,27 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Latest event per UUID
+
+[latest-event](latest-event.dx) reads one JSON object per line and selects the latest instant for each UUID.
+Each result contains the canonical `id`, the UTC timestamp `at` and the winning JSON value `data`.
+Other envelope fields are ignored.
+Equal instants keep the first record.
+
+```sh
+./dx run app/latest-event.dx <<'JSON'
+{"id":"01234567-89AB-4CDE-8012-3456789ABCDE","at":"2024-03-01T00:30:00+01:00","data":"old"}
+{"id":"01234567-89ab-4cde-8012-3456789abcde","at":"2024-02-29T23:45:00Z","data":"new"}
+JSON
+```
+
+```json
+{"id":"01234567-89ab-4cde-8012-3456789abcde","at":"2024-02-29T23:45:00Z","data":"new"}
+```
+
+The command keeps one winning record per UUID and prints results in UUID order after reading all input.
+Malformed input reports its line and stops the command before it prints any records.
+
 ## Reindent
 
 Use [reindent](reindent.dx) to move a code sample into a Markdown quote.

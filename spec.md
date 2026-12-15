@@ -1810,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support JSON encoding and decoding for UUIDs inside derived records.
-Reuse the UUID parser and canonical formatter, preserve typed field paths on invalid input and test mixed-case values.
-Measure the import cost for clients that only use UUID bytes.
+Shrink failing sequences of stateful operations while preserving the failure kind.
+Start with a deterministic collection model and a replayable failing trace.
+Check that reductions can remove irrelevant operations without accepting a different failure or an invalid setup.
 
 ### Recent progress
+
+`json/decode-parsed` lifts a string parser into typed JSON decoding.
+UUIDs, calendar dates, local date-times and timestamps support both JSON traits.
+The [latest event command](app/README.md#latest-event-per-uuid) groups JSON Lines by UUID and compares instants at nanosecond precision.
 
 The standalone compiler marks [validation assertions](.claude/skills/dx/references/commands.md#running-tests) for the test runner.
 `(text/= (validation/diagnostics rule value) "")` reports complete typed paths as JSON on failure.
@@ -2194,7 +2198,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
-   Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
+   Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
    Reduce stateful failure traces while preserving the kind of failure.
    Combine deterministic file traversal with typed readers and writers.

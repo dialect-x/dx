@@ -1,6 +1,7 @@
 (import std/date :as calendar)
 (import std/equal)
 (import std/hash)
+(import std/json)
 (import std/option)
 (import std/order)
 (import std/result)
@@ -88,3 +89,12 @@
     (text/slice s 0 (- (text/code-unit-length s) 1))))
 
 (impl text/Display T (display format))
+
+(fn/private encode-json [(value T)] json/T
+  (variant json/T String (format value)))
+
+(fn/private decode-json [(value json/T)] (result/T T json/DecodeError)
+  (json/decode-parsed value try-parse))
+
+(impl json/Encode T (encode encode-json))
+(impl json/Decode T (decode decode-json))

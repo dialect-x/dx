@@ -53,3 +53,16 @@ report(JSON.stringify({servers: Array(5).fill(invalid)}), Array.from({length: 4}
   {path: ['servers', i, 'host'], reason: 'expected a nonempty host'},
   {path: ['servers', i, 'port'], reason: 'expected a port from 1 through 65535'}
 ]).flat(), true)
+
+const nil = '00000000-0000-0000-0000-000000000000'
+const event = {id, at: '2024-02-29T00:30:00+01:00', data: 'old'}
+const latest = {id: id.toLowerCase(), at: '2024-02-28T23:30:00.000000001Z', data: {nested: [null, '🍋']}}
+const tie = {id, at: '2024-02-29T00:30:00.000000001+01:00', data: 'tied'}
+const first = {id: nil, at: '1970-01-01T00:00:00Z', data: false}
+const lines = [event, latest, first, tie, event].map(x => JSON.stringify(x)).join('\r\n')
+check('latest-event', [], JSON.stringify(first) + '\n' + JSON.stringify(latest) + '\n', '', lines)
+check('latest-event', [], '', '', '')
+check('latest-event', [], '', 'line 6, $["id"]: validation failed: "expected a hyphen at offset 8"\n',
+  lines + '\n' + JSON.stringify({...event, id: id.replace('-', '_')}))
+check('latest-event', [], '', 'line 2, $["at"]: expected string, got number\n',
+  JSON.stringify(first) + '\n' + JSON.stringify({...event, at: 0}))

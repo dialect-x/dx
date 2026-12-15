@@ -1,6 +1,7 @@
 (import std/byte-array)
 (import std/equal)
 (import std/hash)
+(import std/json)
 (import std/hex)
 (import std/order)
 (import std/result)
@@ -111,3 +112,12 @@
       (_ leading))))
 
 (impl order/Ord T (compare compare))
+
+(fn/private encode-json [(value T)] json/T
+  (variant json/T String (display value)))
+
+(fn/private decode-json [(value json/T)] (result/T T json/DecodeError)
+  (json/decode-parsed value try-parse))
+
+(impl json/Encode T (encode encode-json))
+(impl json/Decode T (decode decode-json))

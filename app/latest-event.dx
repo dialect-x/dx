@@ -1,0 +1,41 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/order)
+(import std/text)
+(import std/timestamp)
+(import std/uuid)
+
+(struct/private Event [(id uuid/T) (at timestamp/T) (data json/T)] :derive [json/Decode json/Encode])
+
+(fn/private latest [(events (map/T uuid/T Event)) (item Event)] (map/T uuid/T Event)
+  (let key (get item id)
+    (do
+      (match (map/get events key)
+        ((None) (map/put events key item))
+        ((Some prior)
+          (match (order/compare (get item at) (get prior at))
+            ((Greater) (map/put events key item))
+            (_ ()))))
+      events)))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Selects the latest event for each UUID and prints JSON Lines in UUID order.
+; Keeps the first event on ties and waits for valid input before printing.
+(fn main [] unit/T
+  (do
+    (cli/parse-as "latest-event" "Select the latest id, at and data per UUID from JSON Lines on stdin." (cli/empty))
+    (let rows (json/try-lines (cli/stdin-chunks) (as (json/Decoder Event) json/decode))
+      (match (iter/fold-results rows ((map/create uuid/T Event)) latest)
+        ((Err (Record n cause)) (fail (text/format "line " n ", " cause)))
+        ((Err (Input n (InvalidUtf8 at))) (fail (text/format "line " n ": invalid UTF-8 at byte " at)))
+        ((Err (Input n (Io code))) (fail (text/format "line " n ": stdin error " code)))
+        ((Ok events)
+          (array/for-each (map/entries events) (lambda [[_ event]]
+            (match (json/write event)
+              ((Ok line) (cli/println line))
+              ((Err _) (fail "cannot encode event"))))))))))
