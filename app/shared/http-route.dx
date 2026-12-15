@@ -1,3 +1,4 @@
+(import shared/rpc)
 (import std/http)
 (import std/option)
 (import std/result)
@@ -21,15 +22,36 @@
 (fn reject [(status i32/T)] (result/T byte-array/T text/T)
   (encoded (http/write-response "GET" status (byte-array/repeat 0 0))))
 
-; Normalizes form fields at `/query` and echoes the body on other paths.
+(fn/private rpc-response [(request http/Request)] (result/T byte-array/T text/T)
+  (let/* [
+    (method (get request method))
+    (_ (if (text/= method "POST") ()
+      (return (encoded (http/write-response method 405 (byte-array/repeat 0 0)
+        :headers (array/literal http/Header (new http/Header "Allow" "POST")))))))
+    (message (match (utf8/decode (get request body))
+      ((Ok value) value)
+      ((Err _) (return (reject 400)))))
+    (reply (match (rpc/handle message)
+      ((Ok (Some value)) value)
+      ((Ok (None)) (return (encoded (http/write-response method 204 (byte-array/repeat 0 0)))))
+      ((Err _) (return (reject 500)))))
+    (body (match (utf8/encode reply)
+      ((Ok bytes) bytes)
+      ((Err _) (return (reject 500)))))]
+    (encoded (http/write-response method 200 body
+      :headers (array/literal http/Header (new http/Header "Content-Type" "application/json"))))))
+
+; Handles JSON-RPC at `/rpc`, normalizes `/query` and echoes other request bodies.
 ; @returns A complete HTTP response or an encoding error.
 (fn route [(request http/Request)] (result/T byte-array/T text/T)
   (let target (url/split-target (get request target))
-    (if (text/= (get target path) "/query")
-      (match (normalize (option/value-or (get target query) ""))
-        ((Err _) (reject 400))
-        ((Ok form)
-          (let body (try/result (utf8/encode form) :map-error (lambda [_] "cannot encode query"))
-            (encoded (http/write-response (get request method) 200 body
-              :headers (array/literal http/Header (new http/Header "Content-Type" "application/x-www-form-urlencoded")))))))
-      (echo request))))
+    (match (get target path)
+      ("/rpc" (rpc-response request))
+      ("/query"
+        (match (normalize (option/value-or (get target query) ""))
+          ((Err _) (reject 400))
+          ((Ok form)
+            (let body (try/result (utf8/encode form) :map-error (lambda [_] "cannot encode query"))
+              (encoded (http/write-response (get request method) 200 body
+                :headers (array/literal http/Header (new http/Header "Content-Type" "application/x-www-form-urlencoded"))))))))
+      (_ (echo request)))))

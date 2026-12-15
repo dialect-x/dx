@@ -1022,7 +1022,7 @@ async function checkSessions(command, cwd) {
     }
   }
   // The HTTP router must run without any host permissions, including for malformed queries.
-  assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'app/shared/http-route.dx', 'route'],
+  assert.equal(execFileSync('./dx', ['effects', '--compiler', command, 'app/http-server.dx', 'router/route'],
     {encoding: 'utf8'}), '(effects)\n')
   // Use identical deterministic hosts without granting access to a real clock or child process.
   const time = buildExample('time')

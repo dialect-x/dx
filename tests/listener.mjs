@@ -126,8 +126,12 @@ try {
   await check('./dx', ['build', ...grant, server, '--format', 'native', '-o', service])
   await check('./dx', ['build', ...connect, client, '--format', 'native', '-o', request])
   await check(service, [other], 1, '', denied(other))
+  const replayCommand = join(work, 'replay.wasm')
+  await check('./dx', ['build', inspector, '-o', replayCommand])
+  const replayImports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(replayCommand)))
+  assert.ok(replayImports.every(i => i.module !== 'dx_tcp_v1'))
   if (process.env.DX_COMPILER) {
-    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']], [inspector, []]]) {
+    for (const [source, expected] of [[server, ['accept', 'close', 'listen', 'read', 'reply']], [client, ['exchange']]]) {
       const file = join(work, source.slice(4, -3) + '.wasm')
       await check('./dx', ['build', source, '-o', file])
       const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(file)))
@@ -152,16 +156,29 @@ try {
   await native.finish()
 
   // Replay identical bytes without a socket grant before starting the listener's accept timer.
+  function rpcPost(message) {
+    const bytes = Buffer.from(message)
+    const head = `POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${bytes.length}\r\n\r\n`
+    return Buffer.concat([Buffer.from(head), bytes])
+  }
+  const invalidUtf8 = rpcPost([255])
   const samples = [
     'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
     'HEAD /query?x=1 HTTP/1.1\r\nHost: localhost\r\n\r\n',
     'GET /query?name=%FF HTTP/1.1\r\nHost: localhost\r\n\r\n',
     Buffer.concat([Buffer.from('POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n'), Buffer.from([0, 255, 1])]),
+    rpcPost('{"jsonrpc":"2.0","method":"echo","params":["🙂"],"id":9007199254740993}'),
+    rpcPost(note),
+    rpcPost('{'),
+    invalidUtf8,
   ]
   const replies = samples.map(input => {
-    const replay = spawnSync('./dx', ['run', inspector, '--mode', 'replay'], {input, timeout: 30000})
+    const replay = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', replayCommand, '--mode', 'replay'], {input, timeout: 30000})
     assert.equal(replay.status, 0, replay.stderr.toString())
     assert.equal(replay.stderr.length, 0)
+    if (input === invalidUtf8) {
+      assert.equal(replay.stdout.toString(), 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+    }
     return replay.stdout
   })
   const web = start('./dx', ['run', ...grant, httpServer, port, '--count', String(10 + samples.length)])

@@ -565,10 +565,10 @@ The flags before the source name grant separate permissions to listen and connec
 The port after the source name tells the application which endpoint to use.
 See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
 
-The [HTTP server](app/http-server.dx) echoes a binary request body as soon as the declared number of bytes arrives.
+The [HTTP server](app/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.
 It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](app/http.dx).
 Run `./dx test app/http-server.test.dx` to exercise the router without opening a socket.
-Use `./dx effects app/shared/http-route.dx route` to check that routing needs no host permissions.
+Use `./dx effects app/http-server.dx router/route` to check that routing needs no host permissions.
 
 Replay one request from stdin without a network grant.
 The response body is `tag=one+two&tag=dX`.
@@ -594,6 +594,13 @@ Repeated keys keep their input order.
 ```sh
 ./dx run app/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
 # tag=dX&tag=a%2Bb&title=one+two&empty=
+```
+
+To call the same [JSON-RPC handler](app/shared/rpc.dx) over HTTP, start the server again and send a request.
+
+```sh
+curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http://127.0.0.1:9000/rpc
+# {"jsonrpc":"2.0","id":1,"result":["hello"]}
 ```
 
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.

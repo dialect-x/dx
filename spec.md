@@ -1629,7 +1629,7 @@ The [TCP adapter](std/tcp.dx) transfers chunks of up to 64 KiB without exposing 
 The EOF-delimited client and server limit each message to 64 KiB.
 The [chunked input API](.claude/skills/dx/references/standard-library.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
-The [server](app/serve.dx) accepts a bounded number of requests in sequence and reuses the [stream responder’s handler](app/jsonrpc.dx).
+The [server](app/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](app/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
 Run `tests/commands.sh --native tcp listener` to exercise both dX commands, denied ports, timeouts, size checks and port reuse after failures.
 
@@ -1819,11 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose the existing JSON-RPC echo handler at `POST /rpc` through the shared HTTP router.
-Reuse one host-independent handler across stdin, TCP and HTTP.
-Test notifications, errors and ordinary responses through both HTTP transports.
+Add a pure response reader to `std/http` for the fixed-length replies emitted by the HTTP server.
+Exercise a typed client over the existing bounded TCP exchange.
+Use the request method to distinguish HEAD metadata from transmitted bytes and check empty 204 replies.
+Reject ambiguous framing and truncated or excess bodies before decoding JSON-RPC.
 
 ### Recent progress
+
+The [HTTP server](app/http-server.dx) now exposes `POST /rpc` using the [same handler](app/shared/rpc.dx) as the line command and TCP service.
+The [router tests](app/http-server.test.dx) preserve numeric IDs, notification semantics and UTF-8 byte lengths.
+The [listener checks](tests/listener.mjs) compare replay and loopback bytes for eight requests using one compiled replay command.
 
 [HTTP replay](app/http.dx) runs the server router on the first request from stdin without a socket grant.
 Use `--mode summary` for the default description, `--mode echo` for binary echo or `--mode replay` for the full router.

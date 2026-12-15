@@ -3626,6 +3626,12 @@ Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/spe
 The [implementation](../../../../std/jsonrpc.dx) has no host dependencies.
 Give `rpc/handle` one complete message as text and a handler.
 The [echo command](../../../../app/jsonrpc.dx) handles the transport separately using one message per line.
+The [TCP service](../../../../app/serve.dx) and [HTTP router](../../../../app/shared/http-route.dx) use the same [handler](../../../../app/shared/rpc.dx).
+
+Send one UTF-8 document or batch to `POST /rpc`.
+The HTTP example returns 200 with JSON for protocol results and errors, including malformed JSON.
+Notifications and notification-only batches produce 204 without a body.
+Invalid UTF-8 produces 400 and other methods produce 405 with `Allow: POST`.
 
 ```lisp
 (import std/json)

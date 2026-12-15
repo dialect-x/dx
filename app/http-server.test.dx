@@ -3,9 +3,9 @@
 (import std/text)
 (import std/utf8)
 
-(fn/private response [(method text/T) (target text/T) (expected text/T)] bool/T
+(fn/private response [(method text/T) (target text/T) (expected text/T) (input text/T :default "hello")] bool/T
   (let/* [
-    (body (match (utf8/encode "hello") ((Ok bytes) bytes) (_ (trap))))
+    (body (match (utf8/encode input) ((Ok bytes) bytes) (_ (trap))))
     (request (new http/Request method target (array/literal http/Header) body))]
     (match (router/route request)
       ((Ok bytes)
@@ -27,3 +27,27 @@
 (test "an escaped question mark stays in the echo path"
   (response "POST" "/query%3Fa=x"
     "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\nhello"))
+
+(test "RPC echo preserves Unicode and exact numeric identifiers"
+  (response "POST" "/rpc"
+    "HTTP/1.1 200 OK\r\nContent-Length: 57\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":[\"🙂\"]}"
+    :input "{\"jsonrpc\":\"2.0\",\"method\":\"echo\",\"params\":[\"🙂\"],\"id\":9007199254740993}"))
+
+(test "RPC notifications have no response body or length"
+  (response "POST" "/rpc"
+    "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+    :input "{\"jsonrpc\":\"2.0\",\"method\":\"echo\"}"))
+
+(test "RPC syntax errors use the protocol error envelope"
+  (response "POST" "/rpc"
+    "HTTP/1.1 200 OK\r\nContent-Length: 75\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"
+    :input "{"))
+
+(test "RPC batches omit notifications and keep method errors"
+  (response "POST" "/rpc"
+    "HTTP/1.1 200 OK\r\nContent-Length: 79\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n[{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}]"
+    :input "[{\"jsonrpc\":\"2.0\",\"method\":\"echo\"},{\"jsonrpc\":\"2.0\",\"method\":\"missing\",\"id\":1}]"))
+
+(test "RPC rejects other methods with the allowed method"
+  (response "GET" "/rpc"
+    "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\nAllow: POST\r\n\r\n"))

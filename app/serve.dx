@@ -1,4 +1,4 @@
-(import jsonrpc)
+(import shared/rpc)
 (import std/cli)
 (import std/result)
 (import std/tcp)
@@ -8,7 +8,7 @@
 (fn/private respond [(data byte-array/T)] (result/T byte-array/T text/T)
   (let/* [
     (message (try/result (utf8/decode data) :map-error (lambda [_] "invalid UTF-8 request")))
-    (reply (try/result (jsonrpc/handle message) :map-error (lambda [_] "cannot encode reply")))]
+    (reply (try/result (rpc/handle message) :map-error (lambda [_] "cannot encode reply")))]
     (match reply
       ((None) (variant _ Ok (byte-array/repeat 0 0)))
       ((Some wire) (result/map-error (utf8/encode wire) (lambda [_] "invalid reply text"))))))

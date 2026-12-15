@@ -24,6 +24,6 @@
     ((Ok _) ())
     ((Err error) (do (cli/eprintln (serve/describe port error)) (cli/exit 1)))))
 
-; Normalizes query fields at /query and echoes request bodies on other paths.
+; Serves JSON-RPC, form normalization and binary echo on loopback.
 (fn main [] unit/T
-  (serve/launch "http-server" "Normalize /query or echo a request body on 127.0.0.1." listen))
+  (serve/launch "http-server" "Serve /rpc, /query and binary echo on 127.0.0.1." listen))
