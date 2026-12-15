@@ -82,6 +82,11 @@ For valid helpers also check the receiver with one required import omitted and q
 For invalid helpers remove the bounds before replaying the actual calls.
 Replacing every row position with zero must allow a forbidden call through the third input.
 
+Run `node verify/effect.mjs --model receiverRows --mutate` for 96 programs forwarding a receiver through a function parameter.
+Compare the helper permitted by the forwarding function with the receiver’s allowance through a declaration or a narrowed alias.
+For a mismatch, allow both positions on the receiver for execution while leaving the callback arguments unchanged.
+Swapping the two positions during invocation must expose a forbidden read.
+
 Run `node verify/effect.mjs --model aliasRows --mutate` for 32 programs with a typed receiver alias.
 Narrow an unrestricted or two-position helper to one position and swap which callback reads from the host.
 Check the alias type and compare results and host calls for inline and locally bound lambdas.

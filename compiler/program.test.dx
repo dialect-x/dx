@@ -3019,3 +3019,25 @@
       (widens "[log (row 0)]")
       (! (result/is-ok (check (text/replace code "(x)" "(y)") dep)))
       (! (result/is-ok (check (text/replace code "(x)" "(api/log)") dep))))))
+
+(test "host rows compare forwarded receivers by import identity and callback slot"
+  (let/* [
+    (dep (text/format
+      "(import/fn log \"env\" \"log\" [] i32/T) "
+      "(fn local [] i32/T 1) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [log (row 0)]))] i32/T (k local))"))
+    (code (text/format
+      "(import dep :as api) (import/fn log \"env\" \"log\" [] i32/T) "
+      "(fn pass [(run (-> (-> (-> i32/T) i32/T :effects [api/log (row 0)]) i32/T))] i32/T "
+      "(run (lambda [x] (+ (x) (api/log))))) "
+      "(fn root [] i32/T :effects [api/log] (pass api/use))"))
+    (bad (lambda [(input text/T) (library text/T) (reason text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and (result/is-ok (check code dep))
+      (bad code (text/replace dep "log (row 0)" "log") "matching helper parameter")
+      (bad code (text/replace dep "log (row 0)" "(row 0)") "matching helper parameter")
+      (bad (text/replace code "api/log" "log") dep "matching helper parameter")
+      (bad (text/replace code "(api/log)" "(log)") dep "callback argument 'run'")
+      (bad (text/replace code "[api/log]" "[]") dep "root -> pass -> api/use -> api/log -> env.log"))))

@@ -2020,10 +2020,12 @@ Explicit local aliases of named receivers can now narrow the fixed imports and c
 Each alias checks against its immediate source and leaves the original declaration unchanged.
 The [aliasRows model](verify/README.md#host-access-through-callbacks) checks both inline and locally bound lambdas.
 
-Next, pass a receiver with a callback row through another function parameter.
-Start with one required helper taking one scalar callback.
-Check the direction of the bound when passing both a declaration and a narrowed alias.
-Reject a receiver that requires a stronger guarantee than the forwarding function promises.
+A function can now forward a receiver whose helper depends on one or more callback rows.
+The [receiverRows model](verify/README.md#host-access-through-callbacks) checks declarations and narrowed aliases through both ordinary calls and `apply`.
+
+Next, preserve the same receiver contract on an explicitly typed local alias of the forwarding function.
+Check the direction at each nested arrow and report a mismatched callback position or host import in the caller’s namespace.
+Prevent an alias from dropping the nested requirement or exposing a receiver through an unrestricted arrow.
 
 ## Design goals
 
@@ -2179,6 +2181,9 @@ The checker rejects duplicate positions, scalar positions and positions outside 
 Type queries and diagnostics show the fixed imports followed by the positions in ascending order.
 At a call the receiver accounts for every listed callback even when a particular helper omits one.
 A supplied helper cannot invoke an unlisted callback.
+When a receiver is passed to a forwarding function, the receiver must accept every helper the forwarder may supply.
+Compare the forwarder’s permitted slots and imports as a subset of those accepted by the receiver.
+Use the alias type for this comparison when the receiver has been narrowed.
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.

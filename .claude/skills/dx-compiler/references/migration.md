@@ -75,6 +75,9 @@ Leave unlisted callback inputs unknown, even if a concrete caller happens to pas
 In the receiver dispatch each `RowInput` using the original parameter position, including scalar inputs in the numbering.
 Preserve the slot when deduplicating targets and treat a missing callback as unknown.
 Use `signature/effect-labels` for diagnostics and type queries.
+For a forwarded receiver, `body/accepts-helper` checks that every helper promised by the forwarder satisfies the receiver’s requirement.
+Use `signature/accepts-bound` with the receiver input first and the forwarder’s guarantee second.
+Check imported diagnostic paths using the spelling visible from the root of the query.
 Run the `slotRows` mutation to verify that confusing two input positions enables a forbidden host call.
 A bound with no fixed imports can still depend on its callback.
 Run the `helperRows` model with `--mutate` to check that skipping the argument proof lets a forbidden import execute.

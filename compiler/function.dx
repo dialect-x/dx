@@ -175,7 +175,7 @@
         (count (- (array/length parts) 1))
         (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
           (let site (array/get parts (+ i 1))
-            (if (= (+ i 1) count) (signature/annotation ctx site) (contract-type index ctx site)))))))]
+            (if (= (+ i 1) count) (signature/annotation ctx site) (contract-type index ctx site true)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ (contract-type index ctx written true))))
 

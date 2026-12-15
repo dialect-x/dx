@@ -2457,6 +2457,26 @@ async function checkAnnotations() {
       }
     }
 
+    // The forwarding signature determines which helper the imported receiver must accept.
+    writeFileSync(file, `(import dep :as api)
+(fn pass [(run ${narrow})] i32/T
+  (run (lambda [x n y] (+ n (x)))))
+(fn root [] i32/T :effects [] (pass api/use))`)
+    for (const [rows, left] of [['(row 0)', 'local'], ['(row 2)', 'local'], ['(row 0)', 'read'], ['(row 0) (row 2)', 'local']]) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 2)
+(fn use [(k ${arrow} :effects [${rows}]))] i32/T (k ${left} 3 read))`)
+      if (rows === '(row 2)') {
+        assert.match((await request()).diagnostic, /matching helper parameter/)
+      } else if (left === 'read') {
+        assert.match((await request()).diagnostic, /root -> pass -> api\/use -> api\/read -> env\.read/)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 3 4'), {ok: true, type: narrow})
+        assert.deepEqual(await request('type 4 37'), {ok: true, type: `(-> ${arrow} :effects [${rows}]) i32/T)`})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

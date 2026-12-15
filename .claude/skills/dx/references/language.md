@@ -721,6 +721,25 @@ Changing `(x)` to `(y)` violates the alias contract.
 The original `use` still accepts helpers that invoke either callback.
 Each alias can remove permissions from the previous bound but cannot add a callback position or host import.
 
+You can also pass a receiver to a function that supplies the helper.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T
+  (k local))
+(fn/private pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
+  (run (lambda [x] (x))))
+(fn root [] i32/T :effects []
+  (pass use))
+```
+
+Here `pass` promises to supply a helper that can invoke its callback.
+The receiver `use` accepts that helper because it allows both the callback and a direct read.
+The helper supplied by `pass` only invokes `local`, so `root` needs no host access.
+Removing `(row 0)` from `use` makes it too restrictive for `pass`.
+Changing `(k local)` to `(k read)` instead makes `root` require `read`.
+
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
