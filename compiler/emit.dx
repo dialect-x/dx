@@ -44,7 +44,7 @@
   (queue (vector/T Work)) (globals (vector/T binary/Global))
   (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
-(struct/private Label [(token reader/Form) (results (array/T binary/Value))])
+(struct/private Label [(token reader/Form) (results (array/T binary/Value)) (tail bool/T)])
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
@@ -59,8 +59,9 @@
       (_ (with state {depth (if (< depth 0) depth (+ 1 depth))
         labels (list/prepend (variant _ None) (get state labels))})))))
 
-(fn/private labeled [(state State) (token reader/Form) (results (array/T binary/Value) :default (array/literal _))] State
-  (with (nested state) {labels (list/prepend (variant _ Some (new Label token results)) (get state labels))}))
+(fn/private labeled [(state State) (token reader/Form) (tail bool/T)
+  (results (array/T binary/Value) :default (array/literal _))] State
+  (with (nested state) {labels (list/prepend (variant _ Some (new Label token results tail)) (get state labels))}))
 
 (fn/private label-depth [(labels (list/T (option/T Label))) (token reader/Form) (depth i32/T)] i32/T
   (match labels
@@ -68,10 +69,10 @@
     ((Link _ rest) (label-depth rest token (+ depth 1)))
     (_ (trap))))
 
-(fn/private label-results [(labels (list/T (option/T Label))) (depth i32/T)] (array/T binary/Value)
+(fn/private label-at [(labels (list/T (option/T Label))) (depth i32/T)] Label
   (match labels
-    ((Link (Some target) _) :when (= depth 0) (get target results))
-    ((Link _ rest) (label-results rest (- depth 1)))
+    ((Link (Some target) _) :when (= depth 0) target)
+    ((Link _ rest) (label-at rest (- depth 1)))
     (_ (trap))))
 
 (fn/private exit [(state State)] unit/T
@@ -851,7 +852,7 @@
         ((Block label value)
           (do (vector/push out 2)
             (binary/block-results (get (get state plan) heap) out results)
-            (try/result (emit-results (labeled state label results) value results))
+            (try/result (emit-results (labeled state label tail results) value results :tail tail))
             (variant _ Ok (vector/push out 11))))
         ((:or (New (:array {field {index 0} value first} {field {index 1} value rest}))
           (Call {op (Function {owner "std/pair" token {value (Symbol "make")}} _)}
@@ -2027,14 +2028,19 @@
         (do (try/result (expression state arg false))
           (variant _ Ok (vector/push out 10))))
       ((Block label value)
-        (let inner (labeled state label)
+        (let inner (labeled state label tail)
           (do (vector/push out 2)
             (binary/value out (try/result (layout state (get expr type))))
             (try/result (expression inner value tail))
             (variant _ Ok (vector/push out 11)))))
       ((Leave label value)
-        (let depth (label-depth (get state labels) label 0)
-          (do (try/result (emit-results state value (label-results (get state labels) depth)))
+        ; The destination determines tail position even when the leave interrupts an operand.
+        ; A protected call must retain its exception handler until it returns.
+        (let/* [
+          (depth (label-depth (get state labels) label 0))
+          (target (label-at (get state labels) depth))
+          (forward (and (get target tail) (! (get state protected))))]
+          (do (try/result (emit-results state value (get target results) :tail forward))
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)
@@ -2048,7 +2054,7 @@
         (do (vector/push out 12)
           (variant _ Ok (binary/unsigned out (label-depth (get state labels) target 1)))))
       ((While condition action)
-        (let inner (labeled (nested state) (get expr form))
+        (let inner (labeled (nested state) (get expr form) false)
           (do
             ; The outer block exits the loop and the inner loop restarts the condition.
             (vector/push out 2) (vector/push out 64)

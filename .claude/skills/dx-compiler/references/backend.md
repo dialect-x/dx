@@ -42,6 +42,12 @@ When changing lambda lowering, exercise a return in an argument and a return in 
 Run `tests/commands.sh command-reachability` to check both a non-tail caller that must resume and a tail-recursive caller that must keep constant stack depth.
 The library path can hide command-only regressions.
 
+For labeled exits, check tail position at the destination and handler protection at the call site.
+Keep at least one reachable `leave` in the fixture so simplification cannot remove the block before emission.
+Run `node tests/command-exports.mjs --compiler dx.wasm fresh-results` to check scalar exits and native result vectors through direct, table and reference calls.
+Use `tests/commands.sh --compiler dx.wasm command-exports` for the broader standalone group.
+The `command-reachability` group is available without the `--compiler` flag.
+
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
 Follow these edges in [command reachability](../../../../src/command-reachability.mbt).

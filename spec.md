@@ -1824,11 +1824,26 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check the self-hosted compiler against the scalar and control coverage milestone.
-Map executable cases for multiple results, direct and indirect tail calls and branch values to their dX spellings.
-Close the first uncovered case with a runnable example, a diagnostic test and independent Wasm validation.
+Check the self-hosted compiler’s scalar conversion coverage.
+Start with signed and unsigned float-to-integer conversions at both widths.
+Compare trapping and saturating results with independent Wasm fixtures around integer boundaries, infinities and NaNs.
+Close the first missing operation or discrepancy with an executable regression.
 
 ### Recent progress
+
+The [block exit tests](tests/command-exports.mjs) exercise 100,000 calls through labeled blocks with scalar and mixed-width results.
+The tests check the following paths after independent Wasm validation.
+
+| dX expression in a final block | Expected Wasm behavior |
+|---|---|
+| `(leave :done (scalar n))` inside an operand | A direct `return_call` bypasses the abandoned operand. |
+| A final direct call in an `export/values` body | A `return_call` forwards the i32 and i64 results. |
+| `(leave :done (table/call-values slots 0 [i32/T] Reply n))` | A `return_call_indirect` forwards both results. |
+| `(leave :done (apply (ref/values target) n))` | A `return_call_ref` forwards both results. |
+
+Calls inside a protected expression retain the handler.
+A call supplying a block with work left after it returns normally.
+[Branch recovery tests](tests/cli-recovery.mjs) also exercise conditional branches and table dispatch with mixed-width values.
 
 The [unit checker](pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
 The [tests](pkg/unit-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.

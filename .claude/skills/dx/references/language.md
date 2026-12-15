@@ -1517,7 +1517,10 @@ If both candidates are `(variant option/T None)`, supply an expected option type
 Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`.
 Omit `Type` when exit values and fallthrough determine the result.
 Use the annotation to give ambiguous constructors a concrete type.
-See [blocks.mbt](../../../../src/blocks.mbt) for checking and target lookup.
+When the block returns the function result directly, both fallthrough and a matching `leave` can forward a tail call.
+This includes compatible native results from `export/values`.
+The destination block determines whether work remains, even when `leave` interrupts an operand.
+A call inside a protected `try` expression keeps its handler.
 
 When a named block feeds a pair pattern directly, the compiler can pass the fields as native Wasm results.
 Each `leave` and any normal fallthrough must construct the pairs opened by the pattern with `new` or a simple forwarding constructor such as `pair/make`.

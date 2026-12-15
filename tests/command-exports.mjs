@@ -778,7 +778,61 @@ function checkMatchResults() {
   }
 }
 
+function checkBlockTails() {
+  writeFileSync(entry, `(import std/pair)
+(type/alias Reply (pair/T i32/T i64/T))
+(fn scalar [(n i32/T)] i32/T
+  (block :done i32/T
+    (if (= n 0) 42 (+ 1 (leave :done (scalar (- n 1)))))))
+(fn direct [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (leave :done (pair/make 7 (i64/from-i32 42))) (direct (- n 1)))))
+(table slots funcref 1 :init (ref/values indirect))
+(fn indirect [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (pair/make 7 (i64/from-i32 42))
+      (leave :done (table/call-values slots 0 [i32/T] Reply (- n 1))))))
+(export "scalar" scalar)
+(export/values "direct" direct)
+(export/values "indirect" indirect)
+(fn reference [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (pair/make 7 (i64/from-i32 42))
+      (leave :done (apply (ref/values reference) (- n 1))))))
+(tag stop [i32/T])
+(fn fail [] i32/T (throw stop 41))
+(fn protected [] i32/T
+  (block :done i32/T
+    (try (leave :done (fail))
+      (catch stop [n] (+ n 1)))))
+(fn resume [] i32/T
+  (+ 1 (block :done i32/T (leave :done (scalar 0)))))
+(fn main [] unit/T ())
+(export/values "reference" reference)
+(export "protected" protected)
+(export "resume" resume)`)
+  const bytes = build(selected, 'block-tails.wasm')
+  execFileSync('wasm-tools', ['validate'], {input: bytes})
+  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  assert.match(wat, /return_call /)
+  assert.match(wat, /return_call_indirect/)
+  assert.match(wat, /return_call_ref/)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(api.scalar(100000), 42)
+  for (const run of [api.direct, api.indirect, api.reference]) {
+    assert.deepEqual(run(100000), [7, 42n])
+  }
+  assert.equal(api.protected(), 42)
+  assert.equal(api.resume(), 43)
+
+  writeFileSync(entry, '(fn bad [] i32/T (block :out i32/T (leave :out false)))')
+  const bad = spawnSync(dx, ['check', ...selected, entry], {cwd, encoding: 'utf8'})
+  assert.equal(bad.status, 1)
+  assert.match(bad.stderr, /:1:48: leave :out expects i32\/T, got bool\/T/)
+}
+
 function checkFreshResults() {
+  checkBlockTails()
   writeFileSync(entry, `(import std/pair)
 (import/fn mark "host" "mark" [i32/T] i32/T)
 (type/alias Reply (pair/T i32/T (pair/T i64/T i32/T)))
