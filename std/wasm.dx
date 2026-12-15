@@ -3493,10 +3493,7 @@
         (do (try/result (check-callback-global reader bindings index ref init true) :map-error (lambda [_] fail))
           ref))
       (_ (return (variant _ Err fail)))))
-    ; An erased table checks the heap and nullability without changing the global's declared signature.
-    (source (if (continuation-ref types ref)
-      (gc-slot (with ref {heap (variant HeapType Cont)}))
-      (try/result (entry-slot types ref fail))))
+    (source (try/result (entry-slot types ref fail)))
     (read (global-reference reader index))]
     (if (accepts-entry slot source)
       (do (map/put (get bindings needed) (text/of-i32 index) true)
@@ -3567,8 +3564,11 @@
 
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (if (gc-slot-type ref) (variant _ Ok (gc-slot ref))
-    (function-slot types ref fail)))
+  (match (get ref heap)
+    ((TypeIndex i) :when (continuation-ref types ref)
+      (continuation-slot types i ref (signature-budget) fail))
+    (_ :when (gc-slot-type ref) (variant _ Ok (gc-slot ref)))
+    (_ (function-slot types ref fail))))
 
 (fn/private function-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
@@ -3582,7 +3582,12 @@
 (fn/private accepts-entry [(target SlotType) (source SlotType)] bool/T
   (and (or (! (needs-initializer target)) (needs-initializer source))
     (match target
+      ((Continuation dest) (match source
+        ((Continuation src) (same-signature (get dest shape) (get src shape)))
+        ((Gc {heap (NoCont)} _) true)
+        (_ false)))
       ((Gc dest _) (match source
+        ((Continuation _) (match (get dest heap) ((Cont) true) (_ false)))
         ((Gc src _) (abstract-heap-subtype (get src heap) (get dest heap)))
         (_ false)))
       ((:or (Erased _) (Callback _)) :when (match source ((Gc {heap (NoFunc)} _) true) (_ false)) true)
@@ -3713,13 +3718,16 @@
     (interface (get bindings interface))
     (target (match slot
       ((Gc ref _) (get ref heap))
-      ((Callback cb) (get (get cb type) heap))
+      ((:or (Callback cb) (Continuation cb)) (get (get cb type) heap))
       (_ (variant HeapType Func))))]
     (match ops
       ((Link (RefFunc i) (Link (End) (Empty)))
         (let source (try/result (function-reference-heap interface i fail))
           (if (callback-accepts-heap (get interface types) source target)
             (table-function-name bindings i element) (variant _ Err fail))))
+      ((Link (RefNull heap) (Link (End) (Empty))) :when (match slot ((Continuation _) true) (_ false))
+        (let source (try/result (entry-slot (get interface types) (new RefType true heap) fail))
+          (if (accepts-entry slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
         (if (data-table-slot slot)
           (let kind (match heap
@@ -5422,7 +5430,7 @@
     ((Gc dest _) (match source
       ((Gc src _) :when (or (get dest nullable) (! (get src nullable)))
         (gc-slot-fits ctx (get src heap) (get dest heap) position))
-      (_ (variant _ Ok false))))
+      (_ (variant _ Ok (accepts-entry target source)))))
     (_ (variant _ Ok (accepts-entry target source)))))
 
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
@@ -5682,7 +5690,7 @@
             (failure (variant ExpressionError UnsupportedCall target))
             (_ (match entry
               ((Gc {heap (NoFunc)} _) ())
-              ((Gc _ _) (return (variant _ Err failure)))
+              ((:or (Gc _ _) (Continuation _)) (return (variant _ Err failure)))
               (_ ())))
             (types (try/result (recovery-types ctx failure)))
             (sig (try/result (plain-function-type types target failure)))

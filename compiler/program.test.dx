@@ -99,6 +99,22 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "typed continuation tables preserve the resumption signature and reject narrowing"
+  (let/* [
+    (prefix "(type/alias Job (cont/T i32/T i32/T)) (table jobs (Nullable Job) 2) ")
+    (accept (lambda [(input text/T)] (result/is-ok (check (text/format prefix input) ""))))]
+    (and
+      (accept "(fn f [(x Job)] unit/T (table/set jobs 0 x))")
+      (accept "(fn f [] i32/T (cont/resume (table/get jobs 0) 41))")
+      (accept "(table saved (Nullable contref/T) 2) (fn f [] unit/T (table/copy saved jobs 0 0 2))")
+      (! (accept "(table saved (Nullable contref/T) 2) (fn f [] unit/T (table/copy jobs saved 0 0 2))"))
+      (! (accept "(fn f [(x (cont/T i64/T i32/T))] unit/T (table/set jobs 0 x))"))
+      (! (accept "(fn f [(x (cont/T i32/T i64/T))] unit/T (table/fill jobs 0 x 1))"))
+      (! (accept "(fn f [(x (FnRef i32/T i32/T))] i32/T (table/grow jobs x 1))"))
+      (! (accept "(fn f [] i32/T (table/call jobs 0 [i32/T] i32/T 41))"))
+      (! (accept "(fn f [] i32/T (cont/resume (table/get jobs 0)))"))
+      (! (accept "(table bad Job 1)")))))
+
 (test "erased continuations retain nullability and hide the resumption signature"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

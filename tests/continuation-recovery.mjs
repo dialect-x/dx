@@ -176,6 +176,141 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('read', '--preload', 'host=' + host), '2')
   }
+  if (standalone) {
+    // Growth, filling and copying store aliases of the same one-shot continuation.
+    function checkAliases() {
+      validate()
+      assert.equal(run('run'), '42')
+      checkTrap('twice', /continuation already consumed/)
+    }
+    assemble(compile(`(type/alias Job (cont/T i32/T i32/T))
+    (table jobs (Nullable Job) 1 3)
+    (fn/private work [(n i32/T)] i32/T (+ 1 n))
+    (fn run [] i32/T
+      (let/* [
+        (job (cont/new (ref/func work)))
+        (_ (table/set jobs 0 job))
+        (start (table/grow jobs job 2))
+        (_ (table/fill jobs start job 2))]
+        (cont/resume (table/get jobs 2) 41)))
+    (fn twice [] i32/T
+      (do (run) (cont/resume (table/get jobs 0) 0)))`))
+    checkAliases()
+    const original = path + '.typed.wasm'
+    const rebuilt = path + '.typed-rebuilt.wasm'
+    assemble(`(module
+      (type $sig (func (param i32) (result i32)))
+      (type $k (cont $sig))
+      (table $items (export "items") 2 (ref null $k) (ref.null nocont))
+      (table $saved 1 contref)
+      (table $empty 1 nullcontref)
+      (elem $reset (ref null $k) (ref.null $k))
+      (func $work (type $sig) local.get 0 i32.const 1 i32.add)
+      (elem declare func $work)
+      (func $setup
+        i32.const 0 ref.func $work cont.new $k table.set $items
+        i32.const 1 i32.const 0 i32.const 1 table.copy $items $items
+        i32.const 0 i32.const 0 i32.const 1 table.copy $saved $items)
+      (func $run (export "run") (result i32)
+        call $setup
+        i32.const 41 i32.const 0 table.get $items resume $k
+        i32.const 0 table.get $saved ref.is_null i32.add)
+      (func (export "twice") (result i32)
+        call $run drop
+        i32.const 0 i32.const 1 table.get $items resume $k)
+      (func (export "clear") (result i32)
+        call $setup
+        i32.const 0 i32.const 0 i32.const 1 table.init $items $reset
+        i32.const 1 i32.const 0 i32.const 1 table.copy $items $empty
+        i32.const 0 table.get $items ref.is_null i32.const 1 table.get $items ref.is_null i32.add))`)
+    checkAliases()
+    assert.equal(run('clear'), '2')
+    copyFileSync(path, original)
+    const provider = reverse()
+    assert.equal(provider.status, 0, provider.stderr)
+    assemble(compile(provider.stdout))
+    checkAliases()
+    assert.equal(run('clear'), '2')
+    copyFileSync(path, rebuilt)
+    assemble(`(module
+      (type $sig (func (param i32) (result i32)))
+      (type $k (cont $sig))
+      (import "host" "items" (table $items 2 (ref null $k)))
+      (func $work (type $sig) local.get 0 i32.const 1 i32.add)
+      (elem declare func $work)
+      (elem (table $items) (i32.const 0) (ref null $k) (ref.null nocont))
+      (func (export "linked") (result i32)
+        i32.const 1 ref.func $work cont.new $k table.set $items
+        i32.const 41 i32.const 1 table.get $items resume $k))`)
+    validate()
+    assert.equal(run('linked', '--preload', 'host=' + rebuilt), '42')
+    const consumer = reverse()
+    assert.equal(consumer.status, 0, consumer.stderr)
+    assemble(compile(consumer.stdout))
+    validate()
+    assert.equal(run('linked', '--preload', 'host=' + original), '42')
+
+    // A table read can resume a callback with multiple native results.
+    assemble(`(module
+      (type $f (func (result i32 i64)))
+      (type $k (cont $f))
+      (table $jobs 1 (ref null $k))
+      (func $work (type $f) i32.const 40 i64.const 2)
+      (elem declare func $work)
+      (func (export "sum") (result i32)
+        i32.const 0 ref.func $work cont.new $k table.set $jobs
+        i32.const 0 table.get $jobs resume $k
+        i32.wrap_i64 i32.add))`)
+    validate()
+    assert.equal(run('sum'), '42')
+    const pair = reverse()
+    assert.equal(pair.status, 0, pair.stderr)
+    assemble(compile(pair.stdout))
+    validate()
+    assert.equal(run('sum'), '42')
+
+    // Array storage uses the same signature resolver as table entries.
+    assemble(`(module
+      (type $f (func (param i32) (result i32)))
+      (type $k (cont $f))
+      (type $a (array (mut (ref null $k))))
+      (func $work (type $f) local.get 0 i32.const 1 i32.add)
+      (elem declare func $work)
+      (func (export "run") (result i32)
+        i32.const 41
+        ref.func $work cont.new $k array.new_fixed $a 1
+        i32.const 0 array.get $a resume $k))`)
+    checkWithGC('run', '42')
+    const array = reverse()
+    assert.equal(array.status, 0, array.stderr)
+    assemble(compile(array.stdout))
+    checkWithGC('run', '42')
+
+    // Inspect invalid instructions without instantiating the module.
+    assemble(`(module
+      (type $sig (func (param i32) (result i32)))
+      (type $other (func (param i64) (result i32)))
+      (type $k (cont $sig))
+      (type $j (cont $other))
+      (table $a 1 (ref null $k))
+      (table $b 1 (ref null $j))
+      (table $c 1 contref)
+      (func (export "copy") i32.const 0 i32.const 0 i32.const 1 table.copy $a $b)
+      (func (export "narrow") i32.const 0 i32.const 0 i32.const 1 table.copy $a $c)
+      (func (export "write") i32.const 0 ref.null $j table.set $a)
+      (func (export "call") (result i32) i32.const 1 i32.const 0 call_indirect $a (type $sig)))`)
+    for (const [name, message] of [
+      ['copy', /unsupported table at index 0/],
+      ['narrow', /unsupported table at index 0/],
+      ['write', /unsupported operand type at instruction 2/],
+      ['call', /unsupported call target or signature at index 0/],
+    ]) {
+      const result = reverse(name)
+      assert.equal(result.status, 1)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, message)
+    }
+  }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
   validate()

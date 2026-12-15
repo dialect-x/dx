@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support tables of typed continuations.
-Preserve the signature on reads so the result can be resumed and check writes against that signature.
-Test transfers into erased tables, rejection of narrowing and one-shot behavior through aliases.
+Support tables of concrete WasmGC records.
+Preserve nominal identity, field mutability and nullability across table reads and writes.
+Test a write through a copied record reference and reject transfers between unrelated record types.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [typed continuation tables](.claude/skills/dx/references/wasm-interop.md#typed-continuation-tables).
+A read retains the resumption signature and copied entries share the same one-shot state.
+Transfers into erased continuation tables preserve the value and hide its signature.
 
 The self-hosted compiler and reader support [erased continuation references](.claude/skills/dx/references/types.md#erased-continuation-references) in signatures, tables and globals.
 A typed continuation widens to `contref/T` without being consumed.

@@ -146,6 +146,31 @@ It rejects some valid modules that keep GC references across a stack switch.
 Examples include a record parameter and a handler that stores its captured continuation in a record for later use.
 The pinned C SDK lacks runtime support, so native packaging and `--read-dir` execution require a module that validates with stack switching disabled.
 
+### Typed continuation tables
+
+Use a typed table to keep the parameter and result types available after a read.
+A nullable table starts with empty slots.
+For example, this function stores a continuation and resumes it with one integer argument.
+
+```dx
+(type/alias Job (cont/T i32/T i32/T))
+(table jobs (Nullable Job) 2)
+(fn/private step [(n i32/T)] i32/T (+ n 1))
+(fn run [] i32/T
+  (do
+    (table/set jobs 0 (cont/new (ref/func step)))
+    (table/copy jobs jobs 1 0 1)
+    (cont/resume (table/get jobs 1) 41)))
+```
+
+The result is 42.
+Resuming the value in slot 0 afterward traps because both slots refer to the same consumed continuation.
+A copy into a compatible `contref/T` table erases the signature.
+Copying back into a typed table fails static checking.
+Use `cont/resume` on a typed read because `table/call` requires a function table.
+
+### Continuation argument inference
+
 When `cont/resume` immediately consumes `cont/new`, a generic `ref/func` or `ref/values` callback can use the positional arguments and expected result for inference.
 Trailing `:on` clauses are checked separately.
 Here `21` fixes `A` to `i32/T`, so the continuation returns two i32 values.

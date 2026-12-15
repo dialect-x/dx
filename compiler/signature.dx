@@ -665,7 +665,7 @@
         (match (underlying actual) ({head (Builtin) name "FnRef"} true) (_ false)))
       ({head (Builtin) name "Nullable" args (:array inner)}
         (match (underlying actual)
-          ({head (Builtin) name "FnRef"} (same inner actual))
+          ({head (Builtin) name (:or "FnRef" "cont/T")} (or (same inner actual) (heap-widens inner actual)))
           ({head (Builtin) name "Nullable" args (:array source)} (heap-widens inner source))
           (_ (heap-widens inner actual))))
       (_ false))))

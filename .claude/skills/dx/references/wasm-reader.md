@@ -139,6 +139,9 @@ When a continuation instruction consumes a null-only table read, recovery preser
 The reader preserves [erased continuation references](types.md#erased-continuation-references) in signatures, globals and tables.
 An immutable typed continuation global may initialize an erased global or an erased table with compatible nullability.
 The import keeps its original signature.
+A [typed continuation table](wasm-interop.md#typed-continuation-tables) retains the parameter list and native result count of its entries.
+The reader checks compatible signatures and nullability on writes, copies and element transfers.
+The [continuation suite](../../../../tests/continuation-recovery.mjs) links original and recovered providers and consumers in both directions.
 
 Recover [`switch`](wasm-interop.md#switching-between-continuations) as `cont/switch`.
 The peer’s final parameter is the outgoing continuation, supplied by Wasm.
