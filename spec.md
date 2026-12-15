@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose the path from the root to the innermost written form at a UTF-16 offset.
-Reuse the selector document and parent links to give editor clients surrounding context without reparsing.
-Test paths through nested declarations, delimiters and gaps against a containment scan.
-Exercise multiple cursor positions in one JSON-RPC request.
+Build pure event subscriptions on bounded channels for services and editor updates.
+Give each subscriber an independent queue and make the policy for a full subscriber explicit.
+Exercise subscription, delivery order, cancellation, closing and retry with two subscribers at different speeds.
+Compare generated histories against a simple model and verify unused imports leave Wasm unchanged.
 
 ### Recent progress
+
+[`selector/path`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and `(path N)` return written forms from the root through the innermost form covering offset N.
+Use [`dx select --spans`](.claude/skills/dx/references/commands.md#structural-editing) to stream compact S-expressions without repeating nested source text.
+The [selector tests](tests/select.mjs) compare multiple paths in one JSON-RPC request with individual lookups.
 
 [`selector/maybe-at`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and the [`(at N)` selector](.claude/skills/dx/references/commands.md#structural-editing) find the innermost written form at a zero-based UTF-16 offset.
 They reuse the closing order of the reader and the document’s parent links.

@@ -255,6 +255,9 @@ Use [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 ./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx
 ```
 
+Use `./dx select --spans '(path 1)' app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
+The output is a stream of `(span "FILE" START END)` records, so an editor can request context without copying the text of every ancestor.
+
 For [repeated lookups and previews](.claude/skills/dx/references/commands.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
 Each reply contains matching records or a diagnostic.
 The session notices file edits and reuses unchanged syntax trees.

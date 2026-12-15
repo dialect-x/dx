@@ -93,7 +93,8 @@ function messages(rpc, method, requests) {
 
 function compareRpcQueries(rpc) {
   const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
-  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)']
+  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)',
+    '(path 15)', '(path 20)', '(path 25)']
   const atom = '(atom x)'
   const full = Array(4).fill(atom.padEnd(1024))
   const requests = [
@@ -107,7 +108,7 @@ function compareRpcQueries(rpc) {
   const [group, ...rest] = messages(rpc, 'dx/select', requests)
   assert.deepEqual(group.result, rest.splice(0, selectors.length).map(r => r.result))
   assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
-  assert.deepEqual(group.result.slice(4), [[[14, 17]], []])
+  assert.deepEqual(group.result.slice(4), [[[14, 17]], [], [[6, 20], [14, 17]], [], [[21, 29], [25, 26]]])
   assert.deepEqual(rest.shift().result, [])
   for (const count of [4, 32]) assert.deepEqual(rest.shift().result, Array(count).fill([[0, 1]]))
   for (const reply of rest.slice(0, -1)) assert.equal(reply.error.code, -32602)
@@ -240,10 +241,24 @@ try {
   writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
   compareSpans('(at 0)', '(at 4)', '(at 6)', '(at 7)', '(at 10)', '(at 13)', '(at 19)', '(at 20)',
     '(enclosing (form) (at 7))', '(child (at 4) (atom x))', '(inside (form f) (at 6))')
+  compareSpans('(path 0)', '(path 6)', '(path 7)', '(path 10)', '(path 19)', '(child (form f) (path 6))',
+    '(inside (form f) (path 6))', '(child (path 6) (atom x))', '(enclosing (form) (path 6))')
+  assert.deepEqual(query('(path 6)').map(m => m.text), ['(f [🙂 x])', '[🙂 x]', '🙂'])
+  const spanOutput = command('select', '--spans', '(path 6)', 'code.dx')
+  assert.equal(spanOutput.status, 0, spanOutput.stderr)
+  assert.equal(spanOutput.stdout, '(span "code.dx" 1 11)\n(span "code.dx" 4 10)\n(span "code.dx" 5 7)\n')
+  for (const arg of ['--json', '--forms', '--write']) {
+    assert.throws(() => run(['--spans', arg, '(path 6)', path], session), /Usage/)
+  }
+  for (const expr of ['(file "code.dx")', '(replace (at 6) name)']) {
+    assert.throws(() => run(['--spans', expr, path], session), /read-only/)
+  }
+  assert.throws(() => query('(path -1)'), /nonnegative decimal/)
   assert.deepEqual(query('(at 6)').map(({start, end}) => [start, end]), [[5, 7]])
   for (const arg of ['-1', '-0', '1.2', '2147483648', '"2"']) {
     assert.throws(() => query('(at ' + arg + ')'), /nonnegative decimal/)
   }
+  comparePatch('(f [🙂 x])', '(replace (path 5) name)', /Overlapping/)
   comparePatch('(f [🙂 x])', '(replace (at 5) name)', '(f [name x])')
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
   compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
@@ -365,6 +380,9 @@ try {
   compareSpans(enclosing, '(at 4)', '(at 4005)')
   assert.equal(query('(at 4)')[0].text, read())
   assert.equal(query('(at 4005)')[0].text, 'hit')
+  const nested = []
+  assert.equal(run(['--spans', '(path 4005)', path], session, line => nested.push(line)), 4002)
+  assert.equal(nested.at(-1), `(span ${JSON.stringify(path)} 4005 4008)`)
   assert.equal(query(enclosing)[0].text, read())
 
   const table = [

@@ -1939,7 +1939,7 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms] [--write] QUERY} FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--write] QUERY} FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -1950,6 +1950,7 @@ The matcher has no knowledge of binding identity or shadowing.
 
 | Query | What it selects |
 | --- | --- |
+| `(path 1)` | All written forms containing offset 1 from the root to the innermost form |
 | `(at 1)` | The innermost written form covering UTF-16 offset 1 |
 | `(form)` | Any written group, including brackets and braces |
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
@@ -1969,7 +1970,7 @@ Semantic commands that require an atom selector accept `--offset N` for a cursor
 
 Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
 The matched node itself never counts as its own ancestor.
-The inner selector can combine `at`, `atom`, `form`, `child` and `inside`.
+The inner selector can combine `at`, `path`, `atom`, `form`, `child` and `inside`.
 Place `enclosing` at the outer level of a source query or immediately under a file filter.
 For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
 An enclosing patch replaces whole groups and rejects overlapping edits.
@@ -1984,6 +1985,17 @@ Comments and strings cannot introduce matches.
 Matches appear in source order.
 `--json` prints one object per line with path, one-based line and Unicode scalar column, zero-based half-open UTF-16 start and end offsets, exact source text and, for a patch, replacement text.
 Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+Use `--spans` for a compact read-only stream of `(span "FILE" START END)` records without source text.
+It accepts source queries only and cannot be combined with `--write`, `--json` or `--forms`.
+For example, `./dx select --spans '(path 1)' app/hello.dx` prints the import declaration and its first token.
+
+```lisp
+(span "app/hello.dx" 0 16)
+(span "app/hello.dx" 1 7)
+```
+
+A path can contain overlapping ranges, so use `(at N)` or one enclosing form for a replacement.
 
 Use `--forms` for read-only pipelines.
 It prints the exact matched forms separated by newlines and quotes file paths as strings for metadata queries.
@@ -2003,6 +2015,9 @@ Both return a result with a text diagnostic on failure.
 Use the same document for multiple queries until the source changes.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
 It searches the sorted end offsets and walks parent links when the cursor falls in a gap.
+Use `(selector/path doc offset)` to collect all written ancestors and the innermost form in a fresh array, outermost first.
+Both queries skip synthetic reader nodes.
+A top-level gap yields an empty path.
 
 ```dx
 (import std/selector)
@@ -2026,7 +2041,7 @@ Use `selector/select-forms` for the corresponding parsed forms and treat their n
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
 Check syntax before skipping a file when diagnostics matter.
-The library supports `at`, `atom`, `form`, `child`, `inside` and outermost `enclosing`.
+The library supports `at`, `path`, `atom`, `form`, `child`, `inside` and outermost `enclosing`.
 File filters and table views remain command operations.
 Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `start:end` pair per match.
 
@@ -2109,6 +2124,7 @@ This edit matches token spelling and does not resolve shadowed bindings.
 
 For an unsaved buffer, call the [JSON-RPC command](../../../../app/jsonrpc.dx) with `dx/select` and parameters `[selector, source]` or `[[selector1, selector2], source]`.
 The latter reads the document once and returns a separate list of spans for every selector.
+For example, `[["(path 1)", "(path 3)"], "(f x)"]` returns `[[[0,5],[1,2]],[[0,5],[3,4]]]`.
 An invalid query fails the entire request.
 
 Use `dx/replace` with positional strings `[selector, source, replacement]` to preview edits.

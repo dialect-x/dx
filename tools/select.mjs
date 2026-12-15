@@ -101,11 +101,11 @@ function bootstrapSelector(selector, query) {
       for (const token of [head, name]) if (token?.length > required.length) required = token
       parts.push({direct, match: node => node.group && (head === undefined || node.head === head) &&
         (name === undefined || (name === null ? node.children[1]?.literal === args[1].literal : node.name === name))})
-    } else if (expr.head === 'at' && args.length === 1) {
+    } else if ((expr.head === 'at' || expr.head === 'path') && args.length === 1) {
       const offset = Number(args[0].atom)
       if (!/^\d+$/.test(args[0].atom) || offset > 2147483647) throw new Error('Expected a nonnegative decimal i32 offset')
       const covers = node => node.start <= offset && offset < node.end
-      parts.push({direct, match: node => covers(node) && !node.children.some(covers)})
+      parts.push({direct, match: expr.head === 'path' ? covers : node => covers(node) && !node.children.some(covers)})
     } else if (expr.head === 'atom' && args.length === 1 && args[0].atom !== null) {
       if (args[0].atom.length > required.length) required = args[0].atom
       parts.push({direct, match: node => node.atom === args[0].atom})
@@ -274,7 +274,7 @@ function records(path, source, hits) {
   })
 }
 
-const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms] [--write] QUERY} FILE...'
+const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans] [--write] QUERY} FILE...'
 
 function readSource(session, label, source, indexed) {
   return indexed ? session.document(label, source) : tree(session, label, source)
@@ -308,19 +308,21 @@ function cachedTrees(session) {
  * Only `--write` applies replacements.
  */
 export function run(args, session, print = console.log) {
-  let json = false, forms = false, write = false
+  let json = false, forms = false, spans = false, write = false
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
     if (flag === '--json') json = true
     else if (flag === '--forms') forms = true
+    else if (flag === '--spans') spans = true
     else if (flag === '--write') write = true
     else throw new Error(usage)
   }
   const [query, ...paths] = args
   if (!paths.length || (write && paths.length !== 1)) throw new Error(usage)
+  if (spans && (forms || json || write)) throw new Error(usage)
   if (forms && json) throw new Error('--forms requires a read-only query without --json')
-  return execute(session, query, paths, {forms, write}, (hit, path) => {
-    if (forms) return print(hit)
+  return execute(session, query, paths, {forms, spans, write}, (hit, path) => {
+    if (forms || spans) return print(hit)
     if (json) return print(JSON.stringify(hit))
     if (hit.line === undefined) return print(hit.path)
     const suffix = hit.replacement === undefined ? '' : ' => ' + hit.replacement
@@ -346,8 +348,9 @@ function patchRanges(session, path, source, hits, replacement) {
   return updated
 }
 
-function execute(session, query, paths, {forms, write, cached}, emit) {
+function execute(session, query, paths, {forms, spans, write, cached}, emit) {
   const {parts, table, replacement, file, metadata, enclosing, required, plan} = parse(session, query)
+  if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
   if (write && replacement === undefined) throw new Error('--write requires a replace patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
@@ -368,8 +371,9 @@ function execute(session, query, paths, {forms, write, cached}, emit) {
     if (required && !source.includes(required)) continue
     const {nodes, updated} = plan ? session.matches(plan, roots, source, replacement, write)
       : {nodes: table ? selectRows(roots, source, table) : select(roots, parts, enclosing)}
-    if (forms) {
-      for (const {start, end} of nodes) emit(source.slice(start, end))
+    if (forms || spans) {
+      const file = spans ? JSON.stringify(label) : null
+      for (const {start, end} of nodes) emit(spans ? `(span ${file} ${start} ${end})` : source.slice(start, end))
       count += nodes.length
       continue
     }

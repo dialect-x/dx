@@ -2,6 +2,7 @@
 ; Offsets refer to the original source including comments and whitespace.
 
 (import std/array)
+(import std/list)
 (import std/option)
 (import std/order)
 (import std/reader)
@@ -9,7 +10,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Pattern (At i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
+(enum/private Pattern (At i32/T) (Path i32/T) (Atom text/T) (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
 ; Holds a compiled query reusable across documents.
@@ -30,10 +31,11 @@
 
 (fn/private pattern [(source text/T) (expr reader/Form)] (result/T Pattern text/T)
   (match (get expr value)
-    ((Group 40 (:array {value (Symbol "at")} arg))
+    ((Group 40 (:array {value (Symbol (:as (:or "at" "path") op))} arg))
       (let digits (token source arg)
         (match (text/parse-i32 digits)
-          ((Some offset) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ At offset)))
+          ((Some offset) :when (! (text/starts-with digits "-"))
+            (variant _ Ok (if (text/= op "at") (variant _ At offset) (variant _ Path offset))))
           (_ (raise "Expected a nonnegative decimal i32 offset")))))
     ((Group 40 (:array {value (Symbol "atom")} arg))
       (variant _ Ok (variant _ Atom (try/result (required source arg)))))
@@ -72,7 +74,7 @@
     ((Ok doc) (variant _ Ok doc))
     ((Err error) (raise (reader/format-error label source error)))))
 
-; Compiles one at, atom, form, child, inside or enclosing query.
+; Compiles a structural query over written forms.
 (fn try-parse [(source text/T)] (result/T T text/T)
   (let/* [
     (doc (try/result (parse "<selector>" source)))
@@ -105,7 +107,7 @@
 
 (fn/private required-by [(rule Pattern)] text/T
   (match rule
-    ((:or (Group) (At _)) "")
+    ((:or (Group) (At _) (Path _)) "")
     ((:or (Head key) (Atom key) (Quoted key _)) key)
     ((Named key name) (longer key name))))
 
@@ -125,6 +127,7 @@
 (fn/private matches [(source text/T) (form reader/Form) (rule Pattern) (point bool/T :default false)] bool/T
   (match rule
     ((At _) point)
+    ((Path offset) (and (<= (get form start) offset) (< offset (get form end))))
     ((Atom word) (text/= word (token source form)))
     ((Group) (match (get form value) ((Group _ _) true) (_ false)))
     (_ (match (get form value)
@@ -189,6 +192,17 @@
     (if (= i (array/length (get doc forms))) (variant _ None)
       (variant _ Some (array/get (get doc forms) i)))))
 
+(fn/private ancestors [(doc Document) (i i32/T) (out (list/T reader/Form))] (array/T reader/Form)
+  (if (= i (array/length (get doc forms))) (array/of-list out)
+    (ancestors doc (array/get (get doc parents) i)
+      (list/prepend (array/get (get doc forms) i) out))))
+
+; Returns written forms from the root through the innermost form at a UTF-16 offset.
+; Positions outside all roots yield an empty array.
+; Treat the nested arrays of each form as read-only.
+(fn path [(doc Document) (offset i32/T)] (array/T reader/Form)
+  (ancestors doc (point-index doc offset) (list/empty)))
+
 ; Each pass records whether a node or any strict ancestor matched the previous step.
 (fn/private advance [(doc Document) (step Step) (hits (array/T bool/T))
   (seen (array/T bool/T)) (point i32/T) (i i32/T)] unit/T
@@ -234,15 +248,11 @@
           (do (owners doc scope hits (array/repeat n size) out (- n 1)) out)))))]
     (collect forms selected 0 out)))
 
-; Returns matching forms in source order with their original offsets.
-; Treat nested arrays as read-only because they belong to the indexed document.
-(fn select-forms [(query T) (doc Document)] (array/T reader/Form)
+(fn/private scan [(query T) (doc Document)] (array/T reader/Form)
   (let out ((vector/create reader/Form))
     (do
-      (match (get query steps)
-        ((:array {pattern (At offset)}) :when (match (get query scope) ((None) true) (_ false))
-          (match (maybe-at doc offset) ((Some form) (vector/push out form)) (_ ())))
-        ((:array step) :when (match (get query scope) ((None) true) (_ false))
+      (match query
+        ({steps (:array step) scope (None)}
           (array/for-each (get doc forms) (lambda [form]
             (if (matches (get doc source) form (get step pattern)) (vector/push out form) ()))))
         (_ (collect-chain query doc out)))
@@ -250,6 +260,17 @@
         (do
           (array/sort-with forms (lambda [a b] (order/compare (get a start) (get b start))))
           forms)))))
+
+; Returns matching forms in source order with their original offsets.
+; Treat nested arrays as read-only because they belong to the indexed document.
+(fn select-forms [(query T) (doc Document)] (array/T reader/Form)
+  (match query
+    ({steps (:array {pattern (Path offset)}) scope (None)} (path doc offset))
+    ({steps (:array {pattern (At offset)}) scope (None)}
+      (match (maybe-at doc offset)
+        ((Some form) (array/literal reader/Form form))
+        (_ (array/literal reader/Form))))
+    (_ (scan query doc))))
 
 ; Returns unique matching spans in source order.
 (fn select [(query T) (doc Document)] (array/T Span)

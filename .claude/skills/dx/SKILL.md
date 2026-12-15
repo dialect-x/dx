@@ -33,6 +33,9 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.
   Override it once with `--compiler FILE.wasm` immediately after the command or restore the default with `unset DX_COMPILER DX_MOONBIT`.
 - For queries inside dX programs, reuse a [selector document](references/commands.md#structural-queries-in-dx) for each source text.
+- To inspect context at a zero-based UTF-16 offset, run `./dx select --spans '(path N)' FILE`.
+  This keeps deeply nested results compact by emitting only file names and ranges.
+  Use `./dx select --forms '(at N)' FILE` to inspect the innermost form before replacing it.
 - For repeated structural lookups and patch previews, send one S-expression per line to [`dx select --stdio`](references/commands.md#selector-sessions).
 - For repeated command edits, use [`dx build --stdio`](references/commands.md#build-sessions) and close stdin when finished.
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
