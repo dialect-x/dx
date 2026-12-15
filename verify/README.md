@@ -87,6 +87,12 @@ Compare the helper permitted by the forwarding function with the receiver’s al
 For a mismatch, allow both positions on the receiver for execution while leaving the callback arguments unchanged.
 Swapping the two positions during invocation must expose a forbidden read.
 
+Run `node verify/effect.mjs --model forwardRows --mutate` for 72 programs that alias the forwarding function itself.
+Check the original helper’s row against the alias and the alias against the supplied receiver.
+Inspect the alias binder, initializer and call independently.
+For rejected programs repair only incompatible bounds before replaying the same callback selections.
+Ignoring callback dispatch must expose a forbidden read.
+
 Run `node verify/effect.mjs --model aliasRows --mutate` for 32 programs with a typed receiver alias.
 Narrow an unrestricted or two-position helper to one position and swap which callback reads from the host.
 Check the alias type and compare results and host calls for inline and locally bound lambdas.

@@ -2023,9 +2023,13 @@ The [aliasRows model](verify/README.md#host-access-through-callbacks) checks bot
 A function can now forward a receiver whose helper depends on one or more callback rows.
 The [receiverRows model](verify/README.md#host-access-through-callbacks) checks declarations and narrowed aliases through both ordinary calls and `apply`.
 
-Next, preserve the same receiver contract on an explicitly typed local alias of the forwarding function.
-Check the direction at each nested arrow and report a mismatched callback position or host import in the caller’s namespace.
-Prevent an alias from dropping the nested requirement or exposing a receiver through an unrestricted arrow.
+Typed aliases of forwarding functions now preserve receiver contracts.
+The [forwardRows model](verify/README.md#host-access-through-callbacks) checks both directions of the permission comparison and inspects the alias separately from its original declaration.
+
+Next, share the comparison of higher-order input contracts between function arguments and typed aliases.
+Track the input path through nested arrows and reverse the comparison at each input.
+Use it to pass a forwarding function as an argument while retaining the receiver’s contract.
+Test invalid intermediate bounds, imported names and deep input types without allowing unchecked escapes.
 
 ## Design goals
 
@@ -2184,6 +2188,13 @@ A supplied helper cannot invoke an unlisted callback.
 When a receiver is passed to a forwarding function, the receiver must accept every helper the forwarder may supply.
 Compare the forwarder’s permitted slots and imports as a subset of those accepted by the receiver.
 Use the alias type for this comparison when the receiver has been narrowed.
+
+An alias of the forwarder can require a more capable receiver.
+At each bounded input the original helper’s permissions must be a subset of those written on the alias.
+The alias permissions must in turn be a subset of those accepted by the supplied receiver.
+Keep each bounded input in place across alias chains.
+Reject adding a restriction to a previously unrestricted receiver input because the original forwarder could supply an unchecked helper.
+
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.

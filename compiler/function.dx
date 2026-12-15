@@ -6,6 +6,7 @@
 (import symbol)
 (import trait)
 (import std/array)
+(import std/bool)
 (import std/option)
 (import std/pair)
 (import std/result)
@@ -43,13 +44,17 @@
 (fn/private constrained [(parts (array/T reader/Form))] bool/T
   (array/any parts signature/written-bound))
 
+(fn/private written-receiver [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) (constrained parts))
+    (_ false)))
+
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
 (fn helper [(type signature/Type)] bool/T
   (match type
-    ({head (Builtin) name "->" token {value (Group 40 (:as (:array {value (Symbol "->")} :rest) parts))}}
-      (constrained parts))
     ({head (Builtin) name "->" token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))} args parts}
       (array/any parts signature/bounded))
+    ({head (Builtin) name "->" :token} (written-receiver token))
     (_ false)))
 
 (fn/private restricted-input [(type signature/Type)] bool/T
@@ -189,6 +194,22 @@
         :when (match (default/payload type) ((Some _) true) (_ false)) (variant _ Ok ()))
       (_ (raise (signature/error ctx site "a bounded callback can only default to an absent standard option"))))))
 
+; The original forwarder supplies helpers to the receiver admitted by the alias.
+; Every helper it may supply must satisfy that receiver’s input bound.
+(fn/private check-receiver [(index symbol/T) (ctx signature/Context) (actual signature/Type)
+  (written signature/Type) (i i32/T :default 0)] (result/T unit/T signature/Error)
+  (if (= (+ i 1) (array/length (get actual args))) (variant _ Ok ())
+    (let/* [
+      (supplied (array/get (get actual args) i))
+      (required (array/get (get written args) i))]
+      (if (and (bool/= (signature/bounded supplied) (signature/bounded required))
+        (signature/accepts-bound required supplied))
+        (check-receiver index ctx actual written (+ i 1))
+        (let owner (signature/owner ctx)
+          (raise (signature/error ctx (get required token)
+            (text/format "alias receiver input " i " must accept " (signature/render-in index owner supplied)
+              " but declares " (signature/render-in index owner required)))))))))
+
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
 (fn alias [(index symbol/T) (ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
@@ -196,9 +217,10 @@
     (parts (match (get written value)
       ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
       (_ (return (variant _ Ok (variant _ None))))))
-    (constrained (constrained parts))
-    (_ (if constrained () (return (variant _ Ok (variant _ None)))))
     (params (get sig parameters))
+    (_ (if (or (constrained parts) (array/any parts written-receiver)
+      (array/any params (lambda [param] (helper (get param type))))) ()
+      (return (variant _ Ok (variant _ None)))))
     (count (array/length params))
     (_ (if (> (array/length (get sig variables)) 0)
       (raise (signature/error ctx written "bind a generic helper without an alias annotation")) ()))
@@ -208,12 +230,15 @@
       (let/* [
         (param (array/get params i))
         (site (array/get parts (+ i 1)))
-        (type (try/result (contract-type index ctx site true)))
+        (type (try/result (parameter-type index ctx site)))
         (actual (get param type))]
         (do
           (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
-          (if (or (helper actual) (and (signature/bounded actual) (! (signature/bounded type))))
-            (raise (signature/error ctx site "alias drops a bounded callback requirement")) ())
+          (if (helper type)
+            (if (helper actual) (try/result (check-receiver index ctx actual type))
+              (raise (signature/error ctx site "alias cannot impose a callback requirement on an unrestricted receiver")))
+            (if (or (helper actual) (and (signature/bounded actual) (! (signature/bounded type))))
+              (raise (signature/error ctx site "alias drops a bounded callback requirement")) ()))
           (if (! (signature/accepts-bound actual type))
             (raise (signature/error ctx site "alias widens the permitted callback effects")) ())
           (try/result (callback-presence ctx site type (get param presence)))

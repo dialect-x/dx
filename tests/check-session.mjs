@@ -2477,6 +2477,34 @@ async function checkAnnotations() {
       }
     }
 
+    // Compare imports by identity even when they share a host field and a short name.
+    const helper = names => `(-> (-> i32/T) i32/T :effects [${names} (row 0)])`
+    const receiver = names => `(-> i32/T ${helper(names)} i32/T)`
+    const forward = names => `(-> (-> i32/T ${helper(names)} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`
+    writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)
+(fn pass [(run ${receiver('log')})] i32/T (run 3 (lambda [x] (+ (log) (x)))))`)
+    for (const names of ['api/log log', 'log', 'api/log']) {
+      writeFileSync(file, `(import dep :as api)
+(import/fn log "env" "log" [] i32/T)
+(fn local [] i32/T 3)
+(fn use [(n i32/T) (k ${helper('api/log log')})] i32/T (+ n (k local)))
+(fn root [] i32/T :effects [api/log]
+  (let (forward (-> ${receiver(names)} i32/T))
+    api/pass
+    (forward use)))`)
+      if (names === 'log') {
+        const {diagnostic} = await request()
+        assert.ok(diagnostic.endsWith(`:6:31: alias receiver input 1 must accept ${helper('api/log')} but declares ${helper('log')}`), diagnostic)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 6 9'), {ok: true, type: forward(names)})
+        assert.deepEqual(await request('type 7 5'), {ok: true, type: forward('api/log')})
+        assert.deepEqual(await request('type 8 6'), {ok: true, type: forward(names)})
+        assert.deepEqual(await request('effects root'), {ok: true,
+          effects: '(effects\n  (import/fn "env" "log" (path "root" "api/pass" "use" "api/log")))'})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

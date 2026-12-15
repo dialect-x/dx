@@ -3041,3 +3041,32 @@
       (bad (text/replace code "api/log" "log") dep "matching helper parameter")
       (bad (text/replace code "(api/log)" "(log)") dep "callback argument 'run'")
       (bad (text/replace code "[api/log]" "[]") dep "root -> pass -> api/use -> api/log -> env.log"))))
+
+(test "host rows on forwarding aliases preserve each receiver input and check every link"
+  (let/* [
+    (arrow "(-> (-> i32/T) i32/T")
+    (plain (text/format arrow ")"))
+    (first (text/format arrow " :effects [(row 0)])"))
+    (both (text/format arrow " :effects [read (row 0)])"))
+    (receiver (lambda [(a text/T) (b text/T)] (text/format "(-> " a " " b " i32/T)")))
+    (program (lambda [(original text/T) (middle text/T) (last text/T) (body text/T)]
+      (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn pass [(run " original ")] i32/T 0) "
+        "(fn root [] i32/T (let/* [((one (-> " middle " i32/T)) pass) "
+        "((two (-> " last " i32/T)) one)] " body "))")))
+    (start (apply receiver first first))
+    (next (apply receiver first both))
+    (end (apply receiver both both))
+    (bare (apply receiver plain plain))
+    (bad (lambda [(source text/T) (reason text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and (result/is-ok (check (apply program start next end "0") ""))
+      (bad (apply program start next start "0") "alias receiver input 1")
+      (bad (apply program start next (apply receiver plain both) "0") "alias receiver input 0")
+      (bad (apply program start next bare "0") "drops a bounded callback")
+      (bad (apply program bare start next "0") "unrestricted receiver")
+      (bad (apply program (apply receiver first plain) next end "0") "alias receiver input 1")
+      (bad (apply program start next end (text/format "(do (as (-> " bare " i32/T) two) 0)"))
+        "must be called directly"))))

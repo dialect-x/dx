@@ -1375,6 +1375,37 @@ function* receiverRows() {
   }
 }
 
+// Each arrow reverses the inclusion check.
+// The alias must cover the original helper and the actual receiver must in turn cover the alias.
+function* forwardRows() {
+  const rows = ['(row 0)', '(row 1)', '(row 0) (row 1)']
+  const helper = allowed => `(-> (-> i32/T) (-> i32/T) i32/T :effects [${allowed}])`
+  const receiver = allowed => `(-> ${helper(allowed)} i32/T)`
+  const inferred = allowed => `(-> (-> ${helper(allowed)} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`
+  for (const slot of [0, 1]) for (const host of [0, 1]) for (const alias of rows) {
+    for (const actual of rows) for (const allow of [false, true]) {
+      const original = rows[slot]
+      const program = (middle, outer, limit) => `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k ${helper(outer)})] i32/T (k ${host ? 'local read' : 'read local'}))
+(fn/private pass [(run ${receiver(original)})] i32/T (run (lambda [x y] (${slot ? 'y' : 'x'}))))
+(fn root [] i32/T${limit}
+  (let (forward (-> ${receiver(middle)} i32/T))
+    pass
+    (forward use)))`
+      const mismatch = !alias.includes(original) ? 'alias' : !actual.includes(alias) ? 'receiver' : null
+      const calls = Number(slot === host)
+      const expected = !!mismatch || (!!calls && !allow)
+      const text = program(alias, actual, allow ? ' :effects [read]' : ' :effects []')
+      const middle = mismatch === 'alias' ? original : alias
+      const unbounded = program(middle, mismatch ? rows[2] : actual, '')
+      yield {text, expected, slot: mismatch, unbounded, replay: expected ? unbounded : text,
+        path: calls ? ['root', 'pass', 'use', 'read'] : null, calls, result: calls ? 7 : 3,
+        queries: [['6 9', inferred(middle)], ['7 5', inferred(original)], ['8 6', inferred(middle)]]}
+    }
+  }
+}
+
 // An alias chooses which callback the receiver may charge to the caller.
 function* aliasRows() {
   for (const slot of [0, 1]) for (const host of [0, 1]) for (const local of [false, true]) {
@@ -1625,6 +1656,7 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
   [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
     '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
   [aliasRows, 32, '(add-callback out (get arg slot) (variant _ Some (permitted-targets bound)))',
@@ -1835,7 +1867,9 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (source === receiverRows && slot === 'receiver') {
+        if (source === forwardRows && slot === 'alias') {
+          assert.ok(diagnostic.includes('alias receiver input 0 must accept'), text + '\n' + diagnostic)
+        } else if ((source === receiverRows || source === forwardRows) && slot === 'receiver') {
           assert.ok(diagnostic.endsWith('passed to a matching helper parameter'), text + '\n' + diagnostic)
         } else if (source === slotRows) {
           if (forbidden.length) {
@@ -1914,7 +1948,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

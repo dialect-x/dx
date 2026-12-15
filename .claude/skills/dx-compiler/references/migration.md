@@ -77,6 +77,8 @@ Preserve the slot when deduplicating targets and treat a missing callback as unk
 Use `signature/effect-labels` for diagnostics and type queries.
 For a forwarded receiver, `body/accepts-helper` checks that every helper promised by the forwarder satisfies the receiver’s requirement.
 Use `signature/accepts-bound` with the receiver input first and the forwarder’s guarantee second.
+At a typed alias of the forwarder, `function/check-receiver` instead checks the alias’s receiver input against the original forwarder’s helper.
+Keep the bounded inputs in the same positions and check each alias against its immediate source.
 Check imported diagnostic paths using the spelling visible from the root of the query.
 Run the `slotRows` mutation to verify that confusing two input positions enables a forbidden host call.
 A bound with no fixed imports can still depend on its callback.

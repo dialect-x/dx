@@ -731,14 +731,20 @@ You can also pass a receiver to a function that supplies the helper.
 (fn/private pass [(run (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T))] i32/T
   (run (lambda [x] (x))))
 (fn root [] i32/T :effects []
-  (pass use))
+  (let (forward (-> (-> (-> (-> i32/T) i32/T :effects [read (row 0)]) i32/T) i32/T))
+    pass
+    (forward use)))
 ```
 
 Here `pass` promises to supply a helper that can invoke its callback.
 The receiver `use` accepts that helper because it allows both the callback and a direct read.
 The helper supplied by `pass` only invokes `local`, so `root` needs no host access.
-Removing `(row 0)` from `use` makes it too restrictive for `pass`.
-Changing `(k local)` to `(k read)` instead makes `root` require `read`.
+Changing `(k local)` to `(k read)` makes `root` require `read`.
+
+The alias `forward` requires a receiver that also accepts helpers with direct access to `read`.
+Removing `read` from the type of `k` would make `(forward use)` fail while `(pass use)` would still work.
+Removing `(row 0)` from the alias would allow a receiver that rejects the helper supplied by `pass`.
+The checker rejects that alias at its definition, even if no one calls it.
 
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
