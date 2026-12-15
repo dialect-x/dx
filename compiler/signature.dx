@@ -212,7 +212,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "structref"
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -620,13 +620,17 @@
 (fn exits [(type Type)] bool/T
   (match (get type head) ((Exit _) true) (_ false)))
 
-; Checks widening from an empty heap within its reference hierarchy.
+; Checks widening from an empty heap or a typed continuation within its reference hierarchy.
 ; The caller checks nullability independently.
-(fn bottom-fits [(expected Type) (actual Type)] bool/T
+(fn heap-widens [(expected Type) (actual Type)] bool/T
   (match (underlying actual)
+    ({head (Builtin) name "cont/T"}
+      (match (underlying expected)
+        ({head (Builtin) name "contref/T"} true)
+        (_ false)))
     ({head (Builtin) name "nocont/T"}
       (match (underlying expected)
-        ({head (Builtin) name (:or "cont/T" "nocont/T")} true)
+        ({head (Builtin) name (:or "cont/T" "nocont/T" "contref/T")} true)
         (_ false)))
     ({head (Builtin) name "noexn/T"}
       (match (underlying expected)
@@ -642,14 +646,14 @@
         (_ false)))
     ({head (Builtin) name "none/T"}
       (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T")} false)
+        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T")} false)
         (_ (reference expected))))
     (_ false)))
 
 ; Checks an expression against an expected type.
 ; Accepts matching types, reference widening and expressions that exit early.
 (fn accepts [(expected Type) (actual Type)] bool/T
-  (or (exits actual) (same expected actual) (bottom-fits expected actual)
+  (or (exits actual) (same expected actual) (heap-widens expected actual)
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
         (match (underlying actual)
@@ -662,8 +666,8 @@
       ({head (Builtin) name "Nullable" args (:array inner)}
         (match (underlying actual)
           ({head (Builtin) name "FnRef"} (same inner actual))
-          ({head (Builtin) name "Nullable" args (:array source)} (bottom-fits inner source))
-          (_ (bottom-fits inner actual))))
+          ({head (Builtin) name "Nullable" args (:array source)} (heap-widens inner source))
+          (_ (heap-widens inner actual))))
       (_ false))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.

@@ -74,6 +74,9 @@ A zero-argument continuation has type `(cont/T R)`.
 A [null-only continuation](types.md#null-only-continuation-references) carries no signature.
 Supply one by widening the value, for example with `(as (Nullable (cont/T i32/T)) x)`.
 Binding or resuming that null traps.
+An [erased continuation](types.md#erased-continuation-references) can cross an import boundary without exposing its signature.
+For example, `(table saved (Nullable contref/T) 2)` stores continuations of different signatures and starts with two null entries.
+Reading an entry never grants permission to resume it.
 An expected continuation type supplies the corresponding function signature to `cont/new`, so it can specialize a generic `ref/func` or `ref/values` callback.
 A partial signature works too.
 For example, a parameter of type `(cont/T [(option/T i32/T) B])` can accept `(cont/new (ref/values empty-two))` from the [two-result example](types.md#partially-known-callback-results).

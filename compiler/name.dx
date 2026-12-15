@@ -122,7 +122,7 @@
 ; A local namespace sharing a standard name has a distinct identity.
 (fn/private member-reserved [(owner text/T) (name text/T)] bool/T
   (match owner
-    ((:or "array" "bool" "byte-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "cont" "eq" "any" "none" "noextern" "nofunc" "noexn" "nocont" "extern" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
+    ((:or "array" "bool" "byte-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "cont" "eq" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
     (_ :when (text/starts-with owner "std/")
       (reserved (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
     (_ (reserved (text/format owner "/" name)))))
@@ -150,7 +150,7 @@
 (fn primitive [(name text/T)] bool/T
   (match name
     ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
-      "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
+      "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ false)))
 
 ; Checks a type declaration before constructor resolution can hide a built-in name.

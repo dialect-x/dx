@@ -1068,6 +1068,21 @@ Use `ref/is-null` or a null pattern to inspect the value.
 Wasm forbids `ref/test` and `ref/cast` on continuation types.
 See the [continuation tests](../../../../tests/continuation-recovery.mjs) for linked globals and traps.
 
+### Erased continuation references
+
+Use `contref/T` for a non-null Wasm `(ref cont)` and `(Nullable contref/T)` for `contref`.
+A typed continuation can widen to either form.
+A nullable continuation or a null-only value requires the nullable form.
+Erasing the signature preserves the reference without consuming the continuation.
+
+```dx
+(fn erase [(k (cont/T i32/T))] contref/T k)
+```
+
+Keep the typed value if you need to resume or bind it later.
+A null check on the erased value cannot recover its signature.
+The compiler rejects casts back to a typed continuation.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.

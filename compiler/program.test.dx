@@ -99,6 +99,24 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "erased continuations retain nullability and hide the resumption signature"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn f [(x (cont/T i32/T))] contref/T x)" ""))
+      (result/is-ok (check "(fn f [(x (Nullable (cont/T i32/T)))] (Nullable contref/T) x)" ""))
+      (result/is-ok (check "(fn f [(x (Nullable nocont/T))] (Nullable contref/T) x)" ""))
+      (blocked "(fn f [(x (Nullable (cont/T i32/T)))] contref/T x)")
+      (blocked "(fn f [(x contref/T)] (cont/T i32/T) x)")
+      (blocked "(fn f [(x (Nullable contref/T))] (Nullable nocont/T) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable contref/T) x)")
+      (blocked "(fn f [(x (FnRef i32/T))] contref/T x)")
+      (blocked "(fn f [(x contref/T)] i32/T (cont/resume x))")
+      (blocked "(fn f [(x (cont/T i32/T))] i32/T (cont/resume (as contref/T x)))")
+      (blocked "(fn f [(x (cont/T i32/T))] i32/T (let (k contref/T) x (cont/resume k)))")
+      (blocked "(fn f [(x contref/T)] bool/T (ref/test contref/T x))")
+      (blocked "(fn f [(x contref/T)] (cont/T i32/T) (ref/cast (cont/T i32/T) x))")
+      (blocked "(fn f [(x contref/T)] bool/T (ref/same x x))"))))
+
 (test "null-only continuations widen only to continuation signatures"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

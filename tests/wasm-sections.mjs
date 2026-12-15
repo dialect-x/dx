@@ -2430,7 +2430,7 @@ export function checkFunctionSections(compile) {
     assert.equal(expressionStatus([0, ...operands, 27, 11]), 4)
   function expressionStatus(body, params = [127], results = [127]) {
     assert.equal(groups.length, 0, 'consume the previous expression with emittedText() before decoding another body')
-    const bytes = [...header, ...section(1, [1, 96, params.length, ...params, results.length, ...results]),
+    const bytes = [...header, ...section(1, [1, 96, params.length, ...params.flat(), results.length, ...results.flat()]),
       ...section(3, [1, 0]), ...section(10, [1, ...unsignedLeb(body.length), ...body])]
     return api.expression(input(bytes), 0)
   }
@@ -2576,7 +2576,9 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 32, 0, 11], [109], [110]), 0)
   assert.equal(emittedText(), '(any/of-ref p0)')
   assert.equal(expressionStatus([0, 32, 0, 11], [110], [109]), 7)
-  for (const [params, results] of [[[104], [127]], [[104], []], [[], [126, 104]]]) {
+  // Recursive signatures cannot be expanded into finite callback annotations.
+  const recursiveRef = [99, 0]
+  for (const [params, results] of [[[recursiveRef], [127]], [[recursiveRef], []], [[], [126, recursiveRef]]]) {
     assert.equal(expressionStatus([0, 11], params, results), 1)
   }
   const mixedParams = '[(p0 i64/T) (p1 i32/T) (p2 i64/T)]'
@@ -2642,7 +2644,12 @@ export function checkFunctionSections(compile) {
   for (const [from, to] of [[116, 117], [117, 115], [113, 117], [117, 111]]) {
     assert.equal(expressionStatus([0, 32, 0, 11], [from], [to]), 7)
   }
-  assert.equal(expressionStatus([1, 1, 104, 32, 1, 11]), 2)
+  assert.equal(expressionStatus([1, 1, 104, 32, 1, 11], [127], [104]), 0)
+  assert.equal(emittedText(), '(ref/null contref/T)')
+  assert.equal(expressionStatus([0, 32, 0, 11], [117], [104]), 0)
+  assert.equal(emittedText(), 'p0')
+  assert.equal(expressionStatus([0, 32, 0, 11], [104], [117]), 7)
+  assert.equal(expressionStatus([1, 1, 99, 1, 32, 1, 11]), 2)
   assert.equal(expressionStatus([1, 1, 110, 32, 1, 11], [127], [110]), 0)
   assert.equal(emittedText(), '(ref/null any/T)')
   assert.equal(expressionStatus([1, 1, 123, 32, 1, 11]), 7)
@@ -6847,7 +6854,7 @@ export function checkFunctionInterface(compile, work) {
   // Three i32 results are valid, but run must leave only one on its stack.
   const triple = section(1, [2, 96, 0, 3, 127, 127, 127, 96, 0, 1, 127])
   assert.equal(recover(callModule([16, 1], triple), 'run'), 'wrong result count')
-  for (const unsupported of [[96, 1, 104, 1, 127], [96, 0, 1, 104], [96, 0, 3, 127, 104, 127]]) {
+  for (const unsupported of [[96, 1, 99, 0, 1, 127], [96, 0, 1, 99, 0], [96, 0, 3, 127, 99, 0, 127]]) {
     const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
     assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
   }

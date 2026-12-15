@@ -136,6 +136,9 @@ A typed null callback traps at construction.
 A typed null continuation traps on binding or resumption.
 The self-hosted reader preserves [`nullcontref`](types.md#null-only-continuation-references) as `(Nullable nocont/T)` in signatures, tables and globals.
 When a continuation instruction consumes a null-only table read, recovery preserves the read and supplies the signature from the instruction.
+The reader preserves [erased continuation references](types.md#erased-continuation-references) in signatures, globals and tables.
+An immutable typed continuation global may initialize an erased global or an erased table with compatible nullability.
+The import keeps its original signature.
 
 Recover [`switch`](wasm-interop.md#switching-between-continuations) as `cont/switch`.
 The peer’s final parameter is the outgoing continuation, supplied by Wasm.

@@ -374,9 +374,9 @@
       (if (signature/accepts prior type) (return (variant _ Ok prior)) ())
       (if (signature/accepts type prior) (return (variant _ Ok type)) ())
       ; Joining a native callback with the empty function heap preserves its signature.
-      (if (and (reference/null-only prior) (signature/bottom-fits type (reference/heap prior)) (signature/reference type))
+      (if (and (reference/null-only prior) (signature/heap-widens type (reference/heap prior)) (signature/reference type))
         (return (signature/nullable (get scope source) form type)) ())
-      (if (and (reference/null-only type) (signature/bottom-fits prior (reference/heap type)) (signature/reference prior))
+      (if (and (reference/null-only type) (signature/heap-widens prior (reference/heap type)) (signature/reference prior))
         (return (signature/nullable (get scope source) form prior)) ())
       (if (and (text/= (reference/kind prior) "funcref") (text/= (reference/kind type) "funcref"))
         (variant _ Ok (builtin scope form (if (or (reference/nullable prior) (reference/nullable type))
@@ -538,7 +538,7 @@
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
     ; Widening hides the precise signature but the emitter still needs it on the operand.
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "funcref" "non-null-funcref" "Nullable")}
+      ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "Nullable")}
         :when (! (signature/same type (get value type)))
         (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value))))
       (_ value))))
@@ -2305,7 +2305,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 

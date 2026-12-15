@@ -59,7 +59,7 @@
   (let target (heap into)
     (and (or (! (nullable from)) (nullable into))
       (or (signature/same (heap from) target)
-        (signature/bottom-fits target (heap from))
+        (signature/heap-widens target (heap from))
         (match target
           ({head (Builtin) name (:or "eq/T" "any/T")} (equality from))
           ({head (Builtin) name (:or "arrayref" "structref")} (text/= (kind from) (get target name)))

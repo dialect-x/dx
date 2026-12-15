@@ -112,6 +112,70 @@ export function checkContinuations(path, reverse, compile, standalone) {
     validate()
     assert.equal(run('run'), '42')
   }
+  if (standalone) {
+    // Erasing a continuation keeps the value alive and leaves the typed alias usable.
+    assemble(compile(`(import std/contref :as erased)
+    (type/alias Slot (Nullable erased/T))
+    (global (mut stored) Slot (ref/null erased/T))
+    (table slots Slot 2)
+    (fn/private work [] i32/T 42)
+    (fn/private pass [(k (cont/T i32/T))] erased/T k)
+    (fn run [] i32/T
+      (let/* [
+        (typed (cont/new (ref/func work)))
+        ((handle erased/T) typed)
+        (source (array/literal (cont/T i32/T) typed))
+        (target (array/new-default Slot 1))
+        (_ (array/copy target 0 source 0 1))
+        (_ (table/set slots 0 (array/get target 0)))
+        (_ (global/set stored (ref/nullable handle)))
+        (_ (table/set slots 1 (ref/nullable (pass typed))))]
+        (if (or (ref/is-null (global/get stored)) (ref/is-null (table/get slots 0))
+          (ref/is-null (table/get slots 1))) 0 (cont/resume typed))))`))
+    checkWithGC('run', '42')
+    const host = path + '.erased.wasm'
+    assemble(`(module
+      (type $f (func (result i32)))
+      (type $k (cont $f))
+      (global $absent nullcontref (ref.null nocont))
+      (global $wide (export "wide") contref (global.get $absent))
+      (global $typed (export "typed") (ref null $k) (ref.null $k))
+      (global $erased (export "erased") contref (global.get $typed))
+      (table $table (export "table") 1 contref)
+      (func $work (type $f) i32.const 42)
+      (elem declare func $work)
+      (func $erase (param (ref $k)) (result (ref cont)) local.get 0)
+      (func (export "read") (result i32)
+        global.get $wide ref.is_null
+        i32.const 0 table.get $table ref.is_null i32.add
+        i32.const 0 ref.func $work cont.new $k call $erase table.set $table
+        i32.const 0 table.get $table ref.is_null i32.sub))`)
+    validate()
+    assert.equal(run('read'), '2')
+    const provider = reverse()
+    assert.equal(provider.status, 0, provider.stderr)
+    assert.match(provider.stdout, /\(Nullable contref\/T\)/)
+    assemble(compile(provider.stdout))
+    validate()
+    assert.equal(run('read'), '2')
+    copyFileSync(path, host)
+    assemble(`(module
+      (type $f (func (result i32)))
+      (type $k (cont $f))
+      (import "host" "typed" (global $seed (ref null $k)))
+      (table $slots 1 contref (global.get $seed))
+      (global $saved contref (global.get $seed))
+      (func (export "read") (result i32)
+        global.get $saved ref.is_null
+        i32.const 0 table.get $slots ref.is_null i32.add))`)
+    validate()
+    assert.equal(run('read', '--preload', 'host=' + host), '2')
+    const consumer = reverse()
+    assert.equal(consumer.status, 0, consumer.stderr)
+    assemble(compile(consumer.stdout))
+    validate()
+    assert.equal(run('read', '--preload', 'host=' + host), '2')
+  }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
   validate()

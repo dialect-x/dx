@@ -2154,16 +2154,20 @@
             (variant result/T Ok (pair/make (variant GlobalValue PackedGlobal ty mutable value) stop))))
         (_ (variant result/T Ok (pair/make (variant GlobalValue OtherType) stop)))))))
 
-(fn/private gc-alias [(reader GlobalReader) (ty RefType) (mutable bool/T) (index i32/T)] (result/T GlobalValue GlobalError)
+(fn/private gc-alias [(bytes byte-array/T) (reader GlobalReader) (ty RefType) (mutable bool/T) (index i32/T)] (result/T GlobalValue GlobalError)
   (let source (match (vector/maybe-get (get reader values) index)
     ((None) (return (variant result/T Err (variant GlobalError Unknown index))))
     ((Some (ImportedGc entry ref))
       (if (mutable-import entry) (return (variant result/T Err (variant GlobalError Mutable index))) ref))
+    ((Some (ImportedCallback entry ref)) :when (match (get ty heap) ((Cont) true) (_ false))
+      (if (mutable-import entry) (return (variant result/T Err (variant GlobalError Mutable index))) ref))
+    ((Some (Callback ref changed _)) :when (match (get ty heap) ((Cont) true) (_ false))
+      (if changed (return (variant result/T Err (variant GlobalError Mutable index))) ref))
     ((:or (Some (ConvertedGlobal ref changed _)) (Some (GcAlias ref changed _ _)) (Some (GcNull ref changed)) (Some (PackedGlobal ref changed _)))
       (if changed (return (variant result/T Err (variant GlobalError Mutable index))) ref))
     (_ (return (variant result/T Ok (variant GlobalValue OtherType)))))
     (if (and (or (! (get source nullable)) (get ty nullable))
-      (abstract-heap-subtype (get source heap) (get ty heap)))
+      (abstract-heap-subtype (try/result (initializer-heap bytes reader (get source heap) (get reader cursor))) (get ty heap)))
       (variant result/T Ok (variant GlobalValue GcAlias ty mutable index source))
       (variant result/T Err (variant GlobalError UnsupportedType index)))))
 
@@ -2238,7 +2242,7 @@
                     (variant CallbackInitializer Named (get n value))) (get n end))))))]
               (if (and (< next end) (= (byte-array/get bytes next) 11))
                 (pair/make (match init
-                  ((Seed index) :when (gc-slot-type ty) (try/result (gc-alias reader ty mutable index)))
+                  ((Seed index) :when (gc-slot-type ty) (try/result (gc-alias bytes reader ty mutable index)))
                   ((Null h) :when (gc-slot-type ty)
                     (let heap (try/result (initializer-heap bytes reader h start))
                       (if (and (get ty nullable) (abstract-heap-subtype heap (get ty heap)))
@@ -3480,14 +3484,19 @@
     (reader (try/result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
     (_ (if (or element (i32/less-unsigned index (get reader first-local))) () (return (variant _ Err fail))))
     (value (try/result (global-at bytes reader index) :map-error (lambda [_] fail)))
+    (types (get (get bindings interface) types))
     (ref (match value
       ((:or (ImportedCallback entry ref) (ImportedGc entry ref)) :when (! (mutable-import entry)) ref)
       ((:or (ConvertedGlobal ref false _) (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
+      ((Callback ref false _) :when (continuation-ref types ref) ref)
       ((Callback ref false init)
         (do (try/result (check-callback-global reader bindings index ref init true) :map-error (lambda [_] fail))
           ref))
       (_ (return (variant _ Err fail)))))
-    (source (try/result (entry-slot (get (get bindings interface) types) ref fail)))
+    ; An erased table checks the heap and nullability without changing the global's declared signature.
+    (source (if (continuation-ref types ref)
+      (gc-slot (with ref {heap (variant HeapType Cont)}))
+      (try/result (entry-slot types ref fail))))
     (read (global-reference reader index))]
     (if (accepts-entry slot source)
       (do (map/put (get bindings needed) (text/of-i32 index) true)
@@ -3672,7 +3681,7 @@
       ((Link (GlobalGet i) (Link (End) (Empty)))
         (let/* [
           (reader (try/result (constant-reader bytes context i fail)))
-          (alias (try/result (gc-alias reader input false i) :map-error (lambda [_] fail)))]
+          (alias (try/result (gc-alias bytes reader input false i) :map-error (lambda [_] fail)))]
           (match alias
             ((GcAlias _ _ _ source) (widen-gc source input (global-reference reader i)))
             (_ (return (variant _ Err fail))))))
@@ -5065,13 +5074,14 @@
   (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array) (None)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Exn) (NoExn) (Extern) (NoExtern) (NoFunc) (NoCont)) true) (_ (internal-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (NoExn) (Extern) (NoExtern) (NoFunc) (NoCont) (Cont)) true) (_ (internal-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
     ((NoExn) "noexn/T")
     ((NoCont) "nocont/T")
+    ((Cont) "contref/T")
     ((Extern) "extern/T")
     ((NoExtern) "noextern/T")
     ((NoFunc) "nofunc/T")

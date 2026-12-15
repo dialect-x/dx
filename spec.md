@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support erased continuation references in signatures, globals and tables.
-Preserve Wasm `contref` and `(ref cont)` without inventing a concrete signature.
-Check widening from typed and null-only continuations and reject resumption through an erased reference.
+Support tables of typed continuations.
+Preserve the signature on reads so the result can be resumed and check writes against that signature.
+Test transfers into erased tables, rejection of narrowing and one-shot behavior through aliases.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [erased continuation references](.claude/skills/dx/references/types.md#erased-continuation-references) in signatures, tables and globals.
+A typed continuation widens to `contref/T` without being consumed.
+The erased value cannot be resumed or cast back to its original signature.
 
 The self-hosted compiler and reader preserve [null-only continuations](.claude/skills/dx/references/types.md#null-only-continuation-references) as `(Nullable nocont/T)`.
 Stack-switching tests check that typed widening preserves null and that binding or resuming null traps.
