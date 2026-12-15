@@ -1866,7 +1866,7 @@
             ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) signature/scalar))))
             (_ false)))))))
 
-; Only a standard option of a declared closure can delegate an optional host row.
+; Only a standard option of a declared callback can delegate an optional host row.
 ; An omitted argument must supply None and the callback must return a scalar.
 (fn/private optional-row-input [(index symbol/T) (sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
   (match param
@@ -1874,7 +1874,7 @@
       (match (default/payload type)
         ((Some inner)
           (match (signature/underlying inner)
-            ({head (Builtin) name "->" permissions (None) :args}
+            ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
               (and (signature/scalar (specialize bindings (array/get args (- (array/length args) 1))))
                 (array/all args (lambda [arg] (row-data index sig (specialize bindings arg))))))
             (_ false)))
@@ -1921,7 +1921,7 @@
             ({presence (Required) :type}
               (let input (specialize bindings type)
                 (match input
-                  ({head (Builtin) name "->" permissions (None) :args}
+                  ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
                     (and (callback-parameter type) (array/all args signature/scalar)))
                   (_ (row-data index sig input)))))
             (_ false))))))))
@@ -1995,6 +1995,9 @@
 (fn/private argument-row [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)
   (slot i32/T)] (option/T Row)
   (match (list/find (get work callbacks) (lambda [arg] (= slot (get arg slot))))
+    ; A known absent argument contributes no calls.
+    ; A missing summary still requires traversal.
+    ((Some {value (Direct (Empty))}) (variant _ Some (new Row (array/literal _) (array/literal _))))
     ((Some {value (Direct (Link target (Empty)))}) (target-row index cache search resolve target))
     ((Some {value (Direct (:as (Link _ _) choices))})
       (let out (new Join (vector/create) (set/create))
@@ -2020,7 +2023,7 @@
       (_ (return false))))
     (_ (if (list/any (get work callbacks) (lambda [arg]
       (match (get arg value)
-        ((Direct (Link (:or (Named _ _) (Delegated _)) _)) true)
+        ((Direct (:or (Empty) (Link (:or (Named _ _) (Delegated _)) _))) true)
         (_ false)))) () (return false)))
     (row (match (scheme index cache (get search schemes) item (get (get work origin) types) resolve)
       ((Some value) value)

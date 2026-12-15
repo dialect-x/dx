@@ -2704,19 +2704,20 @@ async function checkAnnotations() {
     })
 
     // The outer option keeps the caller's spelling and the inner arrow owns the row.
-    {
+    for (const kind of ['->', 'FnRef']) {
+      const argument = name => kind === 'FnRef' ? `(ref/func ${name})` : name
       const library = `(import std/option :as o)
-(type/alias Callback (o/T (-> i32/T)))
+(type/alias Callback (o/T (${kind} i32/T)))
 (import/fn log "env" "log" [] i32/T)
 (fn invoke [(n i32/T) (f Callback :optional)] i32/T
-  (+ n (match f ((Some g) (+ (g) (g))) ((None) (log)))))`
+  (+ n (match f ((Some g) (+ (apply g) (apply g))) ((None) (log)))))`
       const client = `(import dep :as api)
 (import std/option :as opt)
 (import/fn read "env" "read" [] i32/T)
 (fn local [] i32/T 1)
 (fn omitted [] i32/T :effects [api/log] (api/invoke 2))
-(fn pure [] i32/T :effects [api/log] (api/invoke 3 :f local))
-(fn host [] i32/T :effects [api/log read] (api/invoke 4 :f read))`
+(fn pure [] i32/T :effects [api/log] (api/invoke 3 :f ${argument('local')}))
+(fn host [] i32/T :effects [api/log read] (api/invoke 4 :f ${argument('read')}))`
       writeFileSync(dep, library)
       writeFileSync(file, client)
       const bytes = () => {
@@ -2726,7 +2727,7 @@ async function checkAnnotations() {
         return readFileSync(output)
       }
       const original = bytes()
-      const type = '(-> i32/T (opt/T (-> i32/T :effects [(row 1)])) i32/T :effects [api/log (row 1)])'
+      const type = `(-> i32/T (opt/T (${kind} i32/T :effects [(row 1)])) i32/T :effects [api/log (row 1)])`
       for (const line of [5, 6, 7]) {
         const column = client.split('\n')[line - 1].indexOf('api/invoke') + 1
         assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
@@ -2745,8 +2746,8 @@ async function checkAnnotations() {
       assert.deepEqual(trace, ['log', 'read', 'read'])
       writeFileSync(file, client.replace('[api/log read]', '[api/log]'))
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
-      writeFileSync(dep, library.replace('(+ (g) (g))', '0'))
-      assert.deepEqual(await request('type 5 43'), {ok: true, type: '(-> i32/T (opt/T (-> i32/T)) i32/T)'})
+      writeFileSync(dep, library.replace('(+ (apply g) (apply g))', '0'))
+      assert.deepEqual(await request('type 5 43'), {ok: true, type: `(-> i32/T (opt/T (${kind} i32/T)) i32/T)`})
       writeFileSync(dep, library)
       assert.match((await request()).diagnostic, /host -> api\/invoke -> read -> env.read/)
     }

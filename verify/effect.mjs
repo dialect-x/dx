@@ -912,6 +912,12 @@ function* optionalRows() {
         const path = deferred ? (calls ? ['root', 'read'] : null) : undefined
         const runs = [{calls, ticks, result: calls * 7 + ticks * 11}]
         yield {text, replay, unbounded: replay, bound, path, expected: calls > 0, runs, sameAsPrevious: named}
+        if (named && !deferred) {
+          const infer = code => code.replaceAll(row, '').replace(result, 'i32/T')
+          const marked = `(o/T (${native ? 'FnRef' : '->'} i32/T :effects [(row 1)]))`
+          const queries = [['5 5', `(-> (-> i32/T :effects [(row 0)]) ${marked} i32/T :effects [tick (row 0) (row 1)])`]]
+          yield {text: infer(text), replay: infer(replay), bound, expected: calls > 0, runs, queries, sameAsPrevious: true}
+        }
       }
     }
   }
@@ -956,7 +962,17 @@ function* optionalCases(native, declared) {
           ? '(effects\n  (callback "a" (path "choose" "consume"))\n  (callback "b" (path "choose" "consume")))'
           : '(effects)',
       }
-      yield {text, expected, input, reports, path: expected ? ['root', 'choose', 'consume', 'read'] : null}
+      const runs = [left, right].map((name, input) => {
+        const calls = Number(invoke && name === 'read')
+        return {input, calls, result: calls * 7}
+      })
+      const marked = slot => `(option/T (${native ? 'FnRef' : '->'} i32/T :effects [(row ${slot})]))`
+      const queries = !declared && invoke ? [
+        ['5 5', `(-> ${marked(0)} i32/T :effects [(row 0)])`],
+        ['7 5', `(-> i32/T ${marked(1)} ${marked(2)} i32/T :effects [(row 1) (row 2)])`],
+      ] : undefined
+      yield {text, expected, input, reports, path: expected ? ['root', 'choose', 'consume', 'read'] : null,
+        runs, queries, replay: text.replace(' :effects []', '')}
     }
   }
 }
@@ -2469,7 +2485,7 @@ const models = [
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
-  [optionalRows, 216, '(optional-callback (get expr type)) (targets bindings scope value)',
+  [optionalRows, 252, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
@@ -2709,7 +2725,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, optionalResults, successResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

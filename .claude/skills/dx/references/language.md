@@ -1022,9 +1022,9 @@ Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 
-Type queries can also infer a host row for a closure wrapped in one standard option.
-The helper and closure must both return scalars.
-The closure can take scalars or enums whose type arguments and specialized payloads are all scalar.
+Type queries can also infer a host row for a closure or native reference wrapped in one standard option.
+For a scalar helper result, the callback must return a scalar.
+The callback can take scalars or enums whose type arguments and specialized payloads are all scalar.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
@@ -1040,7 +1040,9 @@ The option can be required, marked `:optional` or defaulted to `(variant _ None)
 ```
 
 Querying `invoke` shows `(-> i32/T (option/T (-> i32/T :effects [(row 1)])) i32/T :effects [(row 1)])`.
-The row marks the inner closure and retains the position of the outer parameter.
+The row marks the inner callback and retains the position of the outer parameter.
+For a native reference, use `(option/T (FnRef i32/T))` as the parameter type, invoke it with `(apply callback)` and pass `:f (ref/func local)`.
+The query then marks the payload as `(FnRef i32/T :effects [(row 1)])`.
 For a generic helper, query its name at a call site where the callback inputs, callback result and helper result resolve to scalars.
 For example, an optional `(option/T (-> A A))` can show a row at both `i32/T` and `bool/T` calls while the declaration stays unannotated.
 An `(option/T A)` parameter cannot acquire a callback row just because a caller passes a function.
@@ -1049,7 +1051,7 @@ The omitted argument contributes no host calls.
 Supplying `local` also keeps the call pure while supplying `read` requires permission for that import.
 
 Required native references and closures can contribute separate rows in the same signature.
-An unresolved call or dependence on an optional native reference, an optional higher-order callback or a record field can leave the arrow unannotated.
+An unresolved call or dependence on an optional higher-order callback or a record field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.

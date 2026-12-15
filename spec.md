@@ -1847,12 +1847,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Infer call rows for native references in one standard option.
-Start with a required `(option/T (FnRef i32/T))` and a match that applies the present callback.
-Check omitted and absent inputs, a default and a mixture of native and closure callbacks.
-Compare row substitution with the concrete traversal before extending the proof to more signatures.
+Infer a returned callback row when the error in `result/T` is a concrete enum with scalar payloads.
+Start with `(enum Error (Missing) (Status i32/T))` and a factory returning `(result/T (-> i32/T) Error)`.
+Reuse the checked data shape rules for optional callbacks and inspect every case after substitution.
+Check an imported enum, propagation through a mapper and a case that can carry another callback.
 
 ### Recent progress
+
+Optional native references now contribute inferred host rows for required options, optional arguments and defaults of `None`.
+A known absent argument supplies an empty row during substitution while an unknown callback still requires the concrete check.
+The checker also specializes required native references with scalar signatures.
 
 The checker preserves callback targets when `try/result` or `try/option` unwraps a callback before returning it again.
 It keeps mapper and fallback effects at the propagation site.
@@ -2632,13 +2636,13 @@ Type queries do not change emitted code.
 When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
-This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
-A standard option containing an unbounded closure with a scalar result can also supply a row.
-The optional closure inputs and ordinary required value parameters can include concrete enums with scalar type arguments and scalar payloads after substitution.
+This proof covers helpers with required scalars, closures or native function references and a scalar result, including specializations with scalar type arguments.
+A standard option containing an unbounded closure or native reference with a scalar result can also supply a row.
+The optional callback inputs and ordinary required value parameters can include concrete enums with scalar type arguments and scalar payloads after substitution.
 Check each case in the declaration namespace and fall back to concrete traversal if any payload is unresolved or non-scalar.
 Its parameter may be required, optional or defaulted to the absent case.
 For a generic helper, check the scalar inputs and results after substitution at each call.
-Only a closure declared inside the option supplies a row, even when a bare payload variable resolves to a closure.
+Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.
 An omitted callback contributes no invocation but host imports in the fallback still count.
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.

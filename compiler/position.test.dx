@@ -390,7 +390,7 @@
     (query (option-query code))]
     (and
       (text/= (query 3 5) "(-> (-> i32/T :effects [(row 0)]) (o/T (-> i32/T :effects [(row 1)])) i32/T :effects [read (row 0) (row 1)])")
-      (text/= (query 5 5) "(-> (o/T (FnRef i32/T)) i32/T)")
+      (text/= (query 5 5) "(-> (o/T (FnRef i32/T :effects [(row 0)])) i32/T :effects [(row 0)])")
       (text/= (query 7 5) "(-> (o/T (-> i32/T :effects [read])) i32/T)")
       (text/= (query 9 5) "(-> (o/T (-> (-> i32/T) i32/T)) i32/T)"))))
 
@@ -618,3 +618,17 @@
       (see "(if flag (make) f)")
       (see "(do (if flag (return (make)) ()) f)")
       (see "(do (if flag (return f) ()) (make))"))))
+
+(test "optional native rows specialize each generic use independently"
+  (let query (option-query (text/format
+    "(import std/option :as o)\n"
+    "(fn (invoke A) [(n A) (f (o/T (FnRef A A)) :optional)] A\n"
+    "  (match f ((Some g) (apply g n)) ((None) n)))\n"
+    "(fn inc [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn flip [(x bool/T)] bool/T (! x))\n"
+    "(fn root [] i32/T :effects []\n"
+    "  (if (invoke false :f (ref/func flip)) (invoke 41 :f (ref/func inc)) 0))"))
+    (and
+      (text/= (query 2 6) "(-> A (o/T (FnRef A A)) A)")
+      (text/= (query 7 8) "(-> bool/T (o/T (FnRef bool/T bool/T :effects [(row 1)])) bool/T :effects [(row 1)])")
+      (text/= (query 7 43) "(-> i32/T (o/T (FnRef i32/T i32/T :effects [(row 1)])) i32/T :effects [(row 1)])"))))

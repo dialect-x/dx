@@ -228,7 +228,9 @@ The verifier checks the unspecialized declaration and both call-site types, incl
 It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
 
-Run `node verify/effect.mjs --model optionalRows --mutate` for 108 pairs comparing a shared row with two explicit callback permissions.
+Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
+Compare a shared row with two explicit callback permissions in 108 pairs.
+For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.
 Pair a required closure with an ordinary or native callback inside a standard option.
 Vary explicit options, omitted arguments and absent defaults.
 Count reads and fallback calls when invoking immediately, invoking a returned closure or discarding it.
@@ -241,7 +243,9 @@ An unused callback allowance must leave the report empty.
 Each slot holds no callback, a local function or the host import.
 The generator uses either explicit option constructors or optional arguments written in reverse order.
 The selected value passes through a local binding to a helper that either calls the payload or ignores it.
-The model chooses an input that reaches the import whenever either slot carries it and the helper invokes it.
+Execute both branch inputs and check callback counts against the chosen value.
+Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
+The mutation must accept a program that reaches an undeclared import on the selected branch.
 
 Run `node verify/effect.mjs --model fields --mutate` for 144 programs that select one of two immutable callback fields.
 Each field holds a local function, a host import or a local function constructed after an immediate host call.

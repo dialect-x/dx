@@ -4078,3 +4078,21 @@
       (match (check (text/replace input "[tick]" "[]") "")
         ((Err {message message}) (text/contains message "discard -> relay -> convert -> tick -> env.tick"))
         (_ false)))))
+
+(test "optional native rows distinguish absence from an unknown callback"
+  (let/* [
+    (prefix (text/format
+      "(import std/option) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 1) "
+      "(fn use [(f (-> i32/T)) (hook (option/T (FnRef i32/T)))] i32/T "
+      "  (+ (f) (match hook ((Some h) (apply h)) ((None) (tick))))) "
+      "(fn run [(xs (array/T (FnRef i32/T)))] i32/T :effects "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") "")))]
+    (and
+      (result/is-ok (run "[tick] (use local (variant _ None))"))
+      (match (run "[] (use local (variant _ None))")
+        ((Err {message message}) (text/contains message "run -> use -> tick -> env.tick"))
+        (_ false))
+      (match (run "[tick] (use local (variant _ Some (array/get xs 0)))")
+        ((Err {message message}) (text/contains message "run -> use -> indirect call"))
+        (_ false)))))
