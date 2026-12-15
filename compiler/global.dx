@@ -45,10 +45,10 @@
       ({head (Builtin) name (:or "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")}
         (do
           (symbol/refer index source token (get item source) (get item token))
-          (match (symbol/cursor-at index source token false)
-            ((Some cursor)
+          (match (symbol/cursors-at index source token false)
+            ((Some cursors)
               (let name (signature/render-in index owner type)
-                (set cursor answer (if mutable (text/format "(global (mut " name "))")
+                (symbol/report cursors (if mutable (text/format "(global (mut " name "))")
                   (text/format "(global " name ")")))))
             (_ ()))
           (variant _ Ok (new T item type mutable origin))))

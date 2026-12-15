@@ -1,6 +1,8 @@
 (import position)
 (import source)
 (import symbol)
+(import std/array)
+(import std/equal)
 (import std/result)
 (import std/selector)
 (import std/text)
@@ -32,6 +34,37 @@
           (match (position/query-offset input index 3 false) ((Err "UTF-16 offset splits a surrogate pair") true) (_ false))
           (match (position/query-offset input index -1 false) ((Err "UTF-16 offset outside source") true) (_ false))))
       (_ false))))
+
+(fn/private compare-positions [(code text/T) (offsets (array/T i32/T)) (definition bool/T)
+  (expected (array/T text/T))] bool/T
+  (let/* [
+    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (individual (array/try-map offsets (lambda [at] (position/query-offset input index at definition))))]
+    (match (position/query-offsets input index offsets definition)
+      ((Ok answers) (and (equal/same answers expected)
+        (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
+      (_ false))))
+
+(test "batched positions isolate generic specializations, test bodies and shadowed locals"
+  (let/* [
+    (code (text/format
+      "(fn (identity A) [(item A)] A item)\n"
+      "(fn choose [(item bool/T)] i32/T\n"
+      "  (if (identity item) (let item 42 (identity item)) 0))\n"
+      "(test \"sample\" (identity true))"))
+    (offsets (array/literal i32/T 114 76 0 105 85 141 77 76 19))]
+    (and
+      (compare-positions code offsets false (array/literal text/T "i32/T" "(-> bool/T bool/T)" ""
+        "(-> i32/T i32/T)" "bool/T" "(-> bool/T bool/T)" "(-> bool/T bool/T)" "(-> bool/T bool/T)" "A"))
+      (compare-positions code offsets true (array/literal text/T "sample.dx:3:28" "sample.dx:1:6" ""
+        "sample.dx:1:6" "sample.dx:2:14" "sample.dx:1:6" "sample.dx:1:6" "sample.dx:1:6" "sample.dx:1:20")))))
+
+(test "batched positions capture multiple hits inside a symbol before lowering"
+  (let code "(memory heap 1)\n(fn size [] i32/T (memory/size heap))"
+    (compare-positions code (array/literal i32/T 49 8 47 48 8 0) false
+      (array/literal text/T "(memory i32/T 1)" "(memory i32/T 1)" "(memory i32/T 1)"
+        "(memory i32/T 1)" "(memory i32/T 1)" ""))))
 
 (test "entry expression queries resolve the written binding"
   (let code "(let n 40 (+ n 2))"

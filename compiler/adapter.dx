@@ -27,6 +27,11 @@
   (result/T text/T text/T)
   (pipeline/query-offset (try/result input) at definition))
 
+; Checks one snapshot for a batch of UTF-16 offsets and returns a JSON array.
+(fn query-offsets [(input (result/T pipeline/Prepared text/T)) (offsets (array/T i32/T)) (definition bool/T)]
+  (result/T text/T text/T)
+  (pipeline/query-offsets (try/result input) offsets definition))
+
 ; Reads the diagnostic from a failed check or position query.
 (fn diagnostic [(reply (result/T text/T text/T))] text/T
   (match reply ((Err message) message) (_ "")))

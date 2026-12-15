@@ -1821,11 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Measure the cost of inspecting many selector hits on one prepared graph.
-Share one checking pass across multiple type queries where possible.
-Compare each answer with an independent query, including shadowed locals, specialized generic calls and positions without a symbol.
+Let a caller supply an atom selector directly to the type and definition commands.
+Select and resolve against the same source snapshot so an intervening file edit cannot redirect the query.
+Return the original spans with the answers and compare them with independent selection and offset batches.
 
 ### Recent progress
+
+The [self-hosted checker](compiler/position.dx) resolves a batch of type or definition queries in one checking pass.
+Use `--offsets N ...` with either command or the resident session.
+The [in-memory API](tools/in-memory.mjs) accepts ordered offset arrays and keeps duplicate hits and misses.
+[Position tests](compiler/position.test.dx) compare answers with separate queries for generic calls, shadowed bindings and symbols erased by lowering.
 
 The [position checker](compiler/position.dx) resolves selector offsets directly in the original source.
 Use `--offset N` with `type` or `definition` in the self-hosted launcher and checker session.

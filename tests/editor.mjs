@@ -33,6 +33,7 @@ async function request(line = 'check') {
     previous = files
   }
   const query = snapshot => mode === 'check' ? snapshot.check(entry)
+    : row === '--offsets' ? snapshot[mode + 'sAtOffsets'](entry, line.split(' ').slice(2).map(Number))
     : row === '--offset' ? snapshot[mode + 'AtOffset'](entry, Number(col))
     : mode === 'type' ? snapshot.typeAt(entry, Number(row), Number(col))
       : snapshot.definitionAt(entry, Number(row), Number(col))
@@ -41,11 +42,18 @@ async function request(line = 'check') {
   const {value, done} = await lines.next()
   assert.equal(done, false, 'CLI checker stopped before replying')
   const expected = JSON.parse(value)
+  if (expected.definitions) {
+    expected.definitions = expected.definitions.map(path => path?.startsWith(root + '/') ? path.slice(root.length + 1) : path)
+  }
   for (const key of ['diagnostic', 'definition']) {
     if (expected[key]?.startsWith(root + '/')) expected[key] = expected[key].slice(root.length + 1)
   }
   assert.deepEqual(result, expected, line + ' for ' + files[entry])
   assert.deepEqual(result, query(compiler.snapshot(files)), line + ' on a new snapshot')
+  if (row === '--offsets' && result.ok) {
+    const independent = line.split(' ').slice(2).map(at => project[mode + 'AtOffset'](entry, Number(at))[mode])
+    assert.deepEqual(result[mode + 's'], independent)
+  }
   compared++
   return result
 }
@@ -70,8 +78,12 @@ try {
   const source = '(import dep)\r\n(fn run [] i32/T (do "🙂" (dep/value)))'
   writeFileSync(file, source)
   const offset = source.indexOf('dep/value')
+  const batch = 'definition --offsets ' + [offset + 2, 0, offset, offset].join(' ')
   await compare(true)
+  await request(batch)
   for (const mode of ['type', 'definition']) {
+    assert.deepEqual(await request(mode + ' --offsets ' + offset + ' ' + (source.indexOf('🙂') + 1)),
+      {ok: false, diagnostic: 'UTF-16 offset splits a surrogate pair'})
     assert.deepEqual(await request(mode + ' --offset ' + offset), await request(mode + ' 2 27'))
     assert.deepEqual(await request(mode + ' --offset ' + (source.indexOf('🙂') + 1)),
       {ok: false, diagnostic: 'UTF-16 offset splits a surrogate pair'})
@@ -82,14 +94,17 @@ try {
   await request('definition 1 1')
   rmSync(dep)
   await compare(false)
+  assert.equal((await request(batch)).ok, false)
   assert.equal((await request('type --offset ' + offset)).ok, false)
   await request('type 2 27')
   await request('definition 2 27')
   writeFileSync(dep, '\n(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
+  assert.deepEqual((await request(batch)).definitions, ['dep.dx:2:5', null, 'dep.dx:2:5', 'dep.dx:2:5'])
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: 'dep.dx:2:5'})
   writeFileSync(file, '; shifted\n' + source)
+  await request(batch)
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: null})
   writeFileSync(file, `(import dep :as d)
 (fn run [] i32/T (try 1 (catch d/bad [_] 0)))

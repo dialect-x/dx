@@ -6,7 +6,7 @@ import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const effects = mode === 'effects'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : '{LINE COLUMN | --offset N}'}`
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : '{LINE COLUMN | --offset N | --offsets N ...}'}`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -18,6 +18,7 @@ const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   if (!effects) console.log('Use --offset N for a zero-based UTF-16 offset from dx select --json.')
+  if (!effects) console.log('Use --offsets N ... for a JSON array of answers in request order with null for misses.')
   console.log(effects
     ? 'Report host imports, callback dependencies and unresolved calls for a function as an S-expression.'
     : definition
@@ -26,8 +27,10 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
   process.exit(0)
 }
 const offset = value === '--offset' && !effects
-const valid = effects ? args.length === 2 && value : args.length === 3 &&
-  (offset ? coordinate(column, 0) : coordinate(value) && coordinate(column))
+const batch = value === '--offsets' && !effects
+const valid = effects ? args.length === 2 && value
+  : batch ? args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
+    : args.length === 3 && (offset ? coordinate(column, 0) : coordinate(value) && coordinate(column))
 if (workspace === '' || !file || !valid) {
   console.error(usage)
   process.exit(2)
@@ -35,14 +38,15 @@ if (workspace === '' || !file || !valid) {
 function query() {
   const entry = resolve(file)
   if (effects && !standalone) throw new Error('dx effects requires the self-hosted compiler.')
-  if (offset && !standalone) throw new Error('--offset requires the self-hosted compiler.')
+  if ((offset || batch) && !standalone) throw new Error(value + ' requires the self-hosted compiler.')
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
-    const names = offset ? ['--', value, column] : [value, column]
+    const names = offset || batch ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, mode + '-at', {names, layout}).toString().trimEnd()
     if (!definition || !answer) return answer
+    if (batch) return JSON.stringify(JSON.parse(answer).map(path => path && definitionPath(path, layout)))
     return definitionPath(answer, layout)
   } catch (error) {
     throw new Error(sourceDiagnostic(error.message, layout))

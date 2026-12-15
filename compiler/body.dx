@@ -2372,12 +2372,12 @@
         (variant TableOrigin Local (new Expr form type (variant _ Primitive "ref/null" (array/literal Expr)))))
       (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
     (do
-      (match (symbol/cursor-at index source token false)
-        ((Some cursor)
+      (match (symbol/cursors-at index source token false)
+        ((Some cursors)
           (let upper (match max
             ((Some n) (text/format " " (i64/from-i32-unsigned n)))
             ((None) ""))
-            (set cursor answer (text/format "(table " (signature/render-in index owner type)
+            (symbol/report cursors (text/format "(table " (signature/render-in index owner type)
               " " (i64/from-i32-unsigned min) upper ")"))))
         (_ ()))
       (variant _ Ok (new Table item type min max origin)))))
@@ -3538,8 +3538,8 @@
       (_ (raise (signature/error ctx (get item form) "expected at most one reply annotation")))))]
     (do
       (symbol/refer index source token (get item source) (get item token))
-      (match (symbol/cursor-at index source token false)
-        ((Some cursor) (set cursor answer (tag-signature index owner payload replies)))
+      (match (symbol/cursors-at index source token false)
+        ((Some cursors) (symbol/report cursors (tag-signature index owner payload replies)))
         (_ ()))
       (variant _ Ok (new Tag item payload replies)))))
 
@@ -3876,7 +3876,7 @@
     ((:array token (:as {value (Group 40 (:as (:array {value (Symbol op)} _) inner))} arg)) :when (text/= name op)
       (do
         ; An interrupted call loses its callee in the typed tree.
-        (match (symbol/cursor-at (get scope index) (get scope source) (array/get inner 0) true)
+        (match (symbol/cursors-at (get scope index) (get scope source) (array/get inner 0) true)
           ((Some _) (do (try/result (target scope (array/get inner 0) name)) ()))
           (_ ()))
         (repeated-generic scope arg inner name sig expected guide (list/prepend (new Application form token name) stack))))
@@ -4436,10 +4436,10 @@
 
 ; Keep the resolved arrow for row inference after checking has erased the alias.
 (fn/private report-alias [(ctx signature/Context) (token reader/Form) (sig function/T)] unit/T
-  (match (symbol/cursor-at (signature/index ctx) (signature/source ctx) token false)
-    ((Some cursor)
+  (match (symbol/cursors-at (signature/index ctx) (signature/source ctx) token false)
+    ((Some cursors)
       (let type (signature/make (signature/source ctx) token "->" (variant _ Builtin) (arrow sig))
-        (set cursor helper (variant _ Some (pair/make (get sig definition) type)))))
+        (array/for-each cursors (lambda [cursor] (set cursor helper (variant _ Some (pair/make (get sig definition) type)))))))
     (_ ())))
 
 ; Preserve the declaration through aliases without allocating a closure.

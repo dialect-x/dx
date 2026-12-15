@@ -214,6 +214,8 @@ After two rounds, the benchmark reports medians for 15 revisits and 15 immediate
 It also queries 14 previously unseen columns in two identifiers to measure uncached positions in the warm checker.
 It checks every returned type.
 Add `--offsets` to address the same tokens by their zero-based UTF-16 offsets with the self-hosted compiler or adapter.
+This also compares the total latency of the 14 individual requests with the median latency of a single batch.
+Each batch rotates the same positions to avoid reusing a cached reply and checks all answers in request order.
 
 Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
 The first request includes reading the adapter and packing the tool and standard library sources.

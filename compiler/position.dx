@@ -427,28 +427,44 @@
 (fn query [(input source/Program) (index symbol/T)
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T signature/Error)
   (let file (get (array/get (get input units) 0) source)
-    (lookup input index file (offset (get file text) 0 line column) definition)))
+    (let at (offset (get file text) 0 line column)
+      (variant _ Ok (array/get (try/result (lookup input index file (array/literal i32/T at) definition)) 0)))))
 
 ; Resolves a zero-based UTF-16 position in the entry source.
 ; The end of the document is a valid cursor with no token.
 (fn query-offset [(input source/Program) (index symbol/T) (at i32/T) (definition bool/T)]
   (result/T text/T text/T)
+  (variant _ Ok (array/get (try/result (query-offsets input index (array/literal i32/T at) definition)) 0)))
+
+; Resolves positions in request order after validating the entire batch.
+(fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T)]
+  (result/T (array/T text/T) text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (s (get file text))
-    (size (text/code-unit-length s))]
-    (if (or (< at 0) (> at size)) (raise "UTF-16 offset outside source")
-      (if (and (< at size) (match (text/scalar-at s at) ((None) true) (_ false)))
-        (raise "UTF-16 offset splits a surrogate pair")
-        (result/map-error (lookup input index file at definition) signature/format-error)))))
+    (size (text/code-unit-length s))
+    (_ (try/result (array/try-for-each offsets (lambda [(at i32/T)] (result/T unit/T text/T)
+      (if (or (< at 0) (> at size)) (raise "UTF-16 offset outside source")
+        (if (and (< at size) (match (text/scalar-at s at) ((None) true) (_ false)))
+          (raise "UTF-16 offset splits a surrogate pair")
+          (variant _ Ok ())))))))]
+    (result/map-error (lookup input index file offsets definition) signature/format-error)))
 
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
-  (at i32/T) (definition bool/T)] (result/T text/T signature/Error)
+  (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T text/T) signature/Error)
   (let/* [
-    (cursor (new symbol/Cursor file at definition "" (variant _ None)))
-    (index (symbol/for-pass index (variant _ Some cursor)))
+    (cursors (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" (variant _ None)))))
+    (index (symbol/for-pass index cursors))
     (items (get (try/result (program/check input index)) functions))
-    (tests (try/result (test-case/check input index)))
+    (tests (try/result (test-case/check input index)))]
+    (array/try-map cursors (lambda [cursor] (resolve input (symbol/focus index cursor) items tests cursor)))))
+
+(fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
+  (tests (array/T body/Function)) (cursor symbol/Cursor)] (result/T text/T signature/Error)
+  (let/* [
+    (file (get cursor source))
+    (at (get cursor at))
+    (definition (get cursor definition))
     (q (new Query index (get input entry) file at cursor definition "" items (map/create)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)

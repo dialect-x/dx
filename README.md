@@ -208,6 +208,17 @@ For example, the following queries inspect `cli/println` in the same version of 
 ./dx definition app/hello.dx --offset 119
 ```
 
+Pass several starts with `--offsets` to share one checking pass.
+Both commands return a JSON array in request order with `null` for positions that have no answer.
+For example, the two `path` fields below have the same type but belong to different records.
+
+```sh
+./dx select --json '(atom path)' tools/find-files.dx
+./dx type tools/find-files.dx --offsets 292 353
+# ["text/T","text/T"]
+./dx definition tools/find-files.dx --offsets 292 353
+```
+
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
 
 Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to find calls and preview changes without matching comments or string contents.
@@ -886,6 +897,8 @@ For the source above, column 5 is the start of `double`.
 | `project.definitionAt('math.dx', 1, 5)` | `{ok: true, definition: 'math.dx:1:5'}` |
 | `project.typeAtOffset('math.dx', 4)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
 | `project.definitionAtOffset('math.dx', 4)` | `{ok: true, definition: 'math.dx:1:5'}` |
+| `project.typesAtOffsets('math.dx', [4, 0])` | `{ok: true, types: ['(-> i32/T i32/T)', null]}` |
+| `project.definitionsAtOffsets('math.dx', [4, 0])` | `{ok: true, definitions: ['math.dx:1:5', null]}` |
 
 Lines and columns start at one and columns count Unicode scalar values.
 Offsets start at zero and count UTF-16 code units in the original source, just like JavaScript string indices.
@@ -894,7 +907,7 @@ Failures return `{ok: false, diagnostic}`.
 Use `check` to validate the whole program since a symbol can resolve even with an invalid export.
 Each snapshot keeps its 64 most recently used replies, including diagnostics.
 When you move the cursor within an entry, the compiler reuses the loaded sources and resolved declarations.
-It checks function bodies again for each new position.
+It checks function bodies once per uncached request, including batches of positions.
 Changing the entry or standard library setting on a cache miss replaces the prepared graph.
 For a single request, pass the sources first as in `compiler.check(files, 'math.dx')`.
 

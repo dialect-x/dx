@@ -26,7 +26,7 @@ function locate(fragment, name, type) {
   let offset = at
   for (const scalar of name) {
     const position = offsets ? '--offset ' + offset : lines.length + ' ' + (column + hits.length)
-    hits.push({position, type})
+    hits.push({position, type, offset})
     offset += scalar.length
   }
   return hits
@@ -42,6 +42,7 @@ function session() {
     const project = createCompiler(module, moduleSnapshot('std')).snapshot(moduleSnapshot('tools'))
     return {
       query(position) {
+        if (Array.isArray(position)) return project.typesAtOffsets(entry, position)
         if (offsets) return project.typeAtOffset(entry, Number(position.split(' ')[1]))
         const [line, column] = position.split(' ').map(Number)
         return project.typeAt(entry, line, column)
@@ -55,6 +56,7 @@ function session() {
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   return {
     async query(position) {
+      if (Array.isArray(position)) position = '--offsets ' + position.join(' ')
       proc.stdin.write('type ' + position + '\n')
       const {value} = await lines.next()
       return JSON.parse(value)
@@ -94,8 +96,21 @@ try {
   // Walk unqueried columns in two identifiers so the position cache cannot satisfy these requests.
   // Keep the same source and dependencies.
   const fresh = []
-  for (const hit of [...problem, ...suffixes]) {
-    if (!visits.includes(hit)) fresh.push(await measure(hit.position, hit.type))
+  const hits = [...problem, ...suffixes].filter(hit => !visits.includes(hit))
+  for (const hit of hits) fresh.push(await measure(hit.position, hit.type))
+  if (offsets) {
+    // Rotate the input order to keep every batch out of the whole-request cache.
+    const batches = []
+    for (let i = 0; i < hits.length; i++) {
+      const ordered = hits.slice(i).concat(hits.slice(0, i))
+      const positions = ordered.map(hit => hit.offset)
+      const start = performance.now()
+      const reply = await checker.query(positions)
+      batches.push(performance.now() - start)
+      assert.deepEqual(reply, {ok: true, types: ordered.map(hit => hit.type)})
+    }
+    console.log('Individual requests total', fresh.reduce((a, b) => a + b, 0).toFixed(4), 'ms')
+    console.log('One batch of', hits.length, 'positions median', median(batches), 'ms')
   }
   console.log('Uncached position median', median(fresh), 'ms')
   console.log('First visit including startup (ms)', firstPass.map(ms => ms.toFixed(2)))

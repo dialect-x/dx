@@ -36,6 +36,7 @@ The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
 For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
 When invoking the compiler binary directly, pass `type-at -- --offset N` or `definition-at -- --offset N` so the option parser leaves the coordinate marker intact.
+Use `--offsets N ...` in place of `--offset N` to share one pass across a batch.
 A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
 Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of the inspection reply cache.
 When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
@@ -144,6 +145,8 @@ Keep those operations separate in the snapshot cache and replay edits with a fre
 Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
 Pass a selector atom’s original start to `project.typeAtOffset(entry, start)` or `project.definitionAtOffset(entry, start)`.
 Both use the adapter’s `query-offset` export and share the same checked lookup with line and column requests.
+For multiple positions, pass a nonempty array to `project.typesAtOffsets(entry, offsets)` or `project.definitionsAtOffsets(entry, offsets)`.
+Compare each element with an individual query on the same snapshot and check invalidation after edits with `tests/editor.mjs`.
 Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
 When sharing a prepared graph, use `symbol/for-pass` for a fresh inference table and cursor state.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
@@ -163,8 +166,10 @@ The launcher resolves the returned path against the source directory or the chec
 
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
-Keep the cursor on a query-specific copy of the index.
-For native declarations, check `symbol/cursor-at` before rendering a signature and use `signature/render-in` with the querying owner.
+Keep the original cursor array in request order and let `symbol/for-pass` index a sorted copy.
+For native declarations, check `symbol/cursors-at` before rendering a signature and use `signature/render-in` with the querying owner.
+Report the answer to every cursor inside the written token, including duplicate positions.
+After checking, use `symbol/focus` to prevent a lookup from writing into another cursor while resolving aliases.
 The editor pass ends before export lowering, so exercise the export target separately in `position/declaration`.
 Use `tests/editor.mjs` to verify that a dependency edit updates both the signature and the definition location.
 Record inferred annotations with `signature/report` at each written slot before substitution can reorder or erase holes.

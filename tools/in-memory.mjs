@@ -49,12 +49,33 @@ export function createCompiler(module, standardLibrary) {
   function reply(result, field) {
     const diagnostic = unpack(host.diagnostic(result))
     if (diagnostic) return {ok: false, diagnostic}
-    return field === 'check' ? {ok: true} : {ok: true, [field]: unpack(host.answer(result)) || null}
+    if (field === 'check') return {ok: true}
+    const answer = unpack(host.answer(result))
+    if (field === 'types' || field === 'definitions') return {ok: true, [field]: Object.freeze(JSON.parse(answer))}
+    return {ok: true, [field]: answer || null}
   }
 
   // Reject fractional and overflowing coordinates before Wasm can coerce them to valid positions.
   function coordinate(value, minimum = 1) {
     return Number.isInteger(value) && value >= minimum && value <= 0x7fffffff ? value : minimum - 1
+  }
+
+  function offsets(values) {
+    if (!Array.isArray(values) || !values.length) throw new TypeError('Expected a nonempty array of offsets')
+    return Array.from(values, n => coordinate(n, 0))
+  }
+
+  function inspect(input, field, position) {
+    if (field === 'check') return host.check(input)
+    if (field === 'types' || field === 'definitions') {
+      const values = position[0]
+      const buffer = host.units(values.length)
+      values.forEach((n, i) => host.write(buffer, i, n))
+      return host['query-offsets'](input, buffer, Number(field === 'definitions'))
+    }
+    const definition = Number(field === 'definition')
+    return position.length === 1 ? host['query-offset'](input, position[0], definition)
+      : host.query(input, position[0], position[1], definition)
   }
 
   // Retain a single copy of the source text for repeated requests against a fixed graph.
@@ -76,10 +97,7 @@ export function createCompiler(module, standardLibrary) {
         if (active?.path !== path || active.enabled !== enabled) {
           active = {path, enabled, input: host.open(pack(path), loader(standard), enabled)}
         }
-        const definition = Number(field === 'definition')
-        const result = field === 'check' ? host.check(active.input)
-          : position.length === 1 ? host['query-offset'](active.input, position[0], definition)
-            : host.query(active.input, position[0], position[1], definition)
+        const result = inspect(active.input, field, position)
         answer = Object.freeze(reply(result, field))
         answers ??= new Map()
         if (answers.size === 64) answers.delete(answers.keys().next().value)
@@ -102,6 +120,12 @@ export function createCompiler(module, standardLibrary) {
       },
       definitionAtOffset(path, offset, standard = standardLibrary !== undefined) {
         return query('definition', path, standard, coordinate(offset, 0))
+      },
+      typesAtOffsets(path, values, standard = standardLibrary !== undefined) {
+        return query('types', path, standard, offsets(values))
+      },
+      definitionsAtOffsets(path, values, standard = standardLibrary !== undefined) {
+        return query('definitions', path, standard, offsets(values))
       },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
@@ -132,6 +156,12 @@ export function createCompiler(module, standardLibrary) {
     },
     definitionAtOffset(sources, path, offset, standard) {
       return snapshot(sources).definitionAtOffset(path, offset, standard)
+    },
+    typesAtOffsets(sources, path, values, standard) {
+      return snapshot(sources).typesAtOffsets(path, values, standard)
+    },
+    definitionsAtOffsets(sources, path, values, standard) {
+      return snapshot(sources).definitionsAtOffsets(path, values, standard)
     },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)

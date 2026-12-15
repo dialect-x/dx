@@ -800,6 +800,6 @@
 
 ; Records an inferred type before checking erases its written placeholder.
 (fn report [(ctx Context) (token reader/Form) (type Type)] unit/T
-  (match (symbol/cursor-at (get ctx index) (source ctx) token false)
-    ((Some cursor) (set cursor answer (render-in (get ctx index) (owner ctx) type)))
+  (match (symbol/cursors-at (get ctx index) (source ctx) token false)
+    ((Some cursors) (symbol/report cursors (render-in (get ctx index) (owner ctx) type)))
     (_ ())))

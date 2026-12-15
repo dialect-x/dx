@@ -88,7 +88,7 @@
 (fn guarded [(ctx signature/Context) (type signature/Type)] bool/T
   (let index (signature/index ctx)
     (and (symbol/has-checked-storage index)
-      (contains-checked (symbol/for-pass index (variant _ None)) type (set/create)))))
+      (contains-checked (symbol/for-pass index) type (set/create)))))
 
 ; Validates a concrete cast or a checked pattern.
 ; Requires runtime identity for each component of an array or function type.

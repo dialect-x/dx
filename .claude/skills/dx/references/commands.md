@@ -751,6 +751,11 @@ CRLF counts as two units and supplementary characters count as two units.
 Splitting a surrogate pair or exceeding the source length is an error.
 The end of the source is a valid cursor with no answer.
 
+For multiple hits, use `./dx type FILE --offsets N ...` or `./dx definition FILE --offsets N ...` to check the graph once.
+Pass at least one offset.
+The output is a JSON array in the original order, including repeated positions and `null` for misses.
+An invalid offset fails the whole request without partial output.
+
 With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
@@ -898,6 +903,7 @@ Try `./dx definition std/fold.dx 14 COLUMN` on the [array implementation](../../
 
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`.
 The self-hosted checker also accepts `type --offset N` and `definition --offset N`.
+Use `type --offsets N ...` or `definition --offsets N ...` to receive a `types` or `definitions` array in one reply.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.

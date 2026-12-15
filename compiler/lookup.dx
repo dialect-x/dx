@@ -177,6 +177,12 @@
     (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
       (option/value-or (text/parse-i32 col) 0) definition)))
 
+(fn/private positions [(prepared pipeline/Prepared) (parts (array/T text/T)) (start i32/T) (definition bool/T)]
+  (result/T text/T text/T)
+  (let offsets (array/init (- (array/length parts) start) (lambda [i]
+    (option/value-or (text/parse-i32 (array/get parts (+ start i))) -1)))
+    (pipeline/query-offsets prepared offsets definition)))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
@@ -234,10 +240,13 @@
     (match query
       ((:or (TypeAt) (DefinitionAt))
         (match names
+          ((:array "--offsets" _ :rest) :when (match owner ((None) true) (_ false))
+            (let answers (try/result (positions prepared names 1 (match query ((DefinitionAt) true) (_ false))))
+              (variant _ Ok (variant _ Lines (array/literal text/T answers)))))
           ((:array row col) :when (match owner ((None) true) (_ false))
             (let answer (try/result (position-answer prepared row col (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
-          (_ (raise "position queries take LINE COLUMN or --offset N without --from"))))
+          (_ (raise "position queries take LINE COLUMN, --offset N or --offsets N ... without --from"))))
       ((Effects)
         (match names
           ((:array name)
@@ -374,7 +383,7 @@
     (state (try/result (snapshot cache entry kind "")))
     (prepared (get state prepared))
     (graph (get prepared graph))
-    (index (symbol/for-pass (get prepared index) (variant _ None)))
+    (index (symbol/for-pass (get prepared index)))
     (bytes (try/result (if plain (pipeline/plain-module graph index) (pipeline/command graph index))))
     (paths (array/map (get state paths) json/quote))]
     (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
@@ -394,6 +403,12 @@
             (match element ((Some item) (text/format ",\"element\":" (json/quote item))) ((None) ""))
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
+      ((:as (:array mode "--offsets" _ :rest) parts) :when (or (text/= mode "type") (text/= mode "definition"))
+        (let definition (text/= mode "definition")
+          (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) "--offsets"
+            (lambda [prepared]
+              (let answers (try/result (positions prepared parts 2 definition))
+                (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
       ((:array "build") (build-reply cache entry false))
       ((:array "module") (build-reply cache entry true))
       ((:array "check")
@@ -412,7 +427,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN or --offset N")))))
+      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN, --offset N or --offsets N ...")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

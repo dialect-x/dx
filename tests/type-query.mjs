@@ -102,9 +102,13 @@ try {
     for (const mode of ['type', 'definition']) {
       const expected = run(0, mode, ...args, calls, '3', String(imported)).stdout
       assert.equal(run(0, mode, ...args, calls, '--offset', String(hit.start)).stdout, expected)
+      const batch = run(0, mode, ...args, calls, '--offsets', String(hit.start + 1), '0', String(hit.start))
+      assert.deepEqual(JSON.parse(batch.stdout), [expected.trimEnd(), null, expected.trimEnd()])
     }
     const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
     assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
+    assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)
+    assert.match(run(2, 'type', ...args, calls, '--offsets').stderr, /Usage: dx type/)
     assert.match(run(1, 'definition', ...args, calls, '--offset', '0').stderr, /no definition/)
     assert.match(run(1, 'type', ...args, calls, '--offset', '2147483647').stderr, /outside source/)
     for (const value of ['-1', '1.5', '2147483648']) {

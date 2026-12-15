@@ -14,6 +14,7 @@
 (import test-case)
 (import view)
 (import std/array)
+(import std/json)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -256,12 +257,12 @@
 ; Checks declarations, exports and test bodies without emitting code.
 ; @returns The checked functions for the CLI signature listing.
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
-  (check-in (get prepared graph) (symbol/for-pass (get prepared index) (variant _ None))))
+  (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
 
 ; Inspects the host dependencies of one visible function without emitting code.
 (fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)
   (let/* [
-    (index (symbol/for-pass (get prepared index) (variant _ None)))
+    (index (symbol/for-pass (get prepared index)))
     (items (try/result (check-in (get prepared graph) index)))
     (root (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))]
@@ -276,3 +277,10 @@
 ; Looks up a type or definition at an original selector offset.
 (fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
   (position/query-offset (get prepared graph) (get prepared index) at definition))
+
+; Encodes one answer per requested position, preserving misses as JSON nulls.
+(fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
+  (let/* [
+    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
+    (values (array/map answers (lambda [answer] (if (text/= answer "") "null" (json/quote answer)))))]
+    (variant _ Ok (text/format "[" (text/join values ",") "]"))))

@@ -155,8 +155,8 @@
     (token (get item token))]
     (do
       (symbol/refer symbols file token file token)
-      (match (symbol/cursor-at symbols file token false)
-        ((Some cursor) (set cursor answer (describe memory)))
+      (match (symbol/cursors-at symbols file token false)
+        ((Some cursors) (symbol/report cursors (describe memory)))
         (_ ()))
       (variant _ Ok memory))))
 
@@ -171,8 +171,8 @@
       :map-error (lambda [_] (signature/problem file token (text/format "unknown memory " name)))))]
     (do
       (symbol/refer symbols file token (get item source) (get item token))
-      (match (symbol/cursor-at symbols file token false)
-        ((Some cursor) (set cursor answer (describe (try/result (declaration symbols item)))))
+      (match (symbol/cursors-at symbols file token false)
+        ((Some cursors) (symbol/report cursors (describe (try/result (declaration symbols item)))))
         (_ ()))
       (variant _ Ok item))))
 

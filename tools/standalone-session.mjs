@@ -36,6 +36,7 @@ export function standaloneSession(compiler, entry, workspace) {
   return {
     close,
     check(position) {
+      if (position?.offsets) return request(position.kind + ' --offsets ' + position.offsets.join(' '))
       if (position?.offset !== undefined) return request(`${position.kind} --offset ${position.offset}`)
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
@@ -63,6 +64,7 @@ export function standaloneSession(compiler, entry, workspace) {
       }
       if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
       if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
+      if (reply.definitions) reply.definitions = reply.definitions.map(path => path && definitionPath(path, layout))
       return reply
     } catch (error) {
       close()

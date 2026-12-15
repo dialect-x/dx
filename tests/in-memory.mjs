@@ -35,12 +35,39 @@ assert.deepEqual(compiler.definitionAt(edited, entry, 2, column), {ok: true, def
 const offset = edited[entry].indexOf('helper/value')
 assert.deepEqual(compiler.typeAtOffset(edited, entry, offset), compiler.typeAt(edited, entry, 2, column))
 assert.deepEqual(compiler.definitionAtOffset(edited, entry, offset), compiler.definitionAt(edited, entry, 2, column))
+const hits = [offset + 1, 0, offset]
+assert.deepEqual(compiler.typesAtOffsets(edited, entry, hits), {ok: true, types: ['(-> i32/T)', null, '(-> i32/T)']})
+assert.deepEqual(compiler.definitionsAtOffsets(edited, entry, hits),
+  {ok: true, definitions: ['helper.dx:1:5', null, 'helper.dx:1:5']})
+const cached = original.typesAtOffsets(entry, [4, 0])
+assert.ok(Object.isFrozen(cached.types))
+assert.equal(original.typesAtOffsets(entry, [4, 0]), cached)
+assert.throws(() => original.typesAtOffsets(entry, []), TypeError)
+// Cover complete tokens and the gaps between them in reverse source order.
+for (const source of [
+  '(memory heap 1) (global value i32/T 7) (fn size [] i32/T (+ (memory/size heap) (global/get value)))',
+  '(struct Point [(x i32/T) (y i32/T)]) (fn shift [(p Point)] Point (let x 1 (with p {:x})))',
+  '(import/fn log "env" "log" [i32/T] unit/T) (fn use [(n i32/T)] unit/T (let f log (f n)))',
+]) {
+  const snapshot = compiler.snapshot({[entry]: source})
+  const positions = Array.from({length: source.length + 1}, (_, i) => source.length - i)
+  for (const mode of ['type', 'definition']) {
+    const batch = snapshot[mode + 'sAtOffsets'](entry, positions)
+    assert.equal(batch.ok, true, batch.diagnostic)
+    for (const [i, at] of positions.entries()) {
+      const single = snapshot[mode + 'AtOffset'](entry, at)
+      assert.equal(single.ok, true, single.diagnostic)
+      assert.equal(batch[mode + 's'][i], single[mode], mode + ' at ' + at + ' in ' + source)
+    }
+  }
+}
 assert.deepEqual(original.typeAtOffset(entry, 0), {ok: true, type: null})
 assert.deepEqual(original.definitionAtOffset(entry, files[entry].length), {ok: true, definition: null})
 for (const invalid of [-1, files[entry].length + 1, 4.5, 2 ** 32 + 4, NaN, '4', undefined]) {
   const expected = {ok: false, diagnostic: 'UTF-16 offset outside source'}
   assert.deepEqual(original.typeAtOffset(entry, invalid), expected)
   assert.deepEqual(original.definitionAtOffset(entry, invalid), expected)
+  assert.deepEqual(original.typesAtOffsets(entry, [0, invalid]), expected)
 }
 assert.deepEqual(original.typeAt(entry, 99, 1), {ok: true, type: null})
 assert.deepEqual(original.definitionAt(entry, 1, 1), {ok: true, definition: null})
