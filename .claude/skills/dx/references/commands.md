@@ -932,7 +932,7 @@ Send `references --select (inside (form iter/filter) (atom files))` to restrict 
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.
-The self-hosted session retains checked bodies and source reports across position requests until the entry or a dependency changes.
+The self-hosted session retains checked bodies and source reports across checks and position requests until the entry or a dependency changes.
 A failed pass leaves no partial answers for later queries.
 The MoonBit checker rereads the entry and dependencies before reusing any of the 64 most recent queries.
 This includes misses.

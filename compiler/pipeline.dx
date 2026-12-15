@@ -250,12 +250,24 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-(fn/private check-in [(input source/Program) (index symbol/T)] (result/T (array/T body/Function) text/T)
+(fn/private check-in [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
   (let/* [
     (checked (try/result (graph/check input index) :map-error signature/format-error))
-    (_ (try/result (explicit-exports input index false)))
-    (_ (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (get checked functions))))
+    (_ (try/result (explicit-exports input (symbol/without-cursors index) false)))
+    (tests (try/result (test-case/check input index) :map-error signature/format-error))]
+    (variant _ Ok (new position/Checked index (get checked functions) tests))))
+
+; A lookup can populate the cache before export validation has run.
+(fn/private whole [(prepared Prepared)] (result/T position/Checked text/T)
+  (match (get prepared positions)
+    ((None) (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
+    ((Some cache)
+      (match (position/saved cache)
+        ((None) (position/record cache check-in))
+        ((Some pass)
+          (do
+            (try/result (explicit-exports (get prepared graph) (symbol/without-cursors (get pass index)) false))
+            (variant _ Ok pass)))))))
 
 ; Checks the entire program and resolves local bindings in the same pass.
 (fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)
@@ -263,22 +275,21 @@
     (input (get prepared graph))
     (file (get (array/get (get input units) 0) source))
     (requests (position/cursors file offsets true))
-    (checked (try/result (position/checked input (get prepared index) requests (get prepared positions))
-      :map-error signature/format-error))
-    (_ (try/result (explicit-exports input (symbol/without-cursors (get checked index)) false)))]
+    (checked (try/result (whole prepared)))]
     (result/map-error (position/local-binders input (get checked index) (get checked functions) (get checked tests) requests)
       signature/format-error)))
 
 ; Checks declarations, exports and test bodies without emitting code.
 ; @returns The checked functions for the CLI signature listing.
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
-  (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
+  (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
 
 ; Inspects the host dependencies of one visible function without emitting code.
 (fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)
   (let/* [
-    (index (symbol/for-pass (get prepared index)))
-    (items (try/result (check-in (get prepared graph) index)))
+    (pass (try/result (whole prepared)))
+    (index (symbol/without-cursors (get pass index)))
+    (items (get pass functions))
     (root (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))]
     (result/map-error (effect/report index items owner root graph/check-definition) signature/format-error)))

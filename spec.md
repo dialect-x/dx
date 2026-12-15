@@ -1821,11 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Share successful whole-program checks with subsequent editor queries on the same snapshot.
-Keep export validation separate so invalid exports can still have resolvable symbols.
-Measure check followed by a cursor move and verify that a failed check cannot populate a stale result.
+Infer the receiver of a static method reference from an expected callback result when the method returns `Self`.
+Start with a direct factory and an inherited default in [the method reference fixture](tests/fixtures/method-reference.dx).
+Keep the explicit receiver available and reject an unresolved receiver without guessing from the visible implementations.
+Check the inferred type at the written underscore and run the specialized calls.
 
 ### Recent progress
+
+Successful editor checks and position queries share checked bodies on the same snapshot.
+The [pipeline tests](compiler/pipeline.test.dx) cover both request orders, failed checks and invalid exports that still permit symbol lookup.
+Use `node bench/type-query.mjs --large --check --adapter ADAPTER.wasm` to time the check and the first cursor move separately.
 
 The resident checker and in-memory compiler reuse checked function and test bodies across cursor moves.
 The [symbol index](compiler/symbol.dx) records type and definition reports for the entry before specialization can erase written names.

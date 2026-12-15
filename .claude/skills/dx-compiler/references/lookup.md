@@ -141,7 +141,9 @@ Test with a loader that counts reads and refuses access to files outside the inv
 Build the adapter with `./dx build --module compiler/adapter.dx -o ADAPTER.wasm` and run `node tests/editor.mjs ADAPTER.wasm "$(node tools/local-compiler.mjs)"` to compare replies with the current command.
 Use `project.check(entry)` for whole-program validation even when `project.typeAt(entry, line, column)` or `project.definitionAt(entry, line, column)` succeeds.
 An invalid export can leave the requested symbol resolvable.
-Keep those operations separate in the snapshot cache and replay edits with a fresh snapshot.
+Keep their replies separate while sharing checked bodies through `position/record`.
+Validate explicit exports on every whole-program check even if a position query has already populated the cache.
+Run `./dx test compiler/pipeline.test.dx` to check both request orders and failed checks.
 Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
 Pass a selector atom’s original start to `project.typeAtOffset(entry, start)` or `project.definitionAtOffset(entry, start)`.
 Both use the adapter’s `query-offset` export and share the same checked lookup with line and column requests.

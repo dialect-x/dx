@@ -1,0 +1,59 @@
+(import pipeline)
+(import position)
+(import source)
+(import std/option)
+
+(fn/private editor [(code text/T)] pipeline/Prepared
+  (let input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
+    (match (pipeline/prepare input "function" "" :editor true)
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(fn/private saved [(prepared pipeline/Prepared)] (option/T position/Checked)
+  (match (get prepared positions)
+    ((Some cache) (position/saved cache))
+    (_ (trap))))
+
+(test "whole checks and cursor moves share one successful editor pass"
+  (let/* [
+    (prepared (editor "(fn f [(x i32/T)] i32/T x) (test \"works\" (= (f 3) 3))"))
+    (functions (match (pipeline/check prepared) ((Ok items) items) (_ (trap))))
+    (initial (match (saved prepared) ((Some pass) pass) (_ (trap))))]
+    (and
+      (ref/same functions (get initial functions))
+      (match (pipeline/query prepared 1 25 true) ((Ok "sample.dx:1:9") true) (_ false))
+      (match (pipeline/query prepared 1 25 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/check prepared)
+        ((Ok items) (ref/same items functions))
+        (_ false))
+      (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
+
+(test "a position pass satisfies a later check only after export validation"
+  (let prepared (editor "(fn f [] i32/T 42) (export \"copy\" f)")
+    (and
+      (match (pipeline/query prepared 1 5 false) ((Ok "(-> i32/T)") true) (_ false))
+      (match (saved prepared)
+        ((Some pass)
+          (match (pipeline/check prepared)
+            ((Ok items) (ref/same items (get pass functions)))
+            (_ false)))
+        (_ false)))))
+
+(test "invalid exports remain diagnosable before and after a successful position lookup"
+  (let prepared (editor "(fn f [] i32/T 42) (export \"f\" f)")
+    (and
+      (match (pipeline/check prepared) ((Err "duplicate export f") true) (_ false))
+      (match (saved prepared) ((None) true) (_ false))
+      (match (pipeline/query prepared 1 5 false) ((Ok "(-> i32/T)") true) (_ false))
+      (match (pipeline/check prepared) ((Err "duplicate export f") true) (_ false)))))
+
+(test "failed declarations and tests never publish partial editor results"
+  (let fails (lambda [(code text/T)] bool/T
+    (let prepared (editor code)
+      (and
+        (match (pipeline/check prepared) ((Err _) true) (_ false))
+        (match (saved prepared) ((None) true) (_ false))
+        (match (pipeline/query prepared 1 5 false) ((Err _) true) (_ false))
+        (match (saved prepared) ((None) true) (_ false)))))
+    (and (fails "(fn f [] i32/T false)")
+      (fails "(fn f [] i32/T 1) (test \"broken\" (f))"))))

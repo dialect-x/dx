@@ -516,6 +516,19 @@
 ; Creates an empty position cache for one prepared editor snapshot.
 (fn cache [(input source/Program) (index symbol/T)] Cache (new Cache input index (variant _ None)))
 
+; Returns completed bodies without implying that the explicit exports are valid.
+(fn saved [(state Cache)] (option/T Checked) (get state saved))
+
+; Runs an editor check once and publishes its source reports only after success.
+(fn (record E) [(state Cache) (run (-> source/Program symbol/T (result/T Checked E)))] (result/T Checked E)
+  (match (get state saved)
+    ((Some previous) (variant _ Ok previous))
+    (_ (let/* [
+      (input (get state input))
+      (file (get (array/get (get input units) 0) source))
+      (pass (try/result (apply run input (symbol/recording (get state index) file))))]
+      (do (set state saved (variant _ Some pass)) (variant _ Ok pass))))))
+
 (fn/private check-bodies [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
     (items (get (try/result (program/check input index)) functions))
@@ -528,14 +541,9 @@
   (result/T Checked signature/Error)
   (match cache
     ((Some state) :when (and (ref/same input (get state input)) (ref/same index (get state index)))
-      (let/* [
-        (file (get (array/get (get input units) 0) source))
-        (pass (match (get state saved)
-          ((Some previous) previous)
-          (_ (match (check-bodies input (symbol/recording index file))
-            ((Ok pass) (do (set state saved (variant _ Some pass)) pass))
-            (_ (return (check-bodies input (symbol/for-pass index requests))))))))]
-        (do (symbol/replay (get pass index) requests) (variant _ Ok pass))))
+      (match (record state check-bodies)
+        ((Ok pass) (do (symbol/replay (get pass index) requests) (variant _ Ok pass)))
+        (_ (check-bodies input (symbol/for-pass index requests)))))
     (_ (check-bodies input (symbol/for-pass index requests)))))
 
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)

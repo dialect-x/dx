@@ -214,8 +214,10 @@ Each request uses a fresh replacement name on the same snapshot to avoid answer 
 Passing two adapters alternates their order between requests.
 
 Add `--large` to `node bench/type-query.mjs --adapter ADAPTER.wasm` to query `compiler/position.dx` and its dependencies.
+Add `--check` to start with whole-program validation and time the first cursor move separately.
+Compare the combined cost of checking and moving the cursor as well as each phase.
 Compare the initial visit separately from previously unseen positions in the same snapshot.
-The initial visit includes module startup, source transfer and checking.
+The first operation includes module startup, source transfer and checking.
 The unseen positions bypass the reply cache while reusing the checked graph.
 Repeated visits measure the reply cache itself.
 
@@ -231,7 +233,7 @@ Each batch rotates the same positions to avoid reusing a cached reply and checks
 
 Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
 The first request includes reading the adapter and packing the tool and standard library sources.
-Unseen positions reuse the source graph and symbol index but run a new checking pass.
+Unseen positions reuse the checked graph and its source reports after a successful check or lookup.
 Repeated requests measure the snapshot reply cache.
 
 The warm checker reuses imported generic body checks when the existing dependency and source checks succeed.
@@ -243,8 +245,8 @@ Timing varies with concurrent builds.
 With a single cached position, rotating through those three positions took a median 46.72 ms per revisit during a local runtime suite run.
 With a bounded cache of 64 positions, revisits during another runtime suite run took 0.41 ms.
 Treat these as illustrative timings under concurrent load.
-The cache helps revisits only.
-A first visit still requires type checking, and a changed entry or imported file invalidates the entire set.
+These older timings measure reply reuse alone.
+A changed entry or imported file invalidates both the replies and the checked graph.
 
 Run `node bench/query-session.mjs` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `app/json-total.dx`.
 The first check includes process startup.

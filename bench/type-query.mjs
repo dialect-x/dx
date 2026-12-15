@@ -10,8 +10,8 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const {values: {adapter, offsets, large}} = parseArgs({options: {
-  adapter: {type: 'string'}, offsets: {type: 'boolean'}, large: {type: 'boolean'},
+const {values: {adapter, offsets, large, check}} = parseArgs({options: {
+  adapter: {type: 'string'}, offsets: {type: 'boolean'}, large: {type: 'boolean'}, check: {type: 'boolean'},
 }})
 const entry = large ? 'compiler/position.dx' : 'tools/find-files.dx'
 const source = readFileSync(resolve(root, entry), 'utf8')
@@ -52,6 +52,7 @@ function session() {
     const project = createCompiler(module, moduleSnapshot('std')).snapshot(moduleSnapshot(entry.split('/')[0]))
     return {
       query(position) {
+        if (position === null) return project.check(entry)
         if (Array.isArray(position)) return project.typesAtOffsets(entry, position)
         if (offsets) return project.typeAtOffset(entry, Number(position.split(' ')[1]))
         const [line, column] = position.split(' ').map(Number)
@@ -67,7 +68,7 @@ function session() {
   return {
     async query(position) {
       if (Array.isArray(position)) position = '--offsets ' + position.join(' ')
-      proc.stdin.write('type ' + position + '\n')
+      proc.stdin.write(position === null ? 'check\n' : 'type ' + position + '\n')
       const {value} = await lines.next()
       return JSON.parse(value)
     },
@@ -91,6 +92,14 @@ function median(samples) {
   return sorted[Math.floor(sorted.length / 2)].toFixed(4)
 }
 try {
+  if (check) {
+    const start = performance.now()
+    checker = session()
+    const result = await checker.query(null)
+    const elapsed = performance.now() - start
+    assert.deepEqual(result, {ok: true})
+    console.log('Check including startup (ms)', elapsed.toFixed(2))
+  }
   const revisited = [], repeated = [], firstPass = []
   for (let round = 0; round < 7; round++) {
     for (const {position, type} of visits) {
@@ -123,7 +132,7 @@ try {
     console.log('One batch of', hits.length, 'positions median', median(batches), 'ms')
   }
   console.log('Uncached position median', median(fresh), 'ms')
-  console.log('First visit including startup (ms)', firstPass.map(ms => ms.toFixed(2)))
+  console.log(check ? 'First visits after check (ms)' : 'First visit including startup (ms)', firstPass.map(ms => ms.toFixed(2)))
   console.log('Median of 15 warm queries in', entry)
   console.log('Revisited position', median(revisited), 'ms')
   console.log('Same position', median(repeated), 'ms')
