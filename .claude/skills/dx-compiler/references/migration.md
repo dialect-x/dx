@@ -486,19 +486,21 @@ Use `tests/run-wasm.sh arithmetic` and check `type` and `definition` at the deep
 
 For nested enum constructors, isolate checking from emission and both from the cursor walk.
 Use `./dx build --source-map compiler/lookup.dx -o "$work/named.wasm"` and pass the named compiler to the failing command to identify recursive frames.
-Use `body/variant-steps` for direct children and `body/collect-input` to share type evidence with ordinary argument inference.
+Use `body/constructor-steps` for direct record and enum children and `body/collect-input` to share type evidence with ordinary argument inference.
 Keep the retry path through `body/finish-inputs` for children that need a later sibling.
 For recursive generic inputs, give only the outer constructor an explicit type.
 Repeating the annotation can hide a growing chain of `Substitution` nodes.
 Check that `signature/resolve` keeps the current use site and shares the forwarded argument in `compiler/signature.test.dx`.
-Use `emit/case-args` to emit the tag before the payloads and allocate after the last payload.
+Keep record fields, case payloads and implicit optional wrappers on the same `emit/ConstructorStep` stack.
+Use `emit/field-args` to spill reordered fields and `emit/case-args` to emit the tag before the payloads.
 Follow the child under the cursor in tail position in `position/visit`.
 Check the written token first because a generated payload can share the source range of its `variant/fn` case.
 Run `./dx test --compiler FILE.wasm compiler/position.test.dx` before a full rebuild when changing cursor traversal.
 That test compiles the current query implementation even when the seed predates the edit.
-Pass the chain directly to a helper under `:effects []` to exercise `effect/payloads` as well.
+Pass the chain directly to a helper under `:effects []` to exercise `effect/descend` as well.
 An unannotated entry can pass every other depth check without reaching that walk.
-Check the mixed chain in `tests/self-host.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --cross --constructors` for dependency edits and delayed generic payloads.
+Check both chains in `tests/self-host.mjs` and run `node tests/check-session.mjs --compiler FILE.wasm --cross --constructors` for dependency edits and delayed generic payloads.
+Group cursor assertions on the same deep input with `checkPositions` so they share one checker session.
 
 For conditionals, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` on a self-built compiler.
 Small changes to the emitter can grow its own Wasm stack frames even for unrelated input.

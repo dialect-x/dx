@@ -2861,20 +2861,13 @@
       ((None) head)))]
     (unresolved scope (variant _ Sibling) token (text/format "cannot infer type argument '" variable "' for '" label "'"))))
 
-(fn/private initialize [(scope Scope) (plan record/Plan) (state inference/T) (pattern signature/Type)
-  (head reader/Form) (label text/T) (copy bool/T) (guide (option/T signature/Constructor) :default (variant _ None))]
+(fn/private initializers [(scope Scope) (plan record/Plan) (state inference/T) (values (array/T Expr))
+  (label text/T) (copy bool/T) (guide (option/T signature/Constructor) :default (variant _ None))]
   (result/T (array/T Initializer) signature/Error)
-  (let/* [
-    (inputs (get plan supplied))
-    (count (array/length inputs))
-    (values (try/result (infer-inputs scope state (signature/underlying pattern) (variant _ None) count
-      (lambda [i] (get (array/get inputs i) value))
-      (lambda [i] (let input (array/get inputs i) (input-type (get (get input field) type) (wraps input copy)))))))
-    (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (missing-type scope pattern head variable))))]
+  (let count (array/length values)
     (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
       (if (< i count)
-        (provided scope state label (array/get inputs i) (array/get values i) copy guide)
+        (provided scope state label (array/get (get plan supplied) i) (array/get values i) copy guide)
         (variant _ Ok (omitted state (array/get (get plan omitted) (- i count)))))))))
 
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
@@ -2888,9 +2881,9 @@
         (record/named fields label (get scope source) group entries (variant _ Construct)))
       (_ (record/positional fields label (get scope source) items)))))
 
-(fn/private construct [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+(fn/private prepare-record [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor))] (result/T ConstructorFrame signature/Error)
   (let/* [
     (head (array/get items 1))
     (ctor (match (get head value)
@@ -2909,9 +2902,9 @@
       ((Some known) (signature/render-type known))
       ((None) (get pattern name))))
     (plan (try/result (construction-plan scope pattern head label items)))
-    (initializers (try/result (initialize scope plan state (get ctor type) head label false guide)))
-    (result (inference/substitute state (get ctor type)))]
-    (variant _ Ok (new Expr form result (variant Op New initializers)))))
+    (kind (variant Construction Record plan label guide))]
+    (variant _ Ok (new ConstructorFrame form head ctor state kind
+      (array/repeat (variant Operand Deferred) (array/length (get plan supplied)))))))
 
 (fn/private copy-record [(scope Scope) (form reader/Form) (base reader/Form)
   (group reader/Form) (entries (array/T reader/Form))] (result/T Expr signature/Error)
@@ -2922,7 +2915,11 @@
     (fields (try/result (record/fields (get scope context) (get scope owner) type (get scope source) base)))
     (plan (try/result (record/named fields label (get scope source) group entries (variant _ Copy))))
     (state (inference/of-binders (array/literal reader/Form)))
-    (updates (try/result (initialize scope plan state type base label true)))]
+    (inputs (get plan supplied))
+    (values (try/result (infer-inputs scope state type (variant _ None) (array/length inputs)
+      (lambda [i] (get (array/get inputs i) value))
+      (lambda [i] (get (get (array/get inputs i) field) type)))))
+    (updates (try/result (initializers scope plan state values label true)))]
     (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))
 
 (fn/private enum-constructor [(scope Scope) (head reader/Form) (expected (option/T signature/Type))
@@ -2977,15 +2974,18 @@
             (_ (variant _ None))))
         (_ (variant _ None))))))))
 
-(struct/private VariantFrame [(form reader/Form) (items (array/T reader/Form)) (start i32/T)
-  (head reader/Form) (token reader/Form) (ctor signature/Constructor) (item variant/Case)
-  (state inference/T) (operands (array/T Operand))])
-(struct/private VariantParent [(frame VariantFrame) (index i32/T)])
+(enum/private Construction
+  (Record record/Plan text/T (option/T signature/Constructor))
+  (Case (array/T reader/Form) i32/T reader/Form variant/Case))
+
+(struct/private ConstructorFrame [(form reader/Form) (head reader/Form) (ctor signature/Constructor)
+  (state inference/T) (kind Construction) (operands (array/T Operand))])
+(struct/private ConstructorParent [(frame ConstructorFrame) (index i32/T)])
 
 (fn/private prepare-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
-  (result/T VariantFrame signature/Error)
+  (result/T ConstructorFrame signature/Error)
   (let/* [
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
@@ -2998,101 +2998,128 @@
     (count (array/length types))
     (_ (if (= start 2) (try/result (check-count scope items start "apply" count))
       (try/result (arity scope token name count (- (array/length items) start)))))]
-    (variant _ Ok (new VariantFrame form items start head token ctor item state
+    (variant _ Ok (new ConstructorFrame form head ctor state (variant Construction Case items start token item)
       (array/repeat (variant Operand Deferred) count)))))
 
-(fn/private variant-input [(scope Scope) (frame VariantFrame) (i i32/T)] (result/T Expr signature/Error)
+(fn/private input-site [(kind Construction) (i i32/T)] reader/Form
+  (match kind
+    ((Record plan _ _) (get (array/get (get plan supplied) i) value))
+    ((Case items start _ _) (array/get items (+ start i)))))
+
+(fn/private input-pattern [(kind Construction) (i i32/T)] signature/Type
+  (match kind
+    ((Record plan _ _)
+      (let input (array/get (get plan supplied) i)
+        (input-type (get (get input field) type) (wraps input false))))
+    ((Case _ _ _ item) (array/get (get item payload) i))))
+
+(fn/private constructor-input [(scope Scope) (frame ConstructorFrame) (i i32/T)] (result/T Expr signature/Error)
   (let/* [
     (state (get frame state))
-    (site (array/get (get frame items) (+ (get frame start) i)))
-    (pattern (array/get (get (get frame item) payload) i))]
+    (site (input-site (get frame kind) i))
+    (pattern (input-pattern (get frame kind) i))]
     (collect-input state pattern site (generic-argument scope site state pattern))))
 
-(fn/private finish-variant [(scope Scope) (frame VariantFrame)] (result/T Expr signature/Error)
+(fn/private finish-constructor [(scope Scope) (frame ConstructorFrame)] (result/T Expr signature/Error)
   (let/* [
     (form (get frame form))
     (head (get frame head))
-    (token (get frame token))
-    (start (get frame start))
     (ctor (get frame ctor))
-    (pattern (signature/underlying (get ctor type)))
-    (item (get frame item))
-    (name (get item name))
     (state (get frame state))
-    (types (get item payload))
-    (args (try/result (finish-inputs state (get frame operands) (lambda [i] (variant-input scope frame i)))
-      :map-error (lambda [problem] (pending-input state pattern form problem))))
-    (operation (if (= start 2) "apply" name))
-    (_ (try/result (inference/finish state) :map-error (lambda [variable]
-      (match (payload-conflict scope state operation types args)
-        ((Some problem) problem)
-        (_ (let problem (missing-type scope (get ctor type) head variable)
-          (match (inference/partial state pattern)
-            ((Some partial) (with problem {demand (variant _ Partial form partial)}))
-            (_ problem))))))))
-    (payload (array/map types (lambda [type] (inference/substitute state type))))
-    (_ (try/result (validate scope operation payload args 0)))
-    (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
-    (result (inference/substitute state (get ctor type)))]
-    (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
+    (inputs (finish-inputs state (get frame operands) (lambda [i] (constructor-input scope frame i))))]
+    (match (get frame kind)
+      ((Record plan label guide)
+        (let/* [
+          (values (try/result inputs))
+          (_ (try/result (inference/finish state) :map-error (lambda [variable]
+            (missing-type scope (get ctor type) head variable))))
+          (fields (try/result (initializers scope plan state values label false guide)))
+          (result (inference/substitute state (get ctor type)))]
+          (variant _ Ok (new Expr form result (variant Op New fields)))))
+      ((Case _ start token item)
+        (let/* [
+          (pattern (signature/underlying (get ctor type)))
+          (name (get item name))
+          (types (get item payload))
+          (args (try/result inputs :map-error (lambda [problem] (pending-input state pattern form problem))))
+          (operation (if (= start 2) "apply" name))
+          (_ (try/result (inference/finish state) :map-error (lambda [variable]
+            (match (payload-conflict scope state operation types args)
+              ((Some problem) problem)
+              (_ (let problem (missing-type scope (get ctor type) head variable)
+                (match (inference/partial state pattern)
+                  ((Some partial) (with problem {demand (variant _ Partial form partial)}))
+                  (_ problem))))))))
+          (payload (array/map types (lambda [type] (inference/substitute state type))))
+          (_ (try/result (validate scope operation payload args 0)))
+          (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
+          (result (inference/substitute state (get ctor type)))]
+          (variant _ Ok (new Expr form result (variant Op Variant token resolved args))))))))
 
 ; A child can contribute partial type information even when it needs a later sibling.
-(fn/private resume-variant [(scope Scope) (parents (list/T VariantParent))
+(fn/private resume-constructor [(scope Scope) (parents (list/T ConstructorParent))
   (checked (result/T Expr signature/Error))] (result/T Expr signature/Error)
   (match parents
     ((Empty) checked)
     ((Link {frame frame index i} rest)
       (let/* [
         (state (get frame state))
-        (site (array/get (get frame items) (+ (get frame start) i)))
-        (pattern (array/get (get (get frame item) payload) i))
+        (site (input-site (get frame kind) i))
+        (pattern (input-pattern (get frame kind) i))
         (value (try/result (attempt state (inference/bound-count state)
           (collect-input state pattern site checked))))]
         (do (array/set (get frame operands) i value)
-          (variant-steps scope frame (+ i 1) rest))))))
+          (constructor-steps scope frame (+ i 1) rest))))))
 
-(fn/private descend-variant [(scope Scope) (frame VariantFrame) (i i32/T) (parents (list/T VariantParent))
-  (site reader/Form) (items (array/T reader/Form)) (start i32/T) (head reader/Form) (token reader/Form) (name text/T)]
+(enum/private ChildHead (New) (Variant i32/T reader/Form reader/Form text/T))
+
+(fn/private descend-constructor [(scope Scope) (frame ConstructorFrame) (i i32/T) (parents (list/T ConstructorParent))
+  (site reader/Form) (items (array/T reader/Form)) (child-head ChildHead)]
   (result/T Expr signature/Error)
   (let/* [
     (state (get frame state))
-    (pattern (array/get (get (get frame item) payload) i))
+    (pattern (input-pattern (get frame kind) i))
     (hint (inference/hint state pattern))
     (guide (inference/partial state pattern))
-    (stack (list/prepend (new VariantParent frame i) parents))
-    (child (match (enum-constructor scope head hint guide)
-      ((Ok ctor) (prepare-variant scope site items start head token name ctor hint guide))
-      ((Err problem) (variant (result/T VariantFrame signature/Error) Err problem))))]
+    (stack (list/prepend (new ConstructorParent frame i) parents))
+    (child (match child-head
+      ((New) (prepare-record scope site items hint guide))
+      ((Variant start head token name)
+        (match (enum-constructor scope head hint guide)
+          ((Ok ctor) (prepare-variant scope site items start head token name ctor hint guide))
+          ((Err problem) (variant (result/T ConstructorFrame signature/Error) Err problem))))))]
     (match child
-      ((Ok next) (variant-steps scope next 0 stack))
-      ((Err problem) (resume-variant scope stack (variant _ Err problem))))))
+      ((Ok next) (constructor-steps scope next 0 stack))
+      ((Err problem) (resume-constructor scope stack (variant _ Err problem))))))
 
 ; Keep the first pass in source order and retry deferred inputs with the ordinary solver.
-(fn/private variant-steps [(scope Scope) (frame VariantFrame) (i i32/T) (parents (list/T VariantParent))]
+(fn/private constructor-steps [(scope Scope) (frame ConstructorFrame) (i i32/T) (parents (list/T ConstructorParent))]
   (result/T Expr signature/Error)
   (if (= i (array/length (get frame operands)))
-    (resume-variant scope parents (finish-variant scope frame))
-    (let site (array/get (get frame items) (+ (get frame start) i))
+    (resume-constructor scope parents (finish-constructor scope frame))
+    (let site (input-site (get frame kind) i)
       (match (get site value)
+        ((Group 40 (:as (:array {value (Symbol "new")} _ :rest) items))
+          (descend-constructor scope frame i parents site items (variant _ New)))
         ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
-          (descend-variant scope frame i parents site items 3 head token name))
+          (descend-constructor scope frame i parents site items (variant _ Variant 3 head token name)))
         ((Group 40 (:as (:array {value (Symbol "apply")}
           {value (Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))} :rest) items))
-          (descend-variant scope frame i parents site items 2 head token name))
+          (descend-constructor scope frame i parents site items (variant _ Variant 2 head token name)))
         (_
           (let state (get frame state)
             (do
-              (if (needs-input scope state site (array/get (get (get frame item) payload) i)) ()
+              (if (needs-input scope state site (input-pattern (get frame kind) i)) ()
                 (array/set (get frame operands) i (try/result (attempt state (inference/bound-count state)
-                  (variant-input scope frame i)))))
-              (variant-steps scope frame (+ i 1) parents))))))))
+                  (constructor-input scope frame i)))))
+              (constructor-steps scope frame (+ i 1) parents))))))))
 
 (fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let frame (try/result (prepare-variant scope form items start head token name ctor expected guide))
-    (variant-steps scope frame 0 (list/empty))))
+    (constructor-steps scope frame 0 (list/empty))))
 
 ; Preserve the case site and let each payload position have its own binder.
 (fn/private local-callback [(scope Scope) (form reader/Form)] (result/T (option/T lambda-type/T) signature/Error)
@@ -3968,7 +3995,7 @@
       ("try/option" (try-option scope form items expected))
       ("try/result" (try-value scope form items expected))
       ("new" :when (>= (array/length items) 2)
-        (construct scope form items expected guide))
+        (constructor-steps scope (try/result (prepare-record scope form items expected guide)) 0 (list/empty)))
       ("with"
         (match items
           ((:array _ base (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))

@@ -112,11 +112,15 @@
                 (source/location (get q source) (get token start)) "exception"))))))
         (handler-locals q names payload rest (+ i 1))))))
 
-(fn/private initializers [(q Query) (items (array/T body/Initializer))] unit/T
-  (array/for-each items (lambda [item]
-    (do
-      (match (get item label) ((Some label) (field q label (get item field))) (_ ()))
-      (visit q (get item value))))))
+; A shorthand label and its value can share a span.
+; Record the field first and follow the selected value in tail position.
+(fn/private initializers [(q Query) (items (array/T body/Initializer)) (i i32/T)] unit/T
+  (if (= i (array/length items)) ()
+    (let item (array/get items i)
+      (do
+        (match (get item label) ((Some label) (field q label (get item field))) (_ ()))
+        (if (contains q (get (get item value) form)) (visit q (get item value))
+          (initializers q items (+ i 1)))))))
 
 (fn/private follow [(q Query) (token reader/Form) (kind symbol/Kind)] unit/T
   (if (and (get q definition) (hit q token))
@@ -201,8 +205,8 @@
               (visit q (get arm body)))))))
       ((Get value label item) (do (visit q value) (field q label item)))
       ((Set value label item rhs) (do (visit q value) (field q label item) (visit q rhs)))
-      ((New items) (initializers q items))
-      ((With value items) (do (visit q value) (initializers q items)))
+      ((New items) (initializers q items 0))
+      ((With value items) (do (visit q value) (initializers q items 0)))
       ((Variant token item args)
         ; Synthetic variant/fn arguments can share the written case token.
         (if (hit q token) (constructor q token item type)

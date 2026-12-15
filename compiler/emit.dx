@@ -372,8 +372,13 @@
 (fn/private store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (variant _ Ok (save state (try/result (layout state type)))))
 
-; Labeled arguments evaluate in written order.
-; Spill only when that differs from the order the callee expects on the operand stack.
+; Calls and record fields only need spill slots when written order differs from declaration order.
+(fn/private (spill-slots A) [(args (array/T A)) (slot (-> A i32/T))] (array/T i32/T)
+  (let/* [
+    (size (array/length args))
+    (ordered (array/fold args 0 (lambda [i arg] (if (= i (slot arg)) (+ i 1) -1))))]
+    (array/repeat 0 (if (= ordered size) 0 size))))
+
 ; A trapping argument has no value type.
 ; Allocate the spill from its destination parameter so even unreachable reloads validate.
 (fn/private arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))] (result/T unit/T signature/Error)
@@ -384,18 +389,15 @@
 (fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
   (let/* [
-    (size (array/length args))
-    (ordered (array/fold args 0 (lambda [i arg] (if (= i (get arg slot)) (+ i 1) -1))))
-    (temps (array/repeat 0 (if (= ordered size) 0 size)))
+    (temps (spill-slots args (lambda [arg] (get arg slot))))
     (out (get state out))
     (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
       (if done (variant _ Ok true)
         (let stop (try/result (strict state (get arg value) false))
-          (do (if (or stop (= ordered size)) ()
+          (do (if (or stop (= (array/length temps) 0)) ()
             (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot))))))
             (variant _ Ok stop))))))))]
-    (do (if stopped () (array/for-each temps (lambda [index]
-      (do (vector/push out 32) (binary/unsigned out index)))))
+    (do (if stopped () (array/for-each temps (lambda [index] (load out index))))
       (variant _ Ok stopped))))
 
 ; The skipped path produces its own boolean.
@@ -1163,16 +1165,6 @@
   (do (gc out (if (and (= opcode 2) (> (get field width) 0)) 4 opcode) (get entry index))
     (binary/unsigned out (get field index))))
 
-(fn/private construct [(state State) (expr body/Expr) (inputs (array/T body/Initializer))]
-  (result/T unit/T signature/Error)
-  (let/* [
-    (entry (try/result (shape state expr)))
-    (types (array/map (get entry fields) (lambda [field] (get field type))))
-    (args (array/map inputs (lambda [input]
-      (new body/Argument (get (get input field) index) (get input label) (get input value)))))]
-    (do (try/result (arguments state types args))
-      (variant _ Ok (gc (get state out) 0 (get entry index))))))
-
 ; Evaluate the receiver once and snapshot inherited fields before replacements can mutate it.
 (fn/private copy-record [(state State) (base body/Expr) (inputs (array/T body/Initializer))]
   (result/T unit/T signature/Error)
@@ -1915,32 +1907,64 @@
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
 
-(struct/private PendingCase [(target i32/T) (args (array/T body/Expr)) (next i32/T)])
+(enum/private ConstructorStep
+  (Payload i32/T (array/T body/Expr) i32/T)
+  (Field storage/Record (array/T body/Initializer) (array/T i32/T) i32/T)
+  (Wrap signature/Type))
 
-; Write each tag before its payloads and allocate only after the last child.
-(fn/private emit-case [(state State) (expr body/Expr) (stack (list/T PendingCase))]
+; Keep one stack across records, cases and the implicit option around a named optional field.
+(fn/private construct [(state State) (expr body/Expr) (stack (list/T ConstructorStep))]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((Variant _ item args)
       (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
         (do (constant (get state out) (get item index))
           (case-args state target args 0 stack))))
-    (_ (trap))))
+    ((New inputs)
+      (let/* [
+        (entry (try/result (shape state expr)))
+        (temps (spill-slots inputs (lambda [input] (get (get input field) index))))]
+        (field-args state entry inputs temps 0 stack)))
+    ((Present value)
+      (do (constant (get state out) 1)
+        (construct state value (list/prepend (variant _ Wrap (get expr type)) stack))))
+    (_ (resume-constructor state stack (try/result (strict state expr false))))))
 
+; Write each tag before its payloads and allocate only after the last child.
 (fn/private case-args [(state State) (target i32/T) (args (array/T body/Expr)) (i i32/T)
-  (stack (list/T PendingCase))] (result/T unit/T signature/Error)
+  (stack (list/T ConstructorStep))] (result/T unit/T signature/Error)
   (if (= i (array/length args))
     (do (gc (get state out) 0 target)
-      (match stack
-        ((Empty) (variant _ Ok ()))
-        ((Link parent rest)
-          (case-args state (get parent target) (get parent args) (get parent next) rest))))
-    (let arg (array/get args i)
-      (match (get arg op)
-        ((Variant _ _ _)
-          (emit-case state arg (list/prepend (new PendingCase target args (+ i 1)) stack)))
-        (_ (do (try/result (expression state arg false))
-          (case-args state target args (+ i 1) stack)))))))
+      (resume-constructor state stack false))
+    (construct state (array/get args i) (list/prepend (variant _ Payload target args (+ i 1)) stack))))
+
+(fn/private field-args [(state State) (entry storage/Record) (inputs (array/T body/Initializer))
+  (temps (array/T i32/T)) (i i32/T) (stack (list/T ConstructorStep))] (result/T unit/T signature/Error)
+  (if (= i (array/length inputs))
+    (do (array/for-each temps (lambda [slot] (load (get state out) slot)))
+      (gc (get state out) 0 (get entry index))
+      (resume-constructor state stack false))
+    (construct state (get (array/get inputs i) value)
+      (list/prepend (variant _ Field entry inputs temps i) stack))))
+
+(fn/private resume-constructor [(state State) (stack (list/T ConstructorStep)) (stopped bool/T)]
+  (result/T unit/T signature/Error)
+  (match stack
+    ((Empty) (variant _ Ok ()))
+    ((Link (Wrap type) rest)
+      (do (gc (get state out) 0 (binary/case-type (try/result (enum-group state type)) 1))
+        (resume-constructor state rest false)))
+    ((Link (Payload target args next) rest)
+      (case-args state target args next rest))
+    ((Link (Field entry inputs temps i) rest)
+      ; As with labeled arguments, skip the remaining fields and reloads after an unconditional exit.
+      (if stopped
+        (do (gc (get state out) 0 (get entry index))
+          (resume-constructor state rest false))
+        (do (if (= (array/length temps) 0) ()
+          (let slot (get (get (array/get inputs i) field) index)
+            (array/set temps slot (try/result (store state (get (array/get (get entry fields) slot) type))))))
+          (field-args state entry inputs temps (+ i 1) rest))))))
 
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
@@ -2017,12 +2041,7 @@
       ((Absent)
         (do (constant out 0)
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
-      ((Present arg)
-        (do (constant out 1)
-          (try/result (expression state arg false))
-          (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 1)))))
-      ((Variant _ _ _) (emit-case state expr (list/empty)))
-      ((New inputs) (construct state expr inputs))
+      ((:or (Present _) (Variant _ _ _) (New _)) (construct state expr (list/empty)))
       ((With base inputs) (copy-record state base inputs))
       ((Get base _ field)
         (do (try/result (expression state base false))

@@ -386,11 +386,14 @@ ${ordered}
     opens.push(`(variant ${head} Next (variant _ Next (apply (variant/fn _ Next) (variant _ Pair (mark log ${i}) `)
     closes.push(` (mark log ${2 * levels - 1 - i})))))`)
   }
-  const chain = [
-    '(enum (Chain T) (End) (Next (Chain T)) (Pair T (Chain T) T))',
+  const trace = [
     '(struct Log [(mut count i32/T)])',
     '(fn mark [(log Log) (want i32/T)] i32/T',
     '  (if (= (get log count) want) (do (set log count (+ want 1)) want) (trap)))',
+  ]
+  const chain = [
+    '(enum (Chain T) (End) (Next (Chain T)) (Pair T (Chain T) T))',
+    ...trace,
     '(fn length [(x (Chain i32/T)) (n i32/T)] i32/T',
     '  (match x',
     '    ((End) n)',
@@ -403,14 +406,60 @@ ${ordered}
     `      (if (= (get log count) ${2 * levels}) count (trap)))))`,
   ]
   write('chain.dx', chain.join('\n'))
-  const end = ['chain.dx', '12', String(chain[11].indexOf('End') + 1)]
-  assert.equal(invoke('type', end, 0).stdout, '(-> (Chain i32/T))\n')
-  assert.equal(invoke('definition', end, 0).stdout, join(script, 'chain.dx') + ':1:18\n')
+  // Share one checker session per deep file across all cursor queries.
+  function checkPositions(name, lines, index, cases) {
+    const queries = []
+    const expected = []
+    for (const [token, line, type] of cases) {
+      const position = (index + 1) + ' ' + (lines[index].lastIndexOf(token) + 1)
+      queries.push('type ' + position, 'definition ' + position)
+      const definition = join(script, name) + ':' + line + ':' + (lines[line - 1].indexOf(token) + 1)
+      expected.push({ok: true, type}, {ok: true, definition})
+    }
+    const result = spawnSync(launcher, ['check', '--compiler', command, '--stdio', name],
+      {cwd: script, input: queries.join('\n') + '\n', encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line)), expected)
+  }
+  checkPositions('chain.dx', chain, 11, [['End', 1, '(-> (Chain i32/T))']])
   invoke('build', ['--module', 'chain.dx', '-o', 'chain.wasm'], 0)
   const module = new WebAssembly.Module(readFileSync(join(script, 'chain.wasm')))
   const {run} = new WebAssembly.Instance(module).exports
   assert.equal(run(0), 4 * levels)
   assert.equal(run(1), levels)
+
+  // Evaluate named fields in written order and read them back in declaration order.
+  const pairs = 4096
+  const links = [
+    '(enum (Chain T) (End) (Next (Link T)))',
+    '(struct (Link T) [(after T) (weight i32/T :default 1) (tail (Chain T)) (before T)])',
+    ...trace,
+    '(fn length [(x (Chain i32/T)) (n i32/T)] i32/T',
+    '  (match x',
+    '    ((End) n)',
+    '    ((Next link)',
+    `      (if (and (= (get link after) (- ${2 * pairs - 1} n)) (= (get link before) n))`,
+    '        (length (get link tail) (+ n (get link weight))) (trap)))))',
+    '(fn run [(stop bool/T)] i32/T :effects []',
+    '  (let log (new Log 0)',
+    '    (length',
+  ]
+  const nested = Array.from({length: pairs}, (_, i) =>
+    `(variant _ Next (new {before (mark log ${i}) tail `).join('') +
+    '(if stop (return (- 0 (get log count))) (variant _ End))' +
+    Array.from({length: pairs}, (_, i) => ` after (mark log ${pairs + i})}))`).join('')
+  const source = [...links, nested, '      0)))']
+  write('links.dx', source.join('\n'))
+  checkPositions('links.dx', source, links.length, [
+    ['tail', 2, '(Chain i32/T)'],
+    ['End', 1, '(-> (Chain i32/T))'],
+  ])
+  invoke('build', ['--module', 'links.dx', '-o', 'links.wasm'], 0)
+  const linked = new WebAssembly.Module(readFileSync(join(script, 'links.wasm')))
+  const length = new WebAssembly.Instance(linked).exports.run
+  assert.equal(length(0), pairs)
+  assert.equal(length(1), -pairs)
+
   const prefix = '(fn shadow [(x bool/T)] i32/T ' + '(let/* [(y x) ((x _) (do () () '.repeat(1024)
   const local = '(let x 42 x)'
   const body = prefix + local + '))] (let z x z))'.repeat(1024) + ')'

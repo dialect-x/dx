@@ -234,56 +234,63 @@
         (same-field (get item field) field))) (lambda [item] (get item value))))
     (_ (variant _ None))))
 
-(struct/private PayloadFrame [(type signature/Type) (item variant/Case) (args (array/T body/Expr))
-  (index i32/T) (slots Callbacks)])
+(enum/private Parent
+  (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
+  (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field)))
 
-(fn/private add-slot [(type signature/Type) (slots Callbacks) (i i32/T) (value (option/T Known))] Callbacks
-  (match value
-    ((Some child) :when (! (repeats child type)) (list/prepend (new Callback i child) slots))
-    (_ slots)))
+; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
+(fn/private resume-value [(bindings inference/T) (scope Scope) (stack (list/T Parent)) (value (option/T Known))]
+  (option/T Known)
+  (match stack
+    ((Empty) value)
+    ((Link (CaseSlot type item args i slots) rest)
+      (let next (match value
+        ((Some child) :when (! (repeats child type)) (list/prepend (new Callback i child) slots))
+        (_ slots))
+        (payloads bindings scope type item args (+ i 1) next rest)))
+    ((Link (RecordField type items i entries) rest)
+      (let next (match value
+        ((Some child) :when (! (repeats child type))
+          (list/prepend (new Field (get (array/get items i) field) child) entries))
+        (_ entries))
+        (fields bindings scope type items (+ i 1) next rest)))))
 
-; Nested constructors can reach a bounded call directly without any intervening aliases.
-; Retain sibling slots while descending and attach the completed child at its original index.
 (fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item variant/Case)
-  (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (list/T PayloadFrame))] (option/T Known)
+  (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (list/T Parent))] (option/T Known)
   (if (= i (array/length args))
-    (let value (aggregate type (variant _ Choice item slots))
-      (match stack
-        ((Empty) value)
-        ((Link {type parent item tag args inputs index at slots prior} rest)
-          (payloads bindings scope parent tag inputs (+ at 1) (add-slot parent prior at value) rest))))
-    (let arg (array/get args i)
-      (match (get arg op)
-        ((Variant _ tag inputs) :when (! (optional-callback (get arg type)))
-          (payloads bindings scope (specialize bindings (get arg type)) tag inputs 0 (list/empty)
-            (list/prepend (new PayloadFrame type item args i slots) stack)))
-        (_ (payloads bindings scope type item args (+ i 1)
-          (add-slot type slots i (known-value bindings scope arg)) stack))))))
+    (resume-value bindings scope stack (aggregate type (variant _ Choice item slots)))
+    (descend bindings scope (array/get args i)
+      (list/prepend (variant _ CaseSlot type item args i slots) stack))))
+
+; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
+(fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
+  (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stack (list/T Parent))] (option/T Known)
+  (if (= i (array/length items))
+    (resume-value bindings scope stack (match entries
+      ((Empty) (variant _ None))
+      (_ (aggregate type (variant _ Record entries)))))
+    (let item (array/get items i)
+      (if (get (get item field) mutable)
+        (fields bindings scope type items (+ i 1) entries stack)
+        (descend bindings scope (get item value)
+          (list/prepend (variant _ RecordField type items i entries) stack))))))
+
+(fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
+  (option/T Known)
+  (match (get value op)
+    ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
+    ((Variant _ item args) :when (! (optional-callback (get value type)))
+      (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
+    (_ (resume-value bindings scope stack (match (get value op)
+      ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
+      ((Get receiver _ field) (member bindings scope receiver field))
+      ((Call _ _) :when (! (tracked value)) (returned bindings scope value))
+      (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
+      (_ (variant _ None)))))))
 
 ; Preserve field bindings even when a generic helper only sees an abstract parameter.
 (fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
-  (match (get value op)
-    ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
-    ((Get receiver _ field) (member bindings scope receiver field))
-    ((Call _ _) :when (! (tracked value)) (returned bindings scope value))
-    ; Initializers appear in evaluation order and remain part of the ordinary walk.
-    ((New items)
-      (let/* [
-        (type (specialize bindings (get value type)))
-        (entries (array/fold items ((list/empty Field)) (lambda [known item]
-          (let field (get item field)
-            (if (get field mutable) known
-              (match (known-value bindings scope (get item value))
-                ((Some child) :when (! (repeats child type))
-                  (list/prepend (new Field field child) known))
-                (_ known)))))))]
-        (match entries
-          ((Empty) (variant _ None))
-          (_ (aggregate type (variant _ Record entries))))))
-    ((Variant _ item args) :when (! (optional-callback (get value type)))
-      (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) (list/empty)))
-    (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
-    (_ (variant _ None))))
+  (descend bindings scope value (list/empty)))
 
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T

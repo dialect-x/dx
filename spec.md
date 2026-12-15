@@ -1684,13 +1684,16 @@ The self-hosted compiler checks and emits 4,096 nested generic enum constructors
 The [self-host test](tests/self-host.mjs) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
 It checks the innermost case’s type and definition, executes a length calculation and observes payload order before and after an early return.
 
-Next, support the same depth when enum and record constructors alternate.
-Use `(enum Chain (End) (Next Link))` with `(struct Link [(tail Chain)])` and nest `(variant Chain Next (new Link …))` around `(variant Chain End)`.
-On the default stack 256 pairs pass checking but exhaust the stack during emission.
-At 1,024 pairs the checker also exhausts the stack.
-Preserve named field evaluation order, omitted defaults, generic inference and source positions.
-Test the same expressions through the host-access checker and editor queries.
-Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
+The same test checks 4,096 alternating pairs of enum and record constructors with inferred generic types.
+It observes named fields in written order, reads them back in declaration order and uses each omitted default to compute the result.
+The checker resolves the deepest field and case in one editor session.
+
+Next, extend the [label component](wit/README.md#label) to accept two independent UTF-8 inputs in one call.
+Keep the single-input example and add a two-string export whose result detects swapped or overlapping inputs.
+Use a bounded allocation cursor and reclaim the page after a successful call.
+Exercise both exports on one instance with empty inputs, embedded zeros, multibyte text and exact or excessive combined byte lengths.
+Check malformed offsets and lengths at the core boundary before reading memory.
+Keep string results and their post-return cleanup on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
 
