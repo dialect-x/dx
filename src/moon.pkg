@@ -785,6 +785,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-task-group",
+  command: "moon tool embed --text --name task_group_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-task-group",
+  input: "../std/task-group.dx",
+  output: "task_group_source.mbt",
+)
+
+rule(
   name: "embed-reader",
   command: "moon tool embed --text --name reader_source -i $input -o $output",
 )

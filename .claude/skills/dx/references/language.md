@@ -1549,6 +1549,8 @@ This expression evaluates to 42.
 Each initializer runs once in source order and sees the preceding bindings.
 A later binding may shadow an earlier one, and `(let/* [] body)` evaluates the body directly.
 A pair binding uses the same pattern as `let`, for example `([left right] (pair/make 19 23))`.
+To extract two values from an enum case, use `match` in the initializer and return `(pair/make left right)` from the successful arm.
+Square brackets destructure the pair on the binding side.
 
 Write each binding as `(binder value)` or `((binder type) value)`.
 A binder can be a name, a pair pattern or a record pattern.

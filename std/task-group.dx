@@ -1,0 +1,105 @@
+; @module
+; Coordinates a bounded set of workers and waits for every worker to terminate.
+; The caller launches workers and delivers stop requests between transitions.
+
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/pair)
+(import std/rb-tree :as tree)
+(import std/result)
+
+; Identifies one worker even after another worker reuses its slot.
+(struct/opaque Handle [(slot i32/T)])
+
+(enum/private (Phase E) (Open) (Closing) (Cancelling) (Failing E))
+
+; Tracks live handles and the first reason for stopping the group.
+(struct/opaque (T E) [(limit i32/T) (live (tree/T i32/T Handle)) (free (list/T i32/T)) (phase (Phase E))])
+
+; Reserves a worker slot or reports why admission failed.
+(enum (Admission E) (Admitted Handle (T E)) (Full) (Closed))
+
+; Carries the next snapshot and any new stop requests.
+; Stale leaves the current snapshot unchanged.
+(enum (Update E) (Updated (T E)) (Stop (array/T Handle) (T E)) (Stale))
+
+; Reports a final outcome only after admission ends and every worker acknowledges termination.
+(enum (Outcome E) (Pending) (Succeeded) (Failed E) (Cancelled))
+
+; Creates an open group without allocating slots up front.
+; @returns None for a nonpositive concurrency limit.
+(fn (create E) [(limit i32/T)] (option/T (T E))
+  (if (<= limit 0) (variant _ None)
+    (variant _ Some (new T limit (tree/empty) (list/empty) (variant _ Open)))))
+
+; Counts workers that still owe an acknowledgement, including workers asked to stop.
+(fn (active E) [(group (T E))] i32/T
+  (tree/size (get group live)))
+
+; Locates the worker in a caller-owned table indexed from zero to the limit minus one.
+; Compare handles by identity when delivering delayed events because slots are reused.
+(fn slot [(handle Handle)] i32/T (get handle slot))
+
+(fn/private (reserve E) [(group (T E)) (index i32/T) (free (list/T i32/T))] (Admission E)
+  (let handle (new Handle index)
+    (variant _ Admitted handle (with group {
+      live (tree/put (get group live) index handle)
+      free free}))))
+
+; Reserves a slot before launching a worker.
+; A failed launch must still complete its handle with the launch error.
+(fn (admit E) [(group (T E))] (Admission E)
+  (match (get group phase)
+    ((Open)
+      (match (get group free)
+        ((Link index rest) (reserve group index rest))
+        ((Empty)
+          (if (= (active group) (get group limit)) (variant _ Full)
+            (reserve group (active group) (get group free))))))
+    (_ (variant _ Closed))))
+
+; Ends admission and lets outstanding workers finish normally.
+(fn (close E) [(group (T E))] (T E)
+  (match (get group phase)
+    ((Open) (with group {phase (variant _ Closing)}))
+    (_ group)))
+
+; Only the first cancellation or failure sends stop requests.
+(fn/private (stop E) [(group (T E)) (reason (Phase E))] (Update E)
+  (match (get group phase)
+    ((Cancelling) (variant _ Updated group))
+    ((Failing _) (variant _ Updated group))
+    (_
+      (let next (with group {phase reason})
+        (if (= (active next) 0) (variant _ Updated next)
+          (variant _ Stop (array/map (tree/entries (get next live)) (lambda [entry] (get entry second))) next))))))
+
+; Requests cancellation of every live worker unless the group has already stopped.
+(fn (cancel E) [(group (T E))] (Update E)
+  (match (get group phase)
+    ((Closing) :when (= (active group) 0) (variant _ Updated group))
+    (_ (stop group (variant _ Cancelling)))))
+
+; Acknowledges termination and asks surviving workers to stop on the first failure.
+; @returns Stale for a duplicate, foreign or superseded handle.
+(fn (complete E) [(group (T E)) (handle Handle) (result (result/T unit/T E))] (Update E)
+  (match (tree/get (get group live) (slot handle))
+    ((Some current) :when (ref/same current handle)
+      (let/* [
+        (live (tree/remove (get group live) (slot handle)))
+        (free (if (= (tree/size live) 0) ((list/empty i32/T)) (list/prepend (slot handle) (get group free))))
+        (next (with group {live live free free}))]
+        (match result
+          ((Ok _) (variant _ Updated next))
+          ((Err error) (stop next (variant _ Failing error))))))
+    (_ (variant _ Stale))))
+
+; Reports Pending while admission is open or any worker has yet to terminate.
+(fn (outcome E) [(group (T E))] (Outcome E)
+  (if (> (active group) 0) (variant _ Pending)
+    (match (get group phase)
+      ((Open) (variant _ Pending))
+      ((Closing) (variant _ Succeeded))
+      ((Cancelling) (variant _ Cancelled))
+      ((Failing error) (variant _ Failed error)))))

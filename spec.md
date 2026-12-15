@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Model a bounded task group with independent completion handles and cooperative cancellation.
-Close admission on the first failure and request cancellation of remaining workers.
-Wait for every acknowledgement before reporting the outcome and preserve the first failure.
-Test completion order, duplicate acknowledgements and cancellation races without a host scheduler.
+Add deterministic deadline handling for supervised work.
+Use elapsed durations supplied by the caller and keep clock reads in a thin adapter.
+Exercise task group cancellation at a deadline, a completion at the same instant and late cleanup acknowledgements.
+Drive one runnable example with a simulated clock before attaching a host timer.
 
 ### Recent progress
+
+[Bounded task groups](.claude/skills/dx/references/standard-library.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
+Final outcomes wait for every worker to terminate.
+[Schedule tests](tests/task-group.test.dx) cover all three-worker completion orders and failure combinations with cancellation before, between or after completions.
 
 [Serial work](.claude/skills/dx/references/standard-library.md#serial-work) admits bounded waiting jobs and reserves one worker until termination.
 Separate submission tickets and dispatch leases let callers remove queued work, request cancellation and ignore stale completions.
@@ -2255,7 +2259,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 3. **Testing and tools.**
    Extend interactive evaluation with nested value previews and explicit output budgets.
 4. **Concurrency and services.**
-   Build task groups and event subscriptions alongside bounded channels, circular selection and serial work.
+   Build event subscriptions alongside bounded channels, circular selection, serial work and task groups.
    Check cancellation, timeouts, retries, throttling and stream backpressure before adding scheduler adapters.
    Build supervised actors, remote request handling and clock synchronization on those contracts.
 

@@ -479,6 +479,55 @@ The worker checks FIFO order and acknowledges every dispatch before the next one
 
 See the [serial queue tests](../../../../tests/serial.test.dx) for duplicate payloads, cancellation and late acknowledgements.
 
+## Bounded task groups
+
+Use [`std/task-group`](../../../../std/task-group.dx) to coordinate workers that may finish in any order.
+`((task-group/create Error) limit)` returns an open group for a positive concurrency limit.
+A caller owns the latest group snapshot, launches the workers and sends any stop requests.
+Process events in order and store each replacement snapshot before delivering requests that could immediately produce a reply.
+
+1. Call `admit` before launching work.
+   On `(Admitted handle next)`, keep the handle with the worker.
+   `Full` means retry after a completion and `Closed` ends admission permanently.
+2. Call `complete` with the handle and a `(result/T unit/T Error)` when the worker exits, including a launch failure.
+   Store successful values separately if needed.
+   `slot` indexes a caller-owned worker table but only the original handle identifies a particular admission.
+3. Call `close` after the last admission to drain normally or `cancel` to request early termination.
+   Both `cancel` and `complete` can return `(Updated next)` or `(Stop handles next)`.
+   Deliver a stop request to every listed worker and continue collecting acknowledgements.
+   A `Stale` completion changes nothing.
+4. Read `outcome` after each transition.
+   Expect `Pending` while admission is open or `active` is positive.
+   The first failure or explicit cancellation decides between `(Failed error)` and `Cancelled`.
+   A normal drain yields `Succeeded`.
+
+A worker that ignores cancellation keeps the group pending.
+The following example acknowledges a second worker after the first fails and preserves the original error.
+
+```dx
+(import std/array)
+(import std/result)
+(import std/pair)
+(import std/task-group :as group)
+
+(test "a task group waits for cleanup and retains the first failure"
+  (let/* [
+    (open (match ((group/create i32/T) 2) ((Some state) state) (_ (trap))))
+    ([first one] (match (group/admit open) ((Admitted id next) (pair/make id next)) (_ (trap))))
+    ([second both] (match (group/admit one) ((Admitted id next) (pair/make id next)) (_ (trap))))]
+    (match (group/complete both first (variant _ Err 42))
+      ((Stop handles waiting)
+        (and (= (array/length handles) 1)
+          (ref/same (array/get handles 0) second)
+          (match (group/outcome waiting) ((Pending) true) (_ false))
+          (match (group/complete waiting second (variant _ Err 99))
+            ((Updated final) (match (group/outcome final) ((Failed 42) true) (_ false)))
+            (_ false))))
+      (_ false))))
+```
+
+The [schedule tests](../../../../tests/task-group.test.dx) cover completion order, cancellation races, duplicate replies and slot reuse.
+
 ## Persistent ordered collections
 
 Use `std/rb-tree` for an ordered key and value index and `std/bag` for a collection of items with duplicate counts.

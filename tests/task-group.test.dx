@@ -1,0 +1,127 @@
+(import std/task-group :as g)
+(import std/array)
+(import std/iter)
+(import std/result)
+
+(type/alias/private Group (g/T i32/T))
+(struct/private Worker [(id g/Handle) (state Group)])
+
+(fn/private create [(limit i32/T)] Group
+  (match ((g/create i32/T) limit) ((Some state) state) (_ (trap))))
+
+(fn/private add [(state Group)] Worker
+  (match (g/admit state)
+    ((Admitted id next) (new Worker id next))
+    (_ (trap))))
+
+(fn/private updated [(change (g/Update i32/T))] Group
+  (match change ((Updated next) next) (_ (trap))))
+
+(fn/private done [(state Group) (id g/Handle)] Group
+  (updated (g/complete state id (variant _ Ok ()))))
+
+(fn/private pending [(state Group)] bool/T
+  (match (g/outcome state) ((Pending) true) (_ false)))
+
+(fn/private stale [(state Group) (id g/Handle)] bool/T
+  (match (g/complete state id (variant _ Err 99)) ((Stale) true) (_ false)))
+
+(test "empty groups stay open until closed or cancelled and final outcomes are stable"
+  (let/* [
+    (open (create 2147483647))
+    (closed (g/close open))
+    (cancelled (updated (g/cancel open)))]
+    (and
+      (match ((g/create i32/T) 0) ((None) true) (_ false))
+      (match ((g/create i32/T) -1) ((None) true) (_ false))
+      (pending open)
+      (match (g/outcome (updated (g/cancel closed))) ((Succeeded) true) (_ false))
+      (match (g/outcome (g/close cancelled)) ((Cancelled) true) (_ false))
+      (match (g/admit closed) ((Closed) true) (_ false)))))
+
+(test "slot reuse never accepts old handles or handles from another branch"
+  (let/* [
+    (open (create 2))
+    (a (add open))
+    (b (add (get a state)))
+    (full (get b state))
+    (other (add open))
+    (c (add (done full (get a id))))
+    (reused (get c state))
+    (closing (g/close reused))
+    (last (done closing (get c id)))
+    (end (done last (get b id)))]
+    (and
+      (match (g/admit full) ((Full) true) (_ false))
+      (= (g/slot (get c id)) (g/slot (get a id)))
+      (!= (g/slot (get c id)) (g/slot (get b id)))
+      (stale full (get other id))
+      (stale reused (get a id))
+      (stale last (get c id))
+      (stale end (get b id))
+      (= (g/active full) 2) (= (g/active reused) 2)
+      (pending last)
+      (match (g/outcome end) ((Succeeded) true) (_ false)))))
+
+; Remaining workers occupy the suffix of the chosen completion order.
+; Stop requests must target each survivor exactly once regardless of delivery order.
+(fn/private targets [(ids (array/T g/Handle)) (order (array/T g/Handle)) (at i32/T)] bool/T
+  (and (= (array/length ids) (- 3 at))
+    (iter/all (iter/range at 3) (lambda [i]
+      (array/any ids (lambda [id] (ref/same id (array/get order i))))))))
+
+; Zero means no stop reason, minus one means caller cancellation and positive codes identify failures.
+(fn/private replay [(state Group) (order (array/T g/Handle)) (mask i32/T) (closed bool/T)
+  (cancel-at i32/T) (at i32/T) (cause i32/T)] bool/T
+  (if (= at 3)
+    (let/* [
+      (cancel-empty (and (= cancel-at at) (! closed) (= cause 0)))
+      (final (g/close (if (= cancel-at at) (updated (g/cancel state)) state)))]
+      (and (= (g/active final) 0)
+        (if (and (! closed) (= cause 0)) (pending state) (! (pending state)))
+        (match (g/outcome final)
+          ((Succeeded) (and (= cause 0) (! cancel-empty)))
+          ((Cancelled) (or (= cause -1) cancel-empty))
+          ((Failed code) (= code cause))
+          ((Pending) false))))
+    (and (pending state) (= (g/active state) (- 3 at))
+      (if (= cancel-at at)
+        (match (g/cancel state)
+          ((Stop ids next)
+            (and (= cause 0) (targets ids order at)
+              (replay (updated (g/cancel next)) order mask closed 4 at -1)))
+          ((Updated next) (and (!= cause 0) (replay next order mask closed 4 at cause)))
+          (_ false))
+        (let/* [
+          (id (array/get order at))
+          (code (+ 1 (g/slot id)))
+          (fails (!= (i32/& mask (i32/<< 1 (g/slot id))) 0))
+          (first (and fails (= cause 0)))
+          (next-at (+ at 1))
+          (change (g/complete state id (if fails (variant _ Err code) (variant _ Ok ()))))]
+          (and
+            (if (and (! closed) (= cause 0)) true (match (g/admit state) ((Closed) true) (_ false)))
+            (match change
+              ((Stop ids next)
+                (and first (< next-at 3) (targets ids order next-at) (stale next id)
+                  (replay next order mask closed cancel-at next-at code)))
+              ((Updated next)
+                (and (or (! first) (= next-at 3)) (stale next id)
+                  (replay next order mask closed cancel-at next-at (if first code cause))))
+              (_ false))))))))
+
+(test "all three-worker completion orders, error combinations and cancellation positions"
+  (let/* [
+    (a (add (create 3)))
+    (b (add (get a state)))
+    (c (add (get b state)))
+    (ids (array/literal _ (get a id) (get b id) (get c id)))
+    (state (get c state))]
+    (iter/all (iter/range 0 3) (lambda [i]
+      (iter/all (iter/range 0 3) (lambda [j]
+        (if (= i j) true
+          (let order (array/literal _ (array/get ids i) (array/get ids j) (array/get ids (- 3 (+ i j))))
+            (iter/all (iter/range 0 8) (lambda [mask]
+              (iter/all (iter/range 0 5) (lambda [when]
+                (and (replay state order mask false when 0 0)
+                  (replay (g/close state) order mask true when 0 0))))))))))))))
