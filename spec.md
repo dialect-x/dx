@@ -2073,9 +2073,12 @@ Keep a single authoritative branch for each project and publish releases only at
 
 1. Move the toolchain to `dialect-x/dx` with its reviewed history, CC0 terms and attribution intact.
    Recheck destination refs before the first push and preserve any work already there.
-   Run the release workflow without publishing a tag and verify a fresh checkout can rebuild and run the suite.
+   Run the [compiler milestone workflow](.github/workflows/compiler-release.yml) manually on the destination branch.
+   This checks the packaged toolchain and rebuilds it without MoonBit while leaving publication to a tagged push.
+   Verify a fresh checkout can rebuild and run the suite with the downloaded workflow artifact as its seed.
    Update [seed downloads](tools/seed.mjs), [release tests](tests/release.mjs), source links and installation instructions together.
    Keep the bootstrap package identifier separate from repository URLs.
+   Keep the local seed instructions available until the first milestone release and then verify the latest download against its checksum.
    Switch the development remote after verification and leave a pointer at the previous location.
 2. Extract `pkg/` and `app/` into `dialect-x/pkg` and `dialect-x/app` once core CI runs independently.
    Keep minimal compiler fixtures in the toolchain repository.
@@ -2085,7 +2088,7 @@ Keep a single authoritative branch for each project and publish releases only at
    Update cross-repository links, manifest paths, license files and release checks before removing the original trees.
 3. Build a static site for `dialect-x.com` with the [dX documentation renderer](pkg/README.md#generating-an-api-page).
    Start with a language overview, installation, runnable examples and a searchable standard library index.
-   Check links and examples in a preview before deploying through GitHub Pages.
+   Check links and examples in a preview and test the Pages deployment at its default URL before the DNS switch.
    [Verify the domain for the organization](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) and [configure it on the Pages site](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site) before pointing web traffic there.
    Check HTTPS, the canonical URL and redirects once DNS resolves.
 
