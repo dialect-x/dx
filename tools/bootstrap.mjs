@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {moduleSnapshot} from './check-source.mjs'
 import {createCompiler} from './in-memory.mjs'
+import {bootstrapHeap, compilerFeatures} from './standalone.mjs'
 import {latestSeed} from './seed.mjs'
 
 const {values: {module: adapter, help}, positionals} = parseArgs({
@@ -41,7 +42,7 @@ function fromCommand(bytes) {
     const compiler = join(work, 'seed.wasm')
     writeFileSync(compiler, bytes, {flag: 'wx'})
     return execFileSync('wasmtime', [
-      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+      '-W', compilerFeatures, '-O', bootstrapHeap,
       '--dir', '.', compiler, '--std', '--entry', entry, adapter ? 'module' : 'build',
     ], {cwd, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit']})
   } finally {

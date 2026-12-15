@@ -4,12 +4,22 @@ import {cpSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmS
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {compilerArgs} from '../tools/standalone.mjs'
 
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
   throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
+// A matching basename in a user project must not change its compiler heap.
+function tunesHeap(root, file, query) {
+  return compilerArgs(seed, {root, file}, query).some(arg => arg.startsWith('gc-heap-initial-size='))
+}
+assert.ok(tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'build-inputs'))
+assert.ok(tunesHeap(join(repo, 'compiler'), 'adapter.dx', 'module'))
+assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'session'))
+assert.ok(!tunesHeap(join(repo, 'app'), 'lookup.dx', 'build-inputs'))
+
 const work = mkdtempSync(join(tmpdir(), 'dx development '))
 const root = join(work, 'source')
 const bin = join(work, 'bin')
