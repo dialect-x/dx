@@ -1490,7 +1490,7 @@ A caller can match the option or forward it to a compatible option parameter.
 The declaration supplies the upper bound for any present payload even when a particular call returns `None`.
 Nested options and other containers cannot declare a payload bound.
 
-An immutable field can require a closure or native reference with a declared host bound.
+A record field can require a closure or native reference with a declared host bound.
 For example, `(struct Hooks [(run (-> i32/T :effects [read]))])` permits `read` when invoking `run`.
 Every explicit initializer in `new` and replacement in `with` must satisfy the field bound even when the record is discarded.
 A field read or pattern binding carries that upper bound across dX calls and namespace imports.
@@ -1507,7 +1507,15 @@ Checking a present payload uses the field’s permission list even when the reco
 Evaluating an expression that produces `None` still contributes its own effects.
 An invocation through a field uses the declared upper bound even if a particular initializer omitted it.
 
-Checked fields exclude mutation, defaults other than absence and derived construction.
+A mutable field such as `(mut run (-> i32/T :effects [read]))` checks the same bound at every `set`.
+The proof applies even through aliases and in helpers whose callers never read the field.
+The receiver and replacement expressions contribute their immediate effects at assignment.
+Storing a lambda directly defers its body until invocation.
+A mutable option field takes the entire option on assignment, including when declared `:optional`.
+A read uses the declared bound because another reference may have replaced the initial value.
+A callback bound to a local before a write retains the value read at that point.
+
+Checked fields exclude defaults other than absence and derived construction.
 Records with checked fields cannot cross a Wasm function boundary through an import or export.
 This restriction includes nested records, enum payloads and type arguments.
 The checker also excludes these types from globals, tables, tags and concrete cast targets.
@@ -1519,7 +1527,7 @@ The [self-host tests](tests/self-host.mjs) compare the emitted bytes with an equ
 
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
 The parameter can be a function, a native function reference or a standard option containing either.
-A `(call (get h run))` entry permits the same callback types in the immutable field `run` of parameter `h`.
+A `(call (get h run))` entry permits the same callback types in an immutable field `run` of parameter `h` without its own bound.
 A path such as `(call (get (get h left) run))` can traverse multiple immutable fields visible from the declaration.
 Each path needs its own entry even when two paths select the same field on different parents.
 The report names the parameter followed by each field in selection order.
@@ -1547,7 +1555,7 @@ It revisits a helper when a field changes targets, including when two fields exc
 It selects the field by declaration and checks every initializer in the construction.
 A field can hold another record, including a different instantiation of the same generic record.
 The checker reuses comparisons of shared subtrees and stops at a repeated concrete type on a field path.
-Invoking a callback through a mutable link or an unknown record remains unresolved.
+Without a declared field bound, invoking a callback through a mutable link or an unknown record remains unresolved.
 For a known enum or record constructor the checker follows nested case and record patterns before inspecting the guard and body.
 An `:as` alias keeps the projected value while the inner pattern introduces its own names.
 The enum declaration, case index and original payload positions distinguish visits even when the callbacks are identical.
@@ -1684,6 +1692,7 @@ The producers and nativeProducers models each check 144 declared callback result
 The optionalProducers model checks 144 programs that match, forward or discard an optional callback result.
 The fieldBounds model checks 144 constructions and updates with direct reads, destructuring or discarded records.
 The optionalFields model checks 288 combinations of field presence, construction, replacement and invocation.
+The fieldWrites model checks 168 assignments through direct and aliased receivers with reads, destructuring or discarded writes.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1931,12 +1940,16 @@ Immutable callback fields now accept one standard option with explicit values, a
 The [optionalFields model](verify/README.md#host-access-through-callbacks) checks both representations against host counters.
 The self-host suite compares annotated and unannotated bytes and checks that clearing a closure and installing a native reference runs only the replacement.
 
-Next, check assignments to mutable callback fields.
-Start with direct closure and native reference bounds and require the same proof at every `set`, including writes through aliases.
-Keep the declared upper bound on reads after a write even if an earlier initializer was more restrictive.
-Test discarded writes, captured values, cross-namespace mutation and rejection of host-supplied records.
-Then check optional fields with explicit `Some` and `None` on assignment.
-Compare bytes and host traces with the equivalent unannotated program.
+Mutable callback fields now check assignments through direct and aliased receivers.
+The [fieldWrites model](verify/README.md#host-access-through-callbacks) covers closures and native references with and without an option.
+The self-host suite checks that a callback read before reassignment still invokes the earlier value.
+
+Next, check direct callback bounds on enum payloads.
+Start with a case such as `(Run (-> i32/T :effects [read]))` and a second case with no callback.
+Check every construction site, including a constructor passed as a function value.
+Preserve the declared bound in a match even if the caller has no information about the original constructor.
+Cover multiple payload slots, imported cases, generic enums, native references and opaque types.
+Exclude unchecked host construction and compare emitted bytes and traces with the unannotated program.
 
 ## Design goals
 
@@ -2043,8 +2056,8 @@ Extend function types with effect sets so those guarantees can travel with funct
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
 A standard option can wrap either result.
-Immutable record fields check direct and optional callback bounds at construction and replacement.
-Extend the same guarantee to writes through aliases.
+Record fields check direct and optional callback bounds at construction, replacement and assignment through aliases.
+Extend the same guarantee to enum payloads.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

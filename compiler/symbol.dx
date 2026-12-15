@@ -175,6 +175,7 @@
                 {value (Group _ fields)} :rest))
                 (if (array/any fields (lambda [field]
                   (match (get field value)
+                    ((Group 40 (:array {value (Symbol "mut")} _ written :rest)) (signature/written-bound written))
                     ((Group 40 (:array _ written :rest)) (signature/written-bound written))
                     (_ false))))
                   (set index checked-fields true) ()))

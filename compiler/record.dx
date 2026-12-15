@@ -74,8 +74,6 @@
                 (written (array/get parts (+ at 1)))
                 ; A generic substitution cannot add a guarantee to a field declaration.
                 (checked (signature/written-bound written))
-                (_ (if (and checked mutable)
-                  (raise (signature/error ctx token "a mutable field cannot require callback permissions")) ()))
                 (_ (if (and (> (signature/callback-bound written) 0) (!= (array/length parts) (+ at 2)))
                   (raise (signature/error ctx token "a checked callback field requires an explicit initializer")) ()))
                 (type (try/result (if checked (function/contract-type (signature/index ctx) ctx written)

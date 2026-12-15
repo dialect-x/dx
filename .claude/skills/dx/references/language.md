@@ -388,7 +388,7 @@ Forward the entire option to a required option parameter with the same or a broa
 Matching and invoking a possible payload requires its declared permissions.
 
 A record can keep a callback for later use.
-Put the bound on the immutable field and supply its value explicitly.
+Put the bound on the field and supply its value explicitly.
 
 ```dx
 (import/fn read "env" "read" [] i32/T)
@@ -435,6 +435,29 @@ Here named construction wraps `read` in `Some`.
 Use `:default (variant _ None)` instead of `:optional` to accept a full option by name.
 A positional initializer or a replacement in `with` always takes the full option.
 The checker verifies the callback even if the field is cleared before its first use.
+
+Declare a mutable field when existing references should see a new hook.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+
+(struct Hooks [(mut run (-> i32/T :effects [read]))])
+
+(fn/private install [(hooks Hooks) (offset i32/T)] unit/T :effects []
+  (set hooks run (lambda [] (+ offset (read)))))
+
+(fn run [] i32/T :effects [read]
+  (let hooks (new Hooks (lambda [] 0))
+    (do
+      (install hooks 3)
+      (apply (get hooks run)))))
+```
+
+Here `install` stores a closure without calling the host.
+Every assignment must satisfy the field’s bound, including writes through another reference.
+An expression that calls the host to compute the receiver or replacement needs permission at the write site.
+For an optional field, assign `(variant _ Some callback)` or clear it with `(variant _ None)`.
+A local that already holds the previous callback keeps it after assignment.
 
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
@@ -536,7 +559,8 @@ When a bounded caller forwards its own callback it can declare the corresponding
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
 
 A helper can also invoke a callback stored in an immutable field of a record parameter.
-Use `(call (get h run))` to name the field the helper calls.
+Use `(call (get h run))` to name an immutable field without a declared bound.
+For a field with its own bound, list its permitted imports instead.
 
 ```dx
 (import/fn read "env" "read" [] i32/T)
@@ -664,7 +688,7 @@ The same `invoke` helper calls `local` for `clean` and `read` for `host`.
 Querying `invoke` without a caller leaves the callback unresolved.
 The nested pattern binds `f` to the immutable `run` field before the guard and body are checked.
 The checker also follows `:as` aliases and matches fields by declaration regardless of their written order.
-A mutable field or a missing callback source leaves the call unresolved.
+Without a declared field bound, a mutable field or a missing callback source leaves the call unresolved.
 A known `Skip` cannot supply a callback to `Use`.
 The checker still visits all initializers, guards and arm bodies for other effects.
 

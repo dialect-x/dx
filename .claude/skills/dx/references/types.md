@@ -33,13 +33,14 @@ A helper that accepts any callback can fill this slot.
 A helper requiring a checked callback cannot fill the unrestricted slot `(-> (-> i32/T) i32/T)`.
 See the [language guide](language.md) for direct calls and forwarding.
 
-Use an explicit `->` or `FnRef` bound directly on an immutable field.
+Use an explicit `->` or `FnRef` bound on an immutable or mutable field.
 The field declaration determines the guarantee even when the surrounding record is generic.
 A type parameter alone does not establish a checked field.
 Supply the callback in `new` and check every replacement in `with` against the same permission list.
 For an optional callback field, put the bound inside one `option/T` and choose the [field presence convention](language.md#host-access-bounds).
 Only named construction of an `:optional` field accepts the bare payload.
-Every positional initializer and every replacement takes the stored option.
+Every positional initializer, copy replacement and `set` takes the stored option.
+A mutable field keeps its declared bound across assignments through aliases.
 Keep these records out of Wasm imports, exports, globals, tables, tags and concrete casts.
 
 ## Records

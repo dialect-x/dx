@@ -1230,6 +1230,12 @@
   (let name (match (get (get param token) value) ((Symbol name) name) (_ "_"))
     (new Obligation value (get param type) (text/format "callback argument '" name "'"))))
 
+; Every write must preserve the declared bound regardless of the receiver alias.
+(fn/private field-proof [(pending (vector/T Obligation)) (field record/Field) (value body/Expr)] unit/T
+  (if (get field checked)
+    (vector/push pending (new Obligation value (get field type)
+      (text/format "callback field '" (get field name) "'"))) ()))
+
 ; Check invocation separately from evaluating the expression that produces the callback.
 ; A caller's own host permissions cannot discharge an argument's stronger requirement.
 (fn/private prove [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
@@ -1270,10 +1276,8 @@
               ((Match subject arms) (unpack bindings scope subject arms))
               ((:or (New items) (With _ items))
                 (array/for-each items (lambda [input]
-                  (let field (get input field)
-                    (if (get field checked)
-                      (vector/push pending (new Obligation (get input value) (get field type)
-                        (text/format "callback field '" (get field name) "'"))) ())))))
+                  (field-proof pending (get input field) (get input value)))))
+              ((Set _ _ field value) (field-proof pending field value))
               ((Call _ args)
                 (array/for-each args (lambda [arg]
                   (match (get arg contract)

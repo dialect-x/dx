@@ -131,13 +131,16 @@
           (_ (collect live next out)))))))
 
 ; Directly stored lambdas are proved at the field boundary.
-; Other expressions, including initializers that produce a callback, still run during construction.
+; Evaluating the receiver and producing the callback still count at the write site.
+(fn/private field-step [(checked bool/T) (value body/Expr) (rest (list/T Step))] (list/T Step)
+  (match (get value op)
+    ((:or (Lambda _ _) (Present {op (Lambda _ _)})
+      (Variant _ {name "Some"} (:array {op (Lambda _ _)}))) :when checked rest)
+    (_ (need value rest))))
+
 (fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step))] (list/T Step)
   (array/fold items rest (lambda [stack item]
-    (match item
-      ({field {checked true} value {op (:or (Lambda _ _) (Present {op (Lambda _ _)})
-        (Variant _ {name "Some"} (:array {op (Lambda _ _)})))}} stack)
-      (_ (need (get item value) stack))))))
+    (field-step (get (get item field) checked) (get item value) stack))))
 
 (fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T)] unit/T
@@ -151,6 +154,8 @@
         (inspect-steps live
           (match (get expr op)
             ((Lambda _ _) :when (! nested) rest)
+            ((Set base _ field value) :when defer-fields
+              (need base (field-step (get field checked) value rest)))
             ((New items) :when defer-fields (field-steps items rest))
             ((With base items) :when defer-fields (need base (field-steps items rest)))
             (_ (children live expr true (lambda [_] false) rest true)))

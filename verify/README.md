@@ -89,7 +89,7 @@ Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations w
 The field reader alone reports the selected parent field followed by `run`.
 Compare the two visits even when only a nested field changes.
 Run `node verify/effect.mjs --model mutable --mutate` for 16 updates that replace the callback or its enclosing record through an alias.
-Every call through the mutable link must stay unresolved.
+Every call through a mutable link without a declared field bound must stay unresolved.
 The Wasm result and host call count depend on the replacement.
 
 Run `node verify/effect.mjs --model payloads --mutate` for 128 programs that select callbacks from an enum.
@@ -211,6 +211,12 @@ Run `node verify/effect.mjs --model optionalFields --mutate` for 288 fields cont
 Vary the bound, target, presence modifier and whether the record is used.
 Supply the field by name, by position or in a copy.
 Check absent values against both host counters and require an executed counterexample when the field proof is removed.
+
+Run `node verify/effect.mjs --model fieldWrites --mutate` for 168 assignments to bounded mutable fields.
+Start with a local callback and write through the original record or a second reference.
+Read the field directly, destructure it or discard the write result without invoking a callback.
+Include clearing an optional field and assigning closures and native references.
+Removing just the assignment check must expose a forbidden host call even with construction checks intact.
 
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.

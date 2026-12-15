@@ -104,6 +104,12 @@ Resolve presence with the same checks as parameters and read the field bound thr
 Exercise both implicit `Present` and explicit `Some` when deferring stored lambdas.
 Run `node verify/effect.mjs --model optionalFields --mutate` for named, positional and copy forms.
 
+For mutable fields, check the annotation after both `mut` and the field name in the symbol index.
+Mark the enclosing function for contract checking even if its only obligation is a `Set` on a parameter.
+Use the same field proof for construction, copies and assignment.
+Keep the receiver eager and use the declared bound on reads because the initializer can be stale.
+Run `node verify/effect.mjs --model fieldWrites --mutate` for bounded writes and keep the `mutable` model for unbounded links.
+
 Use `signature/permissions` to read a parameter or result bound and keep the annotation on the callback itself for rendering.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.
 Validate the resolved presence on declarations and aliases because omitted arguments bypass the proof for supplied values.

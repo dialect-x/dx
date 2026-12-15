@@ -2474,6 +2474,22 @@ async function checkAnnotations() {
       }
     }
 
+    // Recheck assignments in a dependent file even when the changed field is never read.
+    writeFileSync(file, `(import dep :as api)
+(fn/private install [(h api/Hooks)] unit/T :effects []
+  (let alias h (set alias run (lambda [] (api/read)))))`)
+    for (const bound of ['read', 'tick', 'read']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Hooks [(mut run (-> i32/T :effects [${bound}]))])`)
+      if (bound === 'tick') {
+        assert.match((await request()).diagnostic, /callback field 'run' exceeds .*install -> api\/read -> env.read/)
+      } else {
+        assert.deepEqual(await request('type 3 28'), {ok: true, type: '(-> i32/T :effects [api/read])'})
+        assert.deepEqual(await request('effects install'), {ok: true, effects: '(effects)'})
+      }
+    }
+
     // Return permissions belong to the producer and must refresh in the importing namespace.
     for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
       const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'

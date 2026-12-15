@@ -2504,7 +2504,6 @@
       (bad "(lambda [] (read))" "tick" "callback field 'run' exceeds")
       (bad "{run read}" "{run tick}" "callback field 'run' exceeds")
       (bad "(lambda [] (read))" "(do (tick) read)" "make -> tick -> env.tick")
-      (bad "(run (->" "(mut run (->" "mutable field")
       (bad "[read]))" "[read]) :default read)" "explicit initializer"))))
 
 (test "host effects reject unchecked derivation and keep ordinary field lambdas conservative"
@@ -2560,7 +2559,51 @@
       (result/is-ok (check source ""))
       (text/= (report-effects source "skip") "(effects)")
       (bad "(variant _ Some (lambda [] (read)))" "(do (read) (variant _ None))")
-      (bad "(run (option/T" "(mut run (option/T")
       (bad ":default (variant _ None)" ":default (variant _ Some read)")
       (bad ":default (variant _ None)" "")
       (bad "[read]" "[]"))))
+
+(test "host effects check writes through aliases independently of reads and caller permissions"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Hooks [(mut run (-> i32/T :effects [read]))]) "
+      "(fn make [] Hooks :effects [] (new Hooks (lambda [] 1)))"))
+    (source (text/format "(import dep :as d) "
+      "(fn/private install [(h d/Hooks)] unit/T :effects [] "
+      "(let alias h (set alias run (lambda [] (d/read))))) "
+      "(fn run [] i32/T :effects [d/read] (let h (d/make) (do (install h) (apply (get h run)))))"))
+    (bad (lambda [(from text/T) (replacement text/T) (reason text/T)] bool/T
+      (match (check (text/replace source from replacement) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source dep))
+      (bad "(d/read)" "(d/tick)" "callback field 'run' exceeds")
+      (bad "set alias" "set (do (d/tick) alias)" "install -> d/tick -> env.tick")
+      (bad "(lambda [] (d/read))" "(do (d/tick) d/read)" "install -> d/tick -> env.tick")
+      (bad "[d/read]" "[]" "run -> d/read -> env.read")
+      (! (result/is-ok (check "(import dep) (import/fn make \"env\" \"make\" [] dep/Hooks)" dep)))
+      (! (result/is-ok (check "(import dep) (fn/private cast [(x eq/T)] dep/Hooks (ref/cast dep/Hooks x))" dep)))
+      (! (result/is-ok (check (text/format "(import dep) "
+        "(fn/private unused [(h dep/Hooks)] unit/T :effects [dep/tick] (set h run dep/tick))") dep))))))
+
+(test "host effects check optional assignments and reject stale callback assumptions"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Hooks [(mut run (option/T (-> i32/T :effects [read])) :optional)]) "
+      "(fn/private install [(h Hooks) (n i32/T)] unit/T :effects [] "
+      "(set h run (variant _ Some (lambda [] (+ n (read)))))) "
+      "(fn run [] i32/T :effects [read] (let h (new Hooks {}) "
+      "(do (install h 3) (let {run opt} h (do (set h run (variant _ None)) "
+      "(match opt ((Some f) (f)) ((None) 0)))))))"))
+    (bad (lambda [(from text/T) (replacement text/T)] bool/T
+      (! (result/is-ok (check (text/replace source from replacement) "")))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "install") "(effects)")
+      (bad "(variant _ Some (lambda [] (+ n (read))))" "read")
+      (bad "(variant _ None)" "(variant _ Some true)")
+      (bad "run [] i32/T :effects [read]" "run [] i32/T :effects []")
+      (bad "(-> i32/T :effects [read])" "(-> i32/T :effects [])"))))

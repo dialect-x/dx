@@ -341,6 +341,37 @@ function checkScripts(command, cwd) {
   assert.equal(optionalHooks.replace(), 7)
   assert.equal(optionalReads, 2)
 
+  const fieldWrites = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Hooks [(mut run (-> i32/T :effects [read]))
+  (mut native (option/T (FnRef i32/T :effects [tick])) :optional)])
+(fn/private install [(h Hooks) (n i32/T)] unit/T :effects []
+  (let alias h
+    (do
+      (set alias run (lambda [] (+ n (read))))
+      (set alias native (variant _ Some (ref/func tick))))))
+(fn run [] i32/T :effects [read tick]
+  (let h (new Hooks {run (lambda [] 1)})
+    (do
+      (install h 3)
+      (let {run f native opt} h
+        (do
+          (set h run (lambda [] 4))
+          (set h native (variant _ None))
+          (+ (f) (+ (apply (get h run)) (match opt ((Some g) (apply g)) ((None) 0)))))))))
+(fn skip [] i32/T :effects []
+  (do (install (new Hooks {run (lambda [] 1)}) 2) 0))`
+  const writeEvents = []
+  const writtenHooks = new WebAssembly.Instance(producerModule('field-writes', fieldWrites), {env: {
+    read() { writeEvents.push('read'); return 7 },
+    tick() { writeEvents.push('tick'); return 11 },
+  }}).exports
+  assert.equal(writtenHooks.skip(), 0)
+  assert.deepEqual(writeEvents, [])
+  assert.equal(writtenHooks.run(), 25)
+  assert.deepEqual(writeEvents, ['read', 'tick'])
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

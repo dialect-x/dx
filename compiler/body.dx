@@ -4233,6 +4233,7 @@
     ((Empty) (variant _ Ok value))
     ((Link {form form receiver receiver label label field field} rest)
       (do (try/result (require-type scope (get field type) value (text/format "field '" (get field name) "'")))
+        (if (get field checked) (set (get scope caller) contracts true) ())
         (finish-writes scope (strict-operation form (builtin scope form "unit/T")
           (variant Op Set receiver label field value) (array/literal Expr receiver value)) rest)))))
 

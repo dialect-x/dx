@@ -1068,6 +1068,40 @@ function* optionalFields() {
   }
 }
 
+// Replace a known local callback through one reference and observe the record through another.
+function* fieldWrites() {
+  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    const callback = `(${raw ? 'FnRef' : '->'} i32/T${clause})`
+    for (const optional of [false, true]) for (const alias of [false, true]) {
+      const type = optional ? `(option/T ${callback})` : callback
+      const wrap = value => optional ? `(variant _ Some ${value})` : value
+      const initial = wrap(raw ? '(ref/func local)' : 'local')
+      for (const mode of ['get', 'pattern', 'discard']) for (const name of ['local', 'read', 'tick', null]) {
+        if (!optional && !name) continue
+        const rhs = name ? wrap(raw ? `(ref/func ${name})` : `(lambda [] (${name}))`) : '(variant _ None)'
+        const read = mode === 'get' ? '(get h run)' : 'value'
+        const invoke = optional ? `(match ${read} ((Some f) (apply f)) ((None) 0))` : `(apply ${read})`
+        const used = mode !== 'discard'
+        const body = !used ? '0' : mode === 'get' ? invoke : `(let {run value} h ${invoke})`
+        const write = `(set ${alias ? 'other' : 'h'} run ${rhs})`
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(struct Hooks [(mut run ${type})])
+(fn root [] i32/T :effects [read tick]
+  (let h (new Hooks ${initial}) (do ${alias ? `(let other h ${write})` : write} ${body})))`
+        const expected = name !== null && name !== 'local' && !bound.includes(name)
+        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
+          result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
+        yield {text, bound, denied: expected ? [name] : [], expected, runs,
+          replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
+      }
+    }
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -1172,10 +1206,9 @@ const models = [
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
-  [optionalFields, 288, '(if (get field checked)\n                      (vector/push pending',
-    '(if false\n                      (vector/push pending'],
-  [fieldBounds, 144, '(if (get field checked)\n                      (vector/push pending',
-    '(if false\n                      (vector/push pending'],
+  [fieldWrites, 168, '(field-proof pending field value)', '()'],
+  [optionalFields, 288, '(field-proof pending (get input field) (get input value))', '()'],
+  [fieldBounds, 144, '(field-proof pending (get input field) (get input value))', '()'],
   [optionalBounds, 192, '(vector/push pending (argument-proof (get arg value) param))',
     '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
   [native, 144, '((:or (Function item types) (Native item types))',
@@ -1343,7 +1376,7 @@ async function verify(args, source, count, mutation = null) {
         accepted++
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
-        const field = source === fieldBounds || source === optionalFields
+        const field = source === fieldBounds || source === optionalFields || source === fieldWrites
         if (producer || field || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = field ? "callback field 'run'" : "callback argument 'f'"
@@ -1381,7 +1414,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
