@@ -94,7 +94,9 @@
 
 ; Lowers a labeled call.
 ; Keeps each typed value in evaluation order with its parameter slot and optional label.
-(struct Argument [(slot i32/T) (label (option/T reader/Form)) (value Expr)])
+; Retains callback requirements at the call site because two aliases can impose different bounds.
+(struct Argument [(slot i32/T) (label (option/T reader/Form)) (value Expr)
+  (contract (option/T function/Parameter))])
 ; Lowers a checked match branch.
 ; Pairs the resolved pattern with its optional guard and typed body.
 (struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr)])
@@ -111,7 +113,7 @@
 (enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form))
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T reader/Form))
   (problem signature/Error) (mut value (option/T Expr))])
-(enum/private LocalType (Generic function/T) (Known signature/Type) (Await Delayed))
+(enum/private LocalType (Alias function/T) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
 (struct/private Output [(plan signature/Constructor) (written reader/Form)])
 (struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (hint (option/T signature/Type))
@@ -838,15 +840,6 @@
     (annotation (match (get binder value)
       ((Group 40 (:array _ written)) (variant option/T Some written))
       (_ (variant _ None))))
-    ; A bare declaration alias binds a signature without allocating a runtime local.
-    (_ (match (get init value)
-      ((Symbol original) :when (match annotation ((None) true) (_ false))
-        (match (try/result (target scope init original))
-          ((Declared (:as {variables (:array _ :rest)} sig))
-            (let entry (new Local name token (variant _ Generic sig))
-              (return (apply rest (with scope {locals (list/prepend entry (get scope locals))})))))
-          (_ ())))
-      (_ ())))
     (alias (match (get init value)
       ((Symbol original) (local scope original))
       (_ (variant option/T None))))
@@ -1016,14 +1009,14 @@
 (fn/private accepts-local [(usage NameUse) (binding LocalType)] bool/T
   (match usage
     ((Value) true)
-    ((GenericCall) (match binding ((Generic _) true) (_ false)))
+    ((GenericCall) (match binding ((Alias {variables (:array _ :rest)}) true) (_ false)))
     ((Call)
       (match binding
         ((Known type)
           (match (signature/underlying type)
             ({head (Builtin) name (:or "->" "FnRef")} true)
             (_ false)))
-        ((:or (Generic _) (Await _)) true)))))
+        ((:or (Alias _) (Await _)) true)))))
 
 (fn/private unbound [(scope Scope) (token reader/Form) (name text/T) (hint text/T :default "")] signature/Error
   (error scope token (text/format "unbound name '" name "'" hint)))
@@ -1048,7 +1041,7 @@
     ((Some entry)
       (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token))
         (let type (match (get entry type)
-          ((Generic sig) (return (variant _ Ok (variant _ Declared sig))))
+          ((Alias sig) (return (variant _ Ok (variant _ Declared sig))))
           ((Known type) type)
           ((Await pending)
             (match (get pending value)
@@ -1441,13 +1434,17 @@
           (input (array/get (get plan supplied) i))
           (slot (get input slot))
           (value (array/get written i))
-          (type (array/get resolved slot))]
+          (type (array/get resolved slot))
+          (param (array/get params slot))]
           (new Argument slot (get input label)
             (if (optional-input params slot direct)
-              (new Expr (get value form) type (variant Op Present value)) value)))
+              (new Expr (get value form) type (variant Op Present value)) value)
+            (if (signature/independent (get param type))
+              (do (set (get scope caller) contracts true) (variant _ Some param))
+              (variant _ None))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
           (new Argument slot (variant _ None)
-            (default-value (array/get resolved slot) (get (array/get params slot) presence))))))))]
+            (default-value (array/get resolved slot) (get (array/get params slot) presence)) (variant _ None)))))))]
     (match (array/find written (lambda [arg] (signature/exits (get arg type))))
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
       (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
@@ -1456,11 +1453,8 @@
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
-    (_ (if (function/restricted signature)
-      (let caller (get scope caller)
-        (if native
-          (raise (error scope form "a function requiring a host-independent callback cannot be a native reference"))
-          (set caller contracts (list/prepend signature (get caller contracts))))) ()))
+    (_ (if (and native (function/restricted signature))
+      (raise (error scope form "a function requiring a host-independent callback cannot be a native reference")) ()))
     ; Native references are invoked through apply, but specialization still belongs to the declaration.
     (label (if native "apply" name))
     (written (array/get items (- start 1)))
@@ -1549,7 +1543,7 @@
     (types (get (signature/underlying (get target type)) args))
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
-      (array/init count (lambda [i] (new Argument i (variant _ None) (array/get args i))))))))
+      (array/init count (lambda [i] (new Argument i (variant _ None) (array/get args i) (variant _ None))))))))
 
 ; Arguments are checked in the caller before the lambda parameters enter scope.
 ; A written parameter can guide an argument that would have no type on its own.
@@ -2170,7 +2164,7 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx (list/empty))
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false)
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty))))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -2433,7 +2427,7 @@
     (owner (get item owner))
     (ctx (signature/context index item owner))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx (list/empty)))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty)))
     (form (match (get target origin)
       ((Local init) init)
@@ -4318,6 +4312,38 @@
           (still-visible scope items (+ i 1) name))))
     (_ false)))
 
+; Preserve the declaration through aliases without allocating a closure.
+; The typed tree contains only the calls, so record both ends of each alias for editor queries here.
+(fn/private declaration-alias [(scope Scope) (binder reader/Form) (init reader/Form)]
+  (result/T (option/T Scope) signature/Error)
+  (let/* [
+    (original (match (get init value) ((Symbol label) label) (_ (return (variant _ Ok (variant _ None))))))
+    (token (match (get binder value)
+      ((Group 40 (:array name _)) :when (! (pattern/binding-form binder)) name)
+      (_ binder)))
+    (name (match (get token value)
+      ((Symbol name) :when (! (text/= name "_")) name)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (ctx (get scope context))
+    (decl (match (target scope init original)
+      ((Ok (Declared sig)) sig)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (alias (match (get binder value)
+      ((Group 40 (:array _ written)) (try/result (function/alias ctx decl written)))
+      (_ :when (or (> (array/length (get decl variables)) 0) (function/restricted decl)) (variant _ Some decl))
+      (_ (variant _ None))))]
+    (variant _ Ok (option/map alias (lambda [sig]
+      (let/* [
+        (entry (new Local name token (variant _ Alias sig)))
+        (file (get scope source))]
+        (do
+          (symbol/refer (get scope index) file token file token)
+          (if (symbol/wants-type (get scope index))
+            (do
+              (signature/report ctx token (new signature/Type file token "->" (variant _ Builtin) (arrow sig)))
+              (signature/report ctx init (new signature/Type file init "->" (variant _ Builtin) (arrow decl)))) ())
+          (with scope {locals (list/prepend entry (get scope locals))}))))))))
+
 (fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
   (binder reader/Form) (init reader/Form) (stack (list/T PendingValue))] (result/T Expr signature/Error)
   (do
@@ -4354,6 +4380,10 @@
       (_ (match entry
         ((Ok (:as {token {value (Symbol _)}} binding))
           (return (bound-value scope site i binding stack)))
+        ((Err _)
+          (match (try/result (declaration-alias scope binder init))
+            ((Some inner) (return (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))
+            (_ ())))
         (_ ())))
       (rest (lambda [(inner Scope)] (binding-rest inner site i)))
       (result (match entry

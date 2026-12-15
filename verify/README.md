@@ -147,6 +147,13 @@ The requirement applies even to unused callbacks and branches that only run on o
 Remove the parameter guarantee for runtime comparisons so rejected cases can execute.
 Check both the returned value and the number of host calls.
 
+Run `node verify/effect.mjs --model aliases --mutate` for 64 programs with two aliases of one declaration.
+One alias restricts the first callback and the other restricts the second.
+Vary the order of the aliases, call syntax and all four callback arguments.
+Require the first failing argument in source order to name the correct parameter.
+Run accepted modules with both requirements intact and remove them for the rejected cases.
+Check the weighted result and exact number of host invocations.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.
@@ -254,6 +261,8 @@ A twenty-seventh assumes that every returned callback has already been checked a
 The replay calls a host import returned by a generic identity function.
 A twenty-eighth skips the argument proof for host-independent callback parameters.
 The replay passes a host import by label and invokes it inside the helper.
+A twenty-ninth checks only slot zero of each call.
+The replay invokes a host import through an alias that restricts the second slot.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

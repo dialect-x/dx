@@ -77,6 +77,12 @@ The same source expression can capture different targets and repeated calls to t
 Run `node verify/effect.mjs --model contracts --mutate` and the standalone annotation session after changes.
 When allowing a new use of a constrained helper, verify that no unchecked caller can supply an ordinary callback through a native reference, trait or export.
 
+Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.
+Collect obligations during the demand walk and check them by source position because the traversal can visit later arguments first.
+Use `node verify/effect.mjs --model aliases --mutate` to exercise both call orders and compare the selected parameter with the diagnostic.
+Record links and types for declaration aliases before lowering since these bindings need no runtime value.
+Use the 4,000-link import edit in the annotation session to check stack depth and invalidation.
+
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.

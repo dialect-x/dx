@@ -1496,6 +1496,10 @@ Each call, `apply` or callback use chooses its own types.
 The alias retains the declaration it referred to when bound, even across shadowing and nested lambdas.
 An alias of an alias works the same way.
 
+If a declaration requires a [host-independent callback](language.md#host-access-bounds), use the alias for direct calls or `apply`.
+Every alias retains the requirement, including inside a lambda.
+Such helpers cannot be passed on as unrestricted function values.
+
 ```dx
 (import std/iter)
 (import std/vector)

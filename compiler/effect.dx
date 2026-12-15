@@ -803,7 +803,7 @@
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
         (actual (array/init (array/length args)
-          (lambda [i] (new body/Argument i (variant _ None) (array/get args i)))))]
+          (lambda [i] (new body/Argument i (variant _ None) (array/get args i) (variant _ None)))))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
           (apply-type (get expr type)) (array/map extra apply-type) (callbacks bindings scope actual))))
     ((Try _ handlers)
@@ -1219,13 +1219,10 @@
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (match item
-    ({signature {contracts (Link _ _)} body (Some expr)}
+    ({signature {contracts true} body (Some expr)}
       (let/* [
         (sig (get item signature))
         (cache (bodies (array/literal _ item)))
-        (required ((map/create Key function/T)))
-        (_ (list/for-each (get sig contracts) (lambda [callee]
-          (map/put required (symbol/result-key (get callee definition)) callee))))
         (factory (with (factories index cache resolve) {capture true}))
         (scope (environment factory (get sig parameters) (list/empty)))
         (bindings (inference/create sig))
@@ -1235,17 +1232,18 @@
             (match (get node op)
               ((Let entries _) (learn bindings scope entries))
               ((Match subject arms) (unpack bindings scope subject arms))
-              ((Call {op (Function target _)} args)
-                (match (map/get required (symbol/result-key target))
-                  ((Some callee)
-                    (array/for-each args (lambda [arg]
-                      (let param (array/get (get callee parameters) (get arg slot))
-                        (if (signature/independent (get param type))
-                          (vector/push pending (new Obligation (get arg value) param)) ())))))
-                  (_ ())))
+              ((Call _ args)
+                (array/for-each args (lambda [arg]
+                  (match (get arg contract)
+                    ((Some param) (vector/push pending (new Obligation (get arg value) param)))
+                    (_ ())))))
               (_ ()))))
-          (array/try-for-each (array/of-vector pending) (lambda [entry]
-            (prove index cache resolve (get sig definition) scope bindings entry))))))
+          ; Demand analysis can visit later arguments first.
+          ; Diagnose the first failing argument in source order, including across nested calls.
+          (let ordered (array/sorted-by (array/of-vector pending) (lambda [entry]
+            (get (get (get entry argument) form) start)))
+            (array/try-for-each ordered (lambda [entry]
+              (prove index cache resolve (get sig definition) scope bindings entry)))))))
     (_ (variant _ Ok ()))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.

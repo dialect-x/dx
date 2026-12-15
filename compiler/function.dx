@@ -6,7 +6,6 @@
 (import symbol)
 (import trait)
 (import std/array)
-(import std/list)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -18,9 +17,10 @@
 (struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence) (projection (option/T pattern/Alternative))])
 ; Inspects a function before checking its body.
 ; Groups the declaration with its bounds, parameters and result.
+; The contracts flag records whether checking the body produced any callback obligations.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
-  (mut contracts (list/T T))])
+  (mut contracts bool/T)])
 
 ; Recognizes a test wrapper whose generated name and function head share the source keyword.
 (fn is-test [(item symbol/Definition)] bool/T
@@ -46,8 +46,8 @@
 (fn/private input-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
-      (let end (- (array/length parts) 2)
-        (if (and (>= end 1) (match (get (array/get parts end) value) ((Keyword "effects") true) (_ false)))
+      (let end (signature/callback-bound written)
+        (if (> end 0)
           (match (get (array/get parts (+ end 1)) value)
             ((Group 91 (:array _))
               (let/* [
@@ -57,6 +57,39 @@
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected [] for a host-independent callback"))))
           (signature/annotation ctx written))))
     (_ (signature/annotation ctx written))))
+
+; Checks a local declaration alias with an explicit callback requirement.
+; An alias can require more of its callers but must satisfy every requirement of its target.
+(fn alias [(ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
+  (let/* [
+    (parts (match (get written value)
+      ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts)) parts)
+      (_ (return (variant _ Ok (variant _ None))))))
+    (constrained (array/any parts (lambda [part] (> (signature/callback-bound part) 0))))
+    (_ (if constrained () (return (variant _ Ok (variant _ None)))))
+    (params (get sig parameters))
+    (count (array/length params))
+    (_ (if (> (array/length (get sig variables)) 0)
+      (raise (signature/error ctx written "bind a generic helper without an alias annotation")) ()))
+    (_ (if (!= (array/length parts) (+ count 2))
+      (raise (signature/error ctx written "alias parameter count differs from the declaration")) ()))
+    (inputs (try/result (array/try-init count (lambda [(i i32/T)] (result/T Parameter signature/Error)
+      (let/* [
+        (param (array/get params i))
+        (site (array/get parts (+ i 1)))
+        (type (try/result (input-type ctx site)))
+        (actual (get param type))]
+        (do
+          (if (! (signature/same type actual)) (raise (signature/error ctx site "alias parameter type differs from the declaration")) ())
+          (if (and (signature/independent actual) (! (signature/independent type)))
+            (raise (signature/error ctx site "alias drops a host-independent callback requirement")) ())
+          (if (and (signature/independent type) (match (get param presence) ((Required) false) (_ true)))
+            (raise (signature/error ctx site "a host-independent callback must be a required parameter")) ())
+          (variant _ Ok (with param {type type}))))))))
+    (output (try/result (signature/annotation ctx (array/get parts (+ count 1)))))]
+    (if (signature/same output (get sig result))
+      (variant _ Ok (variant _ Some (with sig {parameters inputs})))
+      (raise (signature/error ctx written "alias result type differs from the declaration")))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
@@ -143,7 +176,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx (list/empty)))))
+            inputs output (variant _ None) ctx false))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
@@ -163,7 +196,7 @@
           (plan (match resolve
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) (list/empty)))]
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false))]
           (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (variant _ Ok (with sig {result (try/result (apply infer sig plan))})))

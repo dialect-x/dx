@@ -1956,3 +1956,53 @@
       (bad "(fn use [(f (-> i32/T :effects []))] i32/T :effects [(call f)] (f))" "needs no call permission")
       (bad (text/format "(trait Apply (run [Self (-> i32/T)] i32/T)) (impl Apply i32/T (run use)) "
         "(fn use [(x i32/T) (f (-> i32/T :effects []))] i32/T (f))") "method requires a host-independent callback"))))
+
+(test "host effects preserve constrained helpers through aliases and apply"
+  (let/* [
+    (dep "(fn (invoke A) [(f (-> A A :effects [])) (x A)] A :effects [] (f x))")
+    (program (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(fn local [(n i32/T)] i32/T (+ n 1)) "
+      "(fn run [] i32/T :effects [] "
+      "(let/* [(first dep/invoke) (second first) (call (lambda [] i32/T (apply second local 40)))] "
+      "(first :x (call) :f local)))"))]
+    (and
+      (result/is-ok (check program dep))
+      (match (check (text/replace program "second local" "second read") dep)
+        ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
+        (_ false))
+      (match (check (text/replace program ":f local" ":f read") dep)
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
+(test "host effects keep an explicit alias requirement local to its calls"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn loose [(f (-> i32/T))] i32/T (f)) "
+      "(fn run [] i32/T :effects [read] "
+      "(let (safe (-> (-> i32/T :effects []) i32/T)) loose "
+      "(+ (safe local) (loose read))))"))]
+    (and (result/is-ok (check input ""))
+      (match (check (text/replace input "safe local" "safe read") "")
+        ((Err {message message}) (text/contains message "callback argument 'f' must be host-independent"))
+        (_ false))
+      (result/is-ok (check (text/replace input "(loose read)" "(let safe loose (safe read))") "")))))
+
+(test "host effects reject erasure of an aliased requirement and changes of signature"
+  (let/* [
+    (helpers (text/format
+      "(fn (keep A) [(x A)] A x) "
+      "(fn invoke [(f (-> i32/T :effects [])) (g (-> i32/T))] i32/T (f)) "))
+    (rejected (lambda [(body text/T) (reason text/T)] bool/T
+      (match (check (text/format helpers "(fn run [] unit/T (let alias invoke (do " body " ())))") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (rejected "(keep alias)" "must be called directly")
+      (rejected "(as (-> (-> i32/T) (-> i32/T) i32/T) alias)" "must be called directly")
+      (rejected "(let (other (-> (-> i32/T) (-> i32/T :effects []) i32/T)) alias ())" "drops a host-independent")
+      (rejected "(let (other (-> (-> bool/T :effects []) (-> i32/T) i32/T)) alias ())" "alias parameter type")
+      (rejected "(let (other (-> (-> i32/T :effects []) (-> i32/T) bool/T)) alias ())" "alias result type")
+      (rejected "(let (other (-> (-> i32/T :effects []) i32/T)) alias ())" "alias parameter count"))))

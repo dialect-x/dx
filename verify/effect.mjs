@@ -563,6 +563,33 @@ function* contracts() {
   }
 }
 
+// The aliases name one declaration but impose requirements on opposite slots.
+function* aliases() {
+  const strict = '(-> i32/T :effects [])'
+  const plain = '(-> i32/T)'
+  for (const reversed of [false, true]) for (const apply of [false, true]) {
+    for (const a of targets) for (const b of targets) for (const c of targets) for (const d of targets) {
+      const invoke = (alias, x, y) => `(${apply ? 'apply ' : ''}${alias} ${x} ${y})`
+      const first = reversed ? 'right' : 'left'
+      const second = reversed ? 'left' : 'right'
+      const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn/private pair [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ (* 2 (f)) (g)))
+(fn root [] i32/T
+  (let/* [
+    ((left (-> ${strict} ${plain} i32/T)) pair)
+    ((right (-> ${plain} ${strict} i32/T)) pair)
+    (alias ${first})]
+    (+ (* 4 ${invoke('alias', a, b)}) ${invoke(second, c, d)})))`
+      const violation = (side, x, y) => side === 'left' ? x === 'read' && 'f' : y === 'read' && 'g'
+      const slot = violation(first, a, b) || violation(second, c, d)
+      const values = [a, b, c, d]
+      const result = values.reduce((total, name) => total * 2 + (name === 'read' ? 7 : 42), 0)
+      yield {text, replay: slot ? text.replaceAll(' :effects []', '') : text, expected: Boolean(slot), slot, result, calls: values.filter(name => name === 'read').length}
+    }
+  }
+}
+
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -862,8 +889,8 @@ function* delegation() {
 }
 
 const models = [
-  [contracts, 48, '(if (signature/independent (get param type))\n                          (vector/push pending',
-    '(if false\n                          (vector/push pending'],
+  [aliases, 64, '(match (get arg contract)', '(match (if (= (get arg slot) 0) (get arg contract) (variant _ None))'],
+  [contracts, 48, '(vector/push pending (new Obligation (get arg value) param))', '()'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
   [paths, 128, '(same-field (get x field) (get y field))',
@@ -929,8 +956,8 @@ async function replayValues(args, source, count) {
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let modules = 0, executions = 0
   try {
-    for (const {text, calls, result, runs = [{calls, result}]} of source()) {
-      writeFileSync(file, text.replace(' :effects []', ''))
+    for (const {text, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
+      writeFileSync(file, replay)
       proc.stdin.write('build\n')
       const reply = JSON.parse((await lines.next()).value)
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
@@ -966,7 +993,7 @@ async function verify(args, source, count, mutation = null) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -1012,8 +1039,8 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (source === contracts) {
-          assert.ok(diagnostic.includes("callback argument 'f' must be host-independent"), text + '\n' + diagnostic)
+        if (source === contracts || source === aliases) {
+          assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
           assert.ok(diagnostic.endsWith('root -> read -> env.read'), text + '\n' + diagnostic)
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
@@ -1042,7 +1069,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

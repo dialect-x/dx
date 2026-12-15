@@ -144,11 +144,17 @@ function checkScripts(command, cwd) {
 (fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))`
   write('constrained.dx', constrained)
   write('ordinary.dx', constrained.replaceAll(' :effects []', ''))
-  for (const name of ['constrained', 'ordinary']) {
+  write('alias.dx', constrained.replace('(invoke (lambda [] (+ n 1)))',
+    '(let local invoke (apply local (lambda [] (+ n 1))))'))
+  write('strengthened.dx', constrained.replaceAll(' :effects []', '').replace('(invoke (lambda [] (+ n 1)))',
+    '(let (local (-> (-> i32/T :effects []) i32/T)) invoke (local (lambda [] (+ n 1))))'))
+  for (const name of ['constrained', 'ordinary', 'alias', 'strengthened']) {
     invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
   }
   const constrainedBytes = readFileSync(join(script, 'constrained.wasm'))
-  assert.deepEqual(constrainedBytes, readFileSync(join(script, 'ordinary.wasm')))
+  for (const name of ['ordinary', 'alias', 'strengthened']) {
+    assert.deepEqual(constrainedBytes, readFileSync(join(script, name + '.wasm')))
+  }
   const constrainedModule = new WebAssembly.Module(constrainedBytes)
   assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
   write('public.dx', constrained.replace('fn/private', 'fn'))

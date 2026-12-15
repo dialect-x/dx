@@ -2434,6 +2434,23 @@ async function checkAnnotations() {
       }
     }
 
+    // Recheck a long alias chain after changes to the imported declaration alone.
+    const chain = Array.from({length: 4000}, (_, i) => `    (a${i + 1} a${i})`).join('\n')
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn run [] i32/T
+  (let/* [
+    (a0 dep/invoke)
+${chain}]
+    (apply a4000 read)))`)
+    for (const required of [false, true, false]) {
+      const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
+      writeFileSync(dep, `(fn invoke [(f ${type})] i32/T (f))`)
+      const reply = await request()
+      assert.equal(reply.ok, !required, reply.diagnostic)
+      if (required) assert.match(reply.diagnostic, /callback argument 'f' must be host-independent/)
+    }
+
     // Repeated calls to one captured lambda must share its proof.
     const layers = Array.from({length: 2000}, (_, i) =>
       `  (f${i + 1} (lambda [] i32/T (+ (f${i}) (f${i}))))`).join('\n')

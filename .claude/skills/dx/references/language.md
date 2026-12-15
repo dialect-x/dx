@@ -256,8 +256,28 @@ An argument expression can read a value from the host before constructing a call
 
 Use this guarantee on the outer arrow of a required parameter of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
-You can import it from another dX file.
-Keep it out of Wasm exports and avoid passing the helper itself as a function value because those interfaces cannot express the requirement yet.
+You can import it from another dX file and give it a local name with `let` or `let/*`.
+An inferred alias keeps the callback requirements and any generic parameters.
+
+A local alias of a nongeneric helper can add a requirement to a callback slot.
+Here `checked` accepts only host-independent callbacks while `invoke` can still call `read`.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn invoke [(f (-> i32/T))] i32/T (f))
+(fn local [] i32/T 42)
+
+(fn run [] i32/T :effects [read]
+  (let/* [
+    ((checked (-> (-> i32/T :effects []) i32/T)) invoke)
+    (again checked)]
+    (+ (apply again local) (invoke read))))
+```
+
+Changing `(apply again local)` to `(apply again read)` fails at `read`.
+An explicit alias must keep every existing requirement and match the parameter and result types.
+For generic helpers use an unannotated alias.
+Keep constrained helpers out of Wasm exports and avoid passing the helper itself as a function value because those interfaces cannot express the requirement yet.
 
 For a helper that can run callbacks with arbitrary host access, leave the callback arrow unrestricted.
 Use `:effects [(call f)]` to declare that the helper can invoke its parameter `f` and depends on the effects of that callback.

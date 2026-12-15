@@ -177,3 +177,33 @@
     (and (at code 2 4 "sample.dx:1:11")
       (at code 2 13 "sample.dx:1:11")
       (at code 2 16 "(-> i32/T i32/T)" false))))
+
+(test "constrained aliases retain the original signature and navigate each link"
+  (let/* [
+    (code (text/format
+      "(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))\n"
+      "(fn local [] i32/T 42)\n(fn run [] i32/T :effects []\n"
+      "  (let/* [\n    (first invoke)\n    (second first)]\n    (apply second local)))"))
+    (type "(-> (-> i32/T :effects []) i32/T)")]
+    (and (at code 5 12 "sample.dx:1:13")
+      (at code 6 13 "sample.dx:5:6")
+      (at code 7 12 "sample.dx:6:6")
+      (at code 5 6 type false)
+      (at code 6 13 type false)
+      (at code 7 12 type false))))
+
+(test "an alias with a stronger callback requirement leaves the declaration type unchanged"
+  (let/* [
+    (code (text/format
+      "(fn loose [(f (-> i32/T))] i32/T (f))\n"
+      "(fn local [] i32/T 42)\n(fn run [] i32/T\n"
+      "  (let (safe (-> (-> i32/T :effects []) i32/T)) loose\n"
+      "    (+ (safe local) (loose local))))"))
+    (strict "(-> (-> i32/T :effects []) i32/T)")
+    (plain "(-> (-> i32/T) i32/T)")]
+    (and (at code 4 9 strict false)
+      (at code 4 49 plain false)
+      (at code 4 49 "sample.dx:1:5")
+      (at code 5 9 strict false)
+      (at code 5 9 "sample.dx:4:9")
+      (at code 5 22 plain false))))

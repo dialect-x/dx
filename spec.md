@@ -1415,8 +1415,14 @@ A named function can satisfy the requirement by its body without an explicit ann
 Captured callbacks retain their defining bindings and a forwarded unrestricted parameter fails the proof.
 No `(call f)` permission is needed or accepted for such a parameter.
 
-The guarantee currently applies only to the outer arrow of a required parameter on a named declaration.
-A helper with this requirement can be imported and called from dX.
+The guarantee applies to a required parameter of a named declaration or a local alias of that declaration.
+An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
+A local alias of a nongeneric helper can explicitly require host independence in additional callback slots.
+Each slot must retain the declared type and each existing requirement must be preserved.
+The checker uses the alias selected at that call, so a stricter alias has no effect on other uses of the same helper.
+It reports the first failing callback argument in source order.
+
+A constrained helper can be imported and called through a local name in dX.
 It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
 These checks prevent the requirement from being erased where callers cannot be checked.
 The [self-host tests](tests/self-host.mjs) compare the emitted bytes with an equivalent program without annotations.
@@ -1574,6 +1580,7 @@ The partial model checks 16 more programs where a helper receives a known argume
 The checker must revisit the helper even when the known part of the argument stays the same.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
+The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1769,10 +1776,15 @@ The [contracts model](verify/README.md#host-access-through-callbacks) checks adm
 A captured lambda is checked once per binding environment in each proof.
 The [editor checks](tests/check-session.mjs) exercise a chain of 2,000 closures with two uses of each predecessor.
 
-Next, allow a local alias of a constrained helper to preserve its requirement.
-Start with `(let apply-local invoke (apply-local f))` and explicit `apply`.
-Carry the requirement through inference and editor queries and prevent it from disappearing through an ascription or a generic identity.
-Check both directions of function assignment before extending the syntax to nested arrows and results.
+Local aliases now preserve callback requirements at direct calls and explicit `apply`.
+The [aliases model](verify/README.md#host-access-through-callbacks) checks both call orders when aliases impose different requirements on one declaration.
+The editor follows each alias to its immediate binding and rechecks 4,000 links after an imported declaration changes.
+
+Next, let a helper with a callback requirement travel as a checked function argument.
+Start with `(invoke (-> (-> i32/T :effects []) i32/T))` as a required parameter.
+Check every indirect call through that binder and allow an ordinary helper to satisfy this narrower use.
+Reject an unrestricted caller of a constrained helper even through a generic identity, a branch or a type ascription.
+Test closure captures and keep nested guarantees visible in editor queries.
 Use the `offer` and `invoke` exports in the returns model as a control.
 A host can pass an ordinary closure back into the module, so an exported parameter cannot rely on a guarantee erased from its Wasm type.
 Keep the Wasm calling convention unchanged.
