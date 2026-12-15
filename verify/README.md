@@ -19,6 +19,12 @@ The adapter builds a fresh command from the checkout and reuses the same compile
 The verifier still checks and replays programs through standalone commands.
 Choose one of `--adapter` and `--compiler` per run.
 
+Independent models run concurrently with up to four workers by default.
+Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
+Each model uses separate input and output files and runs its cases in order.
+Progress lines from different models can interleave.
+Mutation checks run serially after the selected models pass.
+
 The summary counts checked programs, compiled modules and executions separately.
 Some models only check static decisions and others run the same module with several inputs.
 Each replay model must run every generated program on at least one input.

@@ -1,18 +1,19 @@
 // Checks host access through callbacks, static trait methods and structural derivations.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
-import {once} from 'node:events'
 import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {availableParallelism, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {parseArgs} from 'node:util'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
-const {values: {compiler, adapter, mutate, model}} = parseArgs({options: {
-  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'},
+const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
+  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string'}, jobs: {type: 'string'},
 }})
+const concurrency = jobs === undefined ? Math.min(4, availableParallelism()) : Number(jobs)
+if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Expected --jobs to be a positive integer')
 if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
 }
@@ -3049,15 +3050,33 @@ for (const [source, , before] of models) {
 assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
-const file = join(work, 'program.dx')
+// A model keeps its own source path across checks, replays and mutation comparisons.
+const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
 delete process.env.DX_MOONBIT
+
+// A launcher can exit before reading its first request.
+// Collect pipe errors until close so every worker can finish cleanup.
+function trackSession(proc) {
+  let failure
+  const record = error => { failure ??= error }
+  proc.on('error', record)
+  proc.stdin.on('error', record)
+  const closed = new Promise(resolve => proc.once('close', (code, signal) => resolve([code, signal])))
+  return async () => {
+    proc.stdin.end()
+    const status = await closed
+    if (failure) throw failure
+    assert.deepEqual(status, [0, null])
+  }
+}
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
 async function replayValues(args, source, count, evidence) {
+  const file = inputs.get(source)
   const output = join(work, source.name + '-replay.wasm')
   const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
-  const closed = once(proc, 'close')
+  const finish = trackSession(proc)
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let modules = 0, executions = 0, previous
   try {
@@ -3094,14 +3113,14 @@ async function replayValues(args, source, count, evidence) {
     console.log(`Matched results and host calls in ${modules} Wasm modules over ${executions} executions (${source.name})`)
     return executions
   } finally {
-    proc.stdin.end()
-    assert.deepEqual(await closed, [0, null])
+    await finish()
   }
 }
 
 async function verify(args, source, count, mutation = null, evidence) {
+  const file = inputs.get(source)
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
-  const closed = once(proc, 'close')
+  const finish = trackSession(proc)
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let accepted = 0, denied = 0
   try {
@@ -3232,8 +3251,7 @@ async function verify(args, source, count, mutation = null, evidence) {
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
   } finally {
-    proc.stdin.end()
-    assert.deepEqual(await closed, [0, null])
+    await finish()
   }
 }
 
@@ -3251,7 +3269,7 @@ function snapshotBuilder(path) {
 }
 
 try {
-  writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
+  for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const build = adapter && snapshotBuilder(adapter)
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
@@ -3261,18 +3279,28 @@ try {
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
-  for (const [source, count] of chosen) {
-    if (mutate && rowModels.has(source)) {
-      substituted.set(source, {modules: [], replies: []})
-    }
-    const evidence = substituted.get(source)
-    await verify(selected, source, count, null, evidence)
-    programs += count
-    if (replay.has(source)) {
-      executions += await replayValues(selected, source, count, evidence)
-      modules += count
+  // Start larger models first and keep each model's request sequence intact.
+  const queue = chosen.slice().sort((a, b) => a[1] - b[1])
+  async function worker() {
+    while (queue.length) {
+      const [source, count] = queue.pop()
+      const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
+      if (evidence) substituted.set(source, evidence)
+      await verify(selected, source, count, null, evidence)
+      programs += count
+      if (replay.has(source)) {
+        const runs = await replayValues(selected, source, count, evidence)
+        executions += runs
+        modules += count
+      }
     }
   }
+  // Drain active sessions before the shared compiler and temporary inputs are removed.
+  const workers = Array.from({length: Math.min(concurrency, chosen.length)}, () =>
+    worker().catch(error => { queue.length = 0; throw error }))
+  const results = await Promise.allSettled(workers)
+  const failures = results.filter(result => result.status === 'rejected')
+  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const dir = join(work, 'compiler')
