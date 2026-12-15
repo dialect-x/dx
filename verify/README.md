@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model inlineMappers --mutate` for 48 programs using an inline error mapper.
+Exercise both failure choices and a success that skips conversion.
+Check the factory’s inferred row and effect report separately from the caller’s invocation of the returned callback.
+Skipping the mapper body must allow an execution that calls a forbidden import.
+
 Run `node verify/effect.mjs --model mappedResults --mutate` for 48 programs with named and aliased error mappers.
 Check both outcomes when a mapper invokes or ignores its argument and returns the input, a local function or a host import.
 Compare invocation with discarding the mapped error.

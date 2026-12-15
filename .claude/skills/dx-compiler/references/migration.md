@@ -178,6 +178,9 @@ Use the same specialization for the effect walk, factory eligibility and type qu
 Test scalar and callback errors in both orders and execute an early failure that invokes the error payload.
 For an unmapped `try/result`, merge only the operand’s `Err` slots into the enclosing result under its specialized type.
 Pass an error mapper the same slot in the effect walk and in result analysis.
+Schedule a direct mapper lambda once with its argument and lexical scope.
+Skip the duplicate unbound visit only during effect analysis.
+Check the inferred row and both the factory and caller reports with a shadowed parameter.
 When a mapper lacks a summary, keep an explicit unknown for a callable error so a sibling failure can still contribute a named target.
 Check the full report for both findings as well as the rejection.
 Test with a host callback in the discarded intermediate success and distinct callbacks at multiple failure sites.

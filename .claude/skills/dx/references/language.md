@@ -467,6 +467,8 @@ An intermediate success carries no obligation for the caller unless the function
 A named `:map-error` function can return the original callback or replace it.
 Calling the input during conversion requires permission even when the caller discards the result.
 For example, if `convert` returns `read` without calling it, the caller needs permission for `read` when invoking the error callback.
+An inline mapper can also return its input, a captured callback or a choice between them.
+For example, `:map-error (lambda [f] (do (f) saved))` invokes `f` during conversion and leaves `saved` for the caller.
 If the mapper returns an unknown target, the checker still reports an indirect call.
 
 In `(let h (try/result (make flag f)) (variant _ Ok h))`, the returned callback keeps its invocation row.

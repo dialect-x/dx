@@ -2123,6 +2123,40 @@ function* propagatedResults() {
   }
 }
 
+// Inputs zero and one select different error targets. Input two bypasses the mapper.
+function* inlineMappers() {
+  for (const source of ['local', 'read']) for (const capture of ['local', 'read']) {
+    for (const result of ['f', 'h', '(if (= n 0) f h)']) {
+      for (const eager of [false, true]) for (const use of [true, false]) {
+        const body = eager ? `(do (f) ${result})` : result
+        const replay = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] (result/T i32/T (-> i32/T))
+  (let x (try/result (if (= n 2) (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err g))
+    :map-error (lambda [f] ${body}))
+    (variant _ Ok x)))
+(fn root [(n i32/T)] i32/T
+  (match (make n ${source} ${capture}) ((Ok x) x) ((Err h) ${use ? '(h)' : '0'})))`
+        const text = replay.replace('root [(n i32/T)] i32/T', 'root [(n i32/T)] i32/T :effects []')
+        const construction = eager && source === 'read'
+        const runs = [0, 1].map(input => {
+          const target = result === 'f' ? source : result === 'h' ? capture : input ? capture : source
+          const invocation = use && target === 'read'
+          return {input, calls: Number(construction) + Number(invocation), result: invocation ? 7 : use ? 3 : 0}
+        })
+        runs.push({input: 2, calls: 0, result: 1})
+        const hit = runs.find(run => run.result === 7)
+        const path = hit ? ['root', 'read'] : construction ? ['root', 'make', 'read'] : null
+        const row = eager ? ' :effects [(row 1)]' : ''
+        const queries = [['4 5', `(-> i32/T (-> i32/T${row}) (-> i32/T) (result/T i32/T (-> i32/T))${row})`]]
+        const reports = {make: eager ? '(effects\n  (callback "g" (path "make")))' : '(effects)'}
+        yield {text, replay, runs, path, reports, queries, expected: !!path, input: hit?.input ?? 0}
+      }
+    }
+  }
+}
+
 // The mapper may invoke the original callback before returning a different target.
 function* mappedResults() {
   for (const source of ['local', 'read']) for (const replacement of ['f', 'local', 'read']) {
@@ -2539,6 +2573,7 @@ ${wrap}
 }
 
 const models = [
+  [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
   [mappedResults, 48, '(new Exit operand mapper)', '(new Exit operand (variant _ None))'],
   [failureResults, 24, '(set view errors (list/prepend (new Exit operand mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
@@ -2873,7 +2908,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

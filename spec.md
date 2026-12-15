@@ -1627,7 +1627,7 @@ For a generic factory, apply the rule after substituting the call’s type argum
 Keep the declaration conservative when its error is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
-For a named `:map-error` function, use the original error as its input and the mapper’s return value as the propagated payload.
+For a named `:map-error` function or a direct mapper lambda, use the original error as its input and the mapper’s return value as the propagated payload.
 Invoking the original callback in the mapper still contributes to construction even if the caller discards the result.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
@@ -1854,12 +1854,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend error callback tracking to inline `:map-error` lambdas.
-Check a lambda returning its input, a captured callback and a choice between them.
-Compare the effects of invoking the input during conversion with invoking the mapped error at the caller.
-Keep unknown mapper results conservative.
+Compare `result/map-error` with the equivalent `try/result` using an inline mapper.
+For `(lambda [f] (do (f) saved))` the library call currently reports an unresolved call during conversion even when the input is known.
+Follow the actual error argument through the generic helper without special treatment for its name.
+Check that an unknown input stays conservative and that using the same helper with a different callback does not reuse the first call’s findings.
 
 ### Recent progress
+
+An inline error mapper now gets its own argument binding and can capture callbacks from the enclosing function.
+The checker distinguishes calls during conversion from subsequent invocation of a callback selected by the mapper.
 
 The checker follows the error argument into a named mapper or its local alias.
 It distinguishes calls made by the mapper from calls through its returned value.

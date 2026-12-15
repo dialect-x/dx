@@ -329,6 +329,8 @@
         (inspect-steps live
           (match (get expr op)
             ((Lambda _ _) :when (or (! nested) (deferred live expr)) rest)
+            ; Effect analysis schedules an inline mapper with the actual error argument.
+            ((TryResult _ operand (Some {op (Lambda _ _)})) :when defer-fields (need operand rest))
             ; A local case constructor stores its checked arguments without invoking them.
             ((Call (:as {op (Local _) type {token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))}}} target) args)
               :when defer-fields

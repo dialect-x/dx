@@ -533,7 +533,7 @@
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Exits signature/Type (list/T Exit))
   (Failure signature/Type (option/T body/Expr) Known)
-  (Mapped signature/Type variant/Case Known)
+  (Mapped Scope signature/Type variant/Case Known)
   (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
@@ -553,6 +553,19 @@
     (slots (list/filter args (lambda [slot] (! (repeats (get slot value) type)))))
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
     (merge-result (variant _ Some normal) (aggregate type (variant _ Choices cases)))))
+
+; The mapper parameter shadows outer names only for this invocation.
+; The Mapped frame restores the caller before visiting the next exit.
+(fn/private mapped-result [(bindings inference/T) (scope Scope) (target body/Expr)
+  (slots Callbacks) (stack (list/T Parent))] (option/T Known)
+  (match (get target op)
+    ((Lambda params body) :when (single-exit body)
+      (let inner (environment (get scope factory) params slots)
+        (descend bindings (with inner {outer (variant _ Some scope)}) body stack)))
+    (_ (match (targets bindings scope target)
+      ((Link (Named item types) (Empty))
+        (named-result bindings scope item types (array/literal body/Argument) slots stack))
+      (_ (resume-value bindings scope stack (variant _ None)))))))
 
 ; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
 (fn/private resume-value [(bindings inference/T) (scope Scope) (stack (list/T Parent)) (value (option/T Known))]
@@ -583,13 +596,10 @@
               (match mapper
                 ((None) (resume-value bindings scope rest (merge-error type normal tag slots)))
                 ((Some target)
-                  (match (targets bindings scope target)
-                    ((Link (Named item types) (Empty))
-                      (named-result bindings scope item types (array/literal body/Argument) slots
-                        (list/prepend (variant _ Mapped type tag normal) rest)))
-                    (_ (resume-value bindings scope rest (variant _ None)))))))))
+                  (mapped-result bindings scope target slots
+                    (list/prepend (variant _ Mapped scope type tag normal) rest)))))))
         (_ (resume-value bindings scope rest (variant _ None)))))
-    ((Link (Mapped type tag normal) rest)
+    ((Link (Mapped caller type tag normal) rest)
       ; Preserve explicit unknowns so merging another Err keeps its known targets too.
       (let slots (match value
         ((Some child) (list/prepend (new Callback 0 child) (list/empty)))
@@ -597,7 +607,7 @@
           ((Some {failure error}) :when (callable error)
             (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
           (_ (list/empty)))))
-        (resume-value bindings scope rest (merge-error type normal tag slots))))
+        (resume-value bindings caller rest (merge-error type normal tag slots))))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -1128,7 +1138,10 @@
             ((Some entry) (get entry slots))
             (_ (list/empty))))
         (_ (list/empty)))
-        (invoke search work (targets bindings scope target) args)))
+        (match (get target op)
+          ((Lambda _ _)
+            (capture search work (variant _ Captured target bindings scope) target bindings scope args))
+          (_ (invoke search work (targets bindings scope target) args)))))
     ((Method decl name receiver extra inputs args)
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
