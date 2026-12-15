@@ -91,6 +91,16 @@ A callback bound only in the other case must contribute no host access.
 Run `node verify/effect.mjs --model alternatives --mutate` for the same 128 programs with the two arms combined into one `:or` pattern.
 The expected result and call count stay the same even though the guard and body now share one binder.
 
+Run `node verify/effect.mjs --model branches --mutate` for 256 programs that choose a record with `if`.
+The branches initialize the fields in opposite orders and independently choose a local function or a host import for each field.
+The helper reads one field directly or binds it through a record pattern inside the same enum case on both branches.
+The model varies the selected field, function representation and which branch reverses the initializers.
+The bound permits 64 programs where both branches select a local function, regardless of the unused field.
+The verifier runs each unbounded module with both flag values and compares the return value and host call count for each execution.
+
+Run `node verify/effect.mjs --model arms --mutate` for the same 256 choices with a guarded `match`.
+Each module runs once with the guard satisfied and once with the fallback selected.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -171,6 +181,10 @@ An eighteenth selects the other field when matching a record pattern inside an e
 The checker then trusts a local function while the actual pattern binds the host import.
 A nineteenth keeps only the first alternative’s targets.
 The replay selects the second case and invokes the omitted host callback.
+A twentieth keeps only the first branch’s targets when combining an immutable field.
+The replay selects the branch that invokes the missing import.
+A twenty-first keeps only the first arm of a guarded match.
+The replay fails the guard and reaches the omitted import in the fallback.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

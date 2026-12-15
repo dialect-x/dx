@@ -314,6 +314,51 @@ function* patternCases(combined) {
   }
 }
 
+// Check both executions even though the bound must cover their union.
+function* branches() {
+  yield* branchCases(false)
+}
+
+function* arms() {
+  yield* branchCases(true)
+}
+
+function* branchCases(guarded) {
+  for (const native of [false, true]) for (const wrapped of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const branch = (left, right, reversed) => {
+      const fields = reversed ? `{right ${ref(right)} left ${ref(left)}}` : `${ref(left)} ${ref(right)}`
+      const record = `(new Hooks ${fields})`
+      return wrapped ? `(variant Action Use 0 ${record})` : record
+    }
+    for (const field of ['left', 'right']) for (const reversed of [false, true]) {
+      const helper = wrapped
+        ? `(enum Action (Use i32/T Hooks))
+(fn invoke [(action Action)] i32/T
+  (match action ((Use _ {${field} f}) (apply f))))`
+        : `(fn invoke [(hooks Hooks)] i32/T (apply (get hooks ${field})))`
+      for (const a of targets) for (const b of targets) for (const c of targets) for (const d of targets) {
+        const yes = branch(a, b, reversed)
+        const no = branch(c, d, !reversed)
+        const choice = guarded ? `(match flag (_ :when flag ${yes}) (_ ${no}))` : `(if flag ${yes} ${no})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(left ${type}) (right ${type})])
+(fn local [] i32/T 42)
+${helper}
+(fn root [(flag bool/T)] i32/T :effects []
+  (invoke ${choice}))`
+        const selected = field === 'left' ? [c, a] : [d, b]
+        const runs = selected.map((target, input) =>
+          ({input, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42}))
+        const input = selected.indexOf('read')
+        const expected = input !== -1
+        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
+      }
+    }
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -566,6 +611,8 @@ function* delegation() {
 }
 
 const models = [
+  [arms, 256, '(array/map arms (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get arms 0) body))'],
+  [branches, 256, '(union first second)', 'first'],
   [payloads, 128, '(same-case item other)', 'true'],
   [alternatives, 128, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
   [patterns, 128, '(same-field (get entry field) (get member field))',
@@ -619,7 +666,7 @@ async function replayValues(args, source) {
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let executed = 0
   try {
-    for (const {text, calls, result} of source()) {
+    for (const {text, calls, result, runs = [{calls, result}]} of source()) {
       writeFileSync(file, text.replace(' :effects []', ''))
       proc.stdin.write('build\n')
       const reply = JSON.parse((await lines.next()).value)
@@ -630,8 +677,11 @@ async function replayValues(args, source) {
         reads++
         return 7
       }}})
-      assert.equal(instance.exports.root(), result, text)
-      assert.equal(reads, calls, text)
+      for (const run of runs) {
+        reads = 0
+        assert.equal(instance.exports.root(run.input), run.result, text)
+        assert.equal(reads, run.calls, text)
+      }
       executed++
     }
     console.log(`Matched results and host calls in ${executed} Wasm modules (${source.name})`)
@@ -722,7 +772,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, payloads, patterns, alternatives, factories, wrappers].includes(source)) await replayValues(selected, source)
+    if ([fields, records, nested, mutable, payloads, patterns, alternatives, branches, arms, factories, wrappers].includes(source)) await replayValues(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

@@ -1594,3 +1594,79 @@
       (match (check (text/replace helpers "false right f" "false other f") "")
         ((Err {message "cannot verify :effects []: test -> run -> indirect call"}) true)
         (_ false)))))
+
+(test "host effects join if branches by immutable field and enum slot in a generic factory"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+    "(import/fn unused \"env\" \"unused\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hook A) [(run (-> A)) (other (-> A))]) "
+    "(enum (Action A) (Use (-> A) (Hook A)) (Skip)) "
+    "(fn (make A) [(flag bool/T) (a (-> A)) (b (-> A)) (skip (-> A))] (Action A) "
+    "  (if flag (variant Action Use skip (new Hook a skip)) "
+    "    (variant Action Use skip (new Hook {other skip run b})))) "
+    "(fn invoke [(x (Action i32/T))] i32/T (match x ((Use _ {run f}) (f)) ((Skip) 0))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [(x bool/T)] i32/T :effects [] (invoke (make x local local unused))) "
+        "(fn pass [(x bool/T) (f (-> i32/T))] i32/T :effects [(call f)] (invoke (make x local f unused)))") ""))
+      (text/= (report-effects (text/format helpers
+        "(fn host [(x bool/T)] i32/T (invoke (make x read write unused)))") "host")
+        (text/format "(effects"
+          "\n  (import/fn \"env\" \"read\" (path \"host\" \"invoke\" \"read\"))"
+          "\n  (import/fn \"env\" \"write\" (path \"host\" \"invoke\" \"write\")))")))))
+
+(test "host effects join if branches from two factories and inspect eager expressions"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hook A) [(run (-> A)) (value i32/T)]) "
+    "(fn (make A) [(f (-> A))] (Hook A) (new Hook f 0)) "
+    "(fn invoke [(h (Hook i32/T))] i32/T (apply (get h run))) ")
+    (and
+      (match (check (text/format helpers
+        "(fn bad [(x bool/T)] i32/T :effects [] (invoke (if x (make read) (make local))))") "")
+        ((Err {message "cannot verify :effects []: bad -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (array/all (array/literal text/T
+        "(if (= (read) 0) (make local) (make local))"
+        "(if x (make local) (new Hook local (read)))") (lambda [choice]
+          (match (check (text/format helpers
+            "(fn bad [(x bool/T)] i32/T :effects [] (invoke " choice "))") "")
+            ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+            (_ false)))))))
+
+(test "host effects join if branches conservatively for unknown and mutable fields or different cases"
+  (let unknown (lambda [(field text/T) (branch text/T)]
+    (match (check (text/format
+      "(fn local [] i32/T 42) (struct Hook [(run (-> i32/T)) (mut other (-> i32/T))]) "
+      "(enum Action (Use Hook) (Skip)) "
+      "(fn invoke [(x Action)] i32/T (match x ((Use {" field " f}) (f)) ((Skip) 0))) "
+      "(fn bad [(x bool/T) (unknown Hook)] i32/T :effects [] "
+      "  (invoke (if x (variant Action Use (new Hook local local)) " branch ")))") "")
+      ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
+      (_ false)))
+    (and
+      (unknown "run" "(variant Action Use unknown)")
+      (unknown "run" "(variant Action Skip)")
+      (unknown "other" "(variant Action Use (new Hook local local))"))))
+
+(test "host effects join guarded match results without dropping the middle arm or eager work"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hook [(run (-> i32/T))]) "
+    "(fn choose [(n i32/T)] Hook "
+    "  (match n (0 (new Hook local)) (_ :when (= n 1) (let f read (new Hook f))) "
+    "    (_ (do () (new Hook local))))) "
+    "(fn bad [(n i32/T)] i32/T :effects [] (apply (get (choose n) run)))")
+    (and
+      (match (check helpers "")
+        ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
+        (_ false))
+      (let pure (text/replace helpers "f read" "f local")
+        (and
+          (result/is-ok (check pure ""))
+          (array/all (array/literal text/T
+            (text/replace pure "= n 1" "= (read) 1")
+            (text/replace pure "do ()" "do (read)")) (lambda [input]
+              (match (check input "")
+                ((Err {message "cannot verify :effects []: bad -> choose -> read -> env.read"}) true)
+                (_ false)))))))))

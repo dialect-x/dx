@@ -188,12 +188,6 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(fn/private constructed [(bindings inference/T) (scope Scope) (expr body/Expr)] (option/T Known)
-  (match (get expr op)
-    ((Let entries value) (do (learn bindings scope entries) (constructed bindings scope value)))
-    ((:or (New _) (Variant _ _ _) (Call _ _)) (known-value bindings scope expr))
-    (_ (variant _ None))))
-
 ; Stop cycles by declaration even if recursive calls change their arguments.
 ; Share completed results only when both types and callback slots agree.
 (fn/private expand [(factory Factories) (item symbol/Definition) (sig function/T) (expr body/Expr)
@@ -209,7 +203,7 @@
       (_ :when (set/insert active key)
         (let/* [
           (inner (environment factory (get sig parameters) args))
-          (found (constructed (substitutions sig types) inner expr))]
+          (found (known-value (substitutions sig types) inner expr))]
           (do
             (set/remove active key)
             (map/put results key (list/prepend (new Summary types args found) prior))
@@ -260,6 +254,56 @@
       (include-child types (get slot value))))))
     (variant _ Some (variant _ Aggregate (new Shape type nested content)))))
 
+; A shared record may occur through many paths in each branch.
+; Cache every pair, including pairs without a common summary.
+(struct/private Merge [(left Shape) (right Shape) (value (option/T Known))])
+
+(fn/private merge-known [(left Known) (right Known) (seen (vector/T Merge))] (option/T Known)
+  (match left
+    ((Direct first)
+      (match right
+        ((Direct second) (variant _ Some (variant _ Direct (union first second))))
+        (_ (variant _ None))))
+    ((Aggregate a)
+      (match right
+        ((Aggregate b) :when (ref/same a b) (variant _ Some left))
+        ((Aggregate b) :when (signature/same (get a type) (get b type))
+          (match (vector/find seen (lambda [entry]
+            (and (ref/same (get entry left) a) (ref/same (get entry right) b))))
+            ((Some entry) (get entry value))
+            (_ (let value (merge-content (get a type) (get a content) (get b content) seen)
+              (do (vector/push seen (new Merge a b value)) value)))))
+        (_ (variant _ None))))))
+
+; Retain only paths known in both branches and join the targets at each leaf.
+(fn/private merge-content [(type signature/Type) (left Content) (right Content) (seen (vector/T Merge))]
+  (option/T Known)
+  (match left
+    ((Record fields)
+      (match right
+        ((Record others)
+          (let common (list/filter-map fields (lambda [field]
+            (let key (get field field)
+              (option/and-then (list/find others (lambda [entry] (same-field key (get entry field))))
+                (lambda [entry]
+                  (option/map (merge-known (get field value) (get entry value) seen)
+                    (lambda [value] (new Field key value))))))))
+            (match common
+              ((Empty) (variant _ None))
+              (_ (aggregate type (variant _ Record common))))))
+        (_ (variant _ None))))
+    ((Choice tag slots)
+      (match right
+        ((Choice other args) :when (same-case tag other)
+          (let common (list/filter-map slots (lambda [slot]
+            (let index (get slot slot)
+              (option/and-then (list/find args (lambda [entry] (= index (get entry slot))))
+                (lambda [entry]
+                  (option/map (merge-known (get slot value) (get entry value) seen)
+                    (lambda [value] (new Callback index value))))))))
+            (aggregate type (variant _ Choice tag common))))
+        (_ (variant _ None))))))
+
 (fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
   (option/T Known)
   (match (known-value bindings scope receiver)
@@ -269,6 +313,7 @@
     (_ (variant _ None))))
 
 (enum/private Parent
+  (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field)))
 
@@ -277,6 +322,15 @@
   (option/T Known)
   (match stack
     ((Empty) value)
+    ((Link (Branches choices next prior) rest)
+      (let combined (match prior
+        ((None) value)
+        ((Some left) (option/and-then value (lambda [right] (merge-known left right (vector/create))))))
+        (match combined
+          ((Some _) :when (< next (array/length choices))
+            (descend bindings scope (array/get choices next)
+              (list/prepend (variant _ Branches choices (+ next 1) combined) rest)))
+          (_ (resume-value bindings scope rest combined)))))
     ((Link (CaseSlot type item args i slots) rest)
       (let next (match value
         ((Some child) :when (! (repeats child type)) (list/prepend (new Callback i child) slots))
@@ -309,9 +363,28 @@
         (descend bindings scope (get item value)
           (list/prepend (variant _ RecordField type items i entries) stack))))))
 
+; Direct callbacks and optional callbacks already have their own target union.
+(fn/private aggregate-result [(bindings inference/T) (value body/Expr)] bool/T
+  (let type (specialize bindings (get value type))
+    (and (match type ({head (Named _)} true) (_ false)) (! (optional-callback type)))))
+
+(fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (list/T Parent))]
+  (option/T Known)
+  (descend bindings scope (array/get choices 0)
+    (list/prepend (variant _ Branches choices 1 (variant _ None)) stack)))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
+    ((If _ yes no) :when (aggregate-result bindings value)
+      (branches bindings scope (array/literal _ yes no) stack))
+    ((Match subject arms) :when (and (> (array/length arms) 0) (aggregate-result bindings value))
+      (do (unpack bindings scope subject arms)
+        (branches bindings scope (array/map arms (lambda [arm] (get arm body))) stack)))
+    ((Let entries result) :when (aggregate-result bindings value)
+      (do (learn bindings scope entries) (descend bindings scope result stack)))
+    ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
+      (descend bindings scope (array/get steps (- (array/length steps) 1)) stack))
     ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
     ((Variant _ item args) :when (! (optional-callback (get value type)))
       (payloads bindings scope (specialize bindings (get value type)) item args 0 (list/empty) stack))
@@ -709,7 +782,8 @@
 (fn/private factory-tail [(expr body/Expr)] bool/T
   (match (get expr op)
     ((Let _ value) (factory-tail value))
-    ((:or (New _) (Variant _ _ _) (Call {op (Function _ _)} _)) true)
+    ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
+    ((:or (New _) (Variant _ _ _) (Call {op (Function _ _)} _) (If _ _ _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

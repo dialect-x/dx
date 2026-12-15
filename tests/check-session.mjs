@@ -2465,6 +2465,25 @@ ${declarations.join('\n')}
     (+ (invoke a${levels}) (invoke b${levels}))))`)
     assert.deepEqual(await request('effects run'), {ok: true, effects: '(effects)'})
 
+    // Joining the two trees must reuse the merged child as well as its type.
+    for (const callback of ['local', 'read', 'local']) {
+      const paths = [...bindings]
+      paths[1] = `(b (new Hooks ${callback}))`
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (-> i32/T))])
+(fn local [] i32/T 42)
+${declarations.join('\n')}
+(fn invoke [(root Branch${levels})] i32/T (apply (get ${selected} run)))
+(fn run [(flag bool/T)] i32/T
+  (let/* [
+    ${paths.join('\n    ')}]
+    (invoke (if flag a${levels} b${levels}))))`)
+      assert.deepEqual(await request('effects run'), {
+        ok: true,
+        effects: callback === 'local' ? '(effects)' : '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read")))'
+      })
+    }
+
     // Each level uses the same summary twice, so naive expansion doubles at every step.
     // Only query effects here because executing the program really would do that work.
     const depth = 24

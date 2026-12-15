@@ -110,7 +110,11 @@ Use the `nested` model for records inside records and `mutable` for updates thro
 
 For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
 Use a fresh environment for each call’s argument slots and type substitutions.
-Follow a final constructor or named factory call through `Let`.
+Follow a final constructor or named factory call through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
+Keep direct and optional callback resolution in `targets`.
+For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
+Run `node tests/check-session.mjs --annotations` to check sharing and invalidation after an edit.
+Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
 Guard active expansions by declaration so a recursive call that swaps arguments still stops.
 Reuse completed field summaries only when concrete types and callback slots agree.
 Run `node verify/effect.mjs --model wrappers --mutate` to replay a host call hidden by ignoring the callback slots.

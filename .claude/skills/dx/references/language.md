@@ -426,7 +426,35 @@ For example, `iter/scan` allocates an accumulator and returns the iterator produ
 Here `local` returns 90 without calling the host.
 The transform in `host` calls `read` once per element.
 The checker still inspects initializers and captured lambda bodies.
-An early return, a choice of returned records or a cycle of factory calls can leave the field unresolved.
+An early return or a cycle of factory calls can leave a field unresolved.
+
+When an `if` or a guarded `match` returns a record, the checker combines the possible callbacks for each immutable field separately.
+This also works inside the same enum case on every branch.
+Here `clean` never invokes the import stored in `unused`, while `host` needs permission for both possible values of `run`.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(import/fn write "env" "write" [] i32/T)
+(struct Hook [(run (-> i32/T)) (unused (-> i32/T))])
+(enum Action (Use Hook) (Skip))
+(fn local [] i32/T 42)
+(fn invoke [(action Action)] i32/T
+  (match action
+    ((Use {run f}) (f))
+    ((Skip) 0)))
+(fn clean [(flag bool/T)] i32/T :effects []
+  (invoke
+    (if flag
+      (variant Action Use (new Hook local read))
+      (variant Action Use (new Hook local write)))))
+(fn host [(flag bool/T)] i32/T :effects [read write]
+  (invoke
+    (if flag
+      (variant Action Use (new Hook read local))
+      (variant Action Use (new Hook write local)))))
+```
+
+A mutable field, an unknown source on either branch or a choice between different enum cases can leave the call unresolved.
 
 A helper can pass its callback through a chain of iterator factories.
 This one sums the running totals of two consecutive ranges.
