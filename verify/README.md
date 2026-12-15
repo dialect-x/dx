@@ -187,6 +187,12 @@ The verifier checks the unspecialized declaration and both call-site types, incl
 It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
 
+Run `node verify/effect.mjs --model optionalRows --mutate` for 108 pairs comparing a shared row with two explicit callback permissions.
+Pair a required closure with an ordinary or native callback inside a standard option.
+Vary explicit options, omitted arguments and absent defaults.
+Count reads and fallback calls when invoking immediately, invoking a returned closure or discarding it.
+Check that both contracts emit identical Wasm.
+
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.

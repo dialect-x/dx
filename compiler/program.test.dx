@@ -1330,6 +1330,41 @@
         ((Err {message "cannot verify :effects [(call a)]: bad -> invoke -> read -> env.read"}) true)
         (_ false)))))
 
+(test "optional host rows share permissions across imports and keep fallback effects separate"
+  (let/* [
+    (dep (text/format "(import std/option :as o) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn run [(first (-> i32/T :effects [(row E)])) (hook (o/T (-> i32/T :effects [(row E)])) :optional)] "
+      "i32/T :effects [tick (row E)] (+ (first) (match hook ((Some g) (g)) ((None) (tick))))) "
+      "(fn later [(hook (o/T (-> i32/T :effects [(row E)])) :default (variant _ None))] "
+      "(-> i32/T :effects [(row E)]) :effects [] (lambda [] (match hook ((Some g) (g)) ((None) 0))))"))
+    (prefix (text/format "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) (fn root [] i32/T :effects "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") dep)))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "[dep/tick] (dep/run local)"))
+      (result/is-ok (run "[dep/tick read] (let h dep/run (h local (variant option/T Some read)))"))
+      (result/is-ok (run "[] (do (dep/later :hook (variant option/T Some read)) (apply (dep/later)))"))
+      (bad "[] (dep/run local)" "root -> dep/run -> dep/tick -> env.tick")
+      (bad "[dep/tick] (dep/run read)" "root -> dep/run -> read -> env.read")
+      (bad "[dep/tick] (dep/run local :hook read)" "root -> dep/run -> read -> env.read")
+      (bad "[] (apply (dep/later :hook (variant option/T Some read)))" "root -> read -> env.read")
+      (bad "[] (do (dep/later :hook (do (read) (variant option/T None))) 0)" "root -> read -> env.read"))))
+
+(test "optional host rows reject lookalike options and duplicate grants"
+  (let use "(fn use [(hook (o/T (-> i32/T :effects [(row E)])))] i32/T :effects [(row E)] 0)"
+    (and
+      (! (result/is-ok (check (text/format "(import dep :as o) " use) "(enum (T A) (None) (Some A))")))
+      (! (result/is-ok (check (text/format "(import std/option :as o) "
+        (text/replace use "(o/T (-> i32/T :effects [(row E)]))" "(o/T (o/T (-> i32/T :effects [(row E)])))")) "")))
+      (match (check (text/format "(import std/option :as o) "
+        (text/replace use "[(row E)] 0" "[(row E) (call hook)] 0")) "")
+        ((Err {message "duplicate callback effect hook"}) true)
+        (_ false)))))
+
 (test "host effects require a concrete callback shape inside one option"
   (array/all (array/literal text/T "i32/T" "A" "(option/T (-> i32/T))") (lambda [inner]
     (match (check (text/format

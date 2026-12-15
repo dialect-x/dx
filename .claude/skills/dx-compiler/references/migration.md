@@ -118,6 +118,10 @@ At recursive re-entry keep the eager walk for fresh closures so changing scope i
 Run `inlineRelays` with both orders of the two receivers and check the case where the relay ignores the closure.
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
 
+For an optional callback row, keep the named token on the payload and resolve the wrapper by standard option identity.
+Use `callback-input` in `function.dx` for both named and individual result dependencies.
+Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
+
 For a helper parameter with nested row binders, `function.dx` resolves each name against that helper’s input arrows in `helper-contract`.
 Keep the normalized token on the checked helper so a shadowed name cannot become an enclosing function’s permission.
 Run the `helperRows` and `genericHelperRows` models to compare named and numeric contracts.

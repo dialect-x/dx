@@ -397,6 +397,14 @@
 (test "optional host rows preserve slot numbers and reject higher-order callbacks"
   (and (optional-rows "") (optional-rows " :optional") (optional-rows " :default (variant _ None)")))
 
+(test "optional host rows link the payload to the deferred call"
+  (let/* [
+    (code (text/format "(import std/option :as o)\n"
+      "(fn later [(hook (o/T (-> i32/T :effects [(row E)])) :optional)] (-> i32/T :effects [(row E)])\n"
+      "  :effects [] (lambda [] (match hook ((Some f) (f)) ((None) 0))))"))
+    (query (option-query code))]
+    (text/= (query 2 5) "(-> (o/T (-> i32/T :effects [(row 0)])) (-> i32/T :effects [(row 0)]) :effects [])")))
+
 (fn/private enum-row [(cases text/T) (expected text/T)] bool/T
   (let/* [
     (code (text/format

@@ -397,7 +397,8 @@ A result may depend on several inputs sharing a name and include fixed imports s
 An optional callback result or a native `FnRef` can use the same rule.
 Listing `(row E)` and `(call f)` together when `f` binds `E` would count the same parameter twice and is rejected.
 
-For the individual `(call f)` form, name a required callback parameter without a fixed bound.
+For the individual `(call f)` form, name a callback parameter without a fixed bound.
+The self-hosted compiler also accepts a dependency on a callback inside one standard option.
 Multiple dependencies and fixed imports can share a list such as `:effects [log (call f) (call g)]`.
 The caller must allow every listed effect when invoking the result, even if a particular branch skips a callback.
 The bound describes host access only.
@@ -676,7 +677,8 @@ Passing two local arithmetic functions needs no host access.
 Passing a clock reader as either argument adds the clock import.
 Calling the clock directly in `combine` would still need a separate permission.
 
-Bind each name on a required callback parameter with the row as its only effect entry.
+Bind each name on a callback arrow with the row as its only effect entry.
+The arrow can be a required parameter or the payload of one standard option.
 Write an explicit effect bound on the enclosing function.
 A row name belongs to that signature and can be reused independently in another function.
 Use different names to distinguish groups of callbacks.
@@ -1000,6 +1002,29 @@ An explicit `None` and `Some` on an ordinary option parameter work the same way.
 Passing a host import requires covering it in the caller’s bound.
 An unknown payload still leaves an unresolved call.
 The checker visits guards and other operations in every arm even when the callback is absent.
+
+In the self-hosted compiler, a required callback and an optional callback can share a named row.
+
+```lisp
+(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+
+(fn run [
+  (first (-> i32/T :effects [(row E)]))
+  (hook (o/T (-> i32/T :effects [(row E)])) :optional)]
+  i32/T :effects [(row E)]
+  (+ (first) (match hook ((Some f) (f)) ((None) 0))))
+
+(fn local [] i32/T 42)
+(fn offline [] i32/T :effects [] (run local))
+(fn online [] i32/T :effects [read] (run local :hook read))
+```
+
+Omitting `hook` leaves only the effects of `first`.
+Using `:default (variant _ None)` also permits omission but requires the full option when supplied.
+A local function value takes the full option positionally, as in `(let h run (h local (variant o/T Some read)))`.
+A host call in the `None` arm still needs its own entry in the helper’s bound.
+A returned closure can refer to the same row without granting permission to call either input during construction.
 
 The checker follows immutable callback fields through local aliases and calls to named helpers.
 When a recursive call swaps the callbacks, the checker follows the new field assignments too.

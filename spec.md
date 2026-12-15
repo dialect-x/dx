@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Bind a named [host effect row](#row-polymorphic-host-effects) on a callback inside a standard option.
-Check absent, supplied and defaulted callbacks across an import alongside a required callback sharing the row.
-Compare the resulting permissions and invocation traces with explicit `(call f)` bounds.
-Keep effects of computing a fallback separate from invoking a supplied callback.
+Make a [host effect row](#row-polymorphic-host-effects) contract reusable through a generic type alias for a helper arrow.
+Check that a client importing the alias sees the same callback positions and host permissions as an inline contract.
+Reject a helper with an undeclared host call even when its alias passes through a second namespace.
+Compare diagnostics and emitted code with the inline signature.
 
 ### Recent progress
+
+Named rows can include a required callback and a callback inside a standard option.
+The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.
+The [optional row model](verify/README.md) compares direct calls and returned closures with explicit callback dependencies.
 
 Helper signatures resolve local callback row names before checking their numeric positions.
 The [program tests](compiler/program.test.dx) cover imports, shadowing and aliases.
@@ -2418,7 +2422,7 @@ Named functions can already declare a dependence on a callback’s effects with 
 Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside one standard option support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.
-A result bound may combine fixed host imports with `(call f)` for an individual callback or `(row E)` for a group of required callbacks.
+A result bound may combine fixed host imports with `(call f)` for an individual callback or `(row E)` for a group of direct or optional callbacks.
 Each slot may occur only once in the bound, including when a named row overlaps an individual dependency.
 Each reference resolves to the enclosing parameter and uses that input’s effect row at the call site.
 The dependency says nothing about the arguments passed to that input or the value it returns.
@@ -2437,7 +2441,10 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 #### Row-polymorphic host effects
 
 dX supports row polymorphism for host imports tied to callback positions.
-In a function with an explicit host bound, a named required callback can bind a row with `(-> i32/T :effects [(row E)])`.
+In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
+The callback may be a required input or the payload of one standard option.
+An omitted argument or a known `None` contributes no invocation effects to the helper or a returned closure.
+The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
 Multiple binders contribute their union and each call substitutes its own arguments.
 The name is local to the function and occupies a separate namespace from types and values.

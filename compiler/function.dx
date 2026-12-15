@@ -187,11 +187,16 @@
       (raise (signature/error ctx site (text/format "unknown callback row " name)))
       (variant _ Ok matching))))
 
+; Only the standard option delegates through its payload.
+(fn/private callback-input [(param Parameter)] signature/Type
+  (let type (get param type)
+    (option/value-or (default/payload type) type)))
+
 ; Resolves a named effect row to every input slot that contributes to it.
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
   (result/T (array/T i32/T) signature/Error)
   (matching-slots ctx (array/init (array/length params) (lambda [i] i))
-    (lambda [slot] (get (get (array/get params slot) type) token)) site name))
+    (lambda [slot] (get (callback-input (array/get params slot)) token)) site name))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T i32/T) signature/Error)
@@ -202,13 +207,9 @@
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
         (param (array/get params slot))]
-        (do
-          (match (get param presence)
-            ((Required) ())
-            (_ (raise (signature/error ctx token "a returned callback requires a non-optional callback parameter"))))
-          (match (signature/underlying (get param type))
-            ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
-            (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
+        (match (signature/underlying (callback-input param))
+          ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
+          (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
 (fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
@@ -416,22 +417,32 @@
       (array/init (signature/callback-bound input) (lambda [j] (array/get args j))))}))
     (_ (trap))))
 
-; A named row binds an unrestricted input to a permission in the enclosing signature.
-; Keep its token for checking the body without changing the callback’s runtime type.
+; Preserve the binder on the callback itself, including inside a standard option.
+(fn/private named-input [(ctx signature/Context) (written reader/Form) (name reader/Form)
+  (label text/T) (explicit bool/T) (type signature/Type)] (result/T signature/Type signature/Error)
+  (do
+    (if (and explicit (! (text/= label "_"))) ()
+      (raise (signature/error ctx name "a named callback row requires a named parameter and an enclosing :effects clause")))
+    (match (get name value)
+      ((Symbol "_") (raise (signature/error ctx name "expected a callback row name")))
+      (_ (variant _ Ok (with type {token written}))))))
+
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
-  (match (row-binder written)
-    ((Some _) :when (local-rows written) (parameter-type index ctx written))
-    ((Some name)
-      (do
-        (if (and explicit required (! (text/= label "_"))) ()
-          (raise (signature/error ctx name "a named callback row requires a named required parameter and an enclosing :effects clause")))
-        (match (get name value)
-          ((Symbol "_") (raise (signature/error ctx name "expected a callback row name")))
-          (_ ()))
+  (match (get written value)
+    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+      :when (and (> (signature/callback-bound child) 0)
+        (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
+      (match (row-binder child)
+        ((Some name)
+          (let type (try/result (signature/annotation ctx (unbound-arrow child)))
+            (signature/callback-option ctx head kind (try/result (named-input ctx child name label explicit type)))))
+        (_ (parameter-type index ctx written))))
+    (_ (match (row-binder written)
+      ((Some name) :when (! (local-rows written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))
-          (variant _ Ok (with type {token written})))))
-    (_ (parameter-type index ctx written))))
+          (named-input ctx written name label (and explicit required) type)))
+      (_ (parameter-type index ctx written))))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.

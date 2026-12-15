@@ -866,6 +866,41 @@ ${definitions}
   }
 }
 
+// Compare one shared row with two callback dependencies, including a deferred invocation.
+function* optionalRows() {
+  for (const native of [false, true]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
+    for (const first of targets) for (const hook of [null, ...targets]) {
+      const value = native ? `(ref/func ${hook})` : hook
+      const option = hook ? `(variant o/T Some ${value})` : '(variant o/T None)'
+      const arg = mode && !hook ? '' : ` :hook ${mode === ' :optional' ? value : option}`
+      const call = `(helper ${first}${arg})`
+      for (const action of ['run', 'invoke', 'discard']) for (const named of [false, true]) {
+        const deferred = action !== 'run'
+        const row = named ? ' :effects [(row E)]' : ''
+        const permissions = named ? '(row E)' : '(call first) (call hook)'
+        const result = deferred ? `(-> i32/T :effects [${permissions}]) :effects []`
+          : `i32/T :effects [tick ${permissions}]`
+        const body = `(+ (first) (match hook ((Some g) (apply g)) ((None) ${deferred ? '0' : '(tick)'})))`
+        const bound = deferred ? [] : ['tick']
+        const entry = action === 'run' ? call : action === 'invoke' ? `(apply ${call})` : `(do ${call} 0)`
+        const replay = `(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn helper [(first (-> i32/T${row})) (hook (o/T (${native ? 'FnRef' : '->'} i32/T${row}))${mode})] ${result}
+  ${deferred ? `(lambda [] ${body})` : body})
+(fn root [] i32/T ${entry})`
+        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
+        const calls = action === 'discard' ? 0 : Number(first === 'read') + Number(hook === 'read')
+        const ticks = Number(!deferred && !hook)
+        const path = deferred ? (calls ? ['root', 'read'] : null) : undefined
+        const runs = [{calls, ticks, result: calls * 7 + ticks * 11}]
+        yield {text, replay, unbounded: replay, bound, path, expected: calls > 0, runs, sameAsPrevious: named}
+      }
+    }
+  }
+}
+
 // Each invocation chooses one of two optional values, then forwards it to a consumer.
 function* optional() {
   for (const declared of [true, false]) {
@@ -2056,6 +2091,8 @@ const models = [
   [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
+  [optionalRows, 216, '(optional-callback (get expr type)) (targets bindings scope value)',
+    '(optional-callback (get expr type)) (list/empty)'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
@@ -2289,7 +2326,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([namedRows, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, namedRows, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
