@@ -177,6 +177,9 @@ Keep the original checked body when a transformation depends on type arguments.
 Use the same specialization for the effect walk, factory eligibility and type queries.
 Test scalar and callback errors in both orders and execute an early failure that invokes the error payload.
 For an unmapped `try/result`, merge only the operand’s `Err` slots into the enclosing result under its specialized type.
+When deferring a mapper to a helper, use the same eligibility check for binding the argument and skipping the eager visit.
+Test a helper that calls its mapper and also returns it.
+Distinguish a callback passed through unchanged from a factory whose result supplies a callback.
 Pass an error mapper the same slot in the effect walk and in result analysis.
 Schedule a direct mapper lambda once with its argument and lexical scope.
 Skip the duplicate unbound visit only during effect analysis.

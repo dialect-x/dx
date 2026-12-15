@@ -1343,6 +1343,11 @@ Only the second invocation in `both` reads from the host.
 The checker also follows direct application such as `(apply (apply (lambda [] read)))`.
 An early return can bypass the final expression, so the checker leaves that factory’s result unresolved unless a checked contract supplies the bound.
 
+An inline mapper passed to a generic helper can invoke its callback argument or return it unchanged.
+For example, `(result/map-error value (lambda [f] (do (f) saved)))` invokes the original error callback during conversion and returns the captured callback in `Err`.
+The checker can use the argument supplied by the helper when every read of the mapper is a direct call.
+If the mapper escapes, the checker cannot assume that later calls will receive the same argument.
+
 A parameterized helper can choose which factory to call.
 The checker follows a zero-argument factory through the helper’s parameters and aliases.
 

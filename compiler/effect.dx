@@ -30,14 +30,14 @@
 (type/alias/private Key (pair/T text/T text/T))
 (struct/private Exit [(operand body/Expr) (mapper (option/T body/Expr))])
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (mut eligible (option/T bool/T)) (mut errors (list/T Exit))])
+  (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (direct (map/T i32/T bool/T))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Dependency Target)
   (CheckedHelper Targets Targets)
-  (Produced Targets) (FromFactory reader/Form i32/T)
+  (Produced Targets) (FromFactory reader/Form i32/T) (FromInput reader/Form i32/T)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
@@ -113,6 +113,7 @@
     ((CheckedHelper calls results) (match b
       ((CheckedHelper other outputs) (and (same-targets calls other) (same-targets results outputs)))
       (_ false)))
+    ((FromInput token _) (match b ((FromInput other _) (ref/same token other)) (_ false)))
     ((FromFactory token _) (match b ((FromFactory other _) (ref/same token other)) (_ false)))
     ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
@@ -330,6 +331,10 @@
   (args (array/T body/Argument))] Targets
   (list/flat-map items (lambda [item]
     (match item
+      ((FromInput _ slot)
+        (match (array/find args (lambda [arg] (= (get arg slot) slot)))
+          ((Some arg) (single (variant _ Produced (targets bindings scope (get arg value)))))
+          (_ (single (variant _ Unknown)))))
       ((FromFactory _ slot)
         (match (array/find args (lambda [arg] (= (get arg slot) slot)))
           ((Some arg) (targets bindings scope (get arg value)))
@@ -761,6 +766,8 @@
               ({head (Builtin) name "->" args (:array result)} :when (callback-parameter result)
                 (let source (variant Target FromFactory (get param token) slot)
                   (bind inner (get param token) (variant _ Direct (single (variant _ Produced (single source)))))))
+              ({head (Builtin) name (:or "->" "FnRef")}
+                (bind inner (get param token) (variant _ Direct (single (variant _ FromInput (get param token) slot)))))
               (_ ()))))))]
         (match (known-value bindings inner body)
           ((Some (Direct items))
@@ -768,7 +775,7 @@
             :when (list/all items (lambda [item]
               (match item
                 ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure)) true)
-                ((FromFactory token slot) (match (array/maybe-get params slot)
+                ((:or (FromFactory token slot) (FromInput token slot)) (match (array/maybe-get params slot)
                   ((Some param) (ref/same token (get param token)))
                   (_ false)))
                 (_ false))))
@@ -1037,11 +1044,54 @@
               ((Symbol name) (record-finding report work "callback" (array/literal _ name)))
               (_ (trap))))
           (_ ())))
-      ((:or (Unknown) (FromFactory _ _)) (unknown search work "indirect call"))))))
+      ((:or (Unknown) (FromFactory _ _) (FromInput _ _)) (unknown search work "indirect call"))))))
+
+(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut nested bool/T)])
+
+; Delay an inline callback only when every read in the helper is a direct call.
+; Escapes, nested closures and unused parameters retain the ordinary eager walk.
+(fn/private direct-only [(view View) (slot i32/T)] bool/T
+  (let cache (get view direct)
+    (match (map/get cache slot)
+      ((Some answer) answer)
+      (_
+        (let/* [
+          (checked (get view checked))
+          (sig (get checked signature))
+          (token (get (array/get (get sig parameters) slot) token))
+          (uses (new Uses 0 0 false))
+          (_ (match (get checked body)
+            ((Some expr) :when (! (signature/bounded (get sig result)))
+              (demand/inspect expr (lambda [node]
+                (match (get node op)
+                  ((Lambda _ _) (set uses nested true))
+                  ((Local name) :when (ref/same name token) (set uses reads (+ 1 (get uses reads))))
+                  ((Call {op (Local name)} _) :when (ref/same name token) (set uses calls (+ 1 (get uses calls))))
+                  (_ ())))))
+            (_ ())))
+          (answer (and (! (get uses nested)) (> (get uses reads) 0) (= (get uses reads) (get uses calls))))]
+          (do (map/put cache slot answer) answer))))))
+
+(fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
+  (match arg
+    ({contract (None) value {op (Lambda (:array input) _)}}
+      :when (callback-parameter (specialize bindings (get input type)))
+      (match (get target op)
+        ((Function item types)
+          (let actual (array/map types (lambda [type] (specialize bindings type)))
+            (match (apply (get (get scope factory) lookup) item actual)
+              ((Some view) (direct-only view (get arg slot)))
+              (_ false))))
+        (_ false)))
+    (_ false)))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
-  (target body/Expr) (args (array/T body/Argument))] unit/T
-  (let actual (callbacks bindings scope args)
+  (target body/Expr) (args (array/T body/Argument)) (delay (-> body/Expr body/Argument bool/T))] unit/T
+  (let actual (array/fold args ((list/empty Callback)) (lambda [out arg]
+    (let mapper (get arg value)
+      (if (apply delay target arg)
+        (list/prepend (new Callback (get arg slot) (variant _ Direct (single (variant _ Captured mapper bindings scope)))) out)
+        (add-argument out arg (known-value bindings scope mapper))))))
     (invoke search work (targets bindings scope target) actual)))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
@@ -1109,9 +1159,11 @@
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
-  (let forwarders (and helpers nested (! (reentered (get work origin) (get (get work origin) target))))
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node))
-      :nested nested :defer-fields true :forwarders forwarders
+  (let/* [
+    (fresh (and nested (! (reentered (get work origin) (get (get work origin) target)))))
+    (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
+      :nested nested :defer-fields true :forwarders (and helpers fresh) :delay (variant _ Some delay)
       :capture (if helpers (variant _ Some (lambda [token value]
         (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope))))))
         (variant _ None)))))
@@ -1126,11 +1178,11 @@
     (inspect-local index search work bindings scope expr helpers (! producer))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (scope Scope) (expr body/Expr)] unit/T
+  (scope Scope) (expr body/Expr) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
     ((Match subject arms) (unpack bindings scope subject arms))
-    ((Call target args) (call search work bindings scope target args))
+    ((Call target args) (call search work bindings scope target args delay))
     ((TryResult _ operand (Some target))
       (let args (match (known-value bindings scope operand)
         ((Some (Aggregate {partial false content (Choices cases)}))
@@ -1740,7 +1792,7 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (view (new View types (effect-body original output) output (variant _ None) (list/empty)))]
+          (view (new View types (effect-body original output) output (variant _ None) (list/empty) (map/create)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)

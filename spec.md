@@ -1629,6 +1629,9 @@ When a factory forwards an error unchanged with `try/result`, its caller can tra
 Only the failure case flows to the caller through this early exit.
 For a named `:map-error` function or a direct mapper lambda, use the original error as its input and the mapper’s return value as the propagated payload.
 Invoking the original callback in the mapper still contributes to construction even if the caller discards the result.
+A named helper with a single analyzable exit can supply the actual callback to an inline unary mapper if it calls that mapper directly on every use.
+The checker retains eager inspection for helpers containing nested lambdas, unused mappers and escaping uses.
+A mapper returning its callback input preserves the supplied target without invoking it.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1854,12 +1857,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare `result/map-error` with the equivalent `try/result` using an inline mapper.
-For `(lambda [f] (do (f) saved))` the library call currently reports an unresolved call during conversion even when the input is known.
-Follow the actual error argument through the generic helper without special treatment for its name.
-Check that an unknown input stays conservative and that using the same helper with a different callback does not reuse the first call’s findings.
+Preserve inline mapper precision when the caller saves the lambda in a local binding.
+For `(lambda [(f (-> i32/T))] (do (f) saved))` passed to `result/map-error`, the saved form still reports an unresolved call during conversion.
+Prove that every use permits deferral and keep the eager check when a mapper also escapes.
+Exercise repeated calls with distinct inputs and a local alias.
 
 ### Recent progress
+
+The checker follows a callback through a generic helper such as `result/map-error` when the helper calls its inline mapper directly.
+The library and `try/result` forms share executable cases for the same inferred rows, decisions, host calls and return values.
 
 An inline error mapper now gets its own argument binding and can capture callbacks from the enclosing function.
 The checker distinguishes calls during conversion from subsequent invocation of a callback selected by the mapper.

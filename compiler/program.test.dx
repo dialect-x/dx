@@ -4117,6 +4117,35 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "generic helpers bind each inline mapper to its own callback across imports"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn root [] i32/T :effects [] (do "))
+    (use "(api/visit local (lambda [f] (do (f) f))) ")
+    (discard "(api/visit read (lambda [f] f)) ")
+    (run (lambda [(calls text/T)] (check (text/format prefix calls "0))") dep)))]
+    (array/all (array/literal text/T (text/format use discard) (text/format discard use))
+      (lambda [calls]
+        (and
+          (result/is-ok (run calls))
+          (match (run (text/replace calls "visit local" "visit read"))
+            ((Err {message message}) (text/contains message "root -> api/visit -> read -> env.read"))
+            (_ false))
+          (match (run (text/replace calls "visit local" "visit (array/get (array/literal (-> i32/T) read) 0)"))
+            ((Err {message message}) (text/contains message "root -> api/visit -> indirect call"))
+            (_ false)))))))
+
+(test "an escaping mapper cannot rely on the helper's local argument"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+    "(fn keep [(k (-> (-> i32/T) i32/T))] (-> (-> i32/T) i32/T) (do (k local) k)) "
+    "(fn root [] i32/T :effects [] (apply (keep (lambda [f] (f))) read))")
+    (match (check code "")
+      ((Err {message message}) (text/contains message "root -> indirect call"))
+      (_ false))))
+
 (test "inline error mappers isolate shadowed parameters and keep unknown alternatives"
   (let/* [
     (code (text/format

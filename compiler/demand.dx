@@ -317,12 +317,12 @@
       (_ false))))
 
 (fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
-  (nested bool/T) (defer-fields bool/T)] unit/T
+  (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
       (inspect-steps live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
-        visit nested defer-fields))
+        visit nested defer-fields delay))
     ((Link (Visit expr _) rest)
       (do
         (apply visit expr)
@@ -339,7 +339,7 @@
             ((Call target args) :when defer-fields
               (need target (array/fold args rest (lambda [stack arg]
                 (match (get (get arg value) op)
-                  ((Lambda _ _) :when (row-argument arg) stack)
+                  ((Lambda _ _) :when (or (row-argument arg) (apply delay target arg)) stack)
                   (_ (need (get arg value) stack)))))))
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))
@@ -349,7 +349,7 @@
             ((New items) :when defer-fields (field-steps items rest))
             ((With base items) :when defer-fields (need base (field-steps items rest)))
             (_ (children live expr true (lambda [_] false) rest true)))
-          visit nested defer-fields)))))
+          visit nested defer-fields delay)))))
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
@@ -357,6 +357,7 @@
 ; Supply capture to inspect nonescaping helpers separately with their actual callbacks.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
+  (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
   (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create) forwarders))
@@ -365,7 +366,7 @@
       (match capture
         ((Some save) :when (and defer-fields nested) (helper-uses uses steps save))
         (_ ()))
-      (inspect-steps uses steps visit nested defer-fields))))
+      (inspect-steps uses steps visit nested defer-fields (option/value-or delay (lambda [_ _] false))))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
