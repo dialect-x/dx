@@ -136,6 +136,8 @@ Both compilers accept named `passive-data` segments and the bulk operations `mem
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
+Import `std/i32` or `std/i64` for [checked truncation](.claude/skills/dx/references/numerics.md#checked-truncation) returning an option.
+The destination range applies after truncation toward zero.
 Use the memory’s address type for growth and the destination and length of `memory/fill`.
 For `memory/init` only the destination follows the memory width.
 For `memory/copy` each address follows its own memory and the length uses the narrower type.
@@ -1824,12 +1826,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check the self-hosted compiler’s scalar conversion coverage.
-Start with signed and unsigned float-to-integer conversions at both widths.
-Compare trapping and saturating results with independent Wasm fixtures around integer boundaries, infinities and NaNs.
-Close the first missing operation or discrepancy with an executable regression.
+Check integer-to-float conversion precision for signed and unsigned 64-bit inputs.
+Exercise values immediately around halfway cases where rounding through binary64 would give a different binary32 answer.
+Verify direct conversions and recovered Wasm against independently computed bit patterns.
 
 ### Recent progress
+
+The [arithmetic checks](tests/arithmetic-map.mjs) compare all 16 trapping and saturating float-to-integer operations with independent Wasm instructions.
+They check the [optional conversions](tests/truncation.test.dx) against the same inputs including NaN, infinities and adjacent representable values at range boundaries.
+The integer namespaces now combine source functions and built-in operators under a single import alias.
 
 The [block exit tests](tests/command-exports.mjs) exercise 100,000 calls through labeled blocks with scalar and mixed-width results.
 The tests check the following paths after independent Wasm validation.

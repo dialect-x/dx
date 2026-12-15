@@ -5,7 +5,10 @@ test "standard type queries use the live namespace without changing entry valida
     #|(import std/pair :as p)
     #|(struct T [(data (p/T bool/T i32/T))])
     #|(fn (get A) [(x T) (value A)] (p/T bool/T i32/T) (get x data))
-  for ns in ["std/map", "std/map", "", "std/unregistered", "std/i32", "std/map"] {
+  for
+    ns in [
+      "std/map", "std/map", "", "std/unregistered", "std/eq", "std/i32", "std/map",
+    ] {
     let answers = []
     let error = try {
       ignore(
@@ -25,6 +28,9 @@ test "standard type queries use the live namespace without changing entry valida
     if ns == "std/map" {
       assert_eq(error, None)
       assert_eq(answers, ["(-> T A (p/T bool/T i32/T))"])
+    } else if ns == "std/i32" {
+      assert_eq(error, Some(@dx.DuplicateName("i32/T")))
+      assert_eq(answers, [])
     } else {
       assert_eq(error, Some(@dx.InvalidName("get")))
       assert_eq(answers, [])

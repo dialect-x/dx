@@ -559,6 +559,20 @@ dev_build(
 )
 
 rule(
+  name: "embed-i32",
+  command: "moon tool embed --text --name i32_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-i32", input: "../std/i32.dx", output: "i32_source.mbt")
+
+rule(
+  name: "embed-i64",
+  command: "moon tool embed --text --name i64_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-i64", input: "../std/i64.dx", output: "i64_source.mbt")
+
+rule(
   name: "embed-f32",
   command: "moon tool embed --text --name f32_source -i $input -o $output",
 )

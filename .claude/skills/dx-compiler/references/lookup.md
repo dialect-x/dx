@@ -510,7 +510,10 @@ See [migration tests](migration.md#executable-output) for coverage.
 
 Resolve the namespace with `symbol/scalar` before translating named operators to symbols in `body/scalar-operator`.
 Test the same call through the default numeric prefix, an aliased standard import and a user namespace that owns that prefix.
-Keep compiler-provided namespaces such as `std/i64` in `source/intrinsic` so imports bind aliases without trying to open a source file.
+Keep only namespaces without source files such as `std/eq` in `source/intrinsic`.
+When adding a standard file to a previously intrinsic namespace, move scalar alias handling into `symbol/scalar` and register the file in the bootstrap’s `src/moon.pkg` and `src/imports.mbt`.
+Verify a type, an operator and a library function through the same alias.
+Run test discovery with both loaders to catch missing files in either path.
 An ordinary import can hide an intrinsic even when it supplies no matching member.
 Check diagnostics against the written token.
 

@@ -297,6 +297,8 @@
             (variant _ Some (text/format (text/slice path 4 (text/code-unit-length path)) "/" op)))
           ((Some "std/bool") :when (match op ((:or "T" "!" "&&" "||") true) (_ false))
             (variant _ Some (text/format "bool/" op)))
+          ((Some "std/i32") (variant _ Some (text/format "i32/" op)))
+          ((Some "std/i64") (variant _ Some (text/format "i64/" op)))
           ((Some "std/f32") (variant _ Some (text/format "f32/" op)))
           ((Some "std/f64") (variant _ Some (text/format "f64/" op)))
           ((Some _) :when (match prefix ((:or "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))

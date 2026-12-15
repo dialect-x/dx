@@ -1,0 +1,27 @@
+(import std/option)
+
+; Truncates a binary64 value toward zero in the signed 32-bit range.
+; @returns `None` for nonfinite inputs or an out-of-range integer.
+(fn maybe-truncate-f64 [(x f64/T)] (option/T i32/T)
+  (let whole (f64/truncate x)
+    (if (and (f64/>= whole (f64/literal -2147483648.0)) (f64/< whole (f64/literal 2147483648.0)))
+      (variant _ Some (i32/truncate-f64 whole))
+      (variant _ None))))
+
+; Truncates a binary32 value toward zero in the signed 32-bit range.
+; @returns `None` for nonfinite inputs or an out-of-range integer.
+(fn maybe-truncate-f32 [(x f32/T)] (option/T i32/T)
+  (maybe-truncate-f64 (f64/from-f32 x)))
+
+; Truncates a binary64 value toward zero in the unsigned 32-bit range.
+; @returns `None` for nonfinite inputs or an out-of-range integer.
+(fn maybe-truncate-f64-unsigned [(x f64/T)] (option/T i32/T)
+  (let whole (f64/truncate x)
+    (if (and (f64/>= whole (f64/literal 0.0)) (f64/< whole (f64/literal 4294967296.0)))
+      (variant _ Some (i32/truncate-f64-unsigned whole))
+      (variant _ None))))
+
+; Truncates a binary32 value toward zero in the unsigned 32-bit range.
+; @returns `None` for nonfinite inputs or an out-of-range integer.
+(fn maybe-truncate-f32-unsigned [(x f32/T)] (option/T i32/T)
+  (maybe-truncate-f64-unsigned (f64/from-f32 x)))

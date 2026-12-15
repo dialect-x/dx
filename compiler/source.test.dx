@@ -34,7 +34,7 @@
   (let load (lambda [(path text/T)] (result/T text/T text/T)
     (match path
       ("app.dx" (variant _ Ok (text/format
-        "(import std/i32 :as word) (import std/i64) (import std/eq) (import std/cont) "
+        "(import std/eq :as ref) (import std/cont) "
         "(import std/i31) (import std/v128) (import std/unit)")))
       (_ (raise path))))
     (match (source/load "app.dx" load :standard true)

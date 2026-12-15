@@ -1,0 +1,39 @@
+(import std/i32)
+(import std/i64)
+(import std/option)
+
+(test "checked truncation tests the integer part before range rejection"
+  (and
+    (match (i32/maybe-truncate-f64 (f64/literal -2147483648.75))
+      ((Some -2147483648) true)
+      (_ false))
+    (match (i32/maybe-truncate-f64 (f64/literal 2147483648.0))
+      ((None) true)
+      (_ false))
+    (match (i32/maybe-truncate-f32 (f32/literal "2147483647"))
+      ((None) true)
+      (_ false))))
+
+(test "unsigned truncation admits negative fractions above minus one and preserves the high bit"
+  (and
+    (match (i32/maybe-truncate-f32-unsigned (f32/literal "-0.75"))
+      ((Some 0) true)
+      (_ false))
+    (match (i32/maybe-truncate-f64-unsigned (f64/literal 4294967295.75))
+      ((Some -1) true)
+      (_ false))
+    (match (i64/maybe-truncate-f64-unsigned (f64/literal -1.0))
+      ((None) true)
+      (_ false))
+    (match (i64/maybe-truncate-f32-unsigned (f32/literal "9223372036854775808"))
+      ((Some bits) (i64/= bits (i64/literal "-9223372036854775808")))
+      (_ false))))
+
+(test "checked conversions reject nonfinite values"
+  (and
+    (match (i64/maybe-truncate-f32 (f32/from-bits 2139095040))
+      ((None) true)
+      (_ false))
+    (match (i64/maybe-truncate-f64 (f64/from-bits 2146959360 0))
+      ((None) true)
+      (_ false))))

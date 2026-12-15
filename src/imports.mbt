@@ -294,6 +294,8 @@ fn standard_source(name : String) -> String? {
       "std/i64x2" => i64x2_source
       "std/f32x4" => f32x4_source
       "std/f64x2" => f64x2_source
+      "std/i32" => i32_source
+      "std/i64" => i64_source
       "std/f32" => f32_source
       "std/f64" => f64_source
       "std/gen" => gen_source
@@ -358,13 +360,7 @@ fn standard_source(name : String) -> String? {
       "std/ascii" => ascii_source
       "std/path" => path_source
       "std/bool" => bool_source
-      "std/i32"
-      | "std/i64"
-      | "std/eq"
-      | "std/cont"
-      | "std/i31"
-      | "std/v128"
-      | "std/unit" => ""
+      "std/eq" | "std/cont" | "std/i31" | "std/v128" | "std/unit" => ""
       _ => return None
     },
   )

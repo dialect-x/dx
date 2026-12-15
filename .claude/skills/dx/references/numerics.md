@@ -125,6 +125,28 @@ Invalid spellings or a non-text operand raise `InvalidF32Literal`.
   Both operands must have the named width.
   Comparisons return bool and follow Wasm NaN semantics.
 
+### Checked truncation
+
+Import `std/i32` or `std/i64` and call `maybe-truncate-f32` or `maybe-truncate-f64`.
+Append `-unsigned` for the unsigned range.
+These return `None` exactly when the corresponding Wasm truncation would trap.
+The range check applies to the integer part, so even an unsigned conversion accepts negative fractions greater than −1.
+Unsigned results use the same word type and preserve every bit.
+
+```dx
+(import std/i32 :as word)
+(import std/option)
+
+(test "unsigned conversion checks the integer part"
+  (and
+    (match (word/maybe-truncate-f64-unsigned (f64/literal -0.75))
+      ((Some 0) true)
+      (_ false))
+    (match (word/maybe-truncate-f64-unsigned (f64/literal -1.0))
+      ((None) true)
+      (_ false))))
+```
+
 ### Exact i64 integers
 
 Use `(i64/literal "9007199254740993")` for a compile-time i64 constant.

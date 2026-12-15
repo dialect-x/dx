@@ -16,6 +16,8 @@ try {
   const file = join(work, 'main.dx')
   const wasm = join(work, 'mapped.wasm')
   const source = ['(import math)', '(fn main [] unit/T ())']
+  source.push('(import std/i32 :as word)', '(import std/i64 :as wide)', '(import std/pair)')
+  const oracle = []
   const checks = []
   const conversions = []
   for (const width of ['i32', 'i64']) {
@@ -38,7 +40,17 @@ try {
           `(fn ${label}-sat [(x ${input}/T)] ${type}`, body.replace('truncate-', 'truncate-saturating-'),
           `(export "${label}-sat" ${label}-sat)`)
         const limit = 2 ** ((width === 'i32' ? 32 : 64) - Number(sign === 's'))
-        conversions.push({label, number, limit, line, column: body.indexOf('(' + width),
+        const opcode = input + '_' + sign
+        oracle.push(`(func (export "${label}") (param ${input}) (result ${width}) local.get 0 ${width}.trunc_${opcode})`,
+          `(func (export "${label}-sat") (param ${input}) (result ${width}) local.get 0 ${width}.trunc_sat_${opcode})`)
+        const alias = width === 'i32' ? 'word' : 'wide'
+        const zero = width === 'i32' ? '0' : '(wide/from-i32 0)'
+        source.push(`(fn ${label}-checked [(x ${input}/T)] (pair/T bool/T ${alias}/T)`,
+          `  (match (${alias}/maybe-truncate-${suffix} x)`,
+          '    ((Some n) (pair/make true n))',
+          `    ((None) (pair/make false ${zero}))))`,
+          `(export/values "${label}-checked" ${label}-checked)`)
+        conversions.push({label, number, limit, input, sign, line, column: body.indexOf('(' + width),
           saturating: width + '.trunc_sat_' + input + '_' + sign})
       }
     }
@@ -152,7 +164,35 @@ try {
   for (const [, hex, op] of listing.matchAll(/^\(;@([\da-f]+)\s+;\) +(i(?:32|64)\.trunc_sat_f(?:32|64)_[su])$/gm)) {
     satOffsets.set(op, Number.parseInt(hex, 16))
   }
-  for (const {label, number, limit, line, column, saturating} of conversions) {
+  const reference = new WebAssembly.Instance(new WebAssembly.Module(
+    execFileSync('wasm-tools', ['parse'], {input: '(module ' + oracle.join('\n') + ')'}))).exports
+  for (const {label, number, limit, input, sign, line, column, saturating} of conversions) {
+    // Use adjacent source values even where a unit step disappears on rounding.
+    const values = new Set([-Infinity, Infinity, NaN, -0.75, 0, 42.75])
+    const floats = input === 'f32' ? new Float32Array(1) : new Float64Array(1)
+    const bits = input === 'f32' ? new Uint32Array(floats.buffer) : new BigUint64Array(floats.buffer)
+    for (const edge of sign === 's' ? [-limit - 1, -limit, limit] : [-1, limit / 2, limit]) {
+      floats[0] = edge
+      const center = bits[0]
+      for (const step of [-1, 0, 1]) {
+        bits[0] = center + (input === 'f32' ? step : BigInt(step))
+        values.add(floats[0])
+      }
+    }
+    for (const x of values) {
+      const message = `${label}(${x})`
+      assert.equal(api[label + '-sat'](x), reference[label + '-sat'](x), message)
+      let expected
+      try {
+        expected = reference[label](x)
+      } catch (error) {
+        assert.ok(error instanceof WebAssembly.RuntimeError)
+      }
+      if (expected === undefined) trap(label, [x], line, column)
+      else assert.equal(api[label](x), expected, message)
+      assert.deepEqual(api[label + '-checked'](x),
+        expected === undefined ? [0, number(0)] : [1, expected], message)
+    }
     const offset = trap(label, [NaN], line, column)
     assert.equal(trap(label, [limit], line, column), offset)
     assert.equal(trap(label, [-Infinity], line, column), offset)
