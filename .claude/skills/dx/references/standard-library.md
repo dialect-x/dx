@@ -638,6 +638,55 @@ Its clock advances by the requested delay and it can receive cancellation during
         ((Stopped 503 (Deadline)) true) (_ false)))))
 ```
 
+## Token bucket rate limits
+
+Use [`std/token-bucket`](../../../../std/token-bucket.dx) to limit how quickly work can start.
+`(bucket/create capacity refill period)` starts full and earns `refill` tokens per `period`, continuously up to `capacity`.
+All three arguments must be positive and the time to refill an empty bucket must fit a signed nanosecond duration.
+For example, a capacity of five and a refill of three per second allow five immediate requests and one more after 333,333,334 nanoseconds.
+
+Call `(bucket/take state elapsed :cost n)` with the total time since creation.
+The cost defaults to one.
+Retain the returned snapshot even when a request has to wait.
+A repeated observation at the same time earns no additional credit.
+
+| Decision | Action |
+| --- | --- |
+| `(Granted next)` | Start the work and retain the charged bucket. |
+| `(Wait delay next)` | Try again after the delay if the deadline allows it. |
+| `(InvalidCost)` | Supply a positive cost no greater than capacity. |
+| `(Regressed)` | Check that readings use one monotonic origin. |
+
+Waiting reserves no tokens.
+Another request can consume the available credit before a waiter wakes.
+Recheck against the latest snapshot after every wakeup.
+Compare the delay with `duration/remaining` before scheduling a timer to avoid adding a delay to a large timestamp.
+
+This simulated client drains an initial burst and requests two more tokens at a rate of three per ten milliseconds.
+It starts the work only if the earliest possible retry falls strictly before its deadline.
+
+```dx
+(import std/duration :as d)
+(import std/token-bucket :as bucket)
+
+(fn/private can-start [(state bucket/T) (deadline d/T)] bool/T
+  (let now (d/of-milliseconds 4)
+    (match (bucket/take state now :cost 2)
+      ((Wait delay next)
+        (and (i64/< (d/nanoseconds delay) (d/nanoseconds (d/remaining deadline now)))
+          (match (bucket/take next (d/+ now delay) :cost 2)
+            ((Granted _) true)
+            (_ false))))
+      (_ false))))
+
+(test "a weighted request starts only when its wait fits the deadline"
+  (let/* [
+    (full (match (bucket/create 3 3 (d/of-milliseconds 10)) ((Some state) state) (_ (trap))))
+    (empty (match (bucket/take full (d/of-milliseconds 0) :cost 3) ((Granted state) state) (_ (trap))))]
+    (and (can-start empty (d/of-nanoseconds (i64/literal "6666668")))
+      (! (can-start empty (d/of-nanoseconds (i64/literal "6666667")))))))
+```
+
 ## Persistent ordered collections
 
 Use `std/rb-tree` for an ordered key and value index and `std/bag` for a collection of items with duplicate counts.

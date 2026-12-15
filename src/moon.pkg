@@ -807,6 +807,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-token-bucket",
+  command: "moon tool embed --text --name token_bucket_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-token-bucket",
+  input: "../std/token-bucket.dx",
+  output: "token_bucket_source.mbt",
+)
+
+rule(
   name: "embed-reader",
   command: "moon tool embed --text --name reader_source -i $input -o $output",
 )

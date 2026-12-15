@@ -1,0 +1,88 @@
+(import std/duration :as d)
+(import std/iter)
+(import std/token-bucket :as b)
+
+(fn/private ns [(ticks i32/T)] d/T (d/of-nanoseconds (i64/from-i32 ticks)))
+
+(fn/private create [(size i32/T) (rate i32/T) (period d/T)] b/T
+  (match (b/create size rate period) ((Some state) state) (_ (trap))))
+
+(fn/private charge [(state b/T) (time d/T) (cost i32/T)] b/T
+  (match (b/take state time :cost cost) ((Granted next) next) (_ (trap))))
+
+(fn/private waits [(state b/T) (time d/T) (cost i32/T) (expected d/T)] bool/T
+  (match (b/take state time :cost cost)
+    ((Wait delay _) (i64/= (d/nanoseconds delay) (d/nanoseconds expected)))
+    (_ false)))
+
+(test "a burst is bounded and invalid observations cannot change a snapshot"
+  (let/* [
+    (full (create 3 1 (ns 5)))
+    (empty (charge full (ns 0) 3))
+    (idle (charge empty (ns 1000) 3))]
+    (and
+      (match (b/create 0 1 (ns 1)) ((None) true) (_ false))
+      (match (b/create 1 -1 (ns 1)) ((None) true) (_ false))
+      (match (b/create 1 1 (ns 0)) ((None) true) (_ false))
+      (match (b/take full (ns 0) :cost 0) ((InvalidCost) true) (_ false))
+      (match (b/take full (ns 0) :cost 4) ((InvalidCost) true) (_ false))
+      (match (b/take full (ns -1)) ((Regressed) true) (_ false))
+      (match (b/take idle (ns 999)) ((Regressed) true) (_ false))
+      (waits idle (ns 1000) 1 (ns 5))
+      (waits empty (ns 0) 3 (ns 15))
+      (match (b/take full (ns 0) :cost 3) ((Granted _) true) (_ false)))))
+
+(test "repeated checks preserve fractional credit and waiting does not reserve it"
+  (let/* [
+    (empty (charge (create 3 3 (ns 10)) (ns 0) 3))
+    (observed (match (b/take empty (ns 4) :cost 2) ((Wait _ next) next) (_ (trap))))
+    (spent (charge observed (ns 4) 1))]
+    (and
+      (waits empty (ns 0) 1 (ns 4))
+      (waits observed (ns 4) 2 (ns 3))
+      (match (b/take observed (ns 3)) ((Regressed) true) (_ false))
+      (waits spent (ns 4) 1 (ns 3))
+      (waits spent (ns 6) 1 (ns 1))
+      (match (b/take spent (ns 7)) ((Granted next) (waits next (ns 7) 1 (ns 3))) (_ false)))))
+
+; Advance a small reference balance one tick at a time until the request is affordable.
+(fn/private delay [(balance i32/T) (rate i32/T) (charge i32/T)] i32/T
+  (if (>= balance charge) 0 (+ 1 (delay (+ balance rate) rate charge))))
+
+(fn/private trace [(state b/T) (balance i32/T) (rate i32/T) (period i32/T) (now i32/T) (left i32/T)] bool/T
+  (if (= left 0) true
+    (iter/all (iter/range 0 3) (lambda [advance]
+      (let/* [
+        (time (+ now advance))
+        (sum (+ balance (* advance rate)))
+        (full (* 3 period))
+        (available (if (> sum full) full sum))]
+        (iter/all (iter/range 1 4) (lambda [cost]
+          (let/* [
+            (price (* cost period))
+            (expected (delay available rate price))]
+            (match (b/take state (ns time) :cost cost)
+              ((Granted next)
+                (and (= expected 0) (trace next (- available price) rate period time (- left 1))))
+              ((Wait wait next)
+                (and (> expected 0) (i64/= (d/nanoseconds wait) (i64/from-i32 expected))
+                  (trace next available rate period time (- left 1))))
+              (_ false))))))))))
+
+(test "short request schedules match a tick-by-tick model"
+  (iter/all (iter/range 1 5) (lambda [rate]
+    (iter/all (iter/range 1 6) (lambda [period]
+      (trace (create 3 rate (ns period)) (* 3 period) rate period 0 4))))))
+
+(test "large products and rounded waits remain exact across the signed duration range"
+  (let/* [
+    (max (d/of-nanoseconds (i64/literal "9223372036854775807")))
+    (almost (d/- max (ns 1)))
+    (full (create 2147483647 2147483647 max))
+    (empty (charge full (ns 0) 2147483647))]
+    (and
+      (match (b/create 2 1 max) ((None) true) (_ false))
+      (waits empty (ns 0) 2147483647 max)
+      (waits empty almost 2147483647 (ns 1))
+      (waits empty (ns 0) 1 (d/of-nanoseconds (i64/literal "4294967299")))
+      (waits (charge empty max 2147483647) max 2147483647 max))))

@@ -1,0 +1,65 @@
+; @module
+; Limits bursts at a fixed refill rate using total elapsed time from one monotonic origin.
+; A token costs one period in credit units and each nanosecond earns the refill count.
+
+(import std/duration)
+(import std/option)
+(import std/pair)
+(import std/wide)
+
+; Holds a persistent snapshot including the fractional credit and last observation.
+(struct/opaque T [(capacity i32/T) (rate i64/T) (period i64/T) (full wide/T) (credit wide/T) (last i64/T)])
+
+; Grants a request or reports the earliest possible retry without reserving credit.
+; Keep the returned snapshot on both Granted and Wait.
+(enum Decision (Granted T) (Wait duration/T T) (InvalidCost) (Regressed))
+
+(fn/private less [(a wide/T) (b wide/T)] bool/T
+  (let/* [
+    ([al ah] a)
+    ([bl bh] b)]
+    (if (i64/= ah bh) (i64/less-unsigned al bl) (i64/< ah bh))))
+
+; Starts a full bucket that earns refill tokens per period up to capacity.
+; @returns None for nonpositive inputs or when a full refill cannot fit in a duration.
+(fn create [(capacity i32/T) (refill i32/T) (period duration/T)] (option/T T)
+  (let/* [
+    (ticks (duration/nanoseconds period))
+    (rate (i64/from-i32 refill))
+    (zero (i64/from-i32 0))]
+    (if (or (<= capacity 0) (<= refill 0) (i64/<= ticks zero)) (variant _ None)
+      (let full (wide/mul-unsigned ticks (i64/from-i32 capacity))
+        (if (less (wide/mul-unsigned (i64/literal "9223372036854775807") rate) full)
+          (variant _ None)
+          (variant _ Some (new T capacity rate ticks full full zero)))))))
+
+; The rounded numerator fits in 95 bits and its quotient fits in a signed duration.
+; Divide the high limbs first so the remainder followed by the low limb fits in 64 bits.
+(fn/private delay [(missing wide/T) (rate i64/T)] duration/T
+  (let/* [
+    (round (i64/- rate (i64/from-i32 1)))
+    ([low high] (wide/+ missing (pair/make round (i64/from-i32 0))))]
+    (duration/of-nanoseconds
+      (if (i64/= high (i64/from-i32 0)) (i64/div-unsigned low rate)
+        (let/* [
+          (shift (i64/from-i32 32))
+          (top (i64/| (i64/<< high shift) (i64/>>> low shift)))
+          (bottom (i64/| (i64/<< (i64/% top rate) shift) (i64/& low (i64/literal "4294967295"))))]
+          (i64/| (i64/<< (i64// top rate) shift) (i64// bottom rate)))))))
+
+; Charges a positive cost at the supplied elapsed time or returns the exact wait in whole nanoseconds.
+; @param elapsed Total time since creation, which must never decrease.
+; @param cost Number of tokens requested, at most the bucket capacity.
+(fn take [(bucket T) (elapsed duration/T) (cost i32/T :default 1)] Decision
+  (if (or (<= cost 0) (> cost (get bucket capacity))) (variant _ InvalidCost)
+    (let now (duration/nanoseconds elapsed)
+      (if (i64/< now (get bucket last)) (variant _ Regressed)
+        (let/* [
+          (earned (wide/mul-unsigned (i64/- now (get bucket last)) (get bucket rate)))
+          (total (wide/+ (get bucket credit) earned))
+          (credit (if (less total (get bucket full)) total (get bucket full)))
+          (charge (wide/mul-unsigned (get bucket period) (i64/from-i32 cost)))]
+          (if (less credit charge)
+            (variant _ Wait (delay (wide/- charge credit) (get bucket rate))
+              (with bucket {last now credit credit}))
+            (variant _ Granted (with bucket {last now credit (wide/- credit charge)}))))))))

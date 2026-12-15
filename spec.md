@@ -1819,12 +1819,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Model rate limiting with a pure token bucket driven by caller-supplied elapsed durations.
-Bound bursts, preserve fractional refill time and return the exact delay until a request can proceed.
-Exercise repeated observations, time regression, long idle periods and requests larger than the bucket.
-Demonstrate how an application can combine rate limits with a deadline without sleeping in the library.
+Use one shared token bucket to pace launches and retries in the supervised batch example.
+Keep admission decisions in dX and avoid double charging when a timer fires early.
+Exercise simultaneous waiters, a deadline shorter than the next refill and cancellation while work is queued.
+Verify the rate bound across both fresh jobs and retries with a simulated clock.
 
 ### Recent progress
+
+[Token buckets](.claude/skills/dx/references/standard-library.md#token-bucket-rate-limits) track fractional credit with integer arithmetic and return an exact whole-nanosecond wait.
+A request can consume multiple tokens and a rejected request never reserves future capacity.
+[Rate tests](tests/token-bucket.test.dx) compare short request schedules with a tick-by-tick model and check the largest representable refill time.
 
 [Supervised retries](app/README.md#retry-transient-failures) require an explicit classification and apply the shared batch deadline to every attempt.
 Waiting jobs retain their slots and yield to cancellation even for immediate retries.
