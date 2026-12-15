@@ -2006,11 +2006,13 @@ An inline lambda can now invoke the callback covered by a unary helper’s row.
 The [lambdaRows model](verify/README.md#host-access-through-callbacks) checks repeated calls to a captured closure with different callbacks.
 An independent test checks two closures created at one site with different captures.
 
-Next, preserve this behavior when extracting the inline lambda into a local binding.
-Start with a bounded caller that uses the binding only as a checked helper argument.
-Track the binding by identity and account for all its uses before deferring the body.
-Check that a second use cannot hide a host call and that evaluation of the initializer still counts.
-Compare the direct form and the extracted form in the checker, effects report and Wasm execution.
+A local lambda now retains the callback relationship when every use passes it to a checked helper parameter.
+The [localRows model](verify/README.md#host-access-through-callbacks) compares extraction, alias chains and shadowing with the inline form.
+
+Next, handle mixed direct calls and checked arguments of the same locally bound lambda.
+Resolve the callback independently at each direct invocation and preserve the checked row at each receiving parameter.
+Exercise both orders of a reading call and a host-independent call.
+Keep escaping uses conservative and test recursive calls for convergence.
 
 ## Design goals
 
@@ -2161,7 +2163,10 @@ The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 The checked parameter supports a single closure with scalar inputs and result and a scalar helper result.
 The inner row shown by type queries remains implicit in source.
-An inline lambda supplied at this boundary is checked using a fresh binding for its callback.
+A lambda supplied at this boundary is checked using a fresh binding for its callback.
+For a local lambda, inspect every read through aliases and nested closures before deferring the body.
+When all uses are checked arguments, each receiver supplies its own bound.
+Effects of evaluating the initializer still count in the enclosing function.
 The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
 Captured functions retain their own obligations.
 

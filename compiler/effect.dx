@@ -455,7 +455,7 @@
     ((Link (Argument call i args) rest)
       (let arg (array/get (get call args) i)
         (arguments bindings scope call (+ i 1)
-          (if (demand/inline-helper arg) args (add-callback args (get arg slot) value)) rest)))
+          (add-argument args arg value) rest)))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -624,11 +624,20 @@
     ((Some value) (list/prepend (new Callback slot value) out))
     (_ out)))
 
+; A deferred lambda must use the receiver’s promised row even through a local alias.
+; Keep concrete named targets when they give a more precise answer.
+(fn/private add-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
+  (if (and (demand/row-argument arg)
+    (match (get (get arg value) op)
+      ((Lambda _ _) true)
+      (_ (match value
+        ((Some (Direct items)) (contains items (variant _ Closure)))
+        (_ false))))) out
+    (add-callback out (get arg slot) value)))
+
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    ; A delayed inline helper contributes its checked row through the receiving parameter.
-    (if (demand/inline-helper arg) out
-      (add-callback out (get arg slot) (known-value bindings scope (get arg value)))))))
+    (add-argument out arg (known-value bindings scope (get arg value))))))
 
 (fn/private same-targets [(a Targets) (b Targets)] bool/T
   (and (= (list/length a) (list/length b))
@@ -866,13 +875,13 @@
     (_ (trap))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false)] unit/T
+  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (contracts bool/T :default false)] unit/T
   (let/* [
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
     (scope (environment active parameters (get work callbacks)))]
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer) :defer-fields true)))
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)) :nested (! producer) :defer-fields true :contracts contracts)))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr)] unit/T
@@ -1188,7 +1197,7 @@
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings expr (get sig parameters)
-                :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
+                :contracts (get sig contracts) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)

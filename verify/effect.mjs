@@ -1313,6 +1313,36 @@ function* substitutions() {
   }
 }
 
+// Compare extraction and aliasing against two independent inline applications.
+function* localRows() {
+  for (const readAt of ['', 'first', 'second']) for (const uses of [1, 2]) {
+    const helper = `(lambda [(f (-> i32/T))] ${uses === 1 ? '(f)' : '(+ (f) (f))'})`
+    const call = (left, right) => `(+ (first ${left}) (second ${right}))`
+    for (const eager of [false, true]) for (const allow of [false, true]) {
+      const init = eager ? `(do (read) ${helper})` : helper
+      const bound = allow ? ' :effects [read]' : ' :effects []'
+      const path = eager ? ['root', 'read'] : readAt ? ['root', readAt, 'read'] : null
+      const count = readAt ? uses : 0
+      for (const body of [
+        eager ? `(do (read) ${call(helper, helper)})` : call(helper, helper),
+        `(let h ${init} ${call('h', 'h')})`,
+        `(let h ${init} (let g h ${call('h', 'g')}))`,
+        `(let h ${init} (let g h (let h g ${call('g', 'h')})))`,
+      ]) {
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 0)
+(fn/private first [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${readAt === 'first' ? 'read' : 'local'}))
+(fn/private second [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${readAt === 'second' ? 'read' : 'local'}))
+(fn root [] i32/T${bound} ${body})`
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        yield {text, path, unbounded, expected, replay: expected ? unbounded : text,
+          calls: count + Number(eager), result: 7 * count}
+      }
+    }
+  }
+}
+
 // Invoke one captured closure twice with independently chosen callback sources.
 function* lambdaRows() {
   for (const reads of [false, true]) for (const fixed of [false, true]) {
@@ -1485,6 +1515,7 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [localRows, 96, '(contains items (variant _ Closure))', 'false'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
   [helperRows, 66, '(invoke search work (targets bindings scope value)',
     '(invoke search work (if row (list/empty) (targets bindings scope value))'],
@@ -1757,7 +1788,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

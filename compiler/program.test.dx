@@ -2902,3 +2902,41 @@
       (match (check code "")
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false)))))
+
+(test "host effects keep unchecked reads of a local helper visible"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn root [] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (f)) BODY))"))
+    (accepts (lambda [(body text/T)] bool/T
+      (result/is-ok (check (text/replace code "BODY" body) ""))))
+    (denied (lambda [(body text/T)] bool/T
+      (match (check (text/replace code "BODY" body) "")
+        ((Err {message message}) (text/contains message "root -> indirect call"))
+        (_ false))))]
+    (and (apply accepts "(use h)")
+      (apply accepts "(let g h (let h g (+ (use h) (use g))))")
+      (apply accepts "(+ (use h) (let h local (h)))")
+      (apply denied "(+ (use h) (h read))")
+      (apply denied "(+ (h read) (use h))")
+      (apply denied "(let g h (+ (use h) (g read)))")
+      (apply denied "(let g (lambda [] (h read)) (+ (g) (use h)))"))))
+
+(test "host effects preserve local helper rows through returned aliases"
+  (let code (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn keep [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] (-> (-> i32/T) i32/T) k) "
+    "(fn root [] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (f)) (let g (keep h) (g read))))")
+    (and (result/is-ok (check (text/replace code ":effects []" ":effects [read]") ""))
+      (match (check code "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
+(test "host effects prove a local helper at every receiving contract"
+  (let code (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn loose [(k (-> (-> i32/T) i32/T :effects [read (row 0)]))] i32/T 1) "
+    "(fn strict [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T 2) "
+    "(fn root [] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (+ (f) (read))) (+ (loose h) (strict h))))")
+    (and (result/is-ok (check (text/replace code "(strict h)" "(loose h)") ""))
+      (match (check code "")
+        ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
+        (_ false)))))

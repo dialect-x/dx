@@ -73,6 +73,12 @@ The model checks both the inferred type and the explicit bound and replays the p
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
 
+Run `node verify/effect.mjs --model localRows --mutate` for 96 programs with two helper arguments.
+Compare the inline form with a local binding, an alias and a chain that shadows the original name.
+Either receiver can supply a reading callback and the initializer can independently read once.
+The model checks the shortest path in the effects report, the bound diagnostic, the result and the number of reads.
+Treating the local lambda as already checked without accounting for its callback must execute a forbidden read.
+
 Run `node verify/effect.mjs --model lambdaRows --mutate` for 72 programs that pass an inline helper.
 The lambda makes two calls, each to its callback, a local function or an imported function.
 Half the cases route both calls through the same captured closure.

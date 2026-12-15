@@ -73,7 +73,11 @@ Run the `helperRows` model with `--mutate` to check that skipping the argument p
 Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
 
 When deferring a lambda body at a checked argument, keep the demand walk and both callback paths in sync.
-Use `demand/inline-helper` to let the receiving parameter supply its checked row in ordinary calls and factory summaries.
+Use `demand/row-argument` and `effect/add-argument` to let the receiving parameter supply its checked row in ordinary calls and factory summaries.
+Classify reads by binder identity before deferring a local lambda and include reads inside nested closures.
+Visit bindings in reverse order so an ordinary use through an alias forces the original binding to stay eager.
+Keep the initializer’s earlier expressions in the invocation walk.
+Run the `localRows` model to compare inline and extracted helpers.
 Treating a deferred lambda as an already checked empty target loses its invocation effects.
 Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.

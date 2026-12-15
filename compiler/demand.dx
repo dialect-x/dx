@@ -131,11 +131,63 @@
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
 
-; Identifies an inline helper whose body is checked separately against its callback row.
-(fn inline-helper [(arg body/Argument)] bool/T
-  (match arg
-    ({contract (Some {type {callback-row true}}) value {op (Lambda _ _)}} true)
+; Recognizes an argument whose helper can invoke its callback under a checked row.
+(fn row-argument [(arg body/Argument)] bool/T
+  (match (get arg contract)
+    ((Some {type {callback-row true}}) true)
     (_ false)))
+
+(fn/private inline-helper [(arg body/Argument)] bool/T
+  (and (row-argument arg) (match (get (get arg value) op) ((Lambda _ _) true) (_ false))))
+
+; An entry with no ordinary reads has at least one checked use.
+; An unused initializer still gets the usual conservative walk.
+(fn/private checked-only [(uses T) (token reader/Form)] bool/T
+  (match (lookup uses token)
+    ((Some {read false}) true)
+    (_ false)))
+
+(fn/private checked-use [(uses T) (value body/Expr) (rest (list/T Step))] (list/T Step)
+  (match (get value op)
+    ((Local token)
+      (do
+        (match (lookup uses token)
+          ((None) (insert uses token (variant _ None) false))
+          (_ ()))
+        rest))
+    (_ (need value rest))))
+
+; Visit every read, even inside a closure whose invocation will be checked separately.
+; Reverse binding order carries the classification through chains of local aliases.
+(fn/private helper-uses [(uses T) (steps (list/T Step))] unit/T
+  (match steps
+    ((Empty) ())
+    ((Link (Define binding) rest)
+      (helper-uses uses (if (checked-only uses (get binding token))
+        (checked-use uses (get binding value) rest)
+        (need (get binding value) rest))))
+    ((Link (Visit expr _) rest)
+      (helper-uses uses
+        (match (get expr op)
+          ((Local token) (do (record uses token) rest))
+          ((Call target args)
+            (need target (array/fold args rest (lambda [stack arg]
+              (if (row-argument arg) (checked-use uses (get arg value) stack)
+                (need (get arg value) stack))))))
+          (_ (children uses expr true (lambda [_] false) rest true)))))))
+
+; Only the final lambda is delayed.
+; Earlier expressions in a sequence still run when the binding is initialized.
+(fn/private initializer [(uses T) (binding body/Binding) (rest (list/T Step))] (list/T Step)
+  (let value (get binding value)
+    (if (! (checked-only uses (get binding token))) (need value rest)
+      (match (get value op)
+        ((Lambda _ _) rest)
+        ((Do steps) :when (and (> (array/length steps) 0)
+          (match (get (array/get steps (- (array/length steps) 1)) op) ((Lambda _ _) true) (_ false)))
+          (iter/fold (iter/range 1 (array/length steps)) rest (lambda [stack i]
+            (need (array/get steps (- i 1)) stack))))
+        (_ (need value rest))))))
 
 ; Directly stored lambdas are proved at the field boundary.
 ; Evaluating the receiver and producing the callback still count at the write site.
@@ -154,7 +206,8 @@
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
-      (inspect-steps live (need (get binding value) rest) visit nested defer-fields))
+      (inspect-steps live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
+        visit nested defer-fields))
     ((Link (Visit expr _) rest)
       (do
         (apply visit expr)
@@ -182,9 +235,15 @@
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
+; Skip the helper use scan when the declaration has no argument contracts.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
-  (defer-fields bool/T :default false)] unit/T
-  (inspect-steps (new T (map/create)) (need expr (list/empty)) visit nested defer-fields))
+  (defer-fields bool/T :default false) (contracts bool/T :default true)] unit/T
+  (let/* [
+    (uses (new T (map/create)))
+    (steps (need expr (list/empty)))]
+    (do
+      (if (and contracts defer-fields nested) (helper-uses uses steps) ())
+      (inspect-steps uses steps visit nested defer-fields))))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

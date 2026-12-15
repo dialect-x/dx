@@ -646,6 +646,10 @@ The helper can invoke that callback any number of times, including zero.
 
 (fn inline [] i32/T :effects []
   (offline (lambda [f] (+ (f) (f)))))
+
+(fn extracted [] i32/T :effects [read]
+  (let repeat (lambda [(f (-> i32/T))] (+ (f) (f)))
+    (+ (offline repeat) (online repeat))))
 ```
 
 The checker verifies `offline` and `online` using only the helper’s type.
@@ -655,10 +659,16 @@ To allow that extra call, write `:effects [read (row 0)]` on the helper and incl
 
 This syntax covers a required helper parameter taking one closure and returning a scalar.
 The closure’s inputs and result must also be scalar.
-Pass a named function or supply the lambda directly as in `inline`.
+Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.
 A call to a captured function still needs to fit the fixed imports on the helper.
-Binding the lambda in a separate `let` before passing it can still produce an unresolved indirect call in a bounded caller.
+
+In `extracted`, the same local helper receives a host-independent callback in `offline` and a reading callback in `online`.
+Every use of `repeat` must pass the check at its own argument position.
+Local aliases work too.
+Any host call that initializes the binding still counts even if the receiver ignores the helper.
+Mixing checked arguments with direct calls to the same local helper can still produce an unresolved indirect call.
+
 Write the row only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
