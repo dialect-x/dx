@@ -1,10 +1,33 @@
+(import std/array)
 (import std/json)
 (import std/jsonrpc :as rpc)
 (import std/option)
 (import std/result)
+(import std/selector)
+(import std/text)
+
+(fn/private invalid [(message text/T)] rpc/Error
+  (new rpc/Error {code -32602 message message}))
+
+; Return offsets so nested matches never duplicate the source in the reply.
+(fn/private select-spans [(params (option/T rpc/Params))] (result/T json/T rpc/Error)
+  (match params
+    ((Some (Positional (:array (String query) (String source))))
+      (if (or (> (text/code-unit-length query) 1024) (> (text/code-unit-length source) 65536))
+        (raise (invalid "Selector or source too long"))
+        (let/* [
+          (pattern (try/result (selector/try-parse query) :map-error invalid))
+          (doc (try/result (selector/try-read "<source>" source) :map-error invalid))
+          (matches (selector/select pattern doc))]
+          (variant _ Ok (variant json/T Array (array/map matches (lambda [span]
+            (variant json/T Array (array/literal json/T
+              (variant json/T Number (text/of (get span start)))
+              (variant json/T Number (text/of (get span end))))))))))))
+    (_ (raise (invalid "Expected [selector, source] strings")))))
 
 (fn/private invoke [(request rpc/Request)] (result/T json/T rpc/Error)
   (match (get request method)
+    ("dx/select" (select-spans (get request params)))
     ("echo"
       (match (get request params)
         ((Some (Positional xs)) (variant result/T Ok (variant json/T Array xs)))

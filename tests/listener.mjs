@@ -155,19 +155,29 @@ try {
   }
   reserve.close()
   await once(reserve, 'close')
-  const script = start('./dx', ['run', ...grant, server, port, '--count', '2'])
+  const script = start('./dx', ['run', ...grant, server, port, '--count', '3'])
   await script.ready(ready)
   await check(request, [port, 'dX 🙂'], 0, 'dX 🙂\n')
   const note = '{"jsonrpc":"2.0","method":"echo","params":["notification"]}'
   assert.equal((await exchange(port, note)).length, 0)
+  const select = params => ({jsonrpc: '2.0', id: 7, method: 'dx/select', params})
+  const query = JSON.stringify(select(['(inside (form fn f) (atom x))', '; 🙂\n(fn f x "x" x) (fn g x)']))
+  const spans = {jsonrpc: '2.0', id: 7, result: [[11, 12], [17, 18]]}
+  assert.deepEqual(JSON.parse(await exchange(port, query)), spans)
   await script.finish()
   await check('./dx', ['run', server, port], 1, '', denied(port))
 
-  const native = start(service, [port, '--count', '2'])
+  const native = start(service, [port, '--count', '3'])
   await native.ready(ready)
   await check(request, [port, 'again'], 0, 'again\n')
   const invalid = JSON.parse(await exchange(port, '{'))
   assert.equal(invalid.error.code, -32700)
+  const badQueries = [[], ['(atom x)', 1], ['(bad)', 'x'], ['(atom x)', '('], [' '.repeat(1025), 'x']]
+  const batch = badQueries.map((params, id) => ({...select(params), id}))
+  batch.push(select(['(atom absent)', 'x']))
+  const repliesById = JSON.parse(await exchange(port, JSON.stringify(batch)))
+  for (const {id} of batch.slice(0, -1)) assert.equal(repliesById.find(r => r.id === id).error.code, -32602)
+  assert.deepEqual(repliesById.find(r => r.id === 7).result, [])
   await native.finish()
 
   // Replay identical bytes without a socket grant before starting the listener's accept timer.
@@ -177,6 +187,7 @@ try {
     return Buffer.concat([Buffer.from(head), bytes])
   }
   const invalidUtf8 = rpcPost([255])
+  const selection = rpcPost(query)
   const missingType = 'POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}'
   const samples = [
     'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
@@ -185,6 +196,7 @@ try {
     Buffer.concat([Buffer.from('POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n'), Buffer.from([0, 255, 1])]),
     rpcPost('{"jsonrpc":"2.0","method":"echo","params":["🙂"],"id":9007199254740993}'),
     rpcPost(note),
+    selection,
     rpcPost('{'),
     invalidUtf8,
     missingType,
@@ -193,6 +205,11 @@ try {
     const replay = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', replayCommand, '--mode', 'replay'], {input, timeout: 30000})
     assert.equal(replay.status, 0, replay.stderr.toString())
     assert.equal(replay.stderr.length, 0)
+    if (input === selection) {
+      const [headers, body] = replay.stdout.toString().split('\r\n\r\n')
+      assert.match(headers, /^HTTP\/1\.1 200 OK/)
+      assert.deepEqual(JSON.parse(body), spans)
+    }
     if (input === invalidUtf8) {
       assert.equal(replay.stdout.toString(), 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
     }

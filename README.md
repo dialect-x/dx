@@ -539,14 +539,27 @@ A missing field becomes `null` and an empty field stays `""`.
 # ["red, green","apple","red, green",null]
 ```
 
-The [JSON-RPC echo command](app/jsonrpc.dx) reads one message per line.
+The [JSON-RPC command](app/jsonrpc.dx) reads one message per line.
 The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc) can also handle complete messages from other transports.
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run app/jsonrpc.dx
 ```
 
-The [echo server](app/serve.dx) handles the same messages over TCP.
+An editor can send unsaved source to `dx/select` without granting filesystem access.
+Pass the selector and source as two positional strings.
+Each match is a half-open pair of UTF-16 offsets into the original source.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":["(atom x)","(add x x)"],"id":1}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":1,"result":[[5,6],[7,8]]}
+```
+
+The example limits selectors to 1,024 UTF-16 units and source to 65,536.
+Malformed inputs and oversized arguments return error `-32602`.
+Transport byte limits apply separately.
+
+The [JSON-RPC server](app/serve.dx) handles the same messages over TCP.
 On Linux x86-64 with the [native build tools](#native-build-tools), start it in one terminal.
 
 ```sh

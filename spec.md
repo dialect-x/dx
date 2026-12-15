@@ -1821,10 +1821,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose structural queries on supplied source through the shared JSON-RPC handler.
-Return UTF-16 spans and check identical behavior over standard streams, TCP and HTTP.
+Add a structural patch preview alongside `dx/select` using the existing selector replacement API.
+Return source edits against the original document without writing files.
+Check overlapping matches, malformed replacements and UTF-16 offsets against the CLI.
 
 ### Recent progress
+
+The [JSON-RPC handler](app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.
+The reply contains only match spans so nested matches never duplicate source text.
 
 [Optional callback rows](compiler/position.test.dx) now accept enum inputs such as `tcp/Error` and `(option/T i32/T)` when all type arguments and payloads are scalar.
 An imported helper taking a callback over `(result/T A B)` can specialize independently at two calls in the same expression.

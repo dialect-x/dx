@@ -40,6 +40,6 @@
       (cli/integer-or "timeout" 10000 "t" "MS" :min 1 :max 30000 :help "Budget per accept and per exchange.")
       start-server)))
 
-; Serves a bounded number of JSON-RPC echo requests on loopback.
+; Serves a bounded number of JSON-RPC requests on loopback.
 (fn main [] unit/T
   (launch "serve" "Serve one JSON-RPC document per connection on 127.0.0.1." serve))
