@@ -1809,11 +1809,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add `parser/label` for human-readable expectations at the start of a production.
-Preserve deeper failures, offsets and commitment through backtracking.
-Use it in a concrete grammar and check exact diagnostics and failure recovery.
+Add opt-in accumulation across independent fields and array elements in `app/check-config.dx`.
+Retain short-circuiting for dependent rules and preserve the existing diagnostic limit.
+Exercise escaped keys, truncation and deterministic issue ordering through command and library tests.
 
 ### Recent progress
+
+`parser/take-bounded` reads a range of matching Unicode scalars without consuming the next field.
+The [library guide](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) exercises adjacent fixed-width fields.
+`parser/label` names a recoverable expectation at the start of a parser while preserving deeper and fatal errors.
+The [tree reader](std/sexp.dx) diagnoses a bare record at its original offset even at the start of a batch.
+`parser/longest` chooses the longer successful alternative and honors fatal errors from either branch.
 
 [`parser/located`](std/parser.dx) pairs a decoded value with its half-open UTF-16 source range.
 The [S-expression reader](std/sexp.dx) shares one grammar across ordinary and located reads.
@@ -2179,7 +2185,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
-   Extend grammars with labels, longest matches and bounded scans.
    Reuse typed validation paths in assertions and structured diagnostics.
    Add codecs for common library types and namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**

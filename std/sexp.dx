@@ -103,9 +103,11 @@
     (node (p/left body (p/right ws (p/literal ")"))))
     (quoted (p/token "JSON string" json/try-read-string-at))
     (leaf (p/map quoted (variant/fn T String)))]
-    (p/or-else
-      (p/right (p/literal "(") (p/commit node))
-      (p/right (p/peek (p/literal "\"")) (p/commit leaf)))))
+    (p/label
+      (p/or-else
+        (p/right (p/literal "(") (p/commit node))
+        (p/right (p/peek (p/literal "\"")) (p/commit leaf)))
+      "a tagged tree or quoted string")))
 
 (fn/private (single A) [(source text/T) (item (p/T A))] (result/T A p/Error)
   (let ws (p/take-while space)
@@ -115,8 +117,9 @@
   (let/* [
     (ws (p/take-while space))
     (next (p/peek (p/satisfy "tree" (lambda [c] (! (space c))))))
-    (gap (p/left (p/take-while1 "whitespace" space) next))]
-    (p/run (p/between ws (p/separated item gap) ws) source)))
+    (gap (p/left (p/take-while1 "whitespace" space) next))
+    (record (p/right next (p/commit item)))]
+    (p/run (p/between ws (p/separated record gap) ws) source)))
 
 ; Parses one tagged tree or quoted leaf with optional surrounding whitespace.
 ; Uses JSON string escapes and requires whitespace before each child.

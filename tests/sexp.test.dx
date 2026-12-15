@@ -102,3 +102,14 @@
       (and
         (same-error (sexp/try-read source) (sexp/try-read-located source))
         (same-error (sexp/try-read-many source) (sexp/try-read-many-located source))))))
+
+(test "tree expectations distinguish missing roots from malformed records and tags"
+  (and
+    (match (sexp/try-read "  ")
+      ((Err {offset 2 expected "a tagged tree or quoted string" fatal false}) true) (_ false))
+    (match (sexp/try-read-many "  bare")
+      ((Err {offset 2 expected "a tagged tree or quoted string" fatal true}) true) (_ false))
+    (match (sexp/try-read-many-located "\"🙂\" bare")
+      ((Err {offset 5 expected "a tagged tree or quoted string" fatal true}) true) (_ false))
+    (match (sexp/try-read "(true)")
+      ((Err {offset 1 expected "valid tag" fatal true}) true) (_ false))))

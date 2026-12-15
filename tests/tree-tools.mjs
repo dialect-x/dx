@@ -71,6 +71,10 @@ try {
   const first = '(entry  "a\\u0062"\r\n  (entry "nested"))'
   const second = '(entry\t"🙂")'
   assert.equal(cmd(records, ' "🙂" ' + first + '\n(skip (entry)) ' + second + '\r\n'), first + '\n' + second + '\n')
+  const bare = spawnSync('./dx', records, {cwd, input: '(entry) bare', encoding: 'utf8'})
+  assert.equal(bare.status, 1)
+  assert.equal(bare.stdout, '')
+  assert.equal(bare.stderr.trim(), 'expected a tagged tree or quoted string at offset 8')
   const partial = spawnSync('./dx', records, {cwd, input: '(entry) (bad', encoding: 'utf8'})
   assert.equal(partial.status, 1)
   assert.equal(partial.stdout, '')

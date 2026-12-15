@@ -298,3 +298,81 @@
       (match (p/run (p/located (p/or-else branch (p/literal "ab"))) "ab")
         ((Err {offset 2 fatal true}) true) (_ false))
       (fatal (p/many (p/located (p/literal ""))) ""))))
+
+(test "labels explain a choice at its local start and retain the farthest mismatch"
+  (let/* [
+    (word (p/label (p/or-else (p/literal "cat") (p/literal "crane")) "an animal"))
+    (field (p/right (p/literal "🙂") word))]
+    (and
+      (match (p/run field "🙂?")
+        ((Err {offset 2 expected "an animal" fatal false}) true) (_ false))
+      (match (p/run field "🙂crash")
+        ((Err {offset 5 expected "crane" fatal false}) true) (_ false))
+      (match (p/run (p/or-else word (p/literal "car")) "car")
+        ((Ok "car") true) (_ false))
+      (match (p/run field "🙂cat") ((Ok "cat") true) (_ false)))))
+
+(test "label placement respects commitment and preserves configuration errors"
+  (let/* [
+    (token (p/literal "x"))
+    (fallback (p/literal "y"))
+    (inside (p/commit (p/label token "a marker")))
+    (outside (p/label (p/commit token) "a marker"))]
+    (and
+      (match (p/run (p/or-else inside fallback) "y")
+        ((Err {offset 0 expected "a marker" fatal true}) true) (_ false))
+      (match (p/run (p/or-else outside fallback) "y")
+        ((Err {offset 0 expected "x" fatal true}) true) (_ false))
+      (match (p/run (p/label (p/take -1) "a word") "")
+        ((Err {offset 0 expected "a nonnegative scalar count" fatal true}) true) (_ false)))))
+
+(test "longest chooses by consumed range and breaks ties by declaration order"
+  (let/* [
+    (short (p/literal "="))
+    (long (p/literal "=="))
+    (first (p/map short (lambda [_] "first")))
+    (second (p/map short (lambda [_] "second")))]
+    (and
+      (match (p/run (p/longest short long) "==") ((Ok "==") true) (_ false))
+      (match (p/run (p/longest long short) "==") ((Ok "==") true) (_ false))
+      (match (p/run (p/longest first second) "=") ((Ok "first") true) (_ false))
+      (match (p/run (p/longest (p/peek long) first) "==")
+        ((Err {offset 1 expected "end of input" fatal false}) true) (_ false))
+      (match (p/run (p/longest first long) "=") ((Ok "first") true) (_ false))
+      (match (p/run (p/longest long first) "=") ((Ok "first") true) (_ false)))))
+
+(test "longest preserves the farther error and honors commitment on either side"
+  (let/* [
+    (short (p/literal "a"))
+    (long (p/literal "abc"))
+    (cut (p/commit long))]
+    (and
+      (fatal (p/longest short cut) "a")
+      (fatal (p/longest cut short) "a")
+      (match (p/run (p/longest (p/literal "x") long) "abd")
+        ((Err {offset 2 expected "abc" fatal false}) true) (_ false))
+      (match (p/run (p/longest short long) "x")
+        ((Err {offset 0 expected "a" fatal false}) true) (_ false)))))
+
+(test "bounded scans count scalars and leave a matching suffix for the next field"
+  (let/* [
+    (field (p/take-bounded 1 2 "fruit" (lambda [c] (> c 65535))))
+    (record (p/pair field (p/take 1)))]
+    (and
+      (match (p/run record "🍋🍐🍎") ((Ok ["🍋🍐" "🍎"]) true) (_ false))
+      (match (p/run record "🍋!") ((Ok ["🍋" "!"]) true) (_ false))
+      (match (p/run (p/take-bounded 0 0 "digit" ascii/is-digit) "") ((Ok "") true) (_ false))
+      (match (p/run (p/take-bounded 0 2147483647 "digit" ascii/is-digit) "007")
+        ((Ok "007") true) (_ false)))))
+
+(test "bounded scans locate short fields and reject invalid bounds before reading"
+  (let/* [
+    (field (p/take-bounded 2 2 "digit" ascii/is-digit))
+    (record (p/right (p/literal "🙂") field))]
+    (and
+      (match (p/run record "🙂1x") ((Err {offset 3 expected "digit" fatal false}) true) (_ false))
+      (fails-at record "🙂1" 3)
+      (match (p/run (p/or-else field (p/literal "1x")) "1x") ((Ok "1x") true) (_ false))
+      (fatal (p/take-bounded -1 1 "digit" ascii/is-digit) "1")
+      (fatal (p/take-bounded 2 1 "digit" ascii/is-digit) "12")
+      (fatal (p/many (p/take-bounded 0 2 "digit" ascii/is-digit)) "x"))))

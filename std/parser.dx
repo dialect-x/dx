@@ -72,6 +72,23 @@
 (fn take-while1 [(label text/T) (accept (-> i32/T bool/T))] (T text/T)
   (take-run label true accept))
 
+(fn/private scan-bounded [(source text/T) (at i32/T) (minimum i32/T) (remaining i32/T)
+  (expected text/T) (accept (-> i32/T bool/T))] (result/T i32/T Error)
+  (if (= remaining 0) (variant _ Ok at)
+    (match (text/scalar-at source at)
+      ((Some c) :when (accept c)
+        (scan-bounded source (advance at c) (- minimum 1) (- remaining 1) expected accept))
+      (_ (if (> minimum 0) (raise (new Error at expected false)) (variant _ Ok at))))))
+
+; Consumes up to maximum matching scalars and requires at least minimum.
+; Reports the first missing scalar and rejects negative or reversed bounds fatally.
+(fn take-bounded [(minimum i32/T) (maximum i32/T) (expected text/T) (accept (-> i32/T bool/T))] (T text/T)
+  (new T (lambda [source at _]
+    (if (or (< minimum 0) (> minimum maximum))
+      (raise (new Error at "nonnegative bounds in ascending order" true))
+      (let end (try/result (scan-bounded source at minimum maximum expected accept))
+        (variant _ Ok (new Step (text/slice source at end) end)))))))
+
 (fn/private take-end [(source text/T) (at i32/T) (remaining i32/T)] (result/T i32/T Error)
   (if (= remaining 0) (variant _ Ok at)
     (match (text/scalar-at source at)
@@ -159,18 +176,31 @@
 (fn (between A B C) [(open (T A)) (p (T B)) (close (T C))] (T B)
   (right open (left p close)))
 
+(fn/private (retry A) [(first Error) (q (T A)) (source text/T) (at i32/T) (depth i32/T)] (Reply A)
+  (if (get first fatal) (raise first)
+    (match (read q source at depth)
+      ((Ok step) (variant _ Ok step))
+      ((Err second)
+        (raise (if (or (get second fatal) (> (get second offset) (get first offset))) second first))))))
+
 ; Retries the second alternative from the original offset on ordinary failure.
 ; Reports the farther error and favors the first alternative on ties.
 (fn (or-else A) [(p (T A)) (q (T A))] (T A)
   (new T (lambda [source at depth]
     (match (read p source at depth)
       ((Ok step) (variant _ Ok step))
-      ((Err first)
-        (if (get first fatal) (raise first)
-          (match (read q source at depth)
-            ((Ok step) (variant _ Ok step))
-            ((Err second)
-              (raise (if (or (get second fatal) (> (get second offset) (get first offset))) second first))))))))))
+      ((Err first) (retry first q source at depth))))))
+
+; Chooses the success that consumes more input, favoring the first on ties.
+; Both alternatives start at the same offset and any fatal failure stops the choice.
+(fn (longest A) [(p (T A)) (q (T A))] (T A)
+  (new T (lambda [source at depth]
+    (match (read p source at depth)
+      ((Err first) (retry first q source at depth))
+      ((Ok left)
+        (match (read q source at depth)
+          ((Err e) (if (get e fatal) (raise e) (variant _ Ok left)))
+          ((Ok right) (variant _ Ok (if (> (get right next) (get left next)) right left)))))))))
 
 ; Restores the original offset and returns None on ordinary failure.
 (fn (optional A) [(p (T A))] (T (option/T A))
@@ -250,6 +280,16 @@
         ((Some p) (read p source at (try/result (enter at depth))))))))
     (root (build self))]
     (do (set link target (variant _ Some root)) root)))
+
+; Replaces the expectation on recoverable failure at the parser's starting offset.
+; Preserves deeper diagnostics and fatal errors.
+(fn (label A) [(p (T A)) (expected text/T)] (T A)
+  (new T (lambda [source at depth]
+    (match (read p source at depth)
+      ((Err e) :when (and (! (get e fatal)) (= (get e offset) at))
+        (raise (with e {expected expected})))
+      ((Err e) (raise e))
+      ((Ok step) (variant _ Ok step))))))
 
 ; Stops backtracking if the parser fails after the grammar has chosen this production.
 (fn (commit A) [(p (T A))] (T A)

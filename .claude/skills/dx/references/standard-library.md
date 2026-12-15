@@ -3437,12 +3437,54 @@ Here a colon commits to a payload of the declared length.
 Both accept zero and avoid preallocating from an untrusted count.
 Negative limits and counts are fatal configuration errors.
 
+Use `p/take-bounded` to read adjacent fields without a delimiter.
+Both bounds count matching Unicode scalars, including supplementary characters as one each.
+The parser stops at the maximum even if more input would match.
+If fewer than the minimum match, the error points to the first missing scalar.
+Negative or reversed bounds are fatal.
+
+```dx
+(import std/ascii)
+(import std/parser :as p)
+(import std/pair)
+
+(test "separate a two-letter prefix and four decimal digits"
+  (let code (p/pair
+    (p/take-bounded 2 2 "uppercase letter" (lambda [c] (and (>= c 65) (<= c 90))))
+    (p/take-bounded 4 4 "digit" ascii/is-digit))
+    (and
+      (match (p/run code "AB0012") ((Ok ["AB" "0012"]) true) (_ false))
+      (match (p/run code "AB001") ((Err {offset 5 expected "digit" fatal false}) true) (_ false)))))
+```
+
 `p/or-else` retries at the original offset and reports the farther failure, favoring the first on ties.
 Use `p/commit` around the rest of a production once its opening token has matched.
 Fatal failures propagate through alternatives, optional parsing and repetition.
 `p/many` and `p/separated` collect homogeneous arrays and reject successful items or separators that consume no input.
 A separator requires another item.
 `p/peek` checks without consuming, `p/capture` keeps the consumed text and `p/verify` checks the result against a predicate.
+
+Use `p/longest` for overlapping tokens such as `=` and `==`.
+It tries both branches at the same offset unless the first fails fatally, so keep callbacks free of side effects.
+A fatal error in either branch wins even over a success.
+Otherwise the longer success wins, or the farther error if both fail.
+Ties favor the first branch.
+
+Use `p/label` to replace a recoverable expectation at the starting offset.
+A deeper mismatch keeps its original expectation.
+To name a required token, put the label inside `p/commit` so that it takes effect before the failure becomes fatal.
+
+```dx
+(import std/parser :as p)
+
+(test "recognize overlapping operators and explain missing ones"
+  (let op (p/label (p/longest (p/literal "=") (p/literal "==")) "an assignment or equality operator")
+    (and
+      (match (p/run op "==") ((Ok "==") true) (_ false))
+      (match (p/run op "?")
+        ((Err {offset 0 expected "an assignment or equality operator" fatal false}) true)
+        (_ false)))))
+```
 
 Use `(p/located parser)` to retain the decoded value and its original spelling without copying the input.
 The result `(p/Located A)` holds `value`, `start` and `end`.
@@ -3473,6 +3515,7 @@ A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an ar
 This data representation deliberately covers a subset of dX syntax.
 Use `sexp/try-read` to parse one tree with optional surrounding whitespace and JSON string escapes.
 Use `sexp/try-read-many` to parse zero or more whitespace-separated trees in order, including multiline records.
+Once a non-whitespace character starts a record, a malformed record fails the entire batch with a fatal error.
 Use `sexp/try-read-located` or `sexp/try-read-many-located` for a `(parser/Located sexp/T)` per top-level value.
 Each range includes the original quotes or parentheses and excludes surrounding whitespace.
 Nested values remain ordinary trees.
