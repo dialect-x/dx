@@ -235,6 +235,9 @@
             (need subject (array/fold arms rest (lambda [stack arm]
               (list/prepend (variant _ Visit (get arm body) false)
                 (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
+          ((:or (TryResult _ operand mapper) (TryOption _ operand mapper)) :when (! ordinary)
+            (list/prepend (variant _ Visit operand false)
+              (match mapper ((Some handler) (need handler rest)) (_ rest))))
           ((Variant _ {name "Ok"} (:array value)) :when (and (! ordinary) (propagation/scalar-error (get expr type)))
             (list/prepend (variant _ Visit value false) rest))
           ((:or (Return value) (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)

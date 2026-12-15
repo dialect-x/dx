@@ -2951,7 +2951,7 @@ async function checkAnnotations() {
   (+ (f) (apply (g))))`)
     for (const [line, type] of [
       [2, '(-> (-> i32/T) Hooks i32/T)'],
-      [4, '(-> (-> i32/T) (FnRef i32/T) i32/T)'],
+      [4, '(-> (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])'],
       [6, '(-> (-> i32/T) i32/T)'],
       [7, '(-> (-> i32/T) (-> (-> i32/T)) i32/T)'],
     ]) {

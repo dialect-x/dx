@@ -204,7 +204,7 @@
     (call (option/filter (get rows call) (lambda [row]
       (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))
         (array/all (get row slots) (lambda [i]
-          (and (< i (array/length inputs)) (direct (row-type (array/get inputs i))))))))))
+          (and (< i (array/length inputs)) (apply candidate (row-type (array/get inputs i))))))))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
         (if (or (array/any slots (lambda [slot] (= i slot)))

@@ -2065,6 +2065,48 @@ function* resultRows() {
   }
 }
 
+// A failed operand runs the mapper and skips the remaining setup and all callback calls.
+function* propagatedResults() {
+  for (const option of [false, true]) for (const kind of ['->', 'FnRef']) for (const inline of [false, true]) {
+    const type = `(${kind} i32/T)`
+    const marked = `(${kind} i32/T :effects [(row 1)])`
+    const wrap = (t, optional) => optional ? `(option/T ${t})` : `(result/T ${t} i32/T)`
+    const result = wrap(type, option)
+    const ok = kind === '->' ? '(lambda [] (f))' : 'f'
+    const choice = `(if flag (variant ${result} ${option ? 'Some' : 'Ok'} ${ok}) (variant ${result} ${option ? 'None' : 'Err 5'}))`
+    for (const mapped of [false, true]) for (const setup of [false, true]) for (const eager of [false, true]) {
+      const optional = option && !mapped
+      const handler = option ? ' :error (convert 5)' : ' :map-error convert'
+      const unwrap = `(try/${option ? 'option' : 'result'} ${inline ? choice : '(make flag f)'}${mapped ? handler : ''})`
+      const match = optional ? '(match value ((Some h) (apply h)) ((None) 5))' : '(match value ((Ok h) (apply h)) ((Err n) n))'
+      const after = `${setup ? '(tick) ' : ''}${eager ? '(apply h) ' : ''}(variant _ ${optional ? 'Some' : 'Ok'} h)`
+      const body = `(let h ${unwrap} ${setup || eager ? `(do ${after})` : after})`
+      const effects = [mapped || setup ? 'tick' : '', eager ? '(row 1)' : ''].filter(Boolean).join(' ')
+      const queries = [['6 5', `(-> bool/T ${marked} ${wrap(marked, optional)} :effects [${effects}])`]]
+      for (const target of ['local', 'read']) for (const invoke of [false, true]) {
+        const arg = kind === '->' ? target : `(ref/func ${target})`
+        const text = `(import std/result) (import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(flag bool/T) (f ${type})] ${result} ${choice})
+(fn relay [(flag bool/T) (f ${type})] ${wrap(type, optional)} ${setup ? `(do (tick) ${body})` : body})
+(fn convert [(n i32/T)] i32/T (+ n (tick)))
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (let value (relay flag ${arg}) ${invoke ? match : '0'}))`
+        const runs = [0, 1].map(input => ({
+          input,
+          calls: input && target === 'read' ? Number(eager) + Number(invoke) : 0,
+          ticks: Number(setup) + Number(input ? setup : mapped),
+          result: !invoke ? 0 : input ? (target === 'read' ? 7 : 3) : mapped ? 16 : 5,
+        }))
+        yield {text, replay: text.replace(' :effects [tick]', ''), expected: runs[1].calls > 0,
+          runs, queries, input: 1, slot: invoke ? 'direct' : 'relay'}
+      }
+    }
+  }
+}
+
 // Only the success case carries a callback and only the error path runs setup.
 function* successResults() {
   for (const [kind, ok] of [
@@ -2338,6 +2380,8 @@ ${wrap}
 }
 
 const models = [
+  [propagatedResults, 256, '(variant _ Direct (success-targets value))',
+    '(variant _ Direct (list/empty))'],
   [successResults, 144, '(project scope child (with-unknown (get slot value) partial))',
     '(project scope child (variant _ Direct (list/empty)))'],
   [optionalResults, 480, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -2403,8 +2447,8 @@ const models = [
   [aliases, 64, '((Some param) (vector/push pending (argument-proof',
     '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [returns, 49, '((:or (Get _ _ _) (Call _ _))',
-    '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
+  [returns, 49, '((:or (Get _ _ _) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
+    '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (TryResult _ _ _) (TryOption _ _ _))'],
   [paths, 128, '(same-field (get x field) (get y field))',
     '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
   [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
@@ -2613,8 +2657,8 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === resultSequences || source === optionalResults || source === successResults) {
-          const via = slot === 'invoke' ? 'invoke -> ' : ''
+        } else if (source === resultSequences || source === optionalResults || source === successResults || source === propagatedResults) {
+          const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === resultChoices) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
@@ -2665,7 +2709,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optionalRows, optionalResults, successResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optionalRows, optionalResults, successResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -1633,7 +1633,9 @@ The emitted closure preserves call order, multiplicity and the actual result of 
 Other captured bodies can still contribute effects during construction.
 For callback results, the checker follows explicit returns in result positions and returns from `if` or `match` arms in a `do` sequence or binding initializer.
 When some arms return and others continue, only continuing arms supply a value to the binding.
-It conservatively skips target recovery for remaining early exits such as returns inside call arguments, propagation or an unsupported final expression.
+A callback can pass through `try/result` with scalar errors or `try/option` and return inside a standard result with a scalar error or a standard option.
+Propagation evaluates the operand and any applicable error mapper or fallback before the caller can invoke the returned callback.
+The checker conservatively skips target recovery for remaining early exits such as returns inside call arguments or an unsupported final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
@@ -1845,12 +1847,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Follow a callback through `try/result` when a helper unwraps and returns it again.
-Start with `(let h (try/result (make flag f)) (variant _ Ok h))` and a scalar error.
-Preserve setup on both paths, skip later work on failure and keep unknown success payloads unresolved.
-Check a mapper that performs host calls and a caller that invokes the callback before wrapping it.
+Infer call rows for native references in one standard option.
+Start with a required `(option/T (FnRef i32/T))` and a match that applies the present callback.
+Check omitted and absent inputs, a default and a mixture of native and closure callbacks.
+Compare row substitution with the concrete traversal before extending the proof to more signatures.
 
 ### Recent progress
+
+The checker preserves callback targets when `try/result` or `try/option` unwraps a callback before returning it again.
+It keeps mapper and fallback effects at the propagation site.
+Calling the unwrapped callback before returning it charges both construction and invocation.
+Type queries also show call rows for required native references alongside closure inputs.
 
 The checker infers an invocation row on the success payload of a standard result with a scalar error.
 It preserves setup on the error branch and uses the enum summary to recover callback targets after a match.

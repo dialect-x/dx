@@ -4044,3 +4044,37 @@
       (text/= (report-effects input "run") (text/format
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
         "\n  (unresolved \"indirect call\" (path \"run\")))")))))
+
+(test "propagated success keeps known and unresolved targets together"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (if flag (variant _ Ok f) (variant _ Ok (array/get (array/literal (-> i32/T) f) 0)))) "
+    "(fn relay [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (variant _ Ok (try/result (make flag f)))) "
+    "(fn discard [] i32/T :effects [] (let _ (relay true read) 0)) "
+    "(fn run [] i32/T (match (relay true read) ((Ok h) (h)) ((Err n) n)))")
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace input "(match (relay" ":effects [read] (match (relay") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
+(test "propagated error mapper contributes to construction when the callback is discarded"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn convert [(n i32/T)] i32/T (+ n (tick))) "
+    "(fn make [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (if flag (variant _ Ok f) (variant _ Err 5))) "
+    "(fn relay [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
+    "  (let h (try/result (make flag f) :map-error convert) (variant _ Ok h))) "
+    "(fn discard [] i32/T :effects [tick] (let _ (relay false read) 0))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "discard -> relay -> convert -> tick -> env.tick"))
+        (_ false)))))

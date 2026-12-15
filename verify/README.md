@@ -159,6 +159,11 @@ Reuse the same name for the inner helper and outer function and verify that it r
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
 Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
 
+Run `node verify/effect.mjs --model propagatedResults --mutate` for 256 programs that unwrap and return callbacks through `try/result` or `try/option`.
+Compare named and inline operands with closures and native references.
+Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
+The mutation drops the successful callback during propagation and must expose a reachable host call.
+
 Run `node verify/effect.mjs --model successResults --mutate` for 144 programs returning callbacks through `result/T`.
 Compare closure and native reference rows across early returns, discarded results and matches in the caller or a helper.
 Execute both outcomes to count error setup separately from successful invocation.

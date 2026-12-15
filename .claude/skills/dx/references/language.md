@@ -454,6 +454,11 @@ The caller needs the permissions of `f` when invoking the extracted callback.
 A type alias for the standard result works too.
 If any success branch supplies an unknown callback, the checker leaves the invocation row unspecified.
 
+In `(let h (try/result (make flag f)) (variant _ Ok h))`, the returned callback keeps its invocation row.
+The same rule applies to `try/option` when forwarding a callback in `Some` or converting absence to a scalar error with `:error`.
+Calls in `:map-error` and `:error` need permission in the enclosing function even if its caller discards the result.
+On failure the program skips later setup and never invokes the missing callback.
+
 The self-hosted compiler also accepts a named row on the returned callback.
 
 ```lisp
@@ -1043,7 +1048,8 @@ An `(option/T A)` parameter cannot acquire a callback row just because a caller 
 The omitted argument contributes no host calls.
 Supplying `local` also keeps the call pure while supplying `read` requires permission for that import.
 
-An unresolved call or dependence on a native reference, an optional higher-order callback or a record field can leave the arrow unannotated.
+Required native references and closures can contribute separate rows in the same signature.
+An unresolved call or dependence on an optional native reference, an optional higher-order callback or a record field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.
