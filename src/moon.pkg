@@ -624,6 +624,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-range-map",
+  command: "moon tool embed --text --name range_map_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-range-map",
+  input: "../std/range-map.dx",
+  output: "range_map_source.mbt",
+)
+
+rule(
   name: "embed-sorted-array",
   command: "moon tool embed --text --name sorted_array_source -i $input -o $output",
 )

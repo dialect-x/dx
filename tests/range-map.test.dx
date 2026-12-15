@@ -1,0 +1,80 @@
+(import std/array)
+(import std/bool)
+(import std/gen)
+(import std/iter)
+(import std/option)
+(import std/range-map :as r)
+(import std/reader)
+
+(test "a nested source token overrides only its own UTF-16 span"
+  (match (reader/read-one "(print \"🌙\")")
+    ((Ok (Some (:as {value (Group _ (:array _ token))} form)))
+      (let/* [
+        (base (r/put ((r/empty i32/T text/T)) (get form start) (get form end) "call"))
+        (marked (r/put base (get token start) (get token end) "literal"))
+        (snapshot (r/ranges marked))]
+        (do
+          (array/set snapshot 1 (new r/Range 0 1 "changed"))
+          (and
+            (match (r/get base 8) ((Some "call") true) (_ false))
+            (match (r/maybe-range marked 9)
+              ((Some {start 7 end 11 value "literal"}) true) (_ false))
+            (match (r/get marked 11) ((Some "call") true) (_ false))
+            (match (r/get marked 12) ((None) true) (_ false))
+            (= (r/size marked) 3)))))
+    (_ false)))
+
+(test "replacing a gap bridges both equal neighbors across extreme keys"
+  (let/* [
+    (base (r/put ((r/empty i32/T i32/T)) -2147483648 2147483647 1))
+    (gap (r/remove base -2 5))
+    (middle (r/put gap -1 3 2))
+    (joined (r/put middle -2 5 1))]
+    (and
+      (match (r/ranges gap)
+        ((:array {start -2147483648 end -2} {start 5 end 2147483647}) true) (_ false))
+      (= (r/size middle) 3)
+      (match (r/ranges joined)
+        ((:array {start -2147483648 end 2147483647 value 1}) true) (_ false))
+      (match (r/get joined 2147483647) ((None) true) (_ false)))))
+
+(test "text keys need no successor and reversed edits have no effect"
+  (let/* [
+    (base (r/put ((r/empty text/T bool/T)) "a" "z" true))
+    (items (r/remove (r/put base "y" "d" false) "f" "f"))]
+    (and (option/value-or (r/get items "dx") false)
+      (= (r/size (r/remove items "a" "z")) 0))))
+
+(struct/private Edit [(start i32/T) (end i32/T) (value i32/T)])
+
+; Zero means uncovered in the independent per-position model.
+(fn/private agrees [(items (r/T i32/T i32/T)) (points (array/T i32/T))] bool/T
+  (let spans (r/ranges items)
+    (and
+      (= (array/length spans) (r/size items))
+      (iter/all (iter/range 0 (array/length spans)) (lambda [i]
+        (let {start a end b value v} (array/get spans i)
+          (and (<= 0 a) (< a b) (<= b 16) (> v 0)
+            (or (= i 0)
+              (let prev (array/get spans (- i 1))
+                (or (< (get prev end) a)
+                  (and (= (get prev end) a) (!= (get prev value) v)))))
+            (iter/all (iter/range a b) (lambda [k] (= (array/get points k) v)))))))
+      (iter/all (iter/range 0 17) (lambda [k]
+        (= (option/value-or (r/get items k) 0) (array/get points k)))))))
+
+(fn/private replay [(items (r/T i32/T i32/T)) (points (array/T i32/T)) (edits (array/T Edit)) (i i32/T)] bool/T
+  (and (agrees items points)
+    (or (= i (array/length edits))
+      (let/* [
+        ({start a end b value v} (array/get edits i))
+        (next (if (= v 0) (r/remove items a b) (r/put items a b v)))
+        (updated (array/init 17 (lambda [k] (if (and (<= a k) (< k b)) v (array/get points k)))))]
+        (and (agrees items points) (replay next updated edits (+ i 1)))))))
+
+(test "each replacement and removal matches an independent label at every key" [seed]
+  (let/* [
+    (key (gen/integer 0 16))
+    (edit (gen/map (gen/both (gen/both key key) (gen/integer 0 3))
+      (lambda [[[a b] v]] (new Edit a b v))))]
+    (replay ((r/empty i32/T i32/T)) (array/init 17 (lambda [_] 0)) (gen/sample (gen/repeat edit 32) seed) 0)))

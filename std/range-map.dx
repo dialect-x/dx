@@ -1,0 +1,84 @@
+(import std/array)
+(import std/equal)
+(import std/option)
+(import std/order)
+(import std/rb-tree :as tree)
+
+; Associates a value with the keys from start inclusive to end exclusive.
+(struct (Range Key Value) [(start Key) (end Key) (value Value)])
+
+; Stores disjoint ranges with equal neighbors joined in a persistent ordered map.
+; Keys and values must retain stable ordering and equality respectively across snapshots.
+(struct/opaque (T Key Value) [(index (tree/T Key (Range Key Value)))])
+
+; Creates a map with no covered keys.
+(fn (empty Key Value) [] (T Key Value)
+  (new T ((tree/empty Key (Range Key Value)))))
+
+; Counts the stored ranges.
+(fn (size Key Value) [(items (T Key Value))] i32/T
+  (tree/size (get items index)))
+
+; Returns the ranges in ascending order in a fresh array.
+(fn (ranges Key Value) [(items (T Key Value))] (array/T (Range Key Value))
+  (array/map (tree/entries (get items index)) (lambda [[_ span]] span)))
+
+(fn/private (less (Key order/Ord)) [(a Key) (b Key)] bool/T
+  (match (order/compare a b) ((Less) true) (_ false)))
+
+; Select the last range starting strictly before a boundary.
+(fn/private (before (Key order/Ord) Value) [(items (T Key Value)) (key Key)] (option/T (Range Key Value))
+  (let index (get items index)
+    (match (tree/maybe-at index (- (tree/rank index key) 1))
+      ((Some [_ span]) (variant _ Some span))
+      (_ (variant _ None)))))
+
+; Finds the entire range covering a key in logarithmic time.
+(fn (maybe-range (Key order/Ord) Value) [(items (T Key Value)) (key Key)] (option/T (Range Key Value))
+  (match (tree/get (get items index) key)
+    ((Some span) (variant _ Some span))
+    (_ (match (before items key)
+      ((Some span) :when (less key (get span end)) (variant _ Some span))
+      (_ (variant _ None))))))
+
+; Looks up the value at a key or returns None in a gap.
+(fn (get (Key order/Ord) Value) [(items (T Key Value)) (key Key)] (option/T Value)
+  (match (maybe-range items key)
+    ((Some {value value}) (variant _ Some value))
+    (_ (variant _ None))))
+
+; Clears a half-open interval and keeps any uncovered fragments on either side.
+; Empty or reversed intervals leave the original map unchanged.
+(fn (remove (Key order/Ord) Value) [(items (T Key Value)) (start Key) (end Key)] (T Key Value)
+  (if (! (less start end)) items
+    (let/* [
+      (index (get items index))
+      (inside (tree/entries-range index start end))
+      (rest (array/fold inside index (lambda [acc [key _]] (tree/remove acc key))))
+      (left (match (before items start)
+        ((Some span) :when (less start (get span end))
+          (tree/put rest (get span start) (with span {end start})))
+        (_ rest)))
+      ; Both fragments may belong to the same original range.
+      (right (match (before items end)
+        ((Some span) :when (less end (get span end))
+          (tree/put left end (with span {start end})))
+        (_ left)))]
+      (new T right))))
+
+; Replaces the values from start inclusive to end exclusive and joins equal neighbors.
+; Empty or reversed intervals leave the original map unchanged.
+(fn (put (Key order/Ord) (Value equal/Eq)) [(items (T Key Value)) (start Key) (end Key) (value Value)] (T Key Value)
+  (if (! (less start end)) items
+    (let/* [
+      (cleared (remove items start end))
+      (index (get cleared index))
+      (a (match (before cleared start)
+        ((Some span) :when (and (! (less (get span end) start)) (equal/same (get span value) value))
+          (get span start))
+        (_ start)))
+      (span (new Range a end value))]
+      (match (tree/get index end)
+        ((Some right) :when (equal/same (get right value) value)
+          (new T (tree/put (tree/remove index end) a (with span {end (get right end)}))))
+        (_ (new T (tree/put index a span)))))))

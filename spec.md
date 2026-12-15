@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Build a pure range map for editor tooling on the half-open intervals used by source spans.
-Support point lookup and replacement, splitting older ranges where the new value overlaps and preserving unaffected fragments.
-Test against a small per-position reference model and exercise it on labeled source spans.
-Check that importing the module without using it leaves Wasm unchanged.
+Add point lookup to an indexed selector document for editor and agent queries.
+Return the innermost written form containing a UTF-16 offset, including delimiters and gaps between children.
+Check all positions against a simple containment scan and exercise the query through the command line.
+Use the reader’s sorted end offsets to avoid building another index for each document.
 
 ### Recent progress
+
+[`std/range-map`](.claude/skills/dx/references/standard-library.md#labeling-ranges) associates values with half-open intervals in a persistent red-black tree.
+New writes replace overlaps, retain unaffected fragments and join equal neighbors.
+Run `./dx test --cases 1000 tests/range-map.test.dx` to check replacements and removals against per-position labels and exercise UTF-16 token boundaries.
+Use `tests/commands.sh --compiler FILE.wasm command-references` to check unused standard library imports.
 
 Record fields and enum payloads now enforce fixed callback contracts written through type aliases.
 The checker follows aliases across namespaces and through one standard option, even if no field or payload spells out its permissions.
@@ -2414,7 +2419,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 
 1. **Collections and text.**
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
-   Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**

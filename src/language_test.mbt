@@ -14227,12 +14227,14 @@ test "sorted streams and sparse ranges need no host imports" {
     #|(import std/diff)
     #|(import std/iter)
     #|(import std/range-set :as span)
+    #|(import std/range-map :as label)
     #|(fn run [(n i32/T)] bool/T
     #|  (let/* [
+    #|    (labels (label/put ((label/empty i32/T text/T)) 0 n "seen"))
     #|    (seen (span/union (span/single 0 n) (span/single 9 12)))
     #|    (rows (diff/sorted (iter/range 0 n) (iter/range 2 4)))]
     #|    (match (iter/next rows)
-    #|      ((Some (Left key)) (span/contains seen key))
+    #|      ((Some (Left key)) (and (span/contains seen key) (match (label/get labels key) ((Some "seen") true) (_ false))))
     #|      (_ false))))
   let wat = @dx.compile_source_with_loader(source, _ => "")
   assert_false(wat.contains("(import "))

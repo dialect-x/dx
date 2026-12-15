@@ -797,6 +797,34 @@ Union, intersection and difference each scan both sets of endpoints once and pre
         (_ false)))))
 ```
 
+### Labeling ranges
+
+Use `std/range-map` for source labels, schedules or other values that apply over half-open intervals.
+`put` replaces the covered values and joins touching ranges whose values compare equal.
+`remove` clears an interval.
+Both operations preserve the old map, split ranges at the edit boundaries and ignore empty or reversed edits.
+Keep key ordering and value equality stable across snapshots.
+A lookup takes logarithmic time and an edit touching *k* ranges takes O((*k* + 1) log(*n* + 1)) time for *n* stored ranges.
+
+Use `get` for the value at a point and `maybe-range` for its full stored interval.
+Both return `None` in gaps.
+`size` counts intervals and `ranges` returns them in a fresh array in key order.
+
+```dx
+(import std/range-map :as label)
+
+(test "a token overrides part of a line"
+  (let/* [
+    (line (label/put ((label/empty i32/T text/T)) 0 12 "code"))
+    (marked (label/put line 4 8 "name"))]
+    (and
+      (= (label/size marked) 3)
+      (match (label/get line 4) ((Some "code") true) (_ false))
+      (match (label/maybe-range marked 8)
+        ((Some {start 8 end 12 value "code"}) true)
+        (_ false)))))
+```
+
 ## Sorted stream comparison
 
 Use `diff/sorted` on two ascending iterators or `diff/sorted-with` with a comparator of type `(-> A B order/T)` when the element types or ordering differ.
