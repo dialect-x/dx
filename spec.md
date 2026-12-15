@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -1823,12 +1823,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose checked local bindings and their resolved reads as an on-demand analysis snapshot.
-Keep file revisions and UTF-16 spans separate from binder identities.
-Exercise shadowing, nested closures, unused locals and destructuring in one checked function.
-Check that requesting no snapshot leaves the emitted module byte-identical.
+Read the versioned binding snapshot in a pure analysis package.
+Check IDs and ranges against the source revision before reporting unused explicit locals.
+Distinguish an unread binding from permission to remove its initializer.
+Include shadowing, closure captures and an effectful initializer in regression tests.
 
 ### Recent progress
+
+`dx bindings FILE` exposes explicit local declarations and resolved reads on demand before optimization.
+The report includes the entry file revision and half-open UTF-16 spans.
+Ordinary builds skip the snapshot entirely.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays with a shared budget of 16 array slots per result.
 The reply reports the outer length and any truncation throughout the tree.

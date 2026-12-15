@@ -228,6 +228,7 @@ Here the compiler finds three occurrences of the local `files` and skips the par
 ```
 
 The search includes the declaration when present and covers only the same spelling in the current file.
+For a file-wide view, [`./dx bindings tools/find-files.dx`](.claude/skills/dx/references/commands.md#binding-snapshots) links local reads to their declarations before optimization.
 
 To preview a local rename, give the same anchor and a new name.
 The compiler rechecks the result and rejects a rename that would capture another variable.

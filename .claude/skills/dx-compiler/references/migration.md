@@ -9,6 +9,7 @@ Start with the relevant stage.
 | --- | --- | --- |
 | Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary.test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
+| Checked binding snapshots | `binding.dx`, `demand.dx`, `pipeline.dx` | `./dx bindings tools/find-files.dx` and `tests/commands.sh type-query` |
 | Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
 | Forms and spans | `std/reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
 | Pinned libraries and snapshot verification | `lock.dx`, `manifest.dx`, `library.dx` | `./dx test compiler/lock.test.dx tests/sha256.test.dx` |
@@ -447,6 +448,11 @@ Use `node tests/GROUP.mjs --compiler dx.wasm --cross` to include the independent
 Put any export group names after `--cross`.
 
 ## Reading forms
+
+When matching checked locals to source, test both construction and destructuring with record shorthand.
+A single keyword expands to separate tokens for the field and the local.
+Use the original span and spelling to recognize this expansion, then join reads by checked binder identity.
+Generated temporaries can share offsets.
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.

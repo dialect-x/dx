@@ -1,4 +1,5 @@
 (import array-type)
+(import binding)
 (import body)
 (import emit)
 (import effect)
@@ -306,6 +307,11 @@
 ; @returns The checked functions for the CLI signature listing.
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
   (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
+
+; Collects source bindings on demand after validating the entire graph.
+(fn bindings [(prepared Prepared)] (result/T text/T text/T)
+  (let pass (try/result (whole prepared))
+    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
 
 ; Inspects the host dependencies of one visible function without emitting code.
 (fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)

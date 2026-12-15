@@ -1,0 +1,99 @@
+(import body)
+(import demand)
+(import function)
+(import pattern)
+(import source)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(struct/private Entry [(token reader/Form) (id i32/T)])
+(struct/private State [(written (map/T i32/T reader/Form)) (locals (map/T i32/T Entry))
+  (rows (vector/T text/T))])
+
+; Record shorthand expands a keyword into distinct field and local tokens.
+; Accept that exact expansion for provenance and still resolve reads by binder identity.
+(fn/private written [(state State) (token reader/Form)] bool/T
+  (match (map/get (get state written) (get token start))
+    ((Some original)
+      (or (ref/same original token)
+        (and (= (get original end) (get token end))
+          (match (get original value)
+            ((Keyword name)
+              (match (get token value) ((Symbol local) (text/= local name)) (_ false)))
+            (_ false)))))
+    (_ false)))
+
+(fn/private declare [(state State) (token reader/Form)] unit/T
+  (match (get token value)
+    ((Symbol name) :when (and (! (text/= name "_")) (written state token))
+      (let/* [
+        (table (get state locals))
+        (at (get token start))
+        (id (map/size table))]
+        (if (map/contains table at) ()
+          (do
+            (map/put table at (new Entry token id))
+            (vector/push (get state rows) (text/format " (bind " id " " (json/quote name) " " at " " (get token end) ")"))))))
+    (_ ())))
+
+(fn/private project [(state State) (p pattern/T)] unit/T
+  (let visit (lambda [(child pattern/T)] unit/T (project state child))
+    (match (get p op)
+      ((Bind) (declare state (get p form)))
+      ((Alias child token) (do (declare state token) (apply visit child)))
+      ((:or (Present child) (Narrow child)) (apply visit child))
+      ((Array children rest)
+        (do (array/for-each children visit)
+          (match rest ((Capture token) (declare state token)) (_ ()))))
+      ((Record _ parts) (array/for-each parts (lambda [part] (apply visit (get part pattern)))))
+      ((Case _ _ _ children) (array/for-each children visit))
+      ; The checker binds the arm body against the first alternative.
+      ((Or items) (apply visit (get (array/get items 0) pattern)))
+      (_ ()))))
+
+(fn/private parameters [(state State) (params (array/T function/Parameter))] unit/T
+  (array/for-each params (lambda [param] (declare state (get param token)))))
+
+(fn/private inspect [(state State) (expr body/Expr)] unit/T
+  (match (get expr op)
+    ((Lambda params _) (parameters state params))
+    ((Let bindings _) (array/for-each bindings (lambda [b] (declare state (get b token)))))
+    ((Match _ arms) (array/for-each arms (lambda [arm] (project state (get arm pattern)))))
+    ((Local token)
+      (let site (get expr form)
+        (match (map/get (get state locals) (get token start))
+          ((Some entry) :when (and (ref/same token (get entry token)) (! (ref/same site token)) (written state site))
+            (vector/push (get state rows) (text/format " (read " (get entry id) " " (get site start) " " (get site end) ")")))
+          (_ ()))))
+    (_ ())))
+
+; Reports explicit local bindings and resolved reads in checked entry bodies.
+; IDs belong to this snapshot and spans index UTF-16 code units in the original file.
+(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))]
+  (result/T text/T text/T)
+  (let/* [
+    (file (get (array/get (get input units) 0) source))
+    (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid input source")))
+    (state (new State (map/create) (map/create) (vector/create)))
+    (visit (lambda [(item body/Function)]
+      (let sig (get item signature)
+        (match (get item body)
+          ((Some expr) :when (ref/same file (get (get sig definition) source))
+            (do (parameters state (get sig parameters))
+              (demand/inspect expr (lambda [node] (inspect state node)))))
+          (_ ())))))]
+    (do
+      (array/for-each (get (get input document) written) (lambda [token]
+        (map/put (get state written) (get token start) token)))
+      (array/for-each items visit)
+      (array/for-each tests visit)
+      (variant _ Ok (text/format "(bindings 1 (file " (json/quote (get file path)) " \"sha256:" (sha256/hex bytes) "\")"
+        (text/join (array/of-vector (get state rows)) "") ")")))))

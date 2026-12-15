@@ -944,6 +944,24 @@ Edits invalidate the whole set.
 A subsequent edit can recover in the same process.
 Test with `tests/commands.sh type-query check-session`.
 
+### Binding snapshots
+
+Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.
+The self-hosted compiler returns one S-expression and writes no snapshot if checking fails.
+For example, the expression `(fn f [(x i32/T)] i32/T x)` produces a declaration row `(bind 0 "x" 8 9)` and a use row `(read 0 24 25)`.
+
+The envelope is `(bindings 1 (file PATH "sha256:HEX") ROW ...)`.
+The path is relative to the compiler input root and the digest covers the UTF-8 entry text, including line endings.
+Recheck when dependencies change even if the entry digest stays the same.
+Join rows by snapshot-local integer ID and use zero-based half-open UTF-16 spans for display.
+Traversal order carries no execution or source ordering guarantee.
+
+The report covers explicit function and lambda parameters, let bindings and patterns in checked function and test bodies.
+Record shorthand such as `{:count}` includes the colon in the local span.
+A disjunction uses the first alternative's binders.
+Generated temporaries, imports and erased compile-time aliases are outside this view.
+A missing read does not prove that evaluating the initializer has no effects.
+
 ## Running tests
 
 Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]`.
