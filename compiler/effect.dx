@@ -30,7 +30,8 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (RowInput i32/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
-  (Produced Targets)
+  (CheckedHelper Targets Targets)
+  (Produced Targets) (FromFactory reader/Form i32/T)
   (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
@@ -102,6 +103,10 @@
       ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
       (_ false)))
     ((RowInput slot) (match b ((RowInput other) (= slot other)) (_ false)))
+    ((CheckedHelper calls results) (match b
+      ((CheckedHelper other outputs) (and (same-targets calls other) (same-targets results outputs)))
+      (_ false)))
+    ((FromFactory token _) (match b ((FromFactory other _) (ref/same token other)) (_ false)))
     ((Produced items) (match b ((Produced other) (same-targets items other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
@@ -300,8 +305,10 @@
     (prior (option/value-or (map/get (get scope calls) at) (list/empty)))]
     (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
       ((Some entry) (resume-value bindings scope stack (get entry value)))
-      (_ (factory-results bindings scope (targets bindings scope target) args (variant _ None)
-        (list/prepend (variant _ Remember value) stack))))))
+      (_ (let next (list/prepend (variant Parent Remember value) stack)
+        (match (get target op)
+          ((Call _ _) (descend bindings scope target (list/prepend (variant _ ApplyResult args) next)))
+          (_ (factory-results bindings scope (targets bindings scope target) args (variant _ None) next))))))))
 
 (fn/private producer-stack [(rest Targets) (args (array/T body/Argument)) (prior (option/T Known))
   (stack (list/T Parent))] (list/T Parent)
@@ -309,11 +316,28 @@
     ((Empty) :when (match prior ((None) true) (_ false)) stack)
     (_ (list/prepend (variant _ Producers rest args prior) stack))))
 
+; Resolve symbolic results against the actual zero-argument factories at this call.
+; A fixed callback already is a result, so do not invoke it during substitution.
+(fn/private result-producers [(bindings inference/T) (scope Scope) (items Targets)
+  (args (array/T body/Argument))] Targets
+  (list/flat-map items (lambda [item]
+    (match item
+      ((FromFactory _ slot)
+        (match (array/find args (lambda [arg] (= (get arg slot) slot)))
+          ((Some arg) (targets bindings scope (get arg value)))
+          (_ (single (variant _ Unknown)))))
+      (_ (single (variant _ Produced (single item))))))))
+
 ; Resolve each producer in its own specialization.
 ; An unknown alternative invalidates the whole result even if another branch is known.
 (fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
   (args (array/T body/Argument)) (prior (option/T Known)) (stack (list/T Parent))] (option/T Known)
   (match choices
+    ((Link (CheckedHelper _ results) rest)
+      (factory-results bindings scope results args (variant _ None) (producer-stack rest args prior stack)))
+    ((Link (Produced items) rest) :when (> (array/length args) 0)
+      (factory-results bindings scope (result-producers bindings scope items args)
+        (array/literal body/Argument) (variant _ None) (producer-stack rest args prior stack)))
     ((Link (Produced items) rest)
       (resume-value bindings scope (producer-stack rest args prior stack)
         (variant _ Some (variant _ Direct items))))
@@ -466,6 +490,7 @@
 (enum/private Parent
   (Argument Invocation i32/T Callbacks)
   (Remember body/Expr)
+  (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
   (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
@@ -486,7 +511,7 @@
     ((Link (Argument call i args) rest)
       (let arg (array/get (get call args) i)
         (arguments bindings scope call (+ i 1)
-          (add-argument args arg value) rest)))
+          (factory-argument args arg value) rest)))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -499,6 +524,10 @@
     ((Link (Producers choices args prior) rest)
       (match (merge-result prior value)
         ((Some known) (factory-results bindings scope choices args (variant _ Some known) rest))
+        (_ (resume-value bindings scope rest (variant _ None)))))
+    ((Link (ApplyResult args) rest)
+      (match value
+        ((Some (Direct items)) (factory-results bindings scope items args (variant _ None) rest))
         (_ (resume-value bindings scope rest (variant _ None)))))
     ((Link (Remember site) rest)
       (let/* [
@@ -567,7 +596,7 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
-    ((Call (:as {op (:or (Function _ _) (Local _) (Lambda (:array) _))} target) args)
+    ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         (_ false))
@@ -617,14 +646,27 @@
 ; Keep only its returned callbacks so repeated captures compare by value.
 (fn/private eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
   (match (get expr op)
-    ((Lambda (:array) body)
+    ((Lambda params body)
       :when (and (callback-parameter (specialize bindings (get body type))) (single-exit body))
-      (let inner (new Scope (map/create) (get scope factory) (map/create) (variant _ Some scope))
+      (let/* [
+        (inner (new Scope (map/create) (get scope factory) (map/create) (variant _ Some scope)))
+        (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
+          (let param (array/get params slot)
+            (match (signature/underlying (specialize bindings (get param type)))
+              ({head (Builtin) name "->" args (:array result)} :when (callback-parameter result)
+                (let source (variant Target FromFactory (get param token) slot)
+                  (bind inner (get param token) (variant _ Direct (single (variant _ Produced (single source)))))))
+              (_ ()))))))]
         (match (known-value bindings inner body)
           ((Some (Direct items))
             ; Recursive wrappers cannot grow an unbounded chain of result summaries.
             :when (list/all items (lambda [item]
-              (match item ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure)) true) (_ false))))
+              (match item
+                ((:or (Named _ _) (Delegated _) (Projected _ _) (Closure)) true)
+                ((FromFactory token slot) (match (array/maybe-get params slot)
+                  ((Some param) (ref/same token (get param token)))
+                  (_ false)))
+                (_ false))))
             (variant _ Produced items))
           (_ (variant _ Closure)))))
     (_ (variant _ Closure))))
@@ -680,6 +722,27 @@
   (match item
     ((:or (Closure) (Produced _) (Captured _ _ _)) true)
     (_ false)))
+
+; Factory summaries need the helper’s result even when invocation uses a checked row.
+(fn/private factory-argument [(out Callbacks) (arg body/Argument) (value (option/T Known))] Callbacks
+  (match value
+    ((Some (Direct items)) :when (demand/row-argument arg)
+      (let results (list/map items (lambda [item]
+        (match item
+          ((Captured expr bindings outer) (eager-lambda bindings outer expr))
+          (_ item))))
+        (match (get arg contract)
+          ((Some {type {permissions (Some bound)}})
+            :when (and (list/any results (lambda [item] (match item ((Produced _) true) (_ false))))
+              (list/all results (lambda [item] (match item ((:or (Produced _) (Named _ _)) true) (_ false)))))
+            ; A helper can itself escape, so preserve the row for subsequent invocations.
+            (match (permitted-targets bound)
+              ((Direct calls)
+                (let helper (variant Target CheckedHelper calls results)
+                  (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single helper))))))
+              (_ (trap))))
+          (_ (add-argument out arg value)))))
+    (_ (add-argument out arg value))))
 
 ; Use the checked call-site row because an alias can narrow the receiver’s allowance.
 ; Keep concrete named targets when they give a more precise answer.
@@ -839,6 +902,7 @@
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
   (list/for-each items (lambda [item]
     (match item
+      ((CheckedHelper calls _) (invoke search work calls actual))
       ((RowInput slot)
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
@@ -867,7 +931,7 @@
               ((Symbol name) (record-finding report work "callback" (array/literal _ name)))
               (_ (trap))))
           (_ ())))
-      ((Unknown) (unknown search work "indirect call"))))))
+      ((:or (Unknown) (FromFactory _ _)) (unknown search work "indirect call"))))))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument))] unit/T
@@ -1206,7 +1270,7 @@
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
-      (Call {op (:or (Function _ _) (Local _) (Lambda (:array) _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
+      (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

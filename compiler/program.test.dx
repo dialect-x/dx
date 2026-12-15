@@ -3231,3 +3231,31 @@
       (apply bad "(apply (apply (lambda [] read)))" "root -> read -> env.read")
       (apply bad "(let _ (produce (lambda [] (do (read) local))) 0)" "root -> read -> env.read")
       (apply bad "(apply (loop local true))" "root -> indirect call"))))
+
+(test "host rows preserve both invocation and result when an inline helper escapes"
+  (let/* [
+    (dep (text/format
+      "(fn (keep A) [(k (-> (-> A) A :effects [(row 0)]))] (-> (-> A) A) k) "
+      "(fn (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A :effects [(call f)] (k f))"))
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) (fn safe [] (-> i32/T) local) (fn host [] (-> i32/T) read) "
+      "(fn eager [] (-> i32/T) (do (read) local)) "
+      "(fn/private loop [(flag bool/T)] (-> i32/T) "
+      "(if flag (api/use (lambda [make] (make)) (lambda [] (loop false))) local)) "
+      "(fn root [] i32/T :effects [] "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") dep)))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run "(let k (lambda [g] (g)) (apply (api/use k safe)))"))
+      (result/is-ok (apply run "(let k ((api/keep (-> i32/T)) (lambda [g] (g))) (let _ (k host) 0))"))
+      (apply bad "(let k ((api/keep (-> i32/T)) (lambda [g] (g))) (let _ (k eager) 0))"
+        "root -> eager -> read -> env.read")
+      (apply bad "(let k (lambda [g] (g)) (+ (apply (api/use k safe)) (apply (api/use k host))))"
+        "root -> read -> env.read")
+      (apply bad "(apply (loop true))" "root -> indirect call")
+      (apply bad "(apply (api/use (lambda [g] (do (return read) (g))) safe))" "root -> indirect call")
+      (apply bad "(apply (api/use (lambda [g] (do (read) (g))) safe))" "exceeds its permitted effects"))))

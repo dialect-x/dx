@@ -1071,6 +1071,27 @@ Only the second invocation in `both` reads from the host.
 The checker also follows direct application such as `(apply (apply (lambda [] read)))`.
 An early return can bypass the final expression, so the checker leaves that factory’s result unresolved unless a checked contract supplies the bound.
 
+A parameterized helper can choose which factory to call.
+The checker follows a zero-argument factory through the helper’s parameters and aliases.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn safe [] (-> i32/T) local)
+(fn host [] (-> i32/T) read)
+(fn/private (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A
+  :effects [(call x) (call y)]
+  (k x y))
+(fn offline [] i32/T :effects []
+  (apply (use (lambda [x y] (x)) safe host)))
+(fn online [] i32/T :effects [read]
+  (apply (use (lambda [x y] (y)) safe host)))
+```
+
+Both factories can run without host access.
+Only `online` invokes the returned host function.
+If a factory itself calls `read`, its invocation needs permission even when the caller discards the result.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

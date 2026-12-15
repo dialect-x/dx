@@ -153,8 +153,12 @@ Dropping the alternatives’ rows must expose a call to `read` without permissio
 
 Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 programs with a generic helper contract.
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
-The named helper preserves the returned host function while an inline helper still leaves the call unresolved.
-Both replays reach the same host read.
+Both named and inline helpers preserve the returned host function and identify the same read at the consumer.
+
+Run `node verify/effect.mjs --model helperResults --mutate` for 70 programs that return a helper or its result.
+Choose between two factory arguments and a captured callback through direct calls and aliases.
+A returned helper must retain its invocation row even if the consumer discards the callback it produces.
+Removing this check must allow a forbidden read inside the factory.
 
 Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
 Compare aliases, shadowing, conditional results, calls inside the factory and early returns.

@@ -2046,10 +2046,14 @@ The [factoryInputs model](verify/README.md#host-access-through-callbacks) checks
 The checker follows callbacks returned by zero-argument inline factories through both direct application and generic calls.
 The [inlineFactories model](verify/README.md#host-access-through-callbacks) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
 
-Next, preserve a callback returned through a parameterized inline helper such as `(lambda [make] (make))`.
-Substitute each actual factory independently and distinguish it from captured bindings.
-Compare the same program with a named helper and an inline helper in the generic row verifier.
-Keep ambiguous results unresolved and bound the analysis of recursive wrappers.
+Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.
+The [helperResults model](verify/README.md#host-access-through-callbacks) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
+
+Next, let a returned callback’s declared effect bound depend on a callback parameter of the enclosing function.
+Start with a generic identity or wrapper that returns a callback and makes no host calls during construction.
+Use `(call f)` to refer to the enclosing binder and keep `(row i)` scoped to the helper’s own inputs.
+Check declarations independently of callers, instantiate the bound at each call and reject any extra captured import.
+Compare imported and local declarations with the existing inference for unannotated results.
 
 ## Design goals
 
