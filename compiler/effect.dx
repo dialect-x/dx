@@ -1471,11 +1471,11 @@
     (_ (do (set out complete false) (variant _ Ok ())))))
 
 ; Inspect one enum layer only.
-; Every case must have scalar payloads so it cannot carry a callback.
+; Check even phantom arguments before resolving every case with the specialized types.
 (fn/private row-data [(index symbol/T) (sig function/T) (type signature/Type)] bool/T
   (if (signature/scalar type) true
     (let base (signature/underlying type)
-      (and (= (array/length (get base args)) 0) (variant/is-enum base)
+      (and (variant/is-enum base) (array/all (get base args) signature/scalar)
         (let/* [
           (item (get sig definition))
           (ctx (signature/context index item (get item owner)))]

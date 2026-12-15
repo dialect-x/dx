@@ -854,8 +854,8 @@ Use `(call f)` for a named function’s own callback parameter and `dx effects` 
 
 Type queries can also infer a host row for a closure wrapped in one standard option.
 The helper and closure must both return scalars.
-The closure can take scalars or non-generic enums whose cases contain only scalar payloads.
-For example, a callback of type `(-> tcp/Error i32/T unit/T)` can share a row with its helper.
+The closure can take scalars or enums whose type arguments and specialized payloads are all scalar.
+For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A single recursive or closure-bearing case prevents this inference even if the caller uses another case.
 The option can be required, marked `:optional` or defaulted to `(variant _ None)`.
 

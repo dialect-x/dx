@@ -289,6 +289,43 @@
       (enum-row "(More Event)" plain)
       (enum-row "(Later (o/T (-> unit/T)))" plain))))
 
+(test "optional host rows specialize enum inputs separately at each call"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(enum (Event A B) (Item A) (Fault B))\n"
+      "(fn (invoke A B) [(x A) (y B) (f (o/T (-> (Event A B) unit/T)) :optional)] unit/T\n"
+      "  (match f ((Some g) (g (variant (Event A B) Item x))) ((None) ())))\n"
+      "(fn first [(e (Event i32/T bool/T))] unit/T ())\n"
+      "(fn second [(e (Event bool/T i32/T))] unit/T ())\n"
+      "(fn run [] unit/T :effects []\n"
+      "  (do (invoke 42 false :f first) (invoke true 1 :f second)))\n"
+      "(fn maybe [(n (o/T i32/T)) (f (o/T (-> (o/T i32/T) unit/T)) :optional)] unit/T\n"
+      "  (match f ((Some g) (g n)) ((None) ())))\n"))
+    (query (option-query code))]
+    (and
+      (text/= (query 3 6) "(-> A B (o/T (-> (Event A B) unit/T)) unit/T)")
+      (text/= (query 8 8) "(-> i32/T bool/T (o/T (-> (Event i32/T bool/T) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])")
+      (text/= (query 8 35) "(-> bool/T i32/T (o/T (-> (Event bool/T i32/T) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])")
+      (text/= (query 9 5) "(-> (o/T i32/T) (o/T (-> (o/T i32/T) unit/T :effects [(row 1)])) unit/T :effects [(row 1)])"))))
+
+(fn/private restricted-enum [(argument text/T) (extra text/T)] bool/T
+  (let/* [
+    (event (text/format "(Event " argument ")"))
+    (code (text/format
+      "(import std/option :as o)\n"
+      "(enum (Event A) (Ready) " extra ")\n"
+      "(fn report [(f (o/T (-> " event " unit/T)) :optional)] unit/T\n"
+      "  (match f ((Some g) (g (variant " event " Ready))) ((None) ())))"))
+    (query (option-query code))]
+    (text/= (query 3 5) (text/format "(-> (o/T (-> " event " unit/T)) unit/T)"))))
+
+(test "optional host rows reject recursive cases, hidden callbacks and non-scalar phantom arguments"
+  (and
+    (restricted-enum "i32/T" "(Next (Event A))")
+    (restricted-enum "i32/T" "(Later (-> A unit/T))")
+    (restricted-enum "(-> unit/T)" "")))
+
 (test "generic optional host rows specialize declared callbacks at scalar call sites"
   (let/* [
     (code (text/format

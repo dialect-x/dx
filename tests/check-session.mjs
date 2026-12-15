@@ -2692,6 +2692,36 @@ async function checkAnnotations() {
       assert.equal((await request()).ok, true)
     }
 
+    // Resolve the result payloads in the library and display them with the client's aliases.
+    {
+      writeFileSync(dep, `(import std/option)
+(import std/result)
+(fn (report A B) [(x A) (y B) (f (option/T (-> (result/T A B) unit/T)) :optional)] unit/T
+  (match f ((Some g) (g (variant (result/T A B) Ok x))) ((None) ())))`)
+      const client = `(import dep :as api)
+(import std/option :as o)
+(import std/result :as r)
+(import/fn log "env" "log" [] unit/T)
+(fn notify [(event (r/T i32/T bool/T))] unit/T (log))
+(fn ignore [(event (r/T bool/T i32/T))] unit/T ())
+(fn run [] unit/T :effects [log]
+  (do (api/report true 1 :f ignore) (api/report 42 false :f notify)))
+(fn pure [] unit/T :effects []
+  (do (api/report 42 false) (api/report true 1 :f ignore)))`
+      writeFileSync(file, client)
+      for (const line of [8, 10]) {
+        for (const [value, types] of [['true', 'bool/T i32/T'], ['42', 'i32/T bool/T']]) {
+          const column = client.split('\n')[line - 1].indexOf('api/report ' + value) + 1
+          const type = `(-> ${types} (o/T (-> (r/T ${types}) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])`
+          assert.deepEqual(await request(`type ${line} ${column}`), {ok: true, type})
+        }
+      }
+      writeFileSync(file, client.replace(':effects [log]', ':effects []'))
+      assert.match((await request()).diagnostic, /run -> api\/report -> notify -> log -> env.log/)
+      writeFileSync(file, client)
+      assert.equal((await request()).ok, true)
+    }
+
     // Specializations share a declaration but must account for their own callback imports.
     {
       writeFileSync(dep, `(import std/option)

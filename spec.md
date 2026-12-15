@@ -1821,13 +1821,13 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend optional callback input proofs to closed enum applications with scalar type arguments.
-Exercise `(option/T i32/T)` and a two-parameter enum at different specializations in the same caller.
-Inspect all specialized payloads and keep callback-bearing, recursive and unresolved applications conservative.
+Expose structural queries on supplied source through the shared JSON-RPC handler.
+Return UTF-16 spans and check identical behavior over standard streams, TCP and HTTP.
 
 ### Recent progress
 
-[Optional callback rows](compiler/position.test.dx) now accept non-generic enum inputs such as `tcp/Error` when all cases carry only scalars.
+[Optional callback rows](compiler/position.test.dx) now accept enum inputs such as `tcp/Error` and `(option/T i32/T)` when all type arguments and payloads are scalar.
+An imported helper taking a callback over `(result/T A B)` can specialize independently at two calls in the same expression.
 [Resident tests](tests/check-session.mjs) invalidate the row when a library edit adds a closure-bearing case and check the denied import path after restoring the scalar cases.
 
 The [HTTP listener](app/http-server.dx) now continues after an accepted peer times out or disconnects while other slots remain.
@@ -2381,7 +2381,7 @@ It substitutes each call independently and merges imports by declaration identit
 Two declarations targeting the same host field still require distinct permissions.
 This proof covers helpers with required scalar or closure parameters and a scalar result, including specializations with scalar type arguments.
 A standard option containing an unbounded closure with a scalar result can also supply a row.
-The closure inputs and ordinary required value parameters can include a concrete non-generic enum whose cases have only scalar payloads.
+The optional closure inputs and ordinary required value parameters can include concrete enums with scalar type arguments and scalar payloads after substitution.
 Check each case in the declaration namespace and fall back to concrete traversal if any payload is unresolved or non-scalar.
 Its parameter may be required, optional or defaulted to the absent case.
 For a generic helper, check the scalar inputs and results after substitution at each call.
