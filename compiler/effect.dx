@@ -13,6 +13,7 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/bool)
 (import std/iter)
 (import std/json)
 (import std/list)
@@ -34,8 +35,10 @@
 (struct/private Payload [(tag variant/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
 (enum/private Content (Record (list/T Field)) (Choices Cases))
-(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)])
-(enum/private Known (Direct Targets) (Aggregate Shape))
+(struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content) (partial bool/T)])
+; Excluded means the pattern cannot match any known case.
+; A missing binding instead means the value is possible but unknown.
+(enum/private Known (Direct Targets) (Aggregate Shape) (Excluded))
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
@@ -108,67 +111,78 @@
 (fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
 
-; An absent slot stays unknown, while a different case cannot supply any targets.
-; Keep this distinction through every nested projection.
-(enum/private Evidence (Selected Known) (Excluded))
-
-(fn/private bind-pattern [(scope Scope) (token reader/Form) (type signature/Type) (source Evidence)] unit/T
+(fn/private bind-pattern [(scope Scope) (token reader/Form) (source Known)] unit/T
   (match (lookup scope token)
     ((Some _) ())
-    (_ (match source
-      ((Selected value) (bind scope token value))
-      ((Excluded) :when (or (callable type) (optional-callback type))
-        (bind scope token (variant _ Direct (list/empty))))
-      (_ ())))))
+    (_ (bind scope token source))))
+
+; An unknown alternative can supply any field or case.
+; Propagate uncertainty only as each child is selected to preserve sharing.
+(fn/private with-unknown [(value Known) (partial bool/T)] Known
+  (if (! partial) value
+    (match value
+      ((Excluded) (variant _ Direct (single (variant _ Unknown))))
+      ((Direct items) (variant _ Direct (union items (single (variant _ Unknown)))))
+      ((Aggregate shape)
+        (if (get shape partial) value
+          (variant _ Aggregate (new Shape (get shape type) (get shape nested) (get shape content) true)))))))
 
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
-(fn/private project-choices [(scope Scope) (choices (array/T pattern/Alternative)) (source Evidence)] unit/T
+(fn/private project-choices [(scope Scope) (choices (array/T pattern/Alternative)) (source Known)] unit/T
   (let/* [
-    (parameters (array/filter (get (array/get choices 0) parameters) (lambda [param]
-      (or (callable (get param type)) (optional-callback (get param type))))))
+    (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
       (let local (new Scope (map/create) (get scope factory))
-        (do (project local (get choice pattern) source) local)))))]
+        (do (project local (get choice pattern) source) local)))))
+    (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
-      (let targets (iter/fold (iter/range 0 (array/length choices)) ((list/empty Target)) (lambda [items i]
-        (let token (pattern/corresponding (array/get choices i) (get param token))
-          (match (lookup (array/get scopes i) token)
-            ((Some {value (Direct other)}) (union items other))
-            (_ (union items (single (variant _ Unknown))))))))
-        (bind-pattern scope (get param token) (get param type) (variant _ Selected (variant _ Direct targets))))))))
+      (let/* [
+        (sources (array/init (array/length scopes) (lambda [i]
+          (lookup (array/get scopes i) (pattern/corresponding (array/get choices i) (get param token))))))
+        (initial (variant (option/T Known) Some (variant _ Excluded)))
+        (combined (iter/fold (iter/range 0 (array/length choices)) initial (lambda [items i]
+          (match (array/get sources i)
+            ((Some {value value}) (option/and-then items (lambda [prior] (merge-known prior value seen))))
+            (_ items)))))
+        (partial (array/any sources (lambda [entry] (match entry ((None) true) (_ false)))))]
+        (match combined
+          ((Some (Excluded)) :when partial ())
+          ((Some value) (bind-pattern scope (get param token) (with-unknown value partial)))
+          (_ ())))))))
 
 (fn/private find-case [(cases Cases) (tag variant/Case)] (option/T Payload)
   (list/find cases (lambda [entry] (same-case (get entry tag) tag))))
 
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
-(fn/private project [(scope Scope) (part pattern/T) (source Evidence)] unit/T
+(fn/private project [(scope Scope) (part pattern/T) (source Known)] unit/T
   (match (get part op)
-    ((Bind) (bind-pattern scope (get part form) (get part type) source))
+    ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
     ((Alias child token)
-      (do (bind-pattern scope token (get part type) source)
+      (do (bind-pattern scope token source)
         (project scope child source)))
     ((Record _ members)
       (array/for-each members (lambda [member]
         (match source
           ((Excluded) (project scope (get member pattern) source))
-          ((Selected (Aggregate {content (Record entries)}))
+          ((Aggregate {content (Record entries) partial partial})
             (match (list/find entries (lambda [entry] (same-field (get entry field) (get member field))))
-              ((Some field) (project scope (get member pattern) (variant _ Selected (get field value))))
+              ((Some field) (project scope (get member pattern) (with-unknown (get field value) partial)))
               (_ ())))
           (_ ())))))
     ((Case _ expected _ parts)
       (match source
-        ((Selected (Aggregate {content (Choices cases)}))
+        ((Aggregate {content (Choices cases) partial partial})
           (match (find-case cases expected)
             ((Some entry)
               (list/for-each (get entry slots) (lambda [slot]
-                (project scope (array/get parts (get slot slot)) (variant _ Selected (get slot value))))))
+                (project scope (array/get parts (get slot slot)) (with-unknown (get slot value) partial)))))
+            ((None) :when partial ())
             ((None) (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))))
-        ((Selected (Direct _)) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
+        ((Direct _) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
           (project scope (array/get parts 0) source))
         ((Excluded)
           (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
@@ -181,7 +195,7 @@
     ((Named _)
       (match (known-value bindings scope subject)
         ((Some value)
-          (array/for-each arms (lambda [arm] (project scope (get arm pattern) (variant _ Selected value)))))
+          (array/for-each arms (lambda [arm] (project scope (get arm pattern) value))))
         (_ ())))
     (_ ())))
 
@@ -261,7 +275,7 @@
     ((Choices cases) (list/fold cases ((list/empty signature/Type)) (lambda [types entry]
       (list/fold (get entry slots) types (lambda [prior slot]
         (include-child prior (get slot value))))))))
-    (variant _ Some (variant _ Aggregate (new Shape type nested content)))))
+    (variant _ Some (variant _ Aggregate (new Shape type nested content false)))))
 
 ; A shared record may occur through many paths in each branch.
 ; Cache every pair, including pairs without a common summary.
@@ -269,6 +283,8 @@
 
 (fn/private merge-known [(left Known) (right Known) (seen (vector/T Merge))] (option/T Known)
   (match left
+    ((Excluded) (variant _ Some right))
+    (_ :when (match right ((Excluded) true) (_ false)) (variant _ Some left))
     ((Direct first)
       (match right
         ((Direct second) (variant _ Some (variant _ Direct (union first second))))
@@ -280,7 +296,8 @@
           (match (vector/find seen (lambda [entry]
             (and (ref/same (get entry left) a) (ref/same (get entry right) b))))
             ((Some entry) (get entry value))
-            (_ (let value (merge-content (get a type) (get a content) (get b content) seen)
+            (_ (let value (option/map (merge-content (get a type) (get a content) (get b content) seen)
+              (lambda [merged] (with-unknown merged (or (get a partial) (get b partial)))))
               (do (vector/push seen (new Merge a b value)) value)))))
         (_ (variant _ None))))))
 
@@ -330,9 +347,10 @@
 (fn/private member [(bindings inference/T) (scope Scope) (receiver body/Expr) (field record/Field)]
   (option/T Known)
   (match (known-value bindings scope receiver)
-    ((Some (Aggregate {content (Record entries)}))
+    ((Some (Excluded)) (variant _ Some (variant _ Excluded)))
+    ((Some (Aggregate {content (Record entries) partial partial}))
       (option/map (list/find entries (lambda [item]
-        (same-field (get item field) field))) (lambda [item] (get item value))))
+        (same-field (get item field) field))) (lambda [item] (with-unknown (get item value) partial))))
     (_ (variant _ None))))
 
 (enum/private Parent
@@ -447,10 +465,12 @@
       :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
       (match (lookup scope token)
+        ((Some {value (Excluded)}) (list/empty))
         ((Some {value (Direct items)}) items)
         (_ (single (variant _ Unknown)))))
     ((Get receiver _ field)
       (match (member bindings scope receiver field)
+        ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
         (_ (single (variant _ Unknown)))))
     ((If _ yes no) (union (targets bindings scope yes) (targets bindings scope no)))
@@ -482,7 +502,8 @@
 ; Compare only at a visit or cache lookup and reuse successful comparisons for shared children.
 (fn/private same-shape [(left Shape) (right Shape) (seen Comparisons)] bool/T
   (or (ref/same left right)
-    (and (signature/same (get left type) (get right type))
+    (and (bool/= (get left partial) (get right partial))
+      (signature/same (get left type) (get right type))
       (or (vector/any seen (lambda [entry]
         (let [a b] entry (and (ref/same left a) (ref/same right b)))))
         (and (same-content (get left content) (get right content) seen)
@@ -490,6 +511,7 @@
 
 (fn/private same-known [(a Known) (b Known) (seen Comparisons)] bool/T
   (match a
+    ((Excluded) (match b ((Excluded) true) (_ false)))
     ((Direct left) (match b ((Direct right) (same-targets left right)) (_ false)))
     ((Aggregate left) (match b ((Aggregate right) (same-shape left right seen)) (_ false)))))
 

@@ -400,6 +400,83 @@ function* tags() {
   }
 }
 
+// Compare binding the callback in the pattern with reading it from a shared record binder.
+// The two cases put the record in different slots and initialize its fields in opposite orders.
+function* whole() {
+  for (const native of [false, true]) for (const field of ['left', 'right']) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const choices = [{tag: 'Skip', expr: '(variant Action Skip)', calls: 0, result: 0}]
+    for (const tag of ['First', 'Second']) for (const target of targets) {
+      const other = target === 'read' ? 'local' : 'read'
+      const [left, right] = field === 'left' ? [target, other] : [other, target]
+      const args = tag === 'First'
+        ? `(new Hooks ${ref(left)} ${ref(right)}) 0`
+        : `0 (new Hooks {right ${ref(right)} left ${ref(left)}})`
+      choices.push({tag, expr: `(variant Action ${tag} ${args})`, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42})
+    }
+    for (const [i, a] of choices.entries()) for (const b of choices.slice(i + 1)) {
+      if (a.tag === b.tag) continue
+      const runs = [a, b].map(({calls, result}, input) => ({input, calls, result}))
+      const input = runs.findIndex(run => run.calls > 0)
+      const expected = input !== -1
+      for (const guarded of [false, true]) for (const direct of [true, false]) {
+        const binding = direct ? `{${field} f}` : 'hooks'
+        const call = direct ? '(apply f)' : `(apply (get hooks ${field}))`
+        const action = guarded ? `:when (= ${call} 42) 42` : call
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(left ${type}) (right ${type})])
+(enum Action (First Hooks i32/T) (Second i32/T Hooks) (Skip))
+(fn local [] i32/T 42)
+(fn invoke [(action Action)] i32/T
+  (match action
+    ((:or (First ${binding} _) (Second _ ${binding})) ${action})
+    ((Skip) 0)${guarded ? '\n    (_ 7)' : ''}))
+(fn root [(flag bool/T)] i32/T :effects []
+  (invoke (if flag ${b.expr} ${a.expr})))`
+        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
+      }
+    }
+  }
+}
+
+// Visit the same helper first with a complete value and then with a partial one.
+// Even when the known part is identical, the second visit may reach the host.
+function* partial() {
+  for (const native of [false, true]) for (const variant of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const decl = variant ? `(enum Task (Run ${type}) (Skip))` : `(struct Task [(run ${type})])`
+    const invoke = variant ? '(match task ((Run f) (apply f)) ((Skip) 42))' : '(apply (get task run))'
+    const known = variant ? '(variant Task Skip)' : `(new Task ${ref('local')})`
+    for (const reversed of [false, true]) for (const target of ['read', 'local']) {
+      const other = variant ? `(variant Task Run ${ref(target)})` : `(new Task ${ref(target)})`
+      const first = reversed ? 'Second' : 'First'
+      const second = reversed ? 'First' : 'Second'
+      const text = `(import/fn read "env" "read" [] i32/T)
+${decl}
+(struct Box [(mut task Task)])
+(enum Action (First Task) (Second Task))
+(fn local [] i32/T 42)
+(fn invoke [(task Task)] i32/T ${invoke})
+(fn choose [(x Action)] i32/T
+  (match x ((:or (First t) (Second t)) (invoke t))))
+(fn root [(flag bool/T)] i32/T :effects []
+  (let/* [
+    (known ${known})
+    (box (new Box ${other}))]
+    (+ (invoke known)
+      (choose
+        (if flag
+          (variant Action ${first} known)
+          (variant Action ${second} (get box task)))))))`
+      const calls = Number(target === 'read')
+      yield {text, expected: true, unresolved: true, path: ['root', 'choose', 'invoke'],
+        runs: [{input: 0, calls, result: calls ? 49 : 84}, {input: 1, calls: 0, result: 84}]}
+    }
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -652,6 +729,9 @@ function* delegation() {
 }
 
 const models = [
+  [partial, 16, '(bool/= (get left partial) (get right partial))', 'true'],
+  [whole, 128, '(merge-known prior value seen)',
+    '(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))'],
   [tags, 192, '(list/append shared extras)', 'shared'],
   [arms, 256, '(array/map arms (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get arms 0) body))'],
   [branches, 256, '(union first second)', 'first'],
@@ -700,13 +780,13 @@ const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayValues(args, source) {
+async function replayValues(args, source, count) {
   const output = join(work, source.name + '-replay.wasm')
   const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
-  let executed = 0
+  let modules = 0, executions = 0
   try {
     for (const {text, calls, result, runs = [{calls, result}]} of source()) {
       writeFileSync(file, text.replace(' :effects []', ''))
@@ -719,14 +799,18 @@ async function replayValues(args, source) {
         reads++
         return 7
       }}})
+      assert.ok(runs.length > 0, text)
       for (const run of runs) {
         reads = 0
         assert.equal(instance.exports.root(run.input), run.result, text)
         assert.equal(reads, run.calls, text)
+        executions++
       }
-      executed++
+      modules++
     }
-    console.log(`Matched results and host calls in ${executed} Wasm modules (${source.name})`)
+    assert.equal(modules, count)
+    console.log(`Matched results and host calls in ${modules} Wasm modules over ${executions} executions (${source.name})`)
+    return executions
   } finally {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
@@ -812,10 +896,18 @@ async function verify(args, source, count, mutation = null) {
 
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
+  const replay = new Set([fields, records, nested, mutable, payloads, patterns, alternatives,
+    branches, arms, tags, whole, partial, factories, wrappers])
+  let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, payloads, patterns, alternatives, branches, arms, tags, factories, wrappers].includes(source)) await replayValues(selected, source)
+    programs += count
+    if (replay.has(source)) {
+      executions += await replayValues(selected, source, count)
+      modules += count
+    }
   }
+  console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})

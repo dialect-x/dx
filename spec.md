@@ -1426,7 +1426,9 @@ For a known enum or record constructor the checker follows nested case and recor
 An `:as` alias keeps the projected value while the inner pattern introduces its own names.
 The enum declaration, case index and original payload positions distinguish visits even when the callbacks are identical.
 An incompatible case supplies no target to a callback binder.
-For `:or` patterns the checker aligns callback binders by name and combines their possible targets across alternatives.
+For `:or` patterns the checker aligns binders by name and combines their possible targets across alternatives.
+A whole record or enum retains its known fields and payloads for later use in guards, arm bodies and helper calls.
+An excluded alternative imposes no constraint on the other alternatives.
 An alternative whose callback source is unknown still contributes an unresolved call.
 A matching case with an unknown payload still leaves an unresolved call.
 The checker continues to inspect every initializer, guard and arm body.
@@ -1534,6 +1536,10 @@ Two more models check 256 conditional constructors each with `if` and guarded `m
 Each module runs with both values of the flag so a missing target in either branch is observable.
 The tags model adds 192 programs with different cases, including a repeated case in a guarded match.
 It compares the result and host calls of all 512 executions with the selected payload.
+Another 128 programs compare direct callback patterns with field reads through whole records.
+Each runs with both inputs to check guard and body calls against the emitted Wasm.
+The partial model checks 16 more programs where a helper receives a known argument before an alternative adds an unknown source.
+The checker must revisit the helper even when the known part of the argument stays the same.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
 Another 64 programs put a wrapper around the factory and exercise both levels against executable Wasm.
@@ -1710,10 +1716,16 @@ The [session test](tests/check-session.mjs) edits one branch of a 40-level share
 For `(if flag (variant Action Use (new Hook local read)) (variant Action Skip))`, invoking `run` in the `Use` arm now has an empty host effect report.
 The [tags model](verify/README.md#host-access-through-callbacks) checks both ordinary and native callbacks across distinct cases.
 
-Next, preserve whole records bound by `:or` patterns.
-The checker resolves `f` in `(:or (First {run f}) (Second {run f}))` but reports an unresolved call for `(apply (get hook run))` after `(:or (First hook) (Second hook))`.
-Compare the two spellings on the same inputs, including an absent case, a possible case with an unknown record and a mutable field.
-Check both the guard and the body.
+The checker now resolves `(apply (get hook run))` after `(:or (First hook) (Second hook))` as well as `(f)` after `(:or (First {run f}) (Second {run f}))`.
+The [whole record model](verify/README.md#host-access-through-callbacks) checks both spellings in guards and bodies.
+
+Next, identify callback dependencies on immutable fields of record parameters.
+For `./dx effects std/iter.dx fold`, the report names `step` but leaves the call through `items.pull` in `next` unresolved.
+Report the root parameter and field separately so tools can distinguish two callback fields on the same input.
+Keep mutable paths unknown and respect the visibility of opaque fields.
+Check that concrete callers still resolve actual callbacks and unused fields contribute no effects.
+Then extend `(call f)` to accept an immutable projection such as `(call (get items pull))` in the defining namespace.
+A bound for one field must never authorize another.
 
 ## Design goals
 

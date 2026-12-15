@@ -1702,3 +1702,57 @@
     (match (check input "")
       ((Err {message "cannot verify :effects []: root -> invoke -> read -> env.read"}) true)
       (_ false))))
+
+(test "host effects keep unknown or mutable alternative records unresolved in guards and bodies"
+  (array/all (array/literal text/T "(apply (get h run))" ":when (= (apply (get h run)) 42) 42") (lambda [action]
+    (let/* [
+      (input (text/format
+        "(struct Hook [(run (-> i32/T))]) (enum Step (First Hook) (Second Hook) (Skip)) "
+        "(fn local [] i32/T 42) "
+        "(fn invoke [(s Step)] i32/T "
+        "  (match s ((:or (First h) (Second h)) " action ") (_ 0))) "
+        "(fn root [(flag bool/T) (other Hook)] i32/T :effects [] "
+        "  (invoke (if flag (variant Step First (new Hook local)) (variant Step Skip))))"))
+      (unresolved (lambda [(source text/T)]
+        (match (check source "")
+          ((Err {message "cannot verify :effects []: root -> invoke -> indirect call"}) true)
+          (_ false))))]
+      (and
+        (result/is-ok (check input ""))
+        (unresolved (text/replace input "Step Skip" "Step Second other"))
+        (unresolved (text/replace input "Step First (new Hook local)" "Step First other"))
+        (unresolved (text/replace input "[(run " "[(mut run ")))))))
+
+(test "host effects align whole record names and preserve nested fields through a helper"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hook [(run (-> i32/T))]) (struct Box [(hook Hook)]) "
+    "(enum Step (First Box Box) (Second Box Box) (Skip)) "
+    "(fn invoke [(b Box)] i32/T (apply (get (get b hook) run))) "
+    "(fn choose [(s Step)] i32/T "
+    "  (match s ((:or (First b c) (Second c b)) (invoke b)) ((Skip) 0))) "
+    "(fn root [(flag bool/T)] i32/T :effects [] "
+    "  (let/* [(a (new Box (new Hook local))) (z (new Box (new Hook read)))] "
+    "    (choose (if flag (variant Step First a z) (variant Step Second z a)))))")
+    (and
+      (result/is-ok (check input ""))
+      (result/is-ok (check (text/replace (text/replace input "First a z" "Skip") "Second z a" "Skip") ""))
+      (match (check (text/replace input "Second z a" "Second a z") "")
+        ((Err {message "cannot verify :effects []: root -> choose -> invoke -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects revisit a known enum when an alternative may supply an unknown case"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum Task (Run (-> i32/T)) (Ignore)) (enum Outer (First Task) (Second Task)) "
+    "(fn invoke [(item Task)] i32/T (match item ((Run f) (f)) ((Ignore) 0))) "
+    "(fn choose [(x Outer)] i32/T (match x ((:or (First t) (Second t)) (invoke t)))) "
+    "(fn root [(flag bool/T) (other Task)] i32/T "
+    "  (+ (choose (variant Outer First (variant Task Ignore))) "
+    "    (choose (if flag (variant Outer First (variant Task Ignore)) (variant Outer Second other)))))")
+    (let missing "\n  (unresolved \"indirect call\" (path \"root\" \"choose\" \"invoke\")))"
+      (and
+        (text/= (report-effects input "root") (text/format "(effects" missing))
+        (text/= (report-effects (text/replace input "Task Ignore" "Task Run read") "root")
+          (text/format "(effects"
+            "\n  (import/fn \"env\" \"read\" (path \"root\" \"choose\" \"invoke\" \"read\"))" missing))))))

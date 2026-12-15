@@ -2433,26 +2433,33 @@ async function checkAnnotations() {
     }
 
     // An absent case and an unknown payload must stay distinct across edits.
-    for (const [branch, effects] of [
-      ['Skip', '(effects)'],
-      ['Second (new Hook read local)', '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read")))'],
-      ['Second other', '(effects\n  (unresolved "indirect call" (path "run" "invoke")))'],
-      ['Skip', '(effects)'],
-    ]) {
-      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+    const imported = '\n  (import/fn "env" "read" (path "run" "invoke" "read"))'
+    const unresolved = '\n  (unresolved "indirect call" (path "run" "invoke"))'
+    for (const [binding, call] of [['{run f}', '(f)'], ['h', '(apply (get h run))']]) {
+      for (const [first, branch, findings] of [
+        ['(new Hook local read)', 'Skip', ''],
+        ['(new Hook local read)', 'Second (new Hook read local)', imported],
+        ['(new Hook local read)', 'Second other', unresolved],
+        ['other', 'Second (new Hook read local)', imported + unresolved],
+        ['(new Hook read local)', 'Second other', imported + unresolved],
+        ['(new Hook local read)', 'Skip', ''],
+      ]) {
+        const effects = `(effects${findings})`
+        writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
 (struct Hook [(run (-> i32/T)) (unused (-> i32/T))])
 (enum Action (First Hook) (Second Hook) (Skip))
 (fn local [] i32/T 42)
 (fn invoke [(x Action)] i32/T
   (match x
-    ((:or (First {run f}) (Second {run f})) (f))
+    ((:or (First ${binding}) (Second ${binding})) ${call})
     ((Skip) 0)))
 (fn run [(flag bool/T) (other Hook)] i32/T
   (invoke
     (if flag
-      (variant Action First (new Hook local read))
+      (variant Action First ${first})
       (variant Action ${branch}))))`)
-      assert.deepEqual(await request('effects run'), {ok: true, effects})
+        assert.deepEqual(await request('effects run'), {ok: true, effects})
+      }
     }
 
     // A text line cursor stores the input iterator inside another record.
@@ -2505,6 +2512,26 @@ ${declarations.join('\n')}
         ok: true,
         effects: callback === 'local' ? '(effects)' : '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read")))'
       })
+    }
+
+    // Adding an unknown alternative must not expand every path through the shared tree.
+    const tree = [...bindings]
+    tree[0] = '(a (new Hooks read))'
+    for (const other of [`b${levels}`, 'unknown', `b${levels}`]) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (-> i32/T))])
+(fn local [] i32/T 42)
+${declarations.join('\n')}
+(enum Tree (First Branch${levels}) (Second Branch${levels}))
+(fn invoke [(tree Tree)] i32/T
+  (match tree
+    ((:or (First root) (Second root)) (apply (get ${selected} run)))))
+(fn run [(flag bool/T) (unknown Branch${levels})] i32/T
+  (let/* [
+    ${tree.join('\n    ')}]
+    (invoke (if flag (variant Tree First a${levels}) (variant Tree Second ${other})))))`)
+      const effects = `(effects${imported}${other === 'unknown' ? unresolved : ''})`
+      assert.deepEqual(await request('effects run'), {ok: true, effects})
     }
 
     // Each level uses the same summary twice, so naive expansion doubles at every step.

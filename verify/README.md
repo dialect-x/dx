@@ -14,6 +14,10 @@ The clean native bootstrap runs the standalone checks without a MoonBit installa
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
+The summary counts checked programs, compiled modules and executions separately.
+Some models only check static decisions and others run the same module with several inputs.
+Each replay model must run every generated program on at least one input.
+
 The [checker comparison](effect.mjs) generates every program in a small language and sends each one through `dx check --stdio`.
 It requires a host-access diagnostic naming a reachable import outside the declared bound.
 A syntax error or unrelated type error fails the comparison.
@@ -109,6 +113,18 @@ The helper uses separate patterns or a shared `:or` pattern with ordinary functi
 The 64 conditionals run with both inputs and the 128 guarded matches add a third input that repeats a payload case with an independently chosen callback.
 Only 48 programs avoid the host on every input.
 
+Run `node verify/effect.mjs --model whole --mutate` for 64 pairs of programs that differ only in how the `:or` pattern obtains a callback.
+One binds the callback directly and the other binds a whole record and reads the same field in a guard or body.
+`First` and `Second` carry the record in different payload slots and initialize its fields in opposite orders.
+Each pair chooses between these two cases or between one of them and `Skip`.
+The unused field contains the opposite callback so a wrong projection changes the observed host calls.
+The verifier runs both inputs of every module and checks all 256 results and host call counts.
+
+Run `node verify/effect.mjs --model partial --mutate` for 16 programs that first call a helper with a known record or enum.
+The second call can use either the same value or a value read through a mutable field.
+All 16 must report the second call as unresolved and reject an empty host bound.
+Running each unbounded module on both inputs checks the conservative rejection even when the particular mutable field holds a local function.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -195,6 +211,10 @@ A twenty-first keeps only the first arm of a guarded match.
 The replay fails the guard and reaches the omitted import in the fallback.
 A twenty-second discards enum cases introduced by the second branch.
 The replay selects a discarded case that invokes the host.
+A twenty-third keeps only the first record when merging alternative bindings.
+The replay selects the second record and calls its host import.
+A twenty-fourth reuses a complete argument’s proof for a partially known argument.
+The replay supplies the unknown alternative and reaches the host on the second call.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

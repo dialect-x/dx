@@ -403,6 +403,36 @@ The checker matches names even if their positions differ between alternatives.
 When several alternatives remain possible, the report includes the union of their callback targets.
 Any unknown callback among them keeps the call unresolved.
 
+You can bind the whole record when the alternatives use the same field.
+Here `h` refers to either payload and the checker follows `run` through the field read.
+Only `First` and `Second` can supply a callback.
+The `Skip` case needs no host access.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(struct Hook [(run (-> i32/T)) (unused (-> i32/T))])
+(enum Action (First Hook) (Second Hook) (Skip))
+(fn local [] i32/T 42)
+(fn invoke [(x Action)] i32/T
+  (match x
+    ((:or (First h) (Second h)) (apply (get h run)))
+    ((Skip) 0)))
+(fn clean [(flag bool/T)] i32/T :effects []
+  (invoke
+    (if flag
+      (variant Action First (new Hook local read))
+      (variant Action Skip))))
+(fn host [(flag bool/T)] i32/T :effects [read]
+  (invoke
+    (if flag
+      (variant Action First (new Hook local read))
+      (variant Action Second (new Hook read local)))))
+```
+
+If either possible payload has an unknown `run` callback, the checker cannot verify the call.
+For example, if `First` carries an unknown record and `Second` supplies `read`, the report includes both an unresolved call and the import of `read`.
+The same rule applies to a call in a guard.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

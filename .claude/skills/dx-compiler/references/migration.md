@@ -79,7 +79,7 @@ Keep one entry per possible case in `effect/merge-cases`, including entries with
 Merge slots only for repeated cases and compare case sets independently of branch order.
 Only the absence of the requested case from a known set rules out a target for a nested callback binder.
 Run `node verify/effect.mjs --model tags --mutate` to catch a lost case from the second branch.
-Pass `Excluded` through its children and use `Selected` for known matching slots.
+Pass `Excluded` through children and field reads and project matching slots by their original indices.
 Match record projections by declaration and field index even when initializers or pattern fields change order.
 Leave a missing slot in a matching case unknown.
 Bind before visiting guards and preserve the separate `option/T` callback handling.
@@ -89,8 +89,13 @@ When a refactor moves a mutation site, update the verifier and replay that mutat
 
 For `:or`, isolate bindings in a separate scope per alternative.
 The guard and body use the first alternative’s tokens.
-Use `pattern/corresponding` to find each name in later alternatives and combine direct targets before binding the shared token.
-A missing binding means unknown unless the checker excluded the case.
+Use `pattern/corresponding` to find each name in later alternatives and combine values with `effect/merge-known` before binding the shared token.
+Start with `Excluded` so an impossible alternative leaves a possible one unchanged.
+A missing binding is unknown and must never act like an excluded case.
+Keep known targets alongside the unresolved call and propagate `Shape.partial` as fields or payloads are selected.
+A case missing from a partial set is possible.
+Include the partial flag in cache comparisons and run `node verify/effect.mjs --model partial --mutate` to check that a prior complete visit cannot hide a call.
+Run `node verify/effect.mjs --model whole --mutate` to compare direct and whole record binders and catch a lost second record.
 Run `node verify/effect.mjs --model alternatives --mutate` to catch a dropped alternative.
 
 Track immutable callback fields through local aliases.
