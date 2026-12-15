@@ -2219,7 +2219,7 @@
             (do (vector/push out 208)
               (variant _ Ok (binary/signed out index))))
           (_ (trap))))
-      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref") (:array arg)) (expression state arg tail))
+      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") (:array arg)) (expression state arg tail))
       ((Cast test-only target arg)
         (do (try/result (expression state arg false))
           (if test-only () (mark state out (get expr form)))

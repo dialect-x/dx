@@ -41,6 +41,19 @@
       ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
       (_ false))))
 
+(test "any requires narrowing before equality or a narrower copy"
+  (let/* [
+    (blocked (lambda [(source text/T)] (! (result/is-ok (check source "")))))]
+    (and
+      (result/is-ok (check "(fn same [(x any/T)] bool/T (let y (ref/cast eq/T x) (ref/same y y)))" ""))
+      (blocked "(fn same [(x any/T)] bool/T (ref/same x x))")
+      (blocked "(fn erase [(x (Nullable any/T))] (Nullable eq/T) (eq/of-ref x))")
+      (blocked "(fn wrong [(x extern/T)] any/T (any/of-ref x))")
+      (blocked "(fn wrong [(x funcref)] any/T (ref/cast any/T x))")
+      (blocked "(fn wrong [(x any/T)] bool/T (ref/test non-null-funcref x))")
+      (blocked "(fn wrong [(x (Nullable eq/T))] any/T (any/of-ref x))")
+      (blocked "(fn copy [(xs (array/T any/T)) (ys (array/T eq/T))] unit/T (array/copy ys 0 xs 0 0))"))))
+
 (test "packed array operations require matching source types"
   (and
     (result/is-ok (check "(fn read [(xs u16-array/T)] i32/T (u16-array/get xs 0))" ""))

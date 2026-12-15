@@ -29,6 +29,7 @@
     ("u16-array/T" 17)
     ("immutable-byte-array/T" 18)
     ("immutable-u16-array/T" 19)
+    ("any/T" 20)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T

@@ -541,6 +541,12 @@ function checkExternRecovery(compile, recover, recoverAll) {
 }
 
 export function checkGcRecovery(compile, recover, recoverAll) {
+  for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
+    'local.get 0 i31.get_s', 'local.get 0 array.len']) {
+    const invalid = assemble(`(module (func (export "bad") (param anyref) (result i32) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.equal(recover(invalid, 'bad'), 'invalid', body)
+  }
   checkExceptionTables(compile, recover, recoverAll)
   checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)
@@ -1102,7 +1108,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
-    '(type (struct (field anyref)))', '(type (sub (struct (field i32))))',
+    '(type (struct (field nullref)))', '(type (sub (struct (field i32))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -1212,7 +1218,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub (struct (field i32)))', '(array anyref)']) {
+  for (const layout of ['(sub (struct (field i32)))', '(array nullref)']) {
     const bad = assemble(`(module (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
@@ -2027,7 +2033,7 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
       assert.equal(recover(invalid, 'bad'), 'invalid', edit)
     }
   }
-  for (const type of ['(type (array (mut anyref)))',
+  for (const type of ['(type (array (mut nullref)))',
     '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
@@ -2421,7 +2427,7 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.throws(() => run(1), WebAssembly.RuntimeError)
     }
   }
-  for (const type of ['(array (mut anyref))', '(array anyref)']) {
+  for (const type of ['(array (mut nullref))', '(array nullref)']) {
     const unsupported = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
     assert.ok(WebAssembly.validate(unsupported))

@@ -990,13 +990,30 @@ Default-initialized arrays of optional callbacks contain nulls.
 Use `ref/is-null` to test presence.
 Wasm excludes function references from `ref.eq`, so dX rejects `ref/same` on either form.
 
+### General internal references
+
+The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.
+Use these types when a Wasm interface accepts internal references outside the equality hierarchy.
+The name refers to a Wasm heap type.
+It does not erase arbitrary dX values such as `i64/T` or native function references.
+
+`any/of-ref` widens an equality reference and preserves its identity and nullability.
+For example, `(any/of-ref (ref/null i31/T))` has type `(Nullable any/T)`.
+An alias such as `(import std/any :as internal)` also exposes `internal/T` and `internal/of-ref`.
+
+To compare a value with `ref/same`, first check `(ref/test eq/T value)` and narrow with `(ref/cast eq/T value)`.
+A host object can be present and still fail this test.
+A cast traps if the test would fail.
+Use `(Nullable eq/T)` as the target to accept null as well.
+See the [reference tests](../../../../tests/standalone/any.test.dx) for casts and widening copies.
+
 ### Reference patterns and checked casts
 
 The cast checker recognizes types with a stable Wasm identity.
 When extending it, first compare independent producer and consumer modules with the same and different source types.
 Include an unused type argument or an empty array to exercise identity independently of stored values.
 The compiler records package names during type resolution and emits the markers with each Wasm recursion group.
-[Cast eligibility](../../../../src/nullable.mbt) · [Heap type emission](../../../../src/heap-groups.mbt) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
+[Cast eligibility](../../../../compiler/reference.dx) · [Heap type emission](../../../../compiler/layout.dx) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
 
 Use `(eq/of-ref obj)` to give a record, enum, array, text, `byte-array/T`, closure or i31 the common type `eq/T`.
 A nullable reference widens to `(Nullable eq/T)`.
@@ -1049,7 +1066,7 @@ Use `(array _)` to check the heap kind alone.
 
 A function reference can be tested with `(ref/test (FnRef bool/T bool/T) value)` or narrowed with `ref/cast`.
 The input can be erased or typed, including nullable function references.
-The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types.
+The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`any/T`, `eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types.
 The checker examines every nested parameter and result.
 For records, enums and arrays, the same eligibility rule applies as for a direct cast to that concrete type.
 This includes package records with a stable nominal identity, generic package enums whose arguments retain their identity and arrays of supported scalars, packed types, abstract references, functions or package types.

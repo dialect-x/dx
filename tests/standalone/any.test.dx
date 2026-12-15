@@ -1,0 +1,25 @@
+(import std/any :as internal)
+
+(test "widening through any preserves nullability and reference identity"
+  (let/* [
+    (xs (array/literal _ 42))
+    (wide (internal/of-ref (eq/of-ref xs)))
+    (maybe (internal/of-ref (ref/nullable xs)))
+    (absent (internal/of-ref (ref/null i31/T)))]
+    (and
+      (ref/test internal/T wide)
+      (ref/test eq/T maybe)
+      (ref/same xs (ref/cast (array/T i32/T) wide))
+      (ref/same xs (ref/cast (array/T i32/T) maybe))
+      (ref/is-null absent)
+      (! (ref/test eq/T absent))
+      (ref/test (Nullable eq/T) absent))))
+
+(test "copying equality references into any slots preserves their values"
+  (let/* [
+    (xs (immutable-array/literal eq/T (eq/of-ref (i31/from-i32 42))))
+    (ys (array/new-default (Nullable any/T) 2))
+    (_ (array/copy ys 1 xs 0 1))]
+    (and
+      (ref/is-null (array/get ys 0))
+      (= (i32/from-i31 (ref/cast i31/T (array/get ys 1))) 42))))

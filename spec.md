@@ -1874,12 +1874,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support the WasmGC `any` heap type and its nullable form in the self-hosted compiler and reader.
-Start with imported and exported signatures, null checks and identity-preserving widening from `eq/T`.
-Verify that a value outside the equality hierarchy cannot reach `ref/same` without narrowing.
-Exercise independent modules and add array and record recovery once the scalar boundary works.
+Add explicit conversions between the WasmGC internal and external reference hierarchies.
+Lower and recover `any.convert_extern` and `extern.convert_any` while preserving nullability.
+Check round trips of host objects and Wasm arrays through independent modules.
+Keep implicit widening and direct equality across those hierarchies invalid.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [general internal references](.claude/skills/dx/references/types.md#general-internal-references).
+`any/of-ref` widens equality references without changing identity or nullability.
+A value of type `any/T` requires narrowing before comparison.
+The [CLI tests](tests/cli-recovery.mjs) exchange both host objects and WasmGC values across independently compiled modules.
 
 The compiler and reader support [immutable packed arrays](.claude/skills/dx/references/standard-library.md#immutable-packed-arrays) at both widths.
 Copies can read immutable storage and require a writable destination with matching slot width.

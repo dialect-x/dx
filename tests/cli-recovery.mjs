@@ -319,6 +319,72 @@ if (compiler) {
     }
   }
 }
+{
+  const wat = `(module
+    (type $box (struct (field anyref)))
+    (type $xs (array (mut anyref)))
+    (import "host" "echo" (func $echo (param anyref) (result anyref)))
+    (global $empty anyref (ref.null any))
+    (global $number (ref any) (ref.i31 (i32.const 42)))
+    (table $slots 2 anyref)
+    (elem $values anyref (ref.null any) (ref.i31 (i32.const 17)))
+    (func (export "id") (param anyref) (result anyref) local.get 0 call $echo)
+    (func (export "nonNull") (param (ref any)) (result (ref any)) local.get 0)
+    (func (export "unpack") (param anyref) (result i32)
+      (block (result (ref i31))
+        local.get 0 br_on_cast 0 (ref null any) (ref i31)
+        drop i32.const -1 return)
+      i31.get_s)
+    (func (export "other") (param anyref) (result anyref)
+      (block (result anyref)
+        local.get 0 br_on_cast_fail 0 (ref null any) (ref eq)
+        drop ref.null any))
+    (func (export "isEq") (param anyref) (result i32) local.get 0 ref.test (ref eq))
+    (func (export "narrow") (param anyref) (result eqref) local.get 0 ref.cast (ref null eq))
+    (func (export "isNull") (param anyref) (result i32) local.get 0 ref.is_null)
+    (func (export "empty") (result anyref) global.get $empty)
+    (func (export "number") (result anyref) global.get $number)
+    (func (export "widen") (param eqref) (result anyref) local.get 0)
+    (func (export "box") (param anyref) (result anyref)
+      local.get 0 struct.new $box struct.get $box 0)
+    (func (export "values") (result (ref $xs))
+      i32.const 0 i32.const 2 array.new_elem $xs $values)
+    (func (export "read") (param (ref $xs) i32) (result anyref)
+      local.get 0 local.get 1 array.get $xs)
+    (func (export "save") (param anyref) (result anyref)
+      i32.const 1 local.get 0 table.set $slots i32.const 1 table.get $slots))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
+  const recovered = reverse()
+  assert.equal(recovered.status, 0, recovered.stderr)
+  assert.match(recovered.stdout, /any\/of-ref/)
+  assert.match(recovered.stdout, /Nullable any\/T/)
+  if (compiler) {
+    const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(bytes =>
+      new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {echo: x => x}}).exports)
+    for (const [make, use] of [instances, instances.toReversed()]) {
+      const xs = make.values()
+      assert.equal(use.read(xs, 0), null)
+      assert.equal(use.read(xs, 1), 17)
+      assert.equal(use.empty(), null)
+      assert.equal(use.number(), 42)
+      for (const x of [null, 42, xs, {}, 'abc', true]) {
+        assert.equal(use.id(x), x)
+        assert.equal(use.box(x), x)
+        assert.equal(use.save(x), x)
+        assert.equal(use.isNull(x), Number(x === null))
+        assert.equal(use.isEq(x), Number(x === xs || x === 42))
+        assert.equal(use.unpack(x), x === 42 ? 42 : -1)
+        assert.equal(use.other(x), x === xs || x === 42 ? null : x)
+        if (x !== null) assert.equal(use.nonNull(x), x)
+        if (x === xs || x === 42 || x === null) {
+          assert.equal(use.narrow(x), x)
+          assert.equal(use.widen(x), x)
+        } else assert.throws(() => use.narrow(x), WebAssembly.RuntimeError)
+      }
+      assert.throws(() => use.nonNull(null), TypeError)
+    }
+  }
+}
 for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
   const wat = String.raw`(module
     (type $fixed (array i${bits}))
@@ -420,9 +486,9 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
   }
 }
 for (const [type, body, opcode, position] of [
-  ['(type $a (array anyref))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
-  ['(type $a (array anyref)) (elem anyref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
-  ['(type $s (struct (field anyref)))', 'ref.null any struct.new $s ref.is_null', 'struct.new', 1],
+  ['(type $a (array nullref))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(type $a (array nullref)) (elem nullref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
+  ['(type $s (struct (field nullref)))', 'ref.null none struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:
     `(module ${type} (func (export "run") (result i32) ${body}))`})
@@ -641,8 +707,8 @@ for (const module of recoveredModules(`(module
 }
 
 for (const body of [
-  '(table 1 anyref)',
-  '(func (param anyref) (result anyref) local.get 0)',
+  '(table 1 nullref)',
+  '(func (param nullref) (result nullref) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -840,7 +906,7 @@ for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), refProbe
 }
 // An unsupported private cell must also fail when there is no export to select.
 for (const [field, error] of [
-  ['(global anyref (ref.null any))', /unsupported global type at index 0/],
+  ['(global nullref (ref.null none))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
@@ -1344,7 +1410,7 @@ for (const module of recoveredModules('(module (func (export "") (result i32) i3
 }
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
   (func (export "ok") (result i32) i32.const 1)
-  (global (export "bad") anyref (ref.null any)))`})
+  (global (export "bad") nullref (ref.null none)))`})
 const unsupported = reverse()
 assert.equal(unsupported.status, 1)
 assert.equal(unsupported.stdout, '')
@@ -1485,9 +1551,9 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   }
 }
 for (const [field, message] of [
-  ['(global (export "field") anyref (ref.null any))', /unsupported global type at index 0/],
+  ['(global (export "field") nullref (ref.null none))', /unsupported global type at index 0/],
   ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
-  ['(table (export "field") 1 anyref)', /unsupported table at index 0/],
+  ['(table (export "field") 1 nullref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],
   ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],

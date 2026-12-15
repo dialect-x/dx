@@ -2076,29 +2076,33 @@
         (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
     (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
 
-(fn/private reference-operand [(scope Scope) (form reader/Form) (hint (option/T signature/Type))]
+(fn/private reference-operand [(scope Scope) (form reader/Form) (hint (option/T signature/Type))
+  (allow-any bool/T :default false)]
   (result/T Expr signature/Error)
   (let/* [
     (arg (try/result (infer scope form hint)))
     (type (get arg type))]
     (do
       (if (or (signature/exits type) (reference/equality type)) ()
-        (raise (error scope form (text/format "expected a GC reference, got " (signature/render-type type)))))
+        (if (text/= (reference/kind type) "any/T")
+          (if allow-any () (raise (error scope form "narrow any/T to eq/T before comparing references")))
+          (raise (error scope form (text/format "expected a GC reference, got " (signature/render-type type))))))
       (match hint
         ((Some expected) (try/result (require-type scope expected arg "second operand of 'ref/same'")))
         (_ ()))
       (variant _ Ok arg))))
 
-(fn/private erase [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+(fn/private erase [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 "eq/of-ref" 1)))
-    (arg (try/result (reference-operand scope (array/get items 1) (variant _ None))))
-    (eq (builtin scope form "eq/T"))
+    (_ (try/result (check-count scope items 1 name 1)))
+    (wide (text/= name "any/of-ref"))
+    (arg (try/result (reference-operand scope (array/get items 1) (variant _ None) :allow-any wide)))
+    (target (builtin scope form (if wide "any/T" "eq/T")))
     (type (if (reference/nullable (get arg type))
-      (try/result (signature/nullable (get scope source) form eq)) eq))]
+      (try/result (signature/nullable (get scope source) form target)) target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
-      (new Expr form type (variant Op Primitive "eq/of-ref" (array/literal Expr arg)))))))
+      (new Expr form type (variant Op Primitive name (array/literal Expr arg)))))))
 
 (fn/private cast [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -2108,7 +2112,7 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))
@@ -2116,7 +2120,7 @@
       (let value (try/result (infer scope site))
         (if (or (signature/exits (get value type)) (text/= (reference/kind (get value type)) "funcref"))
           value (raise (error scope site "expected a function reference"))))
-      (try/result (reference-operand scope site (variant _ None)))))
+      (try/result (reference-operand scope site (variant _ None) :allow-any true))))
     (test-only (text/= name "ref/test"))
     (result (if test-only (builtin scope form "bool/T") target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
@@ -2250,7 +2254,7 @@
     ((Group 40 (:array {value (Symbol "ref/null-func")})) true)
     ((Group 40 (:array {value (Symbol "i31/from-i32")} operand)) (integer-literal operand (list/empty)))
     ((Group 40 (:array {value (Symbol "as")} _ inner)) (table-literal inner))
-    ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref"))} inner)) (table-literal inner))
+    ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref" "any/of-ref"))} inner)) (table-literal inner))
     (_ false)))
 
 ; Reject table reads before inference and check the resolved operators again after lookup.
@@ -2278,7 +2282,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 
@@ -2509,7 +2513,7 @@
     (match (get expr op)
       ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
-      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "i31/from-i32") (:array inner))
+      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
         (return (constant scope site left (list/prepend right pending))))
@@ -4226,7 +4230,7 @@
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected guide))
-      ("eq/of-ref" (erase scope form items))
+      ((:or "eq/of-ref" "any/of-ref") (erase scope form items name))
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ((:or "i64/literal" "f32/literal" "f64/literal" "v128/literal") (wide-literal scope form items name))

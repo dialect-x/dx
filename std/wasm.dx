@@ -2138,7 +2138,7 @@
 
 (fn/private aggregate-global [(bytes byte-array/T) (reader GlobalReader) (start i32/T) (ty RefType) (mutable bool/T)] (ReadStep GlobalValue GlobalError)
   (let [[_ last] stop] (try/result (scan-constant-from bytes start (get reader end) (list/empty) start))
-    (if (and (match (get ty heap) ((:or (Eq) (I31)) true) (_ false)) (= (byte-array/get bytes last) 251)
+    (if (and (match (get ty heap) ((:or (Any) (Eq) (I31)) true) (_ false)) (= (byte-array/get bytes last) 251)
       (= (get (try/result (constant-u32 bytes (+ last 1) stop)) value) 28))
       (let [value _] (try/result (integer-initializer bytes reader start false (list/empty) last))
         (variant result/T Ok (pair/make (variant GlobalValue PackedGlobal ty mutable value) stop)))
@@ -3311,7 +3311,10 @@
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
   (let/* [
     (packed (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") (initializer-expression init false)))
-    (value (match (get ty heap) ((Eq) (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") packed)) (_ packed)))]
+    (value (match (get ty heap)
+      ((Any) (variant Expression Unary (variant Operator Numeric "(any/of-ref ") packed))
+      ((Eq) (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") packed))
+      (_ packed)))]
     (if (get ty nullable) (variant Expression Unary (variant Operator Numeric "(ref/nullable ") value) value)))
 
 (fn/private gc-alias-root [(reader GlobalReader) (source i32/T)] i32/T
@@ -3641,7 +3644,7 @@
           (callback-accepts-heap (get interface types) heap target)))
         ; Active entries are emitted at the destination table's type.
         (variant _ Ok (entry-text (local-default (if (data-table-slot slot) dest slot)))))
-      (_ :when (match target ((:or (I31) (Eq)) true) (_ false))
+      (_ :when (match target ((:or (Any) (I31) (Eq)) true) (_ false))
         (let/* [
           (ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
           (use (if element (variant IntegerUse PackedElement) (variant IntegerUse PackedDefault)))
@@ -4223,9 +4226,12 @@
     (variant Expression Unary
       (variant Operator Numeric (text/format "(ref/cast " (gc-type-name target) " "))
       (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") operand))
-    (let widened (if (and (match (get ref heap) ((Eq) false) (_ true))
-      (match (get target heap) ((Eq) true) (_ false)))
-      (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") operand) operand)
+    (let widened (match (get target heap)
+      ((Any) :when (match (get ref heap) ((Any) false) (_ true))
+        (variant Expression Unary (variant Operator Numeric "(any/of-ref ") operand))
+      ((Eq) :when (match (get ref heap) ((Eq) false) (_ true))
+        (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") operand))
+      (_ operand))
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
@@ -4924,14 +4930,14 @@
   (result/T (pair/T RefType Expression) ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
     (match (try/result (resolve-heap ctx (get source heap) position))
-      ((:or (Eq) (I31) (Array) (Struct))
+      ((:or (Any) (Eq) (I31) (Array) (Struct))
         ; Keep the emitted name and stack type on the same canonical index.
         (let dest (match (get target heap)
           ((TypeIndex index)
             (let layout (try/result (aggregate-layout ctx index true failure))
               (if (get layout abi-stable) (aggregate-ref layout (get target nullable))
                 (return (variant _ Err failure)))))
-          (_ (if (eq-slot-type target) target (return (variant _ Err failure)))))
+          (_ (if (internal-slot-type target) target (return (variant _ Err failure)))))
           (variant _ Ok (pair/make dest (variant Expression Fragment (gc-type-name dest))))))
       ((Func)
         (let/* [
@@ -4940,16 +4946,17 @@
           (variant _ Ok (pair/make target (variant Expression CallbackAnnotation target shape)))))
       (_ (variant _ Err failure)))))
 
-(fn/private eq-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Eq) (I31) (Struct) (Array)) true) (_ false)))
+(fn/private internal-slot-type [(ref RefType)] bool/T
+  (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Exn) (Extern)) true) (_ (eq-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (Extern)) true) (_ (internal-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
     ((Extern) "extern/T")
+    ((Any) "any/T")
     ((Eq) "eq/T")
     ((I31) "i31/T")
     ((TypeIndex index) (aggregate-name index))
@@ -5415,6 +5422,7 @@
                   (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
               ((Link (Reference (Dynamic actual value)) remaining) :when (and
                 (match (get source heap)
+                  ((Any) (match (get actual heap) ((Any) true) (_ false)))
                   ((Eq) (match (get actual heap) ((Eq) true) (_ false)))
                   ((Func) (match (get actual heap) ((Func) true) (_ false)))
                   (_ false))

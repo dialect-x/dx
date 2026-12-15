@@ -494,6 +494,13 @@ For example, a consumer can receive a numeric pair from a predicate-controlled o
 ```
 
 
+### Internal references
+
+Use [`any/T`](types.md#general-internal-references) for a non-null Wasm internal reference and `(Nullable any/T)` for `anyref`.
+A host can pass an object through an `anyref` import or export without giving it an equality type.
+The compiler keeps `extern/T` in a separate hierarchy and rejects direct casts between them.
+The [recovery tests](../../../../tests/cli-recovery.mjs) pass values through an imported function, a record and a table.
+
 ### Opaque host references
 
 Use `extern/T` for a non-null host value, such as a handle supplied by JavaScript.
