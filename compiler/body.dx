@@ -2307,6 +2307,8 @@
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
       ({head (Builtin) name (:or "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
+      ({head (Named _)} (variant _ Ok type))
+      (_ :when (text/= (reference/kind type) "arrayref") (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 
 ; Resolves segment entries where the segment was declared, including private functions.

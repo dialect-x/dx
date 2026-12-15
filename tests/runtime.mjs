@@ -4446,7 +4446,7 @@ ${types}
 checkFunctionSections(compile)
 checkTypeSection(compile)
 checkWasmSections(compile, Boolean(selected), work)
-checkFunctionInterface(compile, work)
+checkFunctionInterface(compile, work, Boolean(selected))
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkWide(compile)

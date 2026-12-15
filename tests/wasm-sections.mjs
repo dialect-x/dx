@@ -3055,7 +3055,7 @@ export function interfaceFixture(compile) {
   return {api, input, encoder, assemble, recover, recoverAll}
 }
 
-function checkGc(compile, fixture) {
+function checkGc(compile, fixture, standalone) {
   checkNumericRecords(compile, fixture)
   checkNumericArrays(compile, fixture)
   checkByteArrays(compile, fixture)
@@ -3066,7 +3066,7 @@ function checkGc(compile, fixture) {
   checkReferenceFields(compile, fixture)
   checkNestedArrays(compile, fixture)
   checkTypedTables(compile, fixture)
-  checkGcRecovery(compile, fixture.recover, fixture.recoverAll)
+  checkGcRecovery(compile, fixture.recover, fixture.recoverAll, standalone)
 }
 
 // Focused runs and the complete interface suite share the same checks.
@@ -3077,7 +3077,7 @@ export const interfaceChecks = {
   'simd-recovery': checkSimdRecovery,
 }
 
-export function checkFunctionInterface(compile, work) {
+export function checkFunctionInterface(compile, work, standalone) {
   const fixture = interfaceFixture(compile)
   const {api, input, encoder, assemble, recover} = fixture
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
@@ -3236,7 +3236,7 @@ export function checkFunctionInterface(compile, work) {
     assert.equal(present(42), 42)
     assert.throws(() => present(null), WebAssembly.RuntimeError)
   }
-  for (const check of Object.values(interfaceChecks)) check(compile, fixture)
+  for (const check of Object.values(interfaceChecks)) check(compile, fixture, standalone)
   checkRecoveredWide(compile, recover, work)
   assert.equal(recover(bytes, 'absent'), 'missing')
   const reexported = new WebAssembly.Module(compile(recover(bytes, '広')))
@@ -4837,8 +4837,15 @@ export function checkFunctionInterface(compile, work) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary), env).exports[name](), expected)
     }
   }
+  const emptyRecord = assemble(`(module (type $s (struct)) (table 1 (ref null $s))
+    (func (export "size") (result i32) table.size 0))`)
+  const recoveredSize = recover(emptyRecord, 'size')
+  assert.ok(recoveredSize.includes('(table t0 (Nullable s) 1)'), recoveredSize)
+  if (standalone) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(recoveredSize))).exports.size(), 1)
+  }
   for (const [declaration, index] of [
-    ['(table 1 funcref)', 1], ['(type $s (struct)) (table 1 (ref null $s))', 0],
+    ['(table 1 funcref)', 1],
     ['(import "h" "g" (global (mut funcref))) (table 1 funcref (global.get 0))', 0], ['(table i64 1 funcref)', 0],
   ]) {
     assert.equal(recover(assemble(`(module ${declaration}

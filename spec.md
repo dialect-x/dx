@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support tables of concrete WasmGC records.
-Preserve nominal identity, field mutability and nullability across table reads and writes.
-Test a write through a copied record reference and reject transfers between unrelated record types.
+Support concrete WasmGC record and array globals.
+Start with a nullable global and an immutable imported reference that initializes a table.
+Preserve aliasing through global reads and table writes and reject incompatible initializers.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [concrete record and array tables](.claude/skills/dx/references/wasm-interop.md#concrete-record-and-array-tables).
+A copied entry aliases the original object and retains its field or element mutability.
+The checker rejects transfers between distinct dX record types even when their fields match.
 
 The self-hosted compiler and reader support [typed continuation tables](.claude/skills/dx/references/wasm-interop.md#typed-continuation-tables).
 A read retains the resumption signature and copied entries share the same one-shot state.

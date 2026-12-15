@@ -3495,7 +3495,7 @@
       (_ (return (variant _ Err fail)))))
     (source (try/result (entry-slot types ref fail)))
     (read (global-reference reader index))]
-    (if (accepts-entry slot source)
+    (if (accepts-entry types slot source)
       (do (map/put (get bindings needed) (text/of-i32 index) true)
         (variant _ Ok (entry-text (match dest
           ((Gc target _) (widen-gc ref target read))
@@ -3515,7 +3515,7 @@
         ([ref limits] (match (get definition descriptor)
           ((Table ref limits) (pair/make ref limits))
           (_ (return (variant result/T Err fail)))))
-        (slot (try/result (entry-slot (get (get bindings interface) types) ref fail)))
+        (slot (try/result (table-entry bindings ref fail)))
         (low (get limits minimum))
         (high (get limits maximum))
         (bound (i64/literal "4294967295"))
@@ -3562,6 +3562,19 @@
   (let native (try/result (table-needs-values-entry bindings index))
     (variant result/T Ok (text/join (array/literal text/T (if native "(ref/values " (if element "" "(ref/func ")) (source-function bindings index) (if (and element (! native)) "" ")")) ""))))
 
+(fn/private table-entry [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
+  (result/T SlotType ExpressionError)
+  (let types (get (get bindings interface) types)
+    (match (get ref heap)
+      ((TypeIndex i)
+        (match (indexed-heap-kind types i)
+          ; Table and segment signatures require visible names even for unexported tables.
+          ((Some (:as (:or (Struct) (Array)) kind))
+            (result/map-error (signature-aggregate (variant _ Exposed bindings false) i kind (get ref nullable))
+              (lambda [_] fail)))
+          (_ (entry-slot types ref fail))))
+      (_ (entry-slot types ref fail)))))
+
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (match (get ref heap)
@@ -3579,7 +3592,7 @@
 
 ; Entry widening is safe on a transfer.
 ; The arrays themselves remain invariant.
-(fn/private accepts-entry [(target SlotType) (source SlotType)] bool/T
+(fn/private accepts-entry [(types TypeSection) (target SlotType) (source SlotType)] bool/T
   (and (or (! (needs-initializer target)) (needs-initializer source))
     (match target
       ((Continuation dest) (match source
@@ -3588,7 +3601,16 @@
         (_ false)))
       ((Gc dest _) (match source
         ((Continuation _) (match (get dest heap) ((Cont) true) (_ false)))
-        ((Gc src _) (abstract-heap-subtype (get src heap) (get dest heap)))
+        ((Gc src _) (match (get dest heap)
+          ((TypeIndex j) (match (get src heap)
+            ((TypeIndex i) (= i j))
+            ((None) true)
+            (_ false)))
+          (_ (match (get src heap)
+            ((TypeIndex i) (match (indexed-heap-kind types i)
+              ((Some kind) (abstract-heap-subtype kind (get dest heap)))
+              (_ false)))
+            (_ (abstract-heap-subtype (get src heap) (get dest heap)))))))
         (_ false)))
       ((:or (Erased _) (Callback _)) :when (match source ((Gc {heap (NoFunc)} _) true) (_ false)) true)
       ((Erased _) (match source ((:or (Callback _) (Erased _)) true) (_ false)))
@@ -3725,9 +3747,10 @@
         (let source (try/result (function-reference-heap interface i fail))
           (if (callback-accepts-heap (get interface types) source target)
             (table-function-name bindings i element) (variant _ Err fail))))
-      ((Link (RefNull heap) (Link (End) (Empty))) :when (match slot ((Continuation _) true) (_ false))
-        (let source (try/result (entry-slot (get interface types) (new RefType true heap) fail))
-          (if (accepts-entry slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
+      ((Link (RefNull heap) (Link (End) (Empty)))
+        :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
+        (let source (try/result (table-entry bindings (new RefType true heap) fail))
+          (if (accepts-entry (get interface types) slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
         (if (data-table-slot slot)
           (let kind (match heap
@@ -3782,11 +3805,11 @@
             (let/* [
               (fail (variant ExpressionError UnsupportedTable index))
               (start (try/result (segment-offset bytes bindings offset false fail)))
-              (slot (try/result (entry-slot (get (get bindings interface) types) (get segment type) fail)))
+              (slot (try/result (table-entry bindings (get segment type) fail)))
               (names ((vector/create text/T)))
               (out (get bindings source))]
               (do (try/result (write-table bytes bindings index))
-                (if (accepts-entry (table-slot bindings index) slot) () (return (variant _ Err fail)))
+                (if (accepts-entry (get (get bindings interface) types) (table-slot bindings index) slot) () (return (variant _ Err fail)))
                 (try/result (element-item-names bytes bindings (get segment items) slot (table-slot bindings index) fail names))
                 (text/append out "(elements ") (text/append out (source-table bindings index))
                 (text/append out " ") (text/append out start)
@@ -3820,7 +3843,7 @@
     (_ (try/result (scan-elements (get ctx bytes) bindings)))
     (segment (match (vector/maybe-get (get tables segments) index)
       ((Some s) s) (_ (return (variant result/T Err fail)))))
-    (slot (try/result (entry-slot (get (get bindings interface) types) (get segment type) fail)))
+    (slot (try/result (table-entry bindings (get segment type) fail)))
     (_ (if (set/contains (get tables named-segments) index) (return (variant _ Ok slot)) ()))
     (names ((vector/create text/T)))
     (out (get bindings source))]
@@ -3897,7 +3920,7 @@
             ((TableCopy _ src) (let [name slot] (try/result (use-table ctx src))
               (pair/make (text/format "(table/copy " table " " name) slot)))
             (_ (trap))))]
-          (if (accepts-entry dest source)
+          (if (accepts-entry (try/result (recovery-types ctx (variant ExpressionError UnsupportedTable target))) dest source)
             (variant result/T Ok (new BulkOperation head narrow narrow narrow))
             (variant _ Err (variant _ UnsupportedTable target)))))
       (_ (let/* [
@@ -4676,7 +4699,7 @@
     (if (and (or (get ty nullable) (! (get ref nullable)))
       (match slot
         ((:or (Erased _) (Callback _)) :when (match (get ref heap) ((NoFunc) true) (_ false)) true)
-        ((Erased _) (accepts-entry slot (try/result (function-slot types ref failure))))
+        ((Erased _) (accepts-entry types slot (try/result (function-slot types ref failure))))
         ((Callback cb) (match (get ref heap)
           ((TypeIndex from) (match (get ty heap)
             ((TypeIndex to) (function-subtype (variant _ Unavailable) types from to (get cb shape))) (_ false)))
@@ -5425,13 +5448,17 @@
 
 (fn/private array-copy-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (position i32/T)]
   (result/T bool/T ExpressionError)
-  (match target
-    ((:or (Word) (Wide) (Float _) (Vector)) (variant _ Ok (same-slot target source)))
-    ((Gc dest _) (match source
-      ((Gc src _) :when (or (get dest nullable) (! (get src nullable)))
-        (gc-slot-fits ctx (get src heap) (get dest heap) position))
-      (_ (variant _ Ok (accepts-entry target source)))))
-    (_ (variant _ Ok (accepts-entry target source)))))
+  (do (match target
+    ((:or (Word) (Wide) (Float _) (Vector)) (return (variant _ Ok (same-slot target source))))
+    ((Gc dest _)
+      (match source
+        ((Gc src _)
+          (return (if (and (get src nullable) (! (get dest nullable))) (variant _ Ok false)
+            (gc-slot-fits ctx (get src heap) (get dest heap) position))))
+        (_ ())))
+    (_ ()))
+    (let types (try/result (recovery-types ctx (variant ExpressionError UnsupportedOperandType position)))
+      (variant _ Ok (accepts-entry types target source)))))
 
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
@@ -5452,7 +5479,7 @@
         (return (variant _ Err invalid)))
       ((:or (ArrayNewElem _ segment) (ArrayInitElem _ segment))
         (let source (try/result (declare-element ctx segment))
-          (if (accepts-entry element source) () (return (variant _ Err invalid)))))
+          (if (accepts-entry (try/result (recovery-types ctx invalid)) element source) () (return (variant _ Err invalid)))))
       ((ArrayGet _) :when packed (return (variant _ Err invalid)))
       ((:or (ArrayGetS _) (ArrayGetU _)) :when (! packed) (return (variant _ Err invalid)))
       (_ ())))

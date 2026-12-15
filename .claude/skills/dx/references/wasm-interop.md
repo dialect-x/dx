@@ -881,6 +881,29 @@ Copies can widen a non-null entry to a nullable slot.
 Table imports require the same nullability.
 Exception references cannot be copied into `eq/T` tables or used as callbacks.
 
+## Concrete record and array tables
+
+Use a concrete type when every entry has the same record type or array element layout.
+A nullable table starts with empty slots.
+Wrap a present record with `ref/nullable` on insertion and check for null or require a present value on lookup.
+
+```dx
+(struct Cell [(mut value i32/T)])
+(table cells (Nullable Cell) 2)
+
+(fn run [] i32/T
+  (do
+    (table/set cells 0 (ref/nullable (new Cell 7)))
+    (table/copy cells cells 1 0 1)
+    (set (ref/require-non-null (table/get cells 1)) value 42)
+    (get (ref/require-non-null (table/get cells 0)) value)))
+```
+
+The function returns 42 because both slots refer to the same mutable record.
+Two dX record declarations remain distinct even when their fields match.
+A table of `(Nullable (array/T i32/T))` accepts mutable i32 arrays and rejects immutable ones.
+Use `table/copy` to widen entries into a compatible abstract table while preserving nullability.
+
 ## Equality reference tables
 
 Use `eq/T` to keep packed integers, records and arrays in one Wasm32 table.

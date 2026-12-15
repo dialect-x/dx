@@ -148,6 +148,11 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 
 ## Command integration tests
 
+The [suite comparison](../../../../tests/self-host-suite.mjs) runs named guide tests with both compilers.
+For syntax supported only by the self-hosted compiler, show a callable function in the guide and execute it with the standalone compiler.
+Keep a regression test in the compiler suite or a standalone runtime group.
+When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
+
 For a top-level `app/*.dx` example that builds as a module, register it in both `tests/bootstrap.mjs` and the release example loop in `tests/self-host.mjs`.
 Include any required host adapter in the clean checkout and run the example against the rebuilt module.
 See `supervise` for a timer-driven host check.

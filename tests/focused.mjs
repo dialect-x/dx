@@ -23,10 +23,10 @@ const groups = {
   ...moduleGroups,
   ...recoveryGroups,
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [
-    name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
+    name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile), Boolean(selected)),
   ])),
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
-  'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
+  'wasm-interface': (work, compile) => checkFunctionInterface(compile, work, Boolean(selected)),
   'wasm-sections': (work, compile, standalone) => {
     checkBinaryEmission(compile, selected, work)
     checkTypeSection(compile)

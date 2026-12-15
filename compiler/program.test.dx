@@ -99,6 +99,21 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "aggregate tables preserve nominal types, element mutability and nullability"
+  (let/* [
+    (prefix "(struct Box [(mut n i32/T)]) (struct Other [(mut n i32/T)]) (table boxes (Nullable Box) 2) ")
+    (accept (lambda [(input text/T)] (result/is-ok (check (text/format prefix input) ""))))]
+    (and
+      (accept "(fn f [] unit/T (table/set boxes 0 (ref/nullable (new Box 7))))")
+      (accept "(fn f [] unit/T (set (ref/require-non-null (table/get boxes 0)) n 42))")
+      (accept "(table refs (Nullable structref) 2) (fn f [] unit/T (table/copy refs boxes 0 0 1))")
+      (accept "(table rows (Nullable (array/T i32/T)) 2) (fn f [] unit/T (table/fill rows 0 (ref/null (array/T i32/T)) 2))")
+      (! (accept "(fn f [] unit/T (table/set boxes 0 (ref/nullable (new Other 7))))"))
+      (! (accept "(table others (Nullable Other) 2) (fn f [] unit/T (table/copy boxes others 0 0 1))"))
+      (! (accept "(fn f [] Box (table/get boxes 0))"))
+      (! (accept "(table rows (Nullable (array/T i32/T)) 2) (fn f [(a (Nullable (immutable-array/T i32/T)))] unit/T (table/set rows 0 a))"))
+      (! (accept "(table bad Box 2)")))))
+
 (test "typed continuation tables preserve the resumption signature and reject narrowing"
   (let/* [
     (prefix "(type/alias Job (cont/T i32/T i32/T)) (table jobs (Nullable Job) 2) ")

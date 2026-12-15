@@ -176,6 +176,55 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
+function checkAggregateTables(compile, recover, recoverAll) {
+  for (const [kind, shape, create, read, write] of [
+    ['struct', '(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'struct.set $box 0'],
+    ['array', '(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'array.set $box'],
+  ]) {
+    const provider = assemble(`(module
+      (type $box ${shape})
+      (table $boxes (export "boxes") 2 4 (ref null $box) (ref.null $box))
+      (elem (table $boxes) (i32.const 0) (ref null $box) (ref.null none))
+      (func (export "run") (result i32)
+        i32.const 0 i32.const 7 ${create} table.set $boxes
+        i32.const 1 i32.const 0 i32.const 1 table.copy $boxes $boxes
+        i32.const 1 table.get $boxes ${kind === 'array' ? 'i32.const 0' : ''} i32.const 42 ${write}
+        i32.const 0 table.get $boxes ${read}))`)
+    const consumer = assemble(`(module
+      (type $box ${shape})
+      (type $copy ${shape})
+      (import "env" "boxes" (table $boxes 2 4 (ref null $box)))
+      (table $saved 2 (ref null $copy))
+      (table $wide 2 ${kind}ref)
+      (elem $empty (ref null $box) (ref.null $box))
+      (func (export "take") (result i32)
+        i32.const 0 i32.const 0 i32.const 2 table.copy $saved $boxes
+        i32.const 0 i32.const 0 i32.const 2 table.copy $wide $saved
+        i32.const 0 i32.const 0 i32.const 1 table.init $boxes $empty
+        i32.const 0 table.get $saved ${read}))`)
+    const versions = (raw, name) => [raw, compile(recover(raw, name)), compile(recoverAll(raw))]
+    const providers = [provider, compile(recoverAll(provider))]
+    const consumers = versions(consumer, 'take')
+    for (const bytes of providers) {
+      const env = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      for (const client of consumers) {
+        const {take} = new WebAssembly.Instance(new WebAssembly.Module(client), {env}).exports
+        assert.equal(env.run(), 42)
+        assert.equal(take(), 42)
+        assert.throws(take, WebAssembly.RuntimeError)
+      }
+    }
+    const selected = compile(recover(provider, 'run'))
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.run(), 42)
+  }
+  const types = '(type $a (struct (field i32))) (type $b (struct (field (mut i32))))'
+  checkInvalidTables(recover, [
+    [types + ' (table 1 (ref null $a) (ref.null $b))', 'table.size 0 drop'],
+    [types + ' (table 1 (ref null $a)) (table 1 (ref null $b))',
+      'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],
+  ])
+}
+
 function checkExceptionTables(compile, recover, recoverAll) {
   const provider = assemble(`(module
     (import "m" "event" (tag $event (param i32)))
@@ -540,13 +589,14 @@ function checkExternRecovery(compile, recover, recoverAll) {
   }
 }
 
-export function checkGcRecovery(compile, recover, recoverAll) {
+export function checkGcRecovery(compile, recover, recoverAll, standalone) {
   for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
     'local.get 0 i31.get_s', 'local.get 0 array.len']) {
     const invalid = assemble(`(module (func (export "bad") (param anyref) (result i32) ${body}))`)
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.equal(recover(invalid, 'bad'), 'invalid', body)
   }
+  if (standalone) checkAggregateTables(compile, recover, recoverAll)
   checkExceptionTables(compile, recover, recoverAll)
   checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)

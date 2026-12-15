@@ -1096,6 +1096,14 @@ Only the selected arm executes its calls, writes, returns or traps.
 A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch.
 Other block signatures currently report `UnsupportedControl`.
 
+## Concrete record and array tables
+
+The reader emits a visible record or array declaration for a [concrete table](wasm-interop.md#concrete-record-and-array-tables) or element segment.
+Equivalent Wasm layouts share the recovered declaration.
+A copy preserves the object reference and a write through either alias changes the shared object.
+The reader checks typed null initializers against the declared element layout and preserves nullability on reads.
+Run the standalone `gc-recovery` checks to exercise both directions of linking between original and recovered modules.
+
 ## Exception reference tables
 
 The reader maps `exnref` to `(Nullable exception)` and `(ref exn)` to `exception`.
