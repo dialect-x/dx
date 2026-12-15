@@ -1988,10 +1988,15 @@ The annotation session checks imported signatures, caller diagnostics and incomp
 The checker now substitutes closed callback rows into inferred helper rows during host-bound checks.
 The [substitutions model](verify/README.md#host-access-through-callbacks) compares checker replies and emitted modules with the concrete traversal and runs a counterexample when callback imports are dropped.
 
-Next, compose open rows when one helper forwards its own callback to another.
-Map each callee slot to the caller’s binder and distinguish an unknown argument from a known open row.
-Exercise two slots forwarded in reverse order, one slot forwarded twice and one fixed callback alongside a forwarded parameter.
-Keep explicit `(call f)` bounds and concrete diagnostic paths as independent checks.
+Forwarded callback rows now compose by binder identity.
+The [openRows model](verify/README.md#host-access-through-callbacks) checks swapped slots, repeated slots and mixtures of fixed imports and forwarded callbacks.
+A missing permission still reports the concrete call chain.
+
+Next, handle an argument that selects between known callbacks at runtime.
+Join the alternatives’ fixed imports and caller slots and retain an unknown alternative as unresolved.
+Exercise a forwarded parameter selected against a named import, two differently ordered branches and a repeated callback.
+Compare the inferred row and the explicit bound with concrete traversal and run both branches.
+Keep eager effects of evaluating the selector separate from the effects of invoking its result.
 
 ## Design goals
 
@@ -2122,7 +2127,11 @@ When checking a host bound, the compiler can prove a call by combining the helpe
 It substitutes each call independently and merges imports by declaration identity.
 Two declarations targeting the same host field still require distinct permissions.
 This proof currently covers non-generic helpers with required scalar or closure parameters and a scalar result.
-Each invoked callback must resolve to one named function with scalar inputs and a scalar result.
+Each invoked callback must resolve to a named function or a forwarded parameter with scalar inputs and a scalar result.
+A forwarded parameter contributes its slot in the caller’s signature.
+Substitution is simultaneous, so swapping two arguments swaps their dependencies and passing one argument twice contributes one slot.
+A checked `(call f)` permission covers only the corresponding binder.
+Any fixed imports remain separate obligations even if the caller also grants a callback permission.
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.

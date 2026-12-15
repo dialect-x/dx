@@ -5,6 +5,7 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/sexp)
 (import std/text)
@@ -2727,7 +2728,7 @@
       (match (effect/instantiate row (lambda [slot] (if (= slot 2) (variant _ Some known) (variant _ None))))
         ((Some {imports (:array x y) slots (:array)}) (and (ref/same x a) (ref/same y b)))
         (_ false))
-      (match (effect/instantiate row (lambda [_] (variant _ Some row))) ((None) true) (_ false))
+      (match (effect/instantiate row (lambda [_] (variant _ Some row))) ((Some {slots (:array 2)}) true) (_ false))
       (match (effect/instantiate row (lambda [_] (variant _ None))) ((None) true) (_ false)))))
 
 (test "host effects keep substitutions local to each imported alias application"
@@ -2743,4 +2744,39 @@
       (result/is-ok (check (text/replace reading "[api/log]" "[api/log read]") dep))
       (match (check reading dep)
         ((Err {message message}) (text/contains message "run -> api/pass -> api/invoke -> read -> env.read"))
+        (_ false)))))
+
+(test "host effects compose open rows simultaneously and merge repeated caller slots"
+  (let/* [
+    (callee (new effect/Row (array/literal symbol/Definition) (array/literal _ 0 1 2)))
+    (forward (lambda [(slot i32/T)] (option/T effect/Row)
+      (variant _ Some (new effect/Row (array/literal symbol/Definition)
+        (if (= slot 0) (array/literal _ 1 3) (array/literal _ 0))))))]
+    (and
+      (match (effect/instantiate callee forward)
+        ((Some {slots (:array 0 1 3)}) true)
+        (_ false))
+      (match (effect/instantiate callee (lambda [slot]
+        (if (= slot 2) (variant _ None) (apply forward slot))))
+        ((None) true)
+        (_ false)))))
+
+(test "host effects distinguish a forwarded binder from an unapproved sibling"
+  (let/* [
+    (dep (text/format
+      "(fn first [(f (-> i32/T)) (g (-> i32/T))] i32/T (f)) "
+      "(fn both [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ (f) (g)))"))
+    (source (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn pass [(x (-> i32/T)) (y (-> i32/T))] i32/T :effects [(call y)] "
+      "(dep/first :g x :f y))"))
+    (run (lambda [(call text/T)] (result/T (array/T body/Function) signature/Error)
+      (check (text/replace source "(dep/first :g x :f y)" call) dep)))]
+    (and
+      (result/is-ok (check source dep))
+      (result/is-ok (apply run "(dep/both y y)"))
+      (match (apply run "(dep/both y x)")
+        ((Err {message message}) (text/contains message "pass -> dep/both -> indirect call"))
+        (_ false))
+      (match (apply run "(dep/both y read)")
+        ((Err {message message}) (text/contains message "pass -> dep/both -> read -> env.read"))
         (_ false)))))

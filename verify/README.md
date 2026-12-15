@@ -64,6 +64,15 @@ The model checks a shortest path to a forbidden import and executes every progra
 It compares complete checker replies and module bytes with substitution disabled.
 A separate mutation drops callback imports from substitution and must allow an actual forbidden call.
 
+Run `node verify/effect.mjs --model openRows --mutate` to check forwarding between higher-order helpers.
+The inner helper can invoke neither, either or both callbacks.
+Each argument can be one of the outer parameters, a host import or a local function.
+The outer helper calls the declaration with reversed argument labels or invokes a local alias positionally.
+Two possible permissions for the fixed import give 256 programs.
+The model checks both the inferred type and the explicit bound and replays the program with distinct concrete callbacks.
+It compares both replies and the emitted bytes with substitution disabled.
+The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
+
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.

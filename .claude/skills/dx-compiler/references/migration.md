@@ -75,6 +75,10 @@ Run the [position tests](../../../../compiler/position.test.dx) and the annotati
 Use `node verify/effect.mjs --compiler FILE.wasm --model forwarding` for recursive row dependencies.
 Use `node verify/effect.mjs --adapter ADAPTER.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
 Cache only abstract rows and substitute arguments separately at every call.
+For open rows, resolve a delegated binder against the root inputs and merge its caller slot without substituting it again.
+Build callee summaries with composition disabled so recursion stays inside the existing work queue.
+Check `--model openRows --mutate` for reversed labels, repeated binders and mixed fixed and forwarded arguments.
+Use labels on direct calls and positional arguments on local closure aliases.
 Fall back to traversal for unknown dependencies, unsupported signatures and any failed subset check.
 When multiple forbidden calls are equally close, accept any shortest path in the independent model and compare the exact diagnostic against the concrete checker.
 Use explicit `runs` entries for replay cases with more than one host counter.

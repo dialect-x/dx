@@ -615,6 +615,9 @@ For a helper that calls `log` and invokes its first parameter of type `(-> i32/T
 Both occurrences of `(row 0)` stand for the host imports needed by the callback at parameter position zero.
 The number counts all parameters from the left and is local to this helper.
 The outer list combines the callback’s imports with `log`.
+When a helper passes one callback to another helper twice, the inferred row contains that dependency once.
+Forwarding the second parameter into the first slot of another helper keeps `(row 1)` in the caller’s type.
+A separate host import still needs its own permission.
 This notation is query output only.
 Use `(call f)` in a source annotation and `dx effects` to inspect concrete callers.
 Inference currently covers required closure parameters.

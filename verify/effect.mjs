@@ -1313,7 +1313,44 @@ function* substitutions() {
   }
 }
 
+// Identify free slots independently of both the callee order and the concrete root.
+function* openRows() {
+  const choices = ['x', 'y', 'read', 'local']
+  for (const f of choices) for (const g of choices) for (let mask = 0; mask < 4; mask++) {
+    const used = [f, g].filter((_, slot) => mask & (1 << slot))
+    const slots = []
+    const params = ['x', 'y'].map((name, slot) => {
+      if (!used.includes(name)) return '(-> i32/T)'
+      const variable = `(row ${slot})`
+      slots.push(variable)
+      return `(-> i32/T :effects [${variable}])`
+    })
+    const calls = used.filter(name => name === 'read').length
+    const ticks = used.filter(name => name === 'x').length
+    const labels = calls ? ['read', ...slots] : slots
+    const suffix = slots.length ? ` :effects [${labels.join(' ')}]` : ''
+    const type = `(-> ${params.join(' ')} i32/T${suffix})`
+    for (const allow of [false, true]) for (const call of [
+      `(inner :g ${g} :f ${f})`, `(let alias inner (alias ${f} ${g}))`,
+    ]) {
+      const clause = ` :effects [(call x) (call y)${allow ? ' read' : ''}]`
+      const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn inner [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ ${mask & 1 ? '(f)' : '0'} ${mask & 2 ? '(g)' : '0'}))
+(fn outer [(x (-> i32/T)) (y (-> i32/T))] i32/T${clause}
+  ${call})
+(fn root [] i32/T (outer tick local))`
+      const expected = !allow && calls > 0
+      yield {text, expected, type, replay: expected ? text.replace(clause, '') : text,
+        runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
+    }
+  }
+}
+
 const models = [
+  [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
+    '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(apply include extra)', '()'],
   [optionalProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
@@ -1450,7 +1487,7 @@ async function verify(args, source, count, mutation = null, evidence) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, type, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -1475,6 +1512,13 @@ async function verify(args, source, count, mutation = null, evidence) {
             assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, effects: report}, text)
           }
         }
+      }
+      if (source === openRows && !mutation) {
+        writeFileSync(file, replay)
+        proc.stdin.write('type 5 5\n')
+        const reply = (await lines.next()).value
+        evidence?.replies.push(reply)
+        assert.deepEqual(JSON.parse(reply), {ok: true, type}, text)
       }
       writeFileSync(file, text)
       proc.stdin.write('check\n')
@@ -1519,6 +1563,9 @@ async function verify(args, source, count, mutation = null, evidence) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
+        } else if (source === openRows) {
+          assert.ok(diagnostic.endsWith('cannot verify :effects [(call x) (call y)]: outer -> inner -> read -> env.read'),
+            text + '\n' + diagnostic)
         } else if (source === substitutions) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
@@ -1561,12 +1608,15 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const replay = new Set([substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([openRows, substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
-  const substituted = {modules: [], replies: []}
+  const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
-    const evidence = mutate && source === substitutions ? substituted : undefined
+    if (mutate && (source === substitutions || source === openRows)) {
+      substituted.set(source, {modules: [], replies: []})
+    }
+    const evidence = substituted.get(source)
     await verify(selected, source, count, null, evidence)
     programs += count
     if (replay.has(source)) {
@@ -1590,18 +1640,20 @@ try {
       compile(missing, silent)
       await verify(['--compiler', silent], callbacks, 784, 'report')
     }
-    if (substituted.replies.length) {
+    if (substituted.size) {
       const site = '(discharged index cache search work resolve)'
       assert.equal(original.split(site).length, 2)
       const concrete = join(work, 'concrete.wasm')
       compile(original.replace(site, 'false'), concrete)
-      const evidence = {modules: [], replies: []}
-      const count = substituted.replies.length
-      await verify(['--compiler', concrete], substitutions, count, null, evidence)
-      await replayValues(['--compiler', concrete], substitutions, count, evidence)
-      assert.deepEqual(evidence.replies, substituted.replies)
-      assert.deepEqual(evidence.modules, substituted.modules)
-      console.log(`Matched ${count} checker replies and Wasm modules with row substitution disabled`)
+      for (const [source, baseline] of substituted) {
+        const evidence = {modules: [], replies: []}
+        const count = baseline.modules.length
+        await verify(['--compiler', concrete], source, count, null, evidence)
+        await replayValues(['--compiler', concrete], source, count, evidence)
+        assert.deepEqual(evidence.replies, baseline.replies)
+        assert.deepEqual(evidence.modules, baseline.modules)
+        console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)
+      }
     }
     // Change only the checker and require a counterexample that executes the missed call.
     for (const [source, count, before, after] of chosen) {
