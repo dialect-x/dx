@@ -44,8 +44,10 @@ Four initial pairs, 16 invocation patterns, four forwarding patterns and eight l
 After two rounds even a swapped pair returns to its original order, so the evaluator needs at most four helper visits.
 It predicts the exact path independently of label order and compares it with both the report and any bound diagnostic.
 
-Run `node verify/effect.mjs --model optional --mutate` for 72 programs that choose between two optional callbacks.
-Each case runs once with ordinary functions and once with native function references.
+Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
+Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
+The verifier checks the exact reports for each helper as well as the root.
+An unused callback allowance must leave the report empty.
 Each slot holds no callback, a local function or the host import.
 The generator uses either explicit option constructors or optional arguments written in reverse order.
 The selected value passes through a local binding to a helper that either calls the payload or ignores it.

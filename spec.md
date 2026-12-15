@@ -1403,6 +1403,8 @@ A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls 
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
+The parameter can be a function, a native function reference or a standard option containing either.
+Reports name the original parameter when its payload is invoked under a pattern binding.
 The checker resolves the binder by its parameter slot and follows the actual callback when checking each bounded caller.
 A local binding with the same spelling has its own identity.
 Each caller must cover the reachable imports even when another caller allows more.
@@ -1505,7 +1507,8 @@ The [callback model](verify/README.md#host-access-through-callbacks) checks the 
 Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
 Another 2,048 programs vary the written order of named arguments independently of their destinations on recursive calls.
 The model checks the exact path in the report and the bound diagnostic, including revisits with swapped callbacks.
-A further 72 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
+A further 144 programs compare explicit option constructors with supplied and omitted callback arguments for both ordinary functions and native references.
+They check the reports and caller verdicts with and without callback declarations on the forwarding helpers.
 Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay ten unsound checker changes against a Wasm host.
 
 ### Typed parser combinators
@@ -1638,10 +1641,12 @@ Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 The checker follows the optional `ready` callback from `app/serve.dx` through `tcp/serve-loopback` into `tcp/run`.
 The report still includes unresolved calls through iterator and CLI records.
 
-Next, allow `(call ready)` in a helper’s effect bound when `ready` is an option containing a function.
-Report the named callback dependency for the helper and resolve it at each concrete call.
-Exercise omitted arguments, forwarded options and native function references.
-Keep unknown values from other sources unresolved and reject options containing nonfunctions.
+Next, follow a callback read from an immutable field of a locally constructed record.
+Start with a direct `get` and an immutable local alias of the record.
+Resolve initializers by field identity when named fields are written out of order.
+For `(new Hooks {second read first local})`, selecting `first` should yield no host dependency and selecting `second` should lead to `read`.
+Keep mutable fields and unknown records unresolved and inspect every initializer for host access.
+Compare the reported path and explicit bound with the host calls made by the emitted Wasm.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1759,7 +1764,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to delegation through optional callback parameters.
+Extend the [effect model](verify/README.md#host-access-through-callbacks) to field selection in records with two callbacks of the same type.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

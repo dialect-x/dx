@@ -10,6 +10,7 @@ import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
+import {codeBlocks} from '../tools/markdown.mjs'
 import {readFile, SourceError} from '../tools/check-source.mjs'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 
@@ -2384,6 +2385,20 @@ async function checkGrowth() {
 }
 async function checkAnnotations() {
   if (standalone && !reference) {
+    // These examples use self-hosted syntax and have no named tests for dx test to discover.
+    const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
+    const source = readFileSync(guide, 'utf8')
+    let checked = 0
+    for (const block of codeBlocks(source)) {
+      const example = source.slice(block.start, block.end)
+      if (block.language !== 'dx' || !example.includes(':effects [')) continue
+      writeFileSync(file, example)
+      const reply = await request()
+      assert.equal(reply.ok, true, `language.md:${block.line}: ${reply.diagnostic}`)
+      checked++
+    }
+    assert.ok(checked > 0, 'expected host-access examples in the language guide')
+
     writeFileSync(file, `(import dep :as api)
 (fn run [] i32/T (api/helper))`)
     for (const host of [false, true, false]) {
@@ -2399,12 +2414,20 @@ async function checkAnnotations() {
     writeFileSync(file, `(import std/option)
 (import/fn read "env" "read" [] i32/T)
 (type/alias Hook (option/T (-> i32/T)))
-(fn invoke [(o Hook)] i32/T (match o ((Some f) (f)) ((None) 0)))
-(fn run [(o Hook) (flag bool/T)] i32/T
-  (+ (invoke (variant Hook None)) (invoke (if flag (variant Hook Some read) o))))`)
+(fn invoke [(o Hook)] i32/T :effects [(call o)] (match o ((Some f) (f)) ((None) 0)))
+(struct Hooks [(other Hook)])
+(fn run [(o Hook) (hooks Hooks) (flag bool/T)] i32/T
+  (do (invoke (variant Hook None)) (invoke o)
+    (invoke (if flag (variant Hook Some read) (get hooks other)))))`)
+    assert.deepEqual(await request('definition 4 45'), {ok: true, definition: file + ':4:14'})
+    assert.deepEqual(await request('type 4 45'), {ok: true, type: '(option/T (-> i32/T))'})
+    assert.deepEqual(await request('effects invoke'), {
+      ok: true, effects: '(effects\n  (callback "o" (path "invoke")))'
+    })
     assert.deepEqual(await request('effects run'), {
       ok: true,
-      effects: '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read"))' +
+      effects: '(effects\n  (callback "o" (path "run" "invoke"))' +
+        '\n  (import/fn "env" "read" (path "run" "invoke" "read"))' +
         '\n  (unresolved "indirect call" (path "run" "invoke")))'
     })
   }

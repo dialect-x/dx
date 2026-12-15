@@ -260,7 +260,9 @@ Here `local` can promise host independence because `double` only adds integers.
 Changing `times` to `:effects []` fails because `now` reads the clock.
 Calling the clock directly inside `transform` would require its own entry, as in `:effects [clock/read-nanoseconds (call f)]`.
 
-Each `(call f)` must name a distinct parameter with a function type such as `(-> A B)` or `(FnRef A B)`.
+Each `(call f)` must name a distinct parameter whose type is a function such as `(-> A B)` or `(FnRef A B)`, optionally wrapped in one `option/T`.
+Aliases work as well.
+An unconstrained type variable alone cannot establish that the payload is callable.
 A local binding that shadows `f` receives no permission from the parameter.
 When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
@@ -271,7 +273,7 @@ The checker follows the payload of `option/T` into a direct `Some` binding, incl
 ```dx
 (import std/option)
 
-(fn run [(ready (option/T (-> i32/T)) :optional)] i32/T
+(fn run [(ready (option/T (-> i32/T)) :optional)] i32/T :effects [(call ready)]
   (match ready
     ((Some notify) (notify))
     ((None) 0)))
@@ -282,7 +284,9 @@ The checker follows the payload of `option/T` into a direct `Some` binding, incl
   (+ (run) (run :ready local)))
 ```
 
-Here the first call omits the callback and the second invokes a local function.
+Write `(call ready)` using the parameter name, even though the pattern binds the callback as `notify`.
+The report for `run` lists a dependency on `ready`.
+The report for `example` is `(effects)` because the first call omits the callback and the second invokes a local function.
 An explicit `None` and `Some` on an ordinary option parameter work the same way.
 Passing a host import requires covering it in the caller’s bound.
 An unknown payload still leaves an unresolved call.

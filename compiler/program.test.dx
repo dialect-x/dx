@@ -1243,3 +1243,32 @@
         "  ((Some f) (f)) (_ 0)))") "")
         ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
         (_ false)))))
+
+(test "host effects delegate only the declared optional callback through forwarding"
+  (let helpers (text/format
+    "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(type/alias Hook (option/T (-> i32/T))) "
+    "(fn invoke [(o Hook)] i32/T :effects [(call o)] (match o ((Some f) (f)) ((None) 0))) "
+    "(fn forward [(ready Hook :optional)] i32/T :effects [(call ready)] (invoke ready)) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (+ (forward) (forward :ready (lambda [] 1)))) "
+        "(fn allowed [] i32/T :effects [read] (forward :ready read))") ""))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (forward :ready read))") "")
+        ((Err {message "cannot verify :effects []: bad -> forward -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(a Hook) (b Hook)] i32/T :effects [(call a)] (invoke b))") "")
+        ((Err {message "cannot verify :effects [(call a)]: bad -> invoke -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(a Hook)] i32/T :effects [(call a)] (invoke (variant Hook Some read)))") "")
+        ((Err {message "cannot verify :effects [(call a)]: bad -> invoke -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects require a concrete callback shape inside one option"
+  (array/all (array/literal text/T "i32/T" "A" "(option/T (-> i32/T))") (lambda [inner]
+    (match (check (text/format
+      "(import std/option) (fn (run A) [(o (option/T " inner ")) (x A)] A :effects [(call o)] x)") "")
+      ((Err {message "o is not a callback parameter"}) true)
+      (_ false)))))

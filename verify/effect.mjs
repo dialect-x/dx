@@ -119,11 +119,15 @@ ${functions.join('\n')}
 
 // Each invocation chooses one of two optional values, then forwards it to a consumer.
 function* optional() {
-  yield* optionalCases(false)
-  yield* optionalCases(true)
+  for (const declared of [true, false]) {
+    yield* optionalCases(false, declared)
+    yield* optionalCases(true, declared)
+  }
 }
 
-function* optionalCases(native) {
+function* optionalCases(native, declared) {
+  const consumeBound = declared ? ' :effects [(call hook)]' : ''
+  const chooseBound = declared ? ' :effects [(call a) (call b)]' : ''
   const call = native ? '(apply f)' : '(f)'
   const values = [null, ...targets]
   for (const left of values) for (const right of values) {
@@ -138,15 +142,21 @@ function* optionalCases(native) {
 (import/fn read "env" "read" [] i32/T)
 (type/alias Hook (option/T (${native ? 'FnRef' : '->'} i32/T)))
 (fn local [] i32/T 0)
-(fn consume [(hook Hook)] i32/T
+(fn consume [(hook Hook)] i32/T${consumeBound}
   (match hook ((Some f) ${invoke ? call : '0'}) ((None) 0)))
-(fn choose [(n i32/T) (a Hook${presence}) (b Hook${presence})] i32/T
+(fn choose [(n i32/T) (a Hook${presence}) (b Hook${presence})] i32/T${chooseBound}
   (let selected (if (= n 0) a b) (consume selected)))
 (fn root [(n i32/T)] i32/T :effects []
   (choose n${argument('b', right)}${argument('a', left)}))`
       const input = [left, right].indexOf('read')
       const expected = invoke && input !== -1
-      yield {text, expected, input, path: expected ? ['root', 'choose', 'consume', 'read'] : null}
+      const reports = {
+        consume: invoke ? '(effects\n  (callback "hook" (path "consume")))' : '(effects)',
+        choose: invoke
+          ? '(effects\n  (callback "a" (path "choose" "consume"))\n  (callback "b" (path "choose" "consume")))'
+          : '(effects)',
+      }
+      yield {text, expected, input, reports, path: expected ? ['root', 'choose', 'consume', 'read'] : null}
     }
   }
 }
@@ -302,7 +312,7 @@ function* delegation() {
 }
 
 const models = [
-  [optional, 72, '(optional-callback (get expr type)) (targets bindings scope value)',
+  [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [forwarding, 2048, '(= (get x slot) (get y slot))', 'true'],
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
@@ -333,7 +343,7 @@ async function verify(args, source, count, mutation = null) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, reports, input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -347,6 +357,12 @@ async function verify(args, source, count, mutation = null) {
           return
         }
         assert.deepEqual(answer, {ok: true, effects}, text)
+        if (reports) {
+          for (const [name, report] of Object.entries(reports)) {
+            proc.stdin.write('effects ' + name + '\n')
+            assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true, effects: report}, text)
+          }
+        }
       }
       writeFileSync(file, text)
       proc.stdin.write('check\n')

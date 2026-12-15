@@ -364,6 +364,13 @@
         (_ ()))
       (variant _ Ok item))))
 
+; Only a declared function type can promise a callback dependency.
+; A generic value may carry a target during specialization without making that promise.
+(fn/private callback-parameter [(type signature/Type)] bool/T
+  (match (signature/underlying (option/value-or (default/payload type) type))
+    ({head (Builtin) name (:or "->" "FnRef")} true)
+    (_ false)))
+
 ; Authorize this binder only while checking the helper's own declaration.
 ; Calls from another root supply actual targets through the ordinary callback slots.
 (fn/private delegate [(index symbol/T) (sig function/T) (token reader/Form) (name text/T)]
@@ -380,9 +387,8 @@
     (param (array/get params slot))
     (binder (get param token))]
     (do
-      (match (signature/underlying (get param type))
-        ({head (Builtin) name (:or "->" "FnRef")} ())
-        (_ (raise (signature/problem file token (text/format name " is not a callback parameter")))))
+      (if (callback-parameter (get param type)) ()
+        (raise (signature/problem file token (text/format name " is not a callback parameter"))))
       (symbol/refer index file token file binder)
       (signature/report (get sig body-context) token (get param type))
       (variant _ Ok (new Callback slot (single (variant _ Delegated binder)))))))
@@ -501,12 +507,9 @@
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
-        (match (signature/underlying (get param type))
-          ({head (Builtin) name (:or "->" "FnRef")}
-            (match (get (get param token) value)
-              ((Symbol name) :when (! (text/= name "_"))
-                (list/prepend (new Callback slot (single (variant _ Delegated (get param token)))) calls))
-              (_ calls)))
+        (match (get (get param token) value)
+          ((Symbol name) :when (and (! (text/= name "_")) (callback-parameter (get param type)))
+            (list/prepend (new Callback slot (single (variant _ Delegated (get param token)))) calls))
           (_ calls)))))))
 
 ; Reports reachable host imports, callback dependencies and unresolved operations as a tagged tree.

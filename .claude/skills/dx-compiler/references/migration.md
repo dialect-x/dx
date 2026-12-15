@@ -48,10 +48,15 @@ Keep declaration identity for enforcement even when two declarations point at th
 
 The traversal follows the growing queue with a lazy cursor because vector folds capture their initial length.
 Resolve bare entries to visible host function declarations in the root’s namespace.
-Resolve `(call f)` to a named function parameter and seed its slot with `Delegated` only when checking that declaration as a root.
+Resolve `(call f)` to a named parameter and seed its slot with `Delegated` only when checking that declaration as a root.
+Use `effect/callback-parameter` for both bound validation and report inputs.
+It accepts a function or native reference after stripping at most one standard option.
+Keep this check separate from target tracking, which also follows generic slots that might specialize to functions.
 When following calls, pass the actual argument targets through the ordinary slots.
 Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.
 Keep annotation references available to type and definition queries without adding edges to the emitter.
+Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after editing the host-access guide.
+It checks every dX block containing `:effects [` in the language guide, including examples without named tests.
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.
