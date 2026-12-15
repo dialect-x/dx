@@ -2030,10 +2030,13 @@ Function arguments and typed aliases now share the same nested permission compar
 The [relayRows model](verify/README.md#host-access-through-callbacks) passes a named forwarder through a function parameter and checks the resulting host calls.
 A mismatch such as `callback input 0.1` identifies the second input of the first function parameter.
 
-Next, preserve the same host proof when a caller inlines the named forwarder as a lambda.
-Today replacing `(relay pass)` with `(relay (lambda [r] (r (lambda [x] (x)))))` can leave an unresolved indirect call.
-Resolve the actual receiver for each invocation and keep any effects from captured values.
-Compare the named and inline versions with local and host callbacks, including multiple uses of one captured forwarder.
+A named relay now supplies its actual receivers to inline and locally bound forwarding lambdas.
+The [inlineRelays model](verify/README.md#host-access-through-callbacks) compares the same closure called with different receivers against the named version and checks captured imports.
+
+Next, preserve this proof when the argument selects a forwarder with `if`, `select` or `match`.
+Today a choice between two host-independent lambdas can leave an unresolved indirect call.
+Check all alternatives and retain the effects of evaluating conditions, guards and initializers even when the relay never invokes the result.
+Use the same distinction between producing a closure and invoking it for local bindings and inline arguments.
 
 ## Design goals
 
@@ -2212,6 +2215,11 @@ Escaping uses retain the conservative walk.
 Effects of evaluating the initializer still count in the enclosing function.
 The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
 Captured functions retain their own obligations.
+
+When a named function takes a forwarder, inspect an inline forwarding lambda with its original bindings and the actual receiver at each invocation.
+A locally bound lambda can use the same proof when its uses stay within checked calls.
+Forwarding the same closure recursively can reuse a previous visit.
+When recursion creates new forwarding closures, inspect their bodies conservatively to keep the search finite.
 
 Current row polymorphism is limited to host imports indexed by callback position.
 Generalize row variables in function signatures and instantiate them freshly at each use.

@@ -1172,8 +1172,9 @@
         (get (signature/underlying (get value type)) args) (get expected args))))))
 
 (fn/private check-forwarder [(scope Scope) (expected signature/Type) (value Expr)] (result/T unit/T signature/Error)
-  (if (and (function/helper expected) (array/any (get expected args) function/helper))
-    (forwarder scope expected value) (variant _ Ok ())))
+  (if (function/forwarder expected)
+    (do (set (get scope caller) helpers true) (forwarder scope expected value))
+    (variant _ Ok ())))
 
 (fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig function/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)

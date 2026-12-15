@@ -760,12 +760,19 @@ Here `relay` chooses the receiver and the caller chooses the forwarder.
   (f use))
 (fn root [] i32/T :effects []
   (relay pass))
+(fn inline [] i32/T :effects []
+  (relay (lambda [r] (r (lambda [x] (x))))))
 ```
 
 If you add `read` to the helper bound inside `pass`, the declaration of `relay` can no longer guarantee that its receiver accepts every helper `pass` might supply.
 The diagnostic reports `callback input 0.0`.
 Follow the zero-based positions from the outside in, first to the receiver and then to the helper it accepts.
-An inline lambda in place of `pass` can still leave the effect checker unable to resolve a call through its receiver.
+
+The named and inline versions both return `3` without host access.
+Each time `relay` calls the lambda, the checker follows the receiver it supplies at that call.
+If a second receiver invokes the helper with `read`, both versions need permission for `read`.
+A host call made through a captured binding also counts when the lambda runs.
+Choosing between forwarding lambdas or creating a fresh one on a recursive call can still leave an unresolved indirect call.
 
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.

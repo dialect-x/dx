@@ -2536,6 +2536,25 @@ async function checkAnnotations() {
       }
     }
 
+    // Recheck the same forwarding closure when only the imported receiver changes.
+    writeFileSync(file, `(import dep :as api)
+(fn root [] i32/T :effects []
+  (api/relay (lambda [r] (r (lambda [x] (x))))))`)
+    for (const callback of ['local', 'read', 'local']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${callback}))
+(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+  (f use))`)
+      if (callback === 'read') {
+        const {diagnostic} = await request()
+        assert.ok(diagnostic.endsWith('root -> api/relay -> api/use -> api/read -> env.read'), diagnostic)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('effects root'), {ok: true, effects: '(effects)'})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

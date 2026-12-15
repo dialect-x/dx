@@ -11,7 +11,7 @@
 (struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T)])
 
 ; Tracks local declarations whose values are read by the emitted program.
-(struct/opaque T [(entries (map/T i32/T (list/T Entry)))])
+(struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T)])
 
 ; Generated bindings can share a source position while denoting distinct declarations.
 (fn/private lookup [(live T) (token reader/Form)] (option/T Entry)
@@ -120,7 +120,7 @@
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
 (fn references [(expr body/Expr)] (list/T body/Expr)
-  (collect (new T (map/create)) (need expr (list/empty)) (list/empty)))
+  (collect (new T (map/create) false) (need expr (list/empty)) (list/empty)))
 
 (fn/private collect [(live T) (steps (list/T Step)) (out (list/T body/Expr))] (list/T body/Expr)
   (match steps
@@ -139,8 +139,23 @@
     ((Some {type {permissions (Some {slots slots})}}) (> (array/length slots) 0))
     (_ false)))
 
-(fn/private inline-helper [(arg body/Argument)] bool/T
-  (and (row-argument arg) (match (get (get arg value) op) ((Lambda _ _) true) (_ false))))
+; Defers a forwarder only when a named callee can supply its actual receivers.
+(fn/private forward-argument [(target body/Expr) (arg body/Argument)] bool/T
+  (match (get target op)
+    ((Function _ _)
+      (match (array/maybe-get (get (get target type) args) (get arg slot))
+        ((Some type) (function/forwarder type))
+        (_ false)))
+    (_ false)))
+
+(fn/private delayed [(uses T) (target body/Expr) (arg body/Argument)] bool/T
+  (or (row-argument arg) (and (get uses forwarders) (forward-argument target arg))))
+
+; Identifies a forwarding lambda whose body will run with the callee’s receiver bindings.
+(fn inline-forwarder [(target body/Expr) (arg body/Argument)] bool/T
+  (match (get (get arg value) op)
+    ((Lambda _ _) (forward-argument target arg))
+    (_ false)))
 
 ; An entry with no escaping reads has at least one direct call or checked use.
 ; An unused initializer still gets the usual conservative walk.
@@ -188,7 +203,7 @@
           ((Local token) (do (record uses token) rest))
           ((Call target args)
             (let stack (array/fold args rest (lambda [stack arg]
-              (if (row-argument arg) (local-use uses (get arg value) stack)
+              (if (delayed uses target arg) (local-use uses (get arg value) stack)
                 (need (get arg value) stack))))
               (if (function/row-helper (signature/underlying (get target type)))
                 (local-use uses target stack) (need target stack))))
@@ -238,9 +253,11 @@
               :when defer-fields
               (need target (array/fold args rest (lambda [stack arg]
                 (field-step (match (get arg contract) ((Some _) true) (_ false)) (get arg value) stack)))))
-            ((Call target args) :when (and defer-fields (array/any args inline-helper))
+            ((Call target args) :when defer-fields
               (need target (array/fold args rest (lambda [stack arg]
-                (if (inline-helper arg) stack (need (get arg value) stack))))))
+                (match (get (get arg value) op)
+                  ((Lambda _ _) :when (delayed live target arg) stack)
+                  (_ (need (get arg value) stack)))))))
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))
             ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))
@@ -256,9 +273,10 @@
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
 ; Supply capture to inspect nonescaping helpers separately with their actual callbacks.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
-  (defer-fields bool/T :default false) (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
+  (defer-fields bool/T :default false) (forwarders bool/T :default false)
+  (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
   (let/* [
-    (uses (new T (map/create)))
+    (uses (new T (map/create) forwarders))
     (steps (need expr (list/empty)))]
     (do
       (match capture
@@ -269,4 +287,4 @@
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
 (fn analyze [(expr body/Expr) (total (-> text/T bool/T))] T
-  (scan (new T (map/create)) total (need expr (list/empty))))
+  (scan (new T (map/create) false) total (need expr (list/empty))))

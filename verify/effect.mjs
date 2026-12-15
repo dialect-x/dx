@@ -1375,6 +1375,37 @@ function* receiverRows() {
   }
 }
 
+// One forwarding closure receives a new callback environment on each invocation.
+function* inlineRelays() {
+  const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
+  const sequences = [['offline', 'online'], ['online', 'offline'], ['offline', 'offline'], ['online', 'online'], []]
+  for (const order of sequences) for (const captured of ['local', 'read']) {
+    for (const kind of ['inline', 'local', 'named']) for (const allow of [false, true]) {
+      const invoke = name => `(f ${name})`
+      const body = order.length ? `(+ ${invoke(order[0])} ${invoke(order[1])})` : '0'
+      const term = name => `(+ (${name}) (r (lambda [x] (x))))`
+      const lambda = `(lambda [r] ${term('g')})`
+      const entry = kind === 'named' ? '(relay pass)' : kind === 'inline' ? `(relay ${lambda})`
+        : `(let h ${lambda} (let alias h (relay alias)))`
+      const bound = allow ? ' :effects [read]' : ' :effects []'
+      const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private offline [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local))
+(fn/private online [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k read))
+(fn/private pass [(r ${run})] i32/T ${term(captured)})
+(fn/private relay [(f (-> ${run} i32/T))] i32/T ${body})
+(fn root [] i32/T${bound} (let g ${captured} ${entry}))`
+      const calls = order.filter(name => name === 'online').length + (captured === 'read' ? order.length : 0)
+      const path = calls ? ['root', 'relay', ...(kind === 'named' ? ['pass'] : []),
+        ...(captured === 'read' ? [] : ['online']), 'read'] : null
+      const expected = !!calls && !allow
+      const unbounded = text.replace(bound, '')
+      yield {text, expected, path, unbounded, replay: expected ? unbounded : text,
+        calls, result: 7 * calls + 3 * (2 * order.length - calls)}
+    }
+  }
+}
+
 // The relay supplies a receiver to a forwarder, which supplies a helper to that receiver.
 function* relayRows() {
   const rows = ['(row 0)', '(row 1)', '(row 0) (row 1)']
@@ -1686,6 +1717,7 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [inlineRelays, 60, '(variant Target Captured expr bindings scope)', '(variant Target Closure)'],
   [relayRows, 96, '(invoke search work (targets bindings scope target) actual)',
     '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual)))'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
@@ -1982,7 +2014,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

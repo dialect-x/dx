@@ -60,6 +60,10 @@
 (fn/private restricted-input [(type signature/Type)] bool/T
   (or (signature/bounded type) (helper type)))
 
+; Recognizes a forwarder that receives a function with checked callback inputs.
+(fn forwarder [(type signature/Type)] bool/T
+  (and (helper type) (array/any (get type args) helper)))
+
 ; Identifies declarations whose callback requirements must survive at each call site.
 (fn restricted [(sig T)] bool/T
   (array/any (get sig parameters) (lambda [param] (restricted-input (get param type)))))

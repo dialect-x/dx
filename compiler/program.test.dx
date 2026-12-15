@@ -3098,3 +3098,37 @@
       (match (check (text/format prefix "(fn root [] i32/T (do (array/literal _ relay) 0))") "")
         ((Err {message message}) (text/contains message "must be called directly"))
         (_ false)))))
+
+(test "host effects distinguish captured callbacks at one forwarding lambda site"
+  (let/* [
+    (dep (text/format
+      "(fn local [] i32/T 3) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T (f use))"))
+    (code (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn wrap [(g (-> i32/T))] i32/T (api/relay (lambda [r] (+ (g) (r (lambda [x] (x))))))) "
+      "(fn root [] i32/T :effects [] (+ (wrap api/local) (wrap read)))"))
+    (safe (text/replace code "(wrap read)" "(wrap api/local)"))
+    (bad (lambda [(source text/T) (library text/T) (reason text/T)] bool/T
+      (match (check source library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and (result/is-ok (check safe dep))
+      (bad code dep "root -> wrap -> api/relay -> read -> env.read")
+      (bad (text/replace safe "(x)" "(+ (x) (read))") (text/replace dep "(f use)" "0")
+        "callback argument 'r' exceeds its permitted effects")
+      (bad (text/replace safe "(wrap api/local)" "(wrap (do (read) api/local))")
+        (text/replace dep "(f use)" "0") "root -> read -> env.read"))))
+
+(test "host effects bound repeated creation of forwarding closures on recursive edges"
+  (let/* [
+    (code (text/format
+      "(fn local [] i32/T 3) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn loop [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T)) (n i32/T)] i32/T "
+      "(if (= n 0) (f use) (loop (lambda [r] (r (lambda [x] (x)))) (- n 1)))) "
+      "(fn root [] i32/T :effects [] (loop (lambda [r] (r (lambda [x] (x)))) 2))"))]
+    (and (result/is-ok (check (text/replace code "(loop (lambda [r] (r (lambda [x] (x)))) (- n 1))" "(loop f (- n 1))") ""))
+      (match (check code "")
+        ((Err {message message}) (text/contains message "root -> loop -> loop -> indirect call"))
+        (_ false)))))

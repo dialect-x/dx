@@ -87,6 +87,11 @@ Compare the helper permitted by the forwarding function with the receiver’s al
 For a mismatch, allow both positions on the receiver for execution while leaving the callback arguments unchanged.
 Swapping the two positions during invocation must expose a forbidden read.
 
+Run `node verify/effect.mjs --model inlineRelays --mutate` to compare 60 named, inline and locally bound forwarders.
+Vary the captured callback independently of the two receivers and include a relay that ignores its argument.
+Check the shortest diagnostic path as well as the result and exact host call count.
+Replacing a captured forwarding lambda with an empty target must let a forbidden read execute.
+
 Run `node verify/effect.mjs --model relayRows --mutate` for 96 programs passing a named forwarder through another function.
 Vary the relay’s contract independently of the helper supplied by the forwarder and the receiver supplied by the relay.
 Distinguish an invalid forwarder from an invalid receiver and from an otherwise valid call that reaches a forbidden import.

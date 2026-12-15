@@ -103,6 +103,12 @@ Keep the initializer’s earlier expressions in the invocation walk.
 Run the `localRows` model to compare inline and extracted helpers.
 Treating a deferred lambda as an already checked empty target loses its invocation effects.
 Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
+
+For a forwarding lambda, keep `demand/forward-argument` and `effect/callbacks` in sync.
+Only skip the ordinary walk when the named call carries the closure and its lexical scope into the invocation search.
+Use the same decision for inline arguments and the read classification of local aliases.
+At recursive re-entry keep the eager walk for fresh closures so changing scope identity cannot defeat cycle detection.
+Run `inlineRelays` with both orders of the two receivers and check the case where the relay ignores the closure.
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
 
 For inferred host rows, use `effect/infer-row` on the checked root and keep declaration identities until rendering in the caller’s namespace.
