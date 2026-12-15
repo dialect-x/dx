@@ -1348,3 +1348,50 @@
         "(fn bad [] (option/T i32/T) :effects [] (dep/once poll))") cursor)
         ((Err {message "cannot verify :effects []: bad -> dep/once -> dep/next -> poll -> read -> env.read"}) true)
         (_ false)))))
+
+(test "host effects bind each generic factory result to its own callback argument"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hooks A) [(run (-> A))]) "
+    "(fn (make A) [(f (-> A))] (Hooks A) (let alias f (new Hooks alias))) "
+    "(fn use [(h (Hooks i32/T))] i32/T (apply (get h run))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (let h (make local) (use h))) "
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (apply (get (make f) run)))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (do (use (make local)) (use (make read))))") "")
+        ((Err {message "cannot verify :effects []: host -> use -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects inspect factory initializers and closure captures"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(run (-> i32/T))]) "
+    "(fn wrap [(f (-> i32/T))] Hooks (new Hooks (lambda [] (f)))) "
+    "(fn eager [] Hooks (let x (read) (new Hooks (lambda [] x)))) "
+    "(fn use [(h Hooks)] i32/T (apply (get h run))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (use (wrap local)))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (do (use (wrap local)) (use (wrap read))))") "")
+        ((Err {message "cannot verify :effects []: host -> wrap -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (use (eager)))") "")
+        ((Err {message "cannot verify :effects []: host -> eager -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects leave bypassed and recursive record returns unresolved"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hooks [(run (-> i32/T))]) "
+    "(fn early [(flag bool/T)] Hooks (let f (if flag (return (new Hooks read)) local) (new Hooks f))) "
+    "(fn recur [(flag bool/T)] Hooks (if flag (recur false) (new Hooks read))) "
+    "(fn use [(h Hooks)] i32/T (apply (get h run))) ")
+    (array/all (array/literal text/T "early" "recur") (lambda [name]
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (use (" name " true)))") "")
+        ((Err {message "cannot verify :effects []: bad -> use -> indirect call"}) true)
+        (_ false))))))

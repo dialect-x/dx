@@ -196,6 +196,39 @@ ${helper}
   }
 }
 
+// Both calls use the same factory with independently selected callback arguments.
+// Early returns may bypass the final local callback and must stay unresolved.
+function* factories() {
+  const bodies = {
+    direct: '(new Hooks f)',
+    alias: '(let alias f (new Hooks alias))',
+    capture: '(new Hooks (lambda [] (f)))',
+    eager: '(let x (f) (new Hooks (lambda [] x)))',
+    early: '(let _ (if flag (return (new Hooks f)) ()) (new Hooks local))',
+  }
+  for (const [mode, body] of Object.entries(bodies)) {
+    for (const first of ['read', 'local']) for (const second of targets) {
+      for (const direct of [false, true]) {
+        const use = name => direct ? `(apply (get (make true ${name}) run))` : `(invoke (make true ${name}))`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (-> i32/T))])
+(fn local [] i32/T 42)
+(fn make [(flag bool/T) (f (-> i32/T))] Hooks ${body})
+(fn invoke [(h Hooks)] i32/T (apply (get h run)))
+(fn root [] i32/T :effects []
+  (+ (* 2 ${use(first)}) ${use(second)}))`
+        const calls = Number(first === 'read') + Number(second === 'read')
+        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
+        const consumer = direct ? ['root'] : ['root', 'invoke']
+        const site = mode === 'capture' || mode === 'eager' ? ['root', 'make'] : consumer
+        const unresolved = mode === 'early'
+        const path = unresolved ? consumer : calls ? [...site, 'read'] : null
+        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result}
+      }
+    }
+  }
+}
+
 // Each invocation chooses one of two optional values, then forwards it to a consumer.
 function* optional() {
   for (const declared of [true, false]) {
@@ -391,6 +424,7 @@ function* delegation() {
 }
 
 const models = [
+  [factories, 40, '(if (array/get early 0)', '(if false'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -455,13 +489,14 @@ async function verify(args, source, count, mutation = null) {
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, reports, input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
         const answer = JSON.parse((await lines.next()).value)
+        const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
         const effects = path
-          ? `(effects\n  (import/fn "env" "read" (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
+          ? `(effects\n  (${finding} (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
           : '(effects)'
         if (mutation === 'report' && path) {
           assert.deepEqual(answer, {ok: true, effects: '(effects)'}, text)
@@ -501,7 +536,8 @@ async function verify(args, source, count, mutation = null) {
         accepted++
       } else {
         if (path) {
-          assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + path.join(' -> ') + ' -> env.read'),
+          const reason = unresolved ? 'indirect call' : 'env.read'
+          assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
         } else if (bound) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> helper -> `
@@ -527,7 +563,7 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if (source === fields || source === records) await replayFields(selected, source)
+    if ([fields, records, factories].includes(source)) await replayFields(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')

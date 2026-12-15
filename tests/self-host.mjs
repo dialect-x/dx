@@ -140,6 +140,20 @@ function checkScripts(command, cwd) {
   assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabcabcabc')
   for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
+  const range = `(import std/iter)
+(fn sum [] i32/T :effects []
+  (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))`
+  write('range.dx', range)
+  write('plain-range.dx', range.replace(' :effects []', ''))
+  assert.equal(invoke('effects', ['plain-range.dx', 'sum'], 0).stdout, '(effects)\n')
+  for (const name of ['range', 'plain-range']) {
+    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  }
+  const bytes = readFileSync(join(script, 'range.wasm'))
+  assert.deepEqual(bytes, readFileSync(join(script, 'plain-range.wasm')))
+  const sumModule = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(sumModule), [])
+  assert.equal(new WebAssembly.Instance(sumModule).exports.sum(), 45)
   const ordered = `(import std/array)
 (import std/cli)
 (import std/order)

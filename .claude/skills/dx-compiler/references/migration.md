@@ -84,6 +84,13 @@ Preserve the field map on a forwarded local even when its declared type is gener
 Compare each field by declaration and index in the visit key, then compare its callback targets.
 Run `node verify/effect.mjs --model records --mutate` to catch a skipped recursive visit after two fields exchange targets.
 
+For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
+Use a fresh environment for each call’s argument slots and type substitutions.
+Follow a final constructor through `Let` but stop before expanding another factory in its body.
+Keep the ordinary call traversal for captures and initializer effects.
+Run `node verify/effect.mjs --model factories --mutate` to check that an early exit cannot hide a different callback.
+Keep the final field independent of the early exit in the counterexample so a second unresolved expression cannot mask the mutation.
+
 Check lambda bodies in their defining environment so captured callback parameters keep their targets.
 A function checked with a known callback must still be revisited with an unknown one.
 Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.

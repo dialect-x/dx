@@ -67,6 +67,12 @@ Querying the field reader on its own must still report an unresolved call.
 The result weights the first invocation twice so the Wasm replay detects a change in order.
 The checker must report the shortest path to a host call, including the second visit when only the swap reaches the import.
 
+Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
+The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
+The consumer reads the field directly or through a named helper.
+The model checks the reported path and bound, then executes each unbounded module to verify the result and number of host calls.
+The early return cases require an unresolved call even when a particular execution only invokes a local function.
+
 The conditional callback model checks 324 programs.
 A helper takes two callbacks by label in reverse order and invokes neither, either or both.
 Each callback chooses between two branches using the same flag.
@@ -107,7 +113,7 @@ Run `node verify/effect.mjs --mutate` to repeat each comparison with its own del
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
-Twelve checker mutations exercise enforcement.
+Thirteen checker mutations exercise enforcement.
 The first ignores callback bindings when revisiting a helper.
 A second ignores the helper’s concrete type arguments.
 A third treats all derived methods of the same concrete type as interchangeable.
@@ -124,6 +130,8 @@ An eleventh ignores the field index when selecting a callback from a record.
 The faulty checker accepts a local callback as evidence for a different field that invokes the host.
 A twelfth ignores field identity when comparing visits.
 The resulting executable reaches the forbidden import after a recursive swap.
+A thirteenth trusts the last record constructor despite an early return.
+The replay takes the early exit and invokes the import instead of the final local callback.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

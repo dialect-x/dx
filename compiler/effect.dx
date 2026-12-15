@@ -32,7 +32,9 @@
 (struct/private Field [(field record/Field) (targets Targets)])
 (enum/private Known (Direct Targets) (Fields (list/T Field)))
 (struct/private Alias [(token reader/Form) (value Known)])
-(type/alias/private Scope (map/T i32/T (list/T Alias)))
+(type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+(type/alias/private Factories (-> symbol/Definition (option/T body/Function)))
+(struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
@@ -43,7 +45,7 @@
 (struct/private Proof [(imports Imports) (seen Visits)])
 (struct/private Report [(index symbol/T) (owner text/T) (found (set/T text/T)) (rows (set/T text/T))])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report))
-(struct/private Search [(mode Mode) (queue (vector/T Work)) (seen Visits)
+(struct/private Search [(factory Factories) (mode Mode) (queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
 
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
@@ -74,11 +76,11 @@
 ; Generated binders can share a source position, so resolve names by token identity.
 (fn/private bind [(scope Scope) (token reader/Form) (items Known)] unit/T
   (let start (get token start)
-    (map/put scope start (list/prepend (new Alias token items)
-      (option/value-or (map/get scope start) (list/empty))))))
+    (map/put (get scope aliases) start (list/prepend (new Alias token items)
+      (option/value-or (map/get (get scope aliases) start) (list/empty))))))
 
 (fn/private lookup [(scope Scope) (token reader/Form)] (option/T Alias)
-  (let entries (option/value-or (map/get scope (get token start)) (list/empty))
+  (let entries (option/value-or (map/get (get scope aliases) (get token start)) (list/empty))
     (list/find entries (lambda [entry] (ref/same (get entry token) token)))))
 
 ; Avoid walking non-function control flow again just to collect callback targets.
@@ -109,6 +111,41 @@
         (_ ()))))
     ()))
 
+(fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
+  (let scope (new Scope (map/create) factory)
+    (do
+      (list/for-each args (lambda [arg]
+        (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
+      scope)))
+
+(fn/private substitutions [(sig function/T) (types (array/T signature/Type))] inference/T
+  (if (= (array/length types) 0) (inference/create sig)
+    (inference/of-arguments (get sig variables) types)))
+
+(fn/private constructed [(bindings inference/T) (scope Scope) (expr body/Expr)] (list/T Field)
+  (match (get expr op)
+    ((Let entries value) (do (learn bindings scope entries) (constructed bindings scope value)))
+    ((New _) (fields bindings scope expr))
+    (_ (list/empty))))
+
+; Rebind each call separately and stop at another factory boundary.
+; The ordinary walk still visits the call, initializers and captured lambda bodies.
+(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
+  (match (get value op)
+    ((Call {op (Function item types)} args)
+      :when (match (signature/underlying (get value type))
+        ({head (Named _)} (! (variant/is-enum (get value type))))
+        (_ false))
+      (match (apply (get scope factory) item)
+        ((Some {signature sig body (Some expr)})
+          (let/* [
+            (actual (callbacks bindings scope args))
+            (inner (environment (lambda [_] (variant _ None)) (get sig parameters) actual))
+            (concrete (array/map types (lambda [type] (specialize bindings type))))]
+            (constructed (substitutions sig concrete) inner expr)))
+        (_ (list/empty))))
+    (_ (list/empty))))
+
 ; Initializers appear in evaluation order, which can differ from field order.
 ; Cache only immutable callback fields and leave every initializer in the ordinary walk.
 (fn/private fields [(bindings inference/T) (scope Scope) (value body/Expr)] (list/T Field)
@@ -119,6 +156,7 @@
           (if (and (! (get field mutable)) (tracked (get item value)))
             (list/prepend (new Field field (targets bindings scope (get item value))) known)
             known)))))
+    ((Call _ _) (returned bindings scope value))
     ((Local token)
       (match (lookup scope token)
         ((Some {value (Fields known)}) known)
@@ -129,7 +167,7 @@
 (fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
   (match (get value op)
     ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
-    ((New _)
+    ((:or (New _) (Call _ _)) :when (! (tracked value))
       (match (fields bindings scope value)
         ((Empty) (variant _ None))
         ((:as (Link _ _) known) (variant _ Some (variant _ Fields known)))))
@@ -346,11 +384,8 @@
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (expr body/Expr) (parameters (array/T function/Parameter))] unit/T
-  (let scope ((map/create i32/T (list/T Alias)))
-    (do
-      (list/for-each (get work callbacks) (lambda [arg]
-        (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
-      (demand/inspect expr (lambda [node] (observe index search work bindings scope node))))))
+  (let scope (environment (get search factory) parameters (get work callbacks))
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node)))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr)] unit/T
@@ -490,9 +525,50 @@
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join chain " -> ") " -> " reason))))
 
+(fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)]
+  (result/T body/Function signature/Error)
+  (let key (symbol/result-key item)
+    (match (map/get cache key)
+      ((Some checked) (variant _ Ok checked))
+      (_ (let fresh (try/result (apply resolve index item))
+        (do (map/put cache key fresh) (variant _ Ok fresh)))))))
+
+(fn/private constructor-tail [(expr body/Expr)] bool/T
+  (match (get expr op)
+    ((Let _ value) (constructor-tail value))
+    ((New _) true)
+    (_ false)))
+
+; A return in an initializer can bypass the final constructor.
+; Conservatively include nested lambdas when ruling out early exits.
+(fn/private factory-body [(item body/Function)] (option/T body/Function)
+  (match (get item body)
+    ((Some expr) :when (constructor-tail expr)
+      (let early (array/literal bool/T false)
+        (do
+          (demand/inspect expr (lambda [node]
+            (match (get node op)
+              ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
+              (_ ()))))
+          (if (array/get early 0) (variant _ None) (variant _ Some item)))))
+    (_ (variant _ None))))
+
+; Cache only the checked shape, never the targets supplied by a particular caller.
+(fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
+  (let plans ((map/create Key (option/T body/Function)))
+    (lambda [item]
+      (let key (symbol/result-key item)
+        (match (map/get plans key)
+          ((Some plan) plan)
+          (_ (let plan (match (checked-body index cache item resolve)
+            ((Ok checked) (factory-body checked))
+            ; The normal call walk propagates any error.
+            (_ (variant _ None)))
+            (do (map/put plans key plan) plan))))))))
+
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
-  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (resolve Resolver)]
   (result/T unit/T signature/Error)
   (let item (get (get work origin) target)
     (match (get (get item form) value)
@@ -505,16 +581,9 @@
               (raise (problem index root bound work (text/format module "." field)))))))
       (_
         (let/* [
-          (key (symbol/result-key item))
-          (checked (match (map/get cache key)
-            ((Some known) known)
-            ((None)
-              (let fresh (try/result (apply resolve index item))
-                (do (map/put cache key fresh) fresh)))))
+          (checked (try/result (checked-body index cache item resolve)))
           (sig (get checked signature))
-          (types (get (get work origin) types))
-          (bindings (if (= (array/length types) 0) (inference/create sig)
-            (inference/of-arguments (get sig variables) types)))]
+          (bindings (substitutions sig (get (get work origin) types)))]
           (match (get checked body)
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
@@ -523,10 +592,10 @@
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)
   (mode Mode) (calls Callbacks)
-  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (resolve Resolver)]
   (result/T unit/T signature/Error)
   (let/* [
-    (search (new Search mode (vector/create) seen (variant _ None) ""))
+    (search (new Search (factories index cache resolve) mode (vector/create) seen (variant _ None) ""))
     (queue (get search queue))
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
@@ -568,10 +637,7 @@
   (result/T text/T signature/Error)
   (let/* [
     (cache (bodies items))
-    (checked (match (map/get cache (symbol/result-key root))
-      ((Some item) item)
-      (_ (let fresh (try/result (apply resolve index root))
-        (do (map/put cache (symbol/result-key root) fresh) fresh)))))
+    (checked (try/result (checked-body index cache root resolve)))
     (out (new Report index owner (set/create) (set/create)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
       (inputs (get checked signature)) resolve)))

@@ -318,6 +318,30 @@ Selecting `second` instead would require `:effects [read]`.
 Putting `(do (read) local)` in either initializer also requires `read` because construction evaluates both fields.
 Calling a mutable field or a field of an unknown record still leaves an unresolved call.
 
+A named factory can return a record with an immutable callback field.
+The checker follows a final `new` through enclosing `let` bindings and resolves callback arguments separately at each call site.
+This works with the opaque iterators returned by `iter/range` and `iter/map`.
+
+```dx
+(import std/iter)
+(import/fn read "env" "read" [] i32/T)
+
+(fn double [(x i32/T)] i32/T (+ x x))
+(fn sample [(x i32/T)] i32/T (+ x (read)))
+
+(fn sum [(f (-> i32/T i32/T))] i32/T :effects [(call f)]
+  (let items (iter/map (iter/range 0 10) f)
+    (iter/fold items 0 (lambda [total item] (+ total item)))))
+
+(fn local [] i32/T :effects [] (sum double))
+(fn host [] i32/T :effects [read] (sum sample))
+```
+
+Here `local` returns 90 without calling the host.
+The transform in `host` calls `read` once per element.
+The checker still inspects initializers and captured lambda bodies.
+An early return, a choice of returned records or a factory that returns another factory’s call can leave the field unresolved.
+
 For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
 It also tracks callbacks passed as method arguments.
 
