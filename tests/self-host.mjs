@@ -819,18 +819,8 @@ const cases = [
 const scanner = {'tools/search.dx': readFile('tools/search.dx'), 'tools/repository.dx': readFile('tools/repository.dx')}
 const term = 'memory/'
 const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding: 'utf8'})
-const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
-try {
-  const command = await timed('rebuild', () => rebuildCommand(cwd))
-  await checkPhases({
-    traits: phase('traits', 'tests/commands.sh', '--compiler', command, 'derived-traits', 'packed-view'),
-    runtime: phase('runtime', 'tests/run-wasm.sh', '--compiler', command, '--cross'),
-    scripts: () => timed('scripts', () => checkScripts(command, cwd)),
-    launcher: phase('launcher', 'tests/commands.sh', '--compiler', command, 'local-compiler', 'launcher',
-      'build-session', 'source-map', 'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'),
-    compare: phase('compare', 'tests/commands.sh', '--compare', command),
-    suites: phase('suites', process.execPath, 'tests/self-host-suite.mjs', command, join(cwd, 'suites')),
-  }, jobs)
+
+async function checkSessions(command, cwd) {
   const {seed, sources, standardLibrary} = await timed('prepare', () => prepare(command, cwd))
   const sessionStart = performance.now()
   const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
@@ -976,8 +966,23 @@ try {
     if (status) assert.equal(result.stderr, output)
   }
   reportTime('sessions', sessionStart)
-  if (destination) writeFileSync(destination, readFileSync(command), {flag: 'wx'})
   console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)
+}
+
+const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
+try {
+  const command = await timed('rebuild', () => rebuildCommand(cwd))
+  await checkPhases({
+    traits: phase('traits', 'tests/commands.sh', '--compiler', command, 'derived-traits', 'packed-view'),
+    runtime: phase('runtime', 'tests/run-wasm.sh', '--compiler', command, '--cross'),
+    scripts: () => timed('scripts', () => checkScripts(command, cwd)),
+    launcher: phase('launcher', 'tests/commands.sh', '--compiler', command, 'local-compiler', 'launcher',
+      'build-session', 'source-map', 'arithmetic-map', 'search', 'search-cache', 'select', 'git-graph', 'git-libraries'),
+    compare: phase('compare', 'tests/commands.sh', '--compare', command),
+    suites: phase('suites', process.execPath, 'tests/self-host-suite.mjs', command, join(cwd, 'suites')),
+    sessions: () => checkSessions(command, cwd),
+  }, jobs)
+  if (destination) writeFileSync(destination, readFileSync(command), {flag: 'wx'})
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

@@ -55,7 +55,7 @@ esac
     assert.equal(result.stdout, 'first\nlast\n')
     assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
   }
-  const order = ['traits', 'runtime', 'scripts', 'launcher', 'compare', 'suites']
+  const order = ['traits', 'runtime', 'scripts', 'launcher', 'compare', 'suites', 'sessions']
   const seen = []
   const phases = Object.fromEntries(order.map(name => [name, () => seen.push(name)]))
   await checkPhases(phases, 1)
@@ -82,7 +82,34 @@ esac
     await new Promise(resolve => setImmediate(resolve))
     seen.push('suites')
   }}, 3), error => error instanceof AggregateError && error.errors[0] === failure)
-  assert.deepEqual(seen, ['traits', 'scripts', 'launcher', 'compare', 'suites'])
+  assert.deepEqual(seen, ['traits', 'scripts', 'launcher', 'compare', 'suites', 'sessions'])
+
+  // The last worker must overlap comparison without racing the launcher or fixture cleanup.
+  seen.length = 0
+  await checkPhases({...phases, async compare() {
+    seen.push('compare')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(seen.includes('sessions'))
+  }, async sessions() {
+    for (const group of ['suites', 'launcher', 'compare']) assert.ok(seen.includes(group))
+    seen.push('sessions')
+  }}, 3)
+  assert.equal(seen.filter(name => name === 'sessions').length, 1)
+
+  seen.length = 0
+  await assert.rejects(checkPhases({...phases, async launcher() {
+    throw failure
+  }}, 3), error => error instanceof AggregateError && error.errors.length === 1 && error.errors[0] === failure)
+  assert.deepEqual(seen, ['traits', 'runtime', 'suites', 'scripts'])
+
+  seen.length = 0
+  await assert.rejects(checkPhases({...phases, async sessions() {
+    throw failure
+  }, async compare() {
+    await new Promise(resolve => setImmediate(resolve))
+    seen.push('compared')
+  }}, 3), error => error instanceof AggregateError && error.errors[0] === failure)
+  assert.equal(seen.at(-1), 'compared')
 
   writeFileSync(join(cwd, 'tests/self-host.mjs'), `
 if (process.argv.includes('--jobs') && !process.env.DX_TEST_LOCK) process.exit(1)

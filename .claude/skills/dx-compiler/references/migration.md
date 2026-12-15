@@ -487,6 +487,9 @@ Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.
 When running just this group with multiple workers and `flock`, overlap the runtime checks with the command checks against the same verified compiler.
 With three or more workers the [test runner comparison](../../../../tests/self-host-suite.mjs) also runs alongside those checks.
+Once both the test runner and launcher checks finish, reuse the test runner worker for the in-memory seed and session checks.
+Start the command comparisons before synchronous session work so the two can overlap.
+Use the total from `tests/commands.sh --jobs 3 --timings self-host` when measuring wall time because overlapping phase timings cannot be added.
 Give each check its own fixtures outside the checkout so recursive discovery sees only the project’s suites.
 Wait for every started check before removing the compiler, including on failure.
 Use `tests/commands.sh --jobs 2 --timings self-host` to measure the cost of running the test runner comparison separately.
