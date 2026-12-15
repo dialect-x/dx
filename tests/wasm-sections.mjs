@@ -2576,7 +2576,7 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 32, 0, 11], [109], [110]), 0)
   assert.equal(emittedText(), '(any/of-ref p0)')
   assert.equal(expressionStatus([0, 32, 0, 11], [110], [109]), 7)
-  for (const [params, results] of [[[114], [127]], [[114], []], [[], [126, 114]]]) {
+  for (const [params, results] of [[[116], [127]], [[116], []], [[], [126, 116]]]) {
     assert.equal(expressionStatus([0, 11], params, results), 1)
   }
   const mixedParams = '[(p0 i64/T) (p1 i32/T) (p2 i64/T)]'
@@ -2621,7 +2621,14 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 32, 0, 11], [113], [113]), 0)
   assert.equal(emittedText(), 'p0')
   assert.equal(expressionStatus([0, 32, 0, 11], [110], [113]), 7)
-  assert.equal(expressionStatus([1, 1, 114, 32, 1, 11]), 2)
+  assert.equal(expressionStatus([1, 1, 114, 32, 1, 11], [127], [114]), 0)
+  assert.equal(emittedText(), '(ref/null noextern/T)')
+  assert.equal(expressionStatus([0, 32, 0, 11], [114], [111]), 0)
+  assert.equal(emittedText(), 'p0')
+  for (const [from, to] of [[111, 114], [114, 113], [113, 114], [114, 110]]) {
+    assert.equal(expressionStatus([0, 32, 0, 11], [from], [to]), 7)
+  }
+  assert.equal(expressionStatus([1, 1, 116, 32, 1, 11]), 2)
   assert.equal(expressionStatus([1, 1, 110, 32, 1, 11], [127], [110]), 0)
   assert.equal(emittedText(), '(ref/null any/T)')
   assert.equal(expressionStatus([1, 1, 123, 32, 1, 11]), 7)
@@ -4810,7 +4817,7 @@ export function checkFunctionInterface(compile, work) {
     }
   }
   for (const [declaration, index] of [
-    ['(table 1 funcref)', 1], ['(table 1 nullexternref)', 0],
+    ['(table 1 funcref)', 1], ['(table 1 nullexnref)', 0],
     ['(import "h" "g" (global (mut funcref))) (table 1 funcref (global.get 0))', 0], ['(table i64 1 funcref)', 0],
   ]) {
     assert.equal(recover(assemble(`(module ${declaration}
@@ -5216,10 +5223,10 @@ export function checkFunctionInterface(compile, work) {
       assert.equal(WebAssembly.validate(invalid), false)
       assert.equal(recover(invalid, 'run'), error)
     }
-    for (const type of ['nullexternref', '(ref null $struct)', '(ref null $external)']) {
+    for (const type of ['nullexnref', '(ref null $struct)', '(ref null $external)']) {
       const unsupported = assemble(`(module
         (type $struct (struct))
-        (type $external (func (result nullexternref)))
+        (type $external (func (result nullexnref)))
         (func (export "run") (result i32 ${type}) unreachable))`)
       execFileSync('wasm-tools', ['validate'], {input: unsupported})
       assert.equal(recover(unsupported, 'run'), 'signature')
@@ -6825,7 +6832,7 @@ export function checkFunctionInterface(compile, work) {
   // Three i32 results are valid, but run must leave only one on its stack.
   const triple = section(1, [2, 96, 0, 3, 127, 127, 127, 96, 0, 1, 127])
   assert.equal(recover(callModule([16, 1], triple), 'run'), 'wrong result count')
-  for (const unsupported of [[96, 1, 114, 1, 127], [96, 0, 1, 114], [96, 0, 3, 127, 114, 127]]) {
+  for (const unsupported of [[96, 1, 116, 1, 127], [96, 0, 1, 116], [96, 0, 3, 127, 116, 127]]) {
     const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
     assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
   }

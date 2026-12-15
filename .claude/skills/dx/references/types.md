@@ -1026,6 +1026,16 @@ A null of a wider static type needs a checked cast to narrow it.
 For example, `(ref/cast (Nullable none/T) x)` traps on a non-null `any/T` value.
 See the [null-only tests](../../../../tests/standalone/none.test.dx) for aliases and array copies.
 
+### Null-only external references
+
+Use `(Nullable noextern/T)` for Wasm `nullexternref`.
+Its only value is `(ref/null noextern/T)` and a single unguarded null arm is exhaustive.
+The non-null type `noextern/T` has no values.
+A null-only external reference widens to `(Nullable extern/T)`.
+Use `(ref/test (Nullable noextern/T) handle)` to check a nullable host handle before narrowing it with `ref/cast`.
+Cross into the internal heap explicitly with `any/of-extern`, which returns `(Nullable any/T)` for a nullable input.
+See the [external reference tests](../../../../tests/standalone/noextern.test.dx) for aliases, globals and array copies.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.

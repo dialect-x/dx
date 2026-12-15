@@ -319,6 +319,51 @@ if (compiler) {
     }
   }
 }
+// An external null is the only value shared across these host boundaries.
+if (compiler) {
+  const providers = recoveredModules(`(module
+    (global (export "seed") nullexternref (ref.null noextern))
+    (table (export "items") 1 nullexternref))`)
+  const consumers = recoveredModules(`(module
+    (import "env" "read" (func $supply (result nullexternref)))
+    (import "env" "seed" (global $seed nullexternref))
+    (import "env" "items" (table $items 1 nullexternref))
+    (global $cell (export "cell") (mut nullexternref) (ref.null noextern))
+    (global (export "wide") externref (global.get $seed))
+    (global (export "inside") anyref (any.convert_extern (global.get $seed)))
+    (table (export "slots") 2 nullexternref)
+    (func (export "id") (param nullexternref) (result nullexternref) local.get 0)
+    (func (export "read") (result nullexternref) call $supply)
+    (func (export "bridge") (param nullexternref) (result anyref) local.get 0 any.convert_extern)
+    (func (export "cast") (param externref) (result nullexternref) local.get 0 ref.cast (ref null noextern))
+    (func (export "test") (param externref) (result i32) local.get 0 ref.test (ref null noextern))
+    (func (export "write") (param nullexternref) local.get 0 global.set $cell)
+    (func (export "get") (result nullexternref) i32.const 0 table.get $items))`)
+  for (const [i, consumer] of consumers.entries()) {
+    const provider = new WebAssembly.Instance(providers[1 - i]).exports
+    let supplied = null
+    const env = {...provider, read: () => supplied}
+    const api = new WebAssembly.Instance(consumer, {env}).exports
+    assert.equal(api.read(), null)
+    assert.equal(api.get(), null)
+    assert.equal(api.id(null), null)
+    assert.equal(api.wide.value, null)
+    assert.equal(api.inside.value, null)
+    assert.equal(api.bridge(null), null)
+    assert.equal(api.test(null), 1)
+    assert.equal(api.cast(null), null)
+    api.write(null)
+    for (const value of [undefined, false, 0, 'handle', {}]) {
+      supplied = value
+      assert.throws(api.read, TypeError)
+      assert.equal(api.test(value), 0)
+      assert.throws(() => api.id(value), TypeError)
+      assert.throws(() => api.cast(value), WebAssembly.RuntimeError)
+      assert.throws(() => { api.cell.value = value }, TypeError)
+      assert.throws(() => api.slots.set(0, value), TypeError)
+    }
+  }
+}
 // Internal bottom references keep their declared heap at module boundaries.
 if (compiler) {
   const modules = recoveredModules(`(module
@@ -574,9 +619,9 @@ for (const [bits, name] of [[8, 'byte-array'], [16, 'u16-array']]) {
   }
 }
 for (const [type, body, opcode, position] of [
-  ['(type $a (array nullexternref))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
-  ['(type $a (array nullexternref)) (elem nullexternref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
-  ['(type $s (struct (field nullexternref)))', 'ref.null noextern struct.new $s ref.is_null', 'struct.new', 1],
+  ['(type $a (array nullexnref))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(type $a (array nullexnref)) (elem nullexnref)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
+  ['(type $s (struct (field nullexnref)))', 'ref.null noexn struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:
     `(module ${type} (func (export "run") (result i32) ${body}))`})
@@ -795,8 +840,8 @@ for (const module of recoveredModules(`(module
 }
 
 for (const body of [
-  '(table 1 nullexternref)',
-  '(func (param nullexternref) (result nullexternref) local.get 0)',
+  '(table 1 nullexnref)',
+  '(func (param nullexnref) (result nullexnref) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -1000,7 +1045,9 @@ for (const [field, error] of [
   ['(global externref (any.convert_extern (ref.null extern)))', /unsupported global initializer/],
   ['(global nullref (ref.null eq))', /unsupported global type at index 0/],
   ['(global (ref none) (ref.null none))', /unsupported global type at index 0/],
-  ['(global nullexternref (ref.null noextern))', /unsupported global type at index 0/],
+  ['(global nullexternref (ref.null extern))', /unsupported global type at index 0/],
+  ['(global nullexternref (ref.null none))', /unsupported global type at index 0/],
+  ['(global nullexnref (ref.null noexn))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
@@ -1504,7 +1551,7 @@ for (const module of recoveredModules('(module (func (export "") (result i32) i3
 }
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
   (func (export "ok") (result i32) i32.const 1)
-  (global (export "bad") nullexternref (ref.null noextern)))`})
+  (global (export "bad") nullexnref (ref.null noexn)))`})
 const unsupported = reverse()
 assert.equal(unsupported.status, 1)
 assert.equal(unsupported.stdout, '')
@@ -1645,9 +1692,9 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   }
 }
 for (const [field, message] of [
-  ['(global (export "field") nullexternref (ref.null noextern))', /unsupported global type at index 0/],
+  ['(global (export "field") nullexnref (ref.null noexn))', /unsupported global type at index 0/],
   ['(global (export "field") funcref (ref.null extern))', /unsupported global type at index 0/],
-  ['(table (export "field") 1 nullexternref)', /unsupported table at index 0/],
+  ['(table (export "field") 1 nullexnref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],
   ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],

@@ -349,7 +349,7 @@
         (_ (raise (error scope form "null pattern requires a nullable reference")))))
     ((Group 40 (:array {value (Symbol "non-null")} child))
       (match (signature/underlying type)
-        ({head (Builtin) name "Nullable"} :when (text/= (reference/kind type) "none/T")
+        ({head (Builtin) name "Nullable"} :when (reference/null-only type)
           (raise (error scope form "unreachable match pattern")))
         ({head (Builtin) name "Nullable" args (:array inner)}
           (variant _ Ok (new T form type (variant Op Present (try/result (check scope inner child true))))))
@@ -432,7 +432,7 @@
           ; The three equality classes still leave other internal references uncovered.
           (if wide (variant _ Case type (array/literal text/T "eq" "_") 0 (array/literal coverage/Pattern equality))
             equality)))
-      ((Null) :when (text/= (reference/kind (get pattern type)) "none/T") (variant _ Any))
+      ((Null) :when (reference/null-only (get pattern type)) (variant _ Any))
       ((:or (Null) (Present _))
         (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))

@@ -1108,7 +1108,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
-    '(type (struct (field nullexternref)))', '(type (sub (struct (field i32))))',
+    '(type (struct (field nullexnref)))', '(type (sub (struct (field i32))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -1218,7 +1218,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  for (const layout of ['(sub (struct (field i32)))', '(array nullexternref)']) {
+  for (const layout of ['(sub (struct (field i32)))', '(array nullexnref)']) {
     const bad = assemble(`(module (type $t ${layout})
       (type $f (func (param (ref $t))))
       (func (export "run") (param (ref $f))))`)
@@ -2033,7 +2033,7 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
       assert.equal(recover(invalid, 'bad'), 'invalid', edit)
     }
   }
-  for (const type of ['(type (array (mut nullexternref)))',
+  for (const type of ['(type (array (mut nullexnref)))',
     '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
@@ -2427,7 +2427,7 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.throws(() => run(1), WebAssembly.RuntimeError)
     }
   }
-  for (const type of ['(array (mut nullexternref))', '(array nullexternref)']) {
+  for (const type of ['(array (mut nullexnref))', '(array nullexnref)']) {
     const unsupported = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
     assert.ok(WebAssembly.validate(unsupported))

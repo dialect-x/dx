@@ -1875,11 +1875,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend null-only references to the external heap.
-Preserve `nullexternref` across imported and exported signatures, globals and tables.
-Check the boundary between host and internal references and keep the two bottom heaps distinct.
+Extend null-only references to the function heap.
+Preserve `nullfuncref` across signatures, globals and tables.
+Check widening to typed and erased function references and reject unrelated heaps.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [null-only external references](.claude/skills/dx/references/types.md#null-only-external-references).
+Wasm `nullexternref` round trips through `(Nullable noextern/T)` and accepts only null at the host boundary.
 
 The self-hosted compiler and reader support [null-only internal references](.claude/skills/dx/references/types.md#null-only-internal-references).
 Wasm `nullref` round trips through `(Nullable none/T)` and the uninhabited non-null form uses `none/T`.

@@ -2092,17 +2092,19 @@
         (_ ()))
       (variant _ Ok arg))))
 
+(fn/private external-operand [(scope Scope) (site reader/Form)] (result/T Expr signature/Error)
+  (let value (try/result (infer scope site))
+    (if (or (signature/exits (get value type)) (reference/external (get value type)))
+      (variant _ Ok value)
+      (raise (error scope site "expected an external reference")))))
+
 (fn/private convert-reference [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 name 1)))
     (site (array/get items 1))
     (arg (if (text/= name "any/of-extern")
-      (let value (try/result (infer scope site))
-        (if (signature/exits (get value type)) value
-          (match (reference/heap (get value type))
-            ({head (Builtin) name "extern/T"} value)
-            (_ (raise (error scope site "expected extern/T or (Nullable extern/T)"))))))
+      (try/result (external-operand scope site))
       (try/result (reference-operand scope site (variant _ None) :allow-any (! (text/= name "eq/of-ref"))))))
     (target (builtin scope form (match name
       ("extern/of-any" "extern/T")
@@ -2121,7 +2123,7 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))
@@ -2129,7 +2131,8 @@
       (let value (try/result (infer scope site))
         (if (or (signature/exits (get value type)) (text/= (reference/kind (get value type)) "funcref"))
           value (raise (error scope site "expected a function reference"))))
-      (try/result (reference-operand scope site (variant _ None) :allow-any true))))
+      (if (reference/external heap) (try/result (external-operand scope site))
+        (try/result (reference-operand scope site (variant _ None) :allow-any true)))))
     (test-only (text/= name "ref/test"))
     (result (if test-only (builtin scope form "bool/T") target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
@@ -2295,7 +2298,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 

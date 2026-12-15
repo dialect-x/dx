@@ -99,6 +99,23 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "external null-only references stay separate from internal references"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn f [(x noextern/T)] extern/T x)" ""))
+      (result/is-ok (check "(fn f [(x (Nullable noextern/T))] (Nullable extern/T) x)" ""))
+      (blocked "(fn f [(x (Nullable noextern/T))] extern/T x)")
+      (blocked "(fn f [(x (Nullable extern/T))] (Nullable noextern/T) x)")
+      (blocked "(fn f [(x (Nullable noextern/T))] (Nullable none/T) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable noextern/T) x)")
+      (blocked "(fn f [(x (Nullable noextern/T))] (Nullable any/T) x)")
+      (blocked "(fn f [(x (Nullable noextern/T))] bool/T (ref/same x x))")
+      (blocked "(fn f [(x (Nullable noextern/T))] bool/T (ref/test (Nullable none/T) x))")
+      (blocked "(fn f [(x (Nullable none/T))] bool/T (ref/test (Nullable noextern/T) x))")
+      (blocked "(fn f [(x (Nullable noextern/T))] bool/T (match x ((non-null _) false) (null true)))")
+      (blocked "(global g (Nullable noextern/T) (ref/null extern/T))")
+      (blocked "(table t (Nullable noextern/T) 1 :init (ref/null none/T))"))))
+
 (test "reference conversions keep internal and external heaps separate"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

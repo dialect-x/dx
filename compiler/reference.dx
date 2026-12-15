@@ -24,6 +24,18 @@
     ({head (Builtin) name (:or "Nullable" "funcref")} true)
     (_ false)))
 
+; Identifies host handles and their empty heap through aliases and nullable wrappers.
+(fn external [(type signature/Type)] bool/T
+  (match (heap type)
+    ({head (Builtin) name (:or "extern/T" "noextern/T")} true)
+    (_ false)))
+
+; Checks whether a nullable reference can only hold null.
+(fn null-only [(type signature/Type)] bool/T
+  (and (nullable type) (match (heap type)
+    ({head (Builtin) name (:or "none/T" "noextern/T")} true)
+    (_ false))))
+
 ; Classifies a reference for type tests and copies.
 ; @returns its abstract heap name or an empty string for unrelated types.
 (fn kind [(type signature/Type)] text/T

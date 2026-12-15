@@ -1,0 +1,34 @@
+(import std/noextern :as empty)
+
+(type/alias Missing (Nullable empty/T))
+(global missing Missing (ref/null empty/T))
+(global wide (Nullable extern/T) (global/get missing))
+(global inside (Nullable any/T) (any/of-extern (global/get missing)))
+
+(fn/private absent [(value Missing)] bool/T
+  (match value (null true)))
+
+(test "external nulls widen to host handles and convert explicitly to internal references"
+  (let/* [
+    (value (global/get missing))
+    (host (global/get wide))
+    (present (extern/of-any (i31/from-i32 42)))]
+    (and
+      (absent value)
+      (ref/is-null (global/get inside))
+      (ref/test Missing host)
+      (! (ref/test empty/T host))
+      (ref/is-null (ref/cast Missing host))
+      (ref/test extern/T present)
+      (! (ref/test Missing present))
+      (ref/is-null (any/of-extern value)))))
+
+(test "external null-only slots widen while copying into nullable handles"
+  (let/* [
+    (source (array/new-default Missing 2))
+    (target (array/repeat (ref/nullable (extern/of-any (i31/from-i32 7))) 2))
+    (_ (array/copy target 1 source 0 1))]
+    (and
+      (match source ((:array null null) true) (_ false))
+      (! (ref/is-null (array/get target 0)))
+      (ref/is-null (array/get target 1)))))

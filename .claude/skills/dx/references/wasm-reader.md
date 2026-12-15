@@ -1429,7 +1429,8 @@ For active segments, check conversions against the segment’s declared type bef
 
 The reader maps Wasm `(ref extern)` to `extern/T` and `externref` to `(Nullable extern/T)`.
 It preserves nullability in function imports and exports, locals, globals, struct fields and array elements.
-A nullable external global initialized with `ref.null noextern` can use `(ref/null extern/T)` in dX.
+The self-hosted reader preserves `nullexternref` as `(Nullable noextern/T)` and `(ref noextern)` as `noextern/T`, including in tables.
+A nullable external global initialized with `ref.null noextern` can widen that null to `(Nullable extern/T)`.
 The `none` heap belongs to a different hierarchy and cannot initialize this global.
 See [opaque host references](wasm-interop.md#opaque-host-references) for the host contract.
 

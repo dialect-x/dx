@@ -520,6 +520,9 @@ See the [round-trip tests](../../../../tests/standalone/any.test.dx).
 Use `extern/T` for a non-null host value, such as a handle supplied by JavaScript.
 It lowers to `(ref extern)`.
 Use `(Nullable extern/T)` for `externref`, also spelled `(ref null extern)` in Wasm.
+Use [`(Nullable noextern/T)`](types.md#null-only-external-references) for a host slot that accepts only null.
+JavaScript `undefined` fails this check.
+Supply an imported `nullexternref` table from a Wasm provider with the matching element type.
 
 ```dx
 (import/fn echo "host" "echo" [extern/T] extern/T)
