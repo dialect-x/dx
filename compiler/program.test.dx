@@ -2517,3 +2517,50 @@
       "(fn/private make [] Hooks :effects [] (new Hooks (lambda [] 42) (lambda [] (read))))") "")
       ((Err {message message}) (text/contains message "make -> read -> env.read"))
       (_ false))))
+
+(test "host effects check optional fields across namespace and forwarding boundaries"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Hooks [(run (o/T (-> i32/T :effects [read])) :optional)])"))
+    (valid (lambda [(input text/T)] bool/T
+      (result/is-ok (check (text/format "(import dep :as d) (import std/option) " input) dep))))
+    (forward (lambda [(allow text/T)] bool/T
+      (apply valid (text/format
+        "(fn/private use [(x (option/T (-> i32/T :effects [" allow "])))] i32/T 0) "
+        "(fn/private run [(h d/Hooks)] i32/T (use (get h run)))"))))]
+    (and
+      (valid (text/format "(fn/private save [(f (-> i32/T :effects [d/read]))] d/Hooks :effects [] "
+        "(new d/Hooks {run (lambda [] (f))}))"))
+      (! (valid "(fn/private save [(f (-> i32/T))] d/Hooks (new d/Hooks {run (lambda [] (f))}))"))
+      (forward "d/read")
+      (! (forward "d/tick"))
+      (valid (text/format "(fn/private run [(h d/Hooks)] i32/T :effects [d/read] "
+        "(let {run x} h (match x ((Some f) (f)) ((None) 0))))"))
+      (valid "(fn/private make [] d/Hooks :effects [] (new d/Hooks {run (lambda [] (d/read))}))")
+      (! (valid "(fn/private make [] d/Hooks (new d/Hooks {run d/tick}))"))
+      (! (valid "(fn/private make [] d/Hooks (new d/Hooks {run (variant _ Some d/read)}))"))
+      (! (valid "(fn/private swap [(h d/Hooks)] d/Hooks (with h {run d/read}))"))
+      (! (valid "(fn/private swap [(h d/Hooks)] d/Hooks (with h {run (variant _ Some d/tick)}))"))
+      (! (valid "(import/fn make \"env\" \"make\" [] d/Hooks)"))
+      (! (valid "(fn/private recover [(x eq/T)] d/Hooks (ref/cast d/Hooks x))")))))
+
+(test "host effects distinguish eager option work from a stored closure"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Hooks [(run (option/T (-> i32/T :effects [read])) :default (variant _ None))]) "
+      "(fn/private make [] Hooks :effects [] (new Hooks {})) "
+      "(fn/private swap [] Hooks :effects [] (with (make) {run (variant _ Some (lambda [] (read)))})) "
+      "(fn skip [] i32/T :effects [] (do (swap) 0))"))
+    (bad (lambda [(from text/T) (replacement text/T)] bool/T
+      (! (result/is-ok (check (text/replace source from replacement) "")))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "skip") "(effects)")
+      (bad "(variant _ Some (lambda [] (read)))" "(do (read) (variant _ None))")
+      (bad "(run (option/T" "(mut run (option/T")
+      (bad ":default (variant _ None)" ":default (variant _ Some read)")
+      (bad ":default (variant _ None)" "")
+      (bad "[read]" "[]"))))

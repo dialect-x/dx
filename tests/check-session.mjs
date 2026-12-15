@@ -2453,6 +2453,27 @@ async function checkAnnotations() {
       }
     }
 
+    // Widening the field invalidates a narrower forwarding site even though the initializer still fits.
+    writeFileSync(file, `(import dep :as api)
+(import std/option)
+(fn/private pass [(v (option/T (-> i32/T :effects [api/read])))] i32/T :effects [api/read]
+  (match v ((Some f) (f)) ((None) 0)))
+(fn run [] i32/T :effects [api/read] (pass (get (new api/Hooks {run api/read}) run)))`)
+    for (const bound of ['read', 'read tick', 'read']) {
+      writeFileSync(dep, `(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(struct Hooks [(run (o/T (-> i32/T :effects [${bound}])) :optional)])`)
+      if (bound === 'read tick') {
+        assert.match((await request()).diagnostic, /callback argument 'v' exceeds .*run -> api\/tick -> env.tick/)
+      } else {
+        assert.deepEqual(await request('type 5 80'), {ok: true, type: '(option/T (-> i32/T :effects [api/read]))'})
+        assert.deepEqual(await request('effects run'), {
+          ok: true, effects: '(effects\n  (import/fn "env" "read" (path "run" "pass" "api/read")))'
+        })
+      }
+    }
+
     // Return permissions belong to the producer and must refresh in the importing namespace.
     for (const kind of ['->', 'FnRef']) for (const optional of [false, true]) {
       const call = optional ? '(match (api/make) ((Some f) (apply f)) ((None) 0))' : '(apply (api/make))'

@@ -705,6 +705,13 @@
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))
 
+; Detects a written callback clause before resolving a possible standard option wrapper.
+(fn written-bound [(part reader/Form)] bool/T
+  (or (> (callback-bound part) 0)
+    (match (get part value)
+      ((Group 40 (:array _ child)) (> (callback-bound child) 0))
+      (_ false))))
+
 ; Resolves a standard option around a callback whose permissions have already been checked.
 (fn callback-option [(ctx Context) (token reader/Form) (name text/T) (item Type)] (result/T Type Error)
   (make-type ctx token name (array/literal Type item)))

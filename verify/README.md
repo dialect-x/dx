@@ -207,6 +207,11 @@ Read the field directly, destructure the record or discard it.
 Check both host counters and the result after removing bounds from rejected programs.
 Skipping the field proof must let a forbidden callback execute.
 
+Run `node verify/effect.mjs --model optionalFields --mutate` for 288 fields containing an optional closure or native reference.
+Vary the bound, target, presence modifier and whether the record is used.
+Supply the field by name, by position or in a copy.
+Check absent values against both host counters and require an executed counterexample when the field proof is removed.
+
 Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invoke returned callbacks directly or pass them to another helper.
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.

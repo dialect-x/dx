@@ -135,7 +135,8 @@
 (fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step))] (list/T Step)
   (array/fold items rest (lambda [stack item]
     (match item
-      ({field {checked true} value {op (Lambda _ _)}} stack)
+      ({field {checked true} value {op (:or (Lambda _ _) (Present {op (Lambda _ _)})
+        (Variant _ {name "Some"} (:array {op (Lambda _ _)})))}} stack)
       (_ (need (get item value) stack))))))
 
 (fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))

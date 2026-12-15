@@ -410,6 +410,32 @@ Writing `(apply (get hooks run))` has the same requirement.
 Replacing the field with `(with hooks {run read})` checks the new value even if nobody invokes it.
 Keep records with checked fields inside dX and export an entry point such as `run`.
 
+For a hook that may be absent, wrap its callback type in one standard option.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+
+(struct Hooks [(run (option/T (-> i32/T :effects [read])) :optional)])
+
+(fn/private invoke [(hooks Hooks)] i32/T :effects [read]
+  (match (get hooks run)
+    ((Some f) (f))
+    ((None) 0)))
+
+(fn run [] i32/T :effects [read]
+  (let/* [
+    (empty (new Hooks {}))
+    (active (new Hooks {run read}))
+    (cleared (with active {run (variant _ None)}))]
+    (+ (invoke empty) (+ (invoke active) (invoke cleared)))))
+```
+
+Here named construction wraps `read` in `Some`.
+Use `:default (variant _ None)` instead of `:optional` to accept a full option by name.
+A positional initializer or a replacement in `with` always takes the full option.
+The checker verifies the callback even if the field is cleared before its first use.
+
 Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.

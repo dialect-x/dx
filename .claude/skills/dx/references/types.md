@@ -37,6 +37,9 @@ Use an explicit `->` or `FnRef` bound directly on an immutable field.
 The field declaration determines the guarantee even when the surrounding record is generic.
 A type parameter alone does not establish a checked field.
 Supply the callback in `new` and check every replacement in `with` against the same permission list.
+For an optional callback field, put the bound inside one `option/T` and choose the [field presence convention](language.md#host-access-bounds).
+Only named construction of an `:optional` field accepts the bare payload.
+Every positional initializer and every replacement takes the stored option.
 Keep these records out of Wasm imports, exports, globals, tables, tags and concrete casts.
 
 ## Records

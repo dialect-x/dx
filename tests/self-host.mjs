@@ -317,6 +317,30 @@ function checkScripts(command, cwd) {
   assert.match(invoke('build', ['--module', 'public-field.dx', '-o', 'field.wasm'], 1).stderr,
     /cannot export a function with checked callback fields/)
 
+  const optionalFields = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(run (option/T (-> i32/T :effects [read])) :optional)
+  (native (option/T (FnRef i32/T :effects [read])) :default (variant _ None))])
+(fn/private make [(n i32/T)] Hooks :effects []
+  (new Hooks {run (lambda [] (+ n (read)))}))
+(fn/private invoke [(h Hooks)] i32/T :effects [read]
+  (+ (match (get h run) ((Some f) (f)) ((None) 0))
+    (match (get h native) ((Some g) (apply g)) ((None) 0))))
+(fn skip [] i32/T :effects [] (do (make 9) 0))
+(fn absent [] i32/T :effects [read] (invoke (new Hooks {})))
+(fn run [] i32/T :effects [read] (invoke (make 9)))
+(fn replace [] i32/T :effects [read]
+  (invoke (with (make 9) {run (variant _ None) native (variant _ Some (ref/func read))})))`
+  let optionalReads = 0
+  const optionalHooks = new WebAssembly.Instance(producerModule('optional-fields', optionalFields),
+    {env: {read() { optionalReads++; return 7 }}}).exports
+  assert.equal(optionalHooks.skip(), 0)
+  assert.equal(optionalHooks.absent(), 0)
+  assert.equal(optionalReads, 0)
+  assert.equal(optionalHooks.run(), 16)
+  assert.equal(optionalHooks.replace(), 7)
+  assert.equal(optionalReads, 2)
+
   // Widening hides the signature while preserving a valid typed operand for emission.
   write('widen.dx', `(fn/private value [] i32/T 42)
 (global callback funcref (as funcref (ref/func value)))

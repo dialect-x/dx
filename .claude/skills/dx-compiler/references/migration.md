@@ -99,6 +99,10 @@ Only defer directly stored lambdas during invocation analysis and keep their bod
 When a pattern lacks a summary for its container, descend far enough to recover declared bounds on nested fields.
 Check the corresponding Wasm boundaries through `reference/guarded` including imported opaque records and enum payloads.
 Run `node verify/effect.mjs --model fieldBounds --mutate` and compare captured construction with invocation in the self-host suite.
+Use `signature/written-bound` for both the symbol index and field declarations so the Wasm boundary check sees option wrappers too.
+Resolve presence with the same checks as parameters and read the field bound through `signature/permissions`.
+Exercise both implicit `Present` and explicit `Some` when deferring stored lambdas.
+Run `node verify/effect.mjs --model optionalFields --mutate` for named, positional and copy forms.
 
 Use `signature/permissions` to read a parameter or result bound and keep the annotation on the callback itself for rendering.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.

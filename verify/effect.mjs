@@ -1038,6 +1038,36 @@ function* fieldBounds() {
   }
 }
 
+// Named optional construction wraps a payload while positional construction and copies take an option.
+function* optionalFields() {
+  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    for (const modifier of ['', ' :optional', ' :default (variant _ None)']) {
+      for (const mode of ['named', 'positional', 'copy']) for (const used of [true, false]) {
+        for (const name of ['local', 'read', 'tick', null]) {
+          const value = raw ? `(ref/func ${name})` : `(lambda [] (${name}))`
+          const option = name ? `(variant _ Some ${value})` : '(variant _ None)'
+          const fields = !name && modifier ? '{}' : `{run ${modifier === ' :optional' ? value : option}}`
+          const make = mode === 'named' ? `(new Hooks ${fields})` : mode === 'positional' ? `(new Hooks ${option})`
+            : `(with (new Hooks (variant _ None)) {run ${option}})`
+          const invoke = '(match (get h run) ((Some f) (apply f)) ((None) 0))'
+          const text = `(import std/option :as o)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(struct Hooks [(run (o/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${modifier})])
+(fn root [] i32/T :effects [read tick] (let h ${make} ${used ? invoke : '0'}))`
+          const expected = name !== null && name !== 'local' && !bound.includes(name)
+          const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
+            result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
+          yield {text, bound, denied: expected ? [name] : [], expected, runs,
+            replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
+        }
+      }
+    }
+  }
+}
+
 function* optionalBounds() {
   for (const bound of [[], ['read']]) for (const raw of [false, true]) {
     const clause = ` :effects [${bound.join(' ')}]`
@@ -1142,6 +1172,8 @@ const models = [
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [producers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
+  [optionalFields, 288, '(if (get field checked)\n                      (vector/push pending',
+    '(if false\n                      (vector/push pending'],
   [fieldBounds, 144, '(if (get field checked)\n                      (vector/push pending',
     '(if false\n                      (vector/push pending'],
   [optionalBounds, 192, '(vector/push pending (argument-proof (get arg value) param))',
@@ -1311,9 +1343,10 @@ async function verify(args, source, count, mutation = null) {
         accepted++
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
-        if (producer || source === fieldBounds || source === permissions || source === native || source === optionalBounds) {
+        const field = source === fieldBounds || source === optionalFields
+        if (producer || field || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          const label = source === fieldBounds ? "callback field 'run'" : "callback argument 'f'"
+          const label = field ? "callback field 'run'" : "callback argument 'f'"
           const prefix = producer
             ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
             : `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
@@ -1348,7 +1381,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

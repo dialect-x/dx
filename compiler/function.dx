@@ -39,15 +39,8 @@
     (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
-; Only the standard option can carry a payload bound, as checked by contract-type.
-(fn/private written-bound [(part reader/Form)] bool/T
-  (or (> (signature/callback-bound part) 0)
-    (match (get part value)
-      ((Group 40 (:array _ child)) (> (signature/callback-bound child) 0))
-      (_ false))))
-
 (fn/private constrained [(parts (array/T reader/Form))] bool/T
-  (array/any parts written-bound))
+  (array/any parts signature/written-bound))
 
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
 (fn helper [(type signature/Type)] bool/T
@@ -95,7 +88,7 @@
           (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
 
 ; Resolves a callback and its host permissions while preserving native result slots.
-(fn callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -110,7 +103,8 @@
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
-(fn/private contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+; Resolves a callback bound directly or inside one standard option.
+(fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (and (> (signature/callback-bound child) 0)
@@ -130,8 +124,8 @@
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
     (_ (contract-type index ctx written))))
 
-; Omitted arguments bypass call-site proofs, so they must never supply a callback.
-(fn/private callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
+; Checks that omitting a field or argument cannot supply an unverified callback.
+(fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
   (result/T unit/T signature/Error)
   (if (! (restricted-input type)) (variant _ Ok ())
     (match mode
@@ -284,7 +278,7 @@
                 ((Required) (variant _ Ok false))
                 (_ (variant _ Ok true)))))))
           (plan (match resolve
-            (_ :when (written-bound result)
+            (_ :when (signature/written-bound result)
               (new signature/Constructor (try/result (contract-type index ctx result)) (array/literal reader/Form)))
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
