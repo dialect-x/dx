@@ -89,8 +89,22 @@
                 (raise (signature/error ctx entry (text/format "duplicate host function " name))))))
           (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
 
+(fn/private row-entry [(entry reader/Form)] bool/T
+  (match (get entry value)
+    ((Group 40 (:array {value (Symbol "row")} :rest)) true)
+    (_ false)))
+
+(fn/private unary-helper [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" args (:array input output)}
+      (match (signature/underlying input)
+        ({head (Builtin) name "->" :args}
+          (and (array/all args signature/scalar) (signature/scalar output)))
+        (_ false)))
+    (_ false)))
+
 ; Resolves a callback and its host permissions while preserving native result slots.
-(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -100,8 +114,16 @@
               (let/* [
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
                 (type (try/result (signature/annotation ctx plain)))
-                (allowed (try/result (permissions index ctx entries)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some allowed)}))))
+                (rows (array/filter entries row-entry))
+                (fixed (match rows
+                  ((:array) entries)
+                  ((:array {value (Group 40 (:array _ {value (Number "0" _)}))})
+                    :when (and direct (unary-helper type))
+                    (array/filter entries (lambda [entry] (! (row-entry entry)))))
+                  (_ (raise (signature/error ctx (array/get rows 0)
+                    "expected one (row 0) on a unary helper parameter with a scalar callback and scalar result")))))
+                (allowed (try/result (permissions index ctx fixed)))]
+                (variant _ Ok (with type {token written permissions (variant _ Some allowed) callback-row (> (array/length rows) 0)}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
@@ -124,6 +146,7 @@
           (let site (array/get parts (+ i 1))
             (if (= (+ i 1) count) (signature/annotation ctx site) (contract-type index ctx site)))))))]
         (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
+    (_ :when (> (signature/callback-bound written) 0) (callback-type index ctx written true))
     (_ (contract-type index ctx written))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.

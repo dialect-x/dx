@@ -65,6 +65,13 @@ When following calls, pass the actual argument targets through the ordinary slot
 Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.
 Keep annotation references available to type and definition queries without adding edges to the emitter.
 
+For a parameter with `signature/Type.callback-row`, keep the two checks separate.
+At the argument site prove the helper against its fixed imports with a trusted callback in slot zero.
+In the receiver dispatch `RowInput` to the actual callback at each invocation and treat a missing callback as unknown.
+A bound with no fixed imports can still depend on its callback.
+Run the `helperRows` model with `--mutate` to check that skipping the argument proof lets a forbidden import execute.
+Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
+
 For inferred host rows, use `effect/infer-row` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.

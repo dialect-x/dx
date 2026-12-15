@@ -624,8 +624,40 @@ Passing that choice to a helper that ignores it requires neither permission for 
 The effects of computing `flag` still count.
 With `select`, both callback expressions are evaluated before selection, so effects from constructing either callback also count.
 
-The `(row 0)` notation appears only in query output.
-Use `(call f)` in a source annotation and `dx effects` to inspect concrete callers.
+When a parameter is itself a helper, write `(row 0)` on its outer arrow to allow the host effects of the callback it receives.
+The helper can invoke that callback any number of times, including zero.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 7)
+(fn twice [(f (-> i32/T))] i32/T :effects [(call f)]
+  (+ (f) (f)))
+
+(fn/private offline [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+  :effects []
+  (helper local))
+
+(fn/private online [(helper (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+  :effects [read]
+  (helper read))
+
+(fn run [] i32/T :effects [read]
+  (+ (offline twice) (online twice)))
+```
+
+The checker verifies `offline` and `online` using only the helper’s type.
+It checks `twice` against that promise at both calls in `run`.
+Adding a direct `(read)` to `twice` would break the promise even in `online`.
+To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
+
+This syntax covers a required helper parameter taking one closure and returning a scalar.
+The closure’s inputs and result must also be scalar.
+Supply a named helper when the helper invokes its own callback.
+The checker can still report an unresolved indirect call for a lambda in that position.
+Write the row only on the helper’s outer arrow.
+The repeated row inside the callback in query output shows the inferred relationship.
+Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
+
 Inference currently covers required closure parameters.
 An unresolved call or dependence on an optional callback, a native reference or a record field can leave the arrow unannotated.
 An unannotated arrow gives no guarantee of host independence.

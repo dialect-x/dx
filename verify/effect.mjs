@@ -1314,6 +1314,32 @@ function* substitutions() {
 }
 
 // Identify free slots independently of both the callee order and the concrete root.
+// The receiver must budget for the whole contract even if this helper ignores its input.
+function* helperRows() {
+  for (const fixed of [false, true]) for (const ticks of [0, 1]) {
+    for (const uses of [0, 1, 2]) for (const reads of [false, true]) for (const alias of [false, true]) {
+      const callback = reads ? 'read' : 'local'
+      const contract = ` :effects [${fixed ? 'tick ' : ''}(row 0)]`
+      const body = ['0', '(f)', '(+ (f) (f))'][uses]
+      const call = alias ? `(let h k (h ${callback}))` : `(k ${callback})`
+      for (const omit of reads && (!ticks || fixed) ? [false, true] : [false]) {
+        const bound = ` :effects [${[fixed && 'tick', reads && !omit && 'read'].filter(Boolean).join(' ')}]`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn helper [(f (-> i32/T))] i32/T (+ ${body} ${ticks ? '(tick)' : '0'}))
+(fn/private use [(k (-> (-> i32/T) i32/T${contract}))] i32/T${bound} ${call})
+(fn root [] i32/T (use helper))`
+        const expected = omit || (ticks === 1 && !fixed)
+        const calls = reads ? uses : 0
+        yield {text, expected, denied: [omit ? 'read' : 'tick'],
+          replay: expected ? text.replace(contract, '').replace(bound, '') : text,
+          runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
+      }
+    }
+  }
+}
+
 function* openRows() {
   const choices = ['x', 'y', 'read', 'local']
   for (const f of choices) for (const g of choices) for (let mask = 0; mask < 4; mask++) {
@@ -1433,6 +1459,8 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [helperRows, 66, '(invoke search work (targets bindings scope value)',
+    '(invoke search work (if row (list/empty) (targets bindings scope value))'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
@@ -1633,7 +1661,10 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds) {
+        if (source === helperRows) {
+          const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
+          assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
+        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds ? `callback payload 'Run[${slot}]'`
@@ -1696,7 +1727,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

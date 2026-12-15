@@ -19,12 +19,12 @@
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
-  (permissions (option/T (array/T symbol/Definition)))])
+  (permissions (option/T (array/T symbol/Definition))) (callback-row bool/T)])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
-  (new Type file token name head args (variant _ None)))
+  (new Type file token name head args (variant _ None) false))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
@@ -696,6 +696,12 @@
           (variant _ Ok (nest (with output {head (variant _ Named item) name "pair/T"}) slots 0)))))
     (_ (variant _ Ok output))))
 
+; Only abstract over callbacks whose values cannot carry other callbacks across the call.
+(fn scalar [(type Type)] bool/T
+  (match (underlying type)
+    ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    (_ false)))
+
 ; Finds the trailing effect clause on a closure or native callback before checking the bound.
 ; @returns The index of the keyword or zero when the arrow has no clause.
 (fn callback-bound [(form reader/Form)] i32/T
@@ -733,8 +739,9 @@
     ((None) true)
     ((Some allowed)
       (match (permissions offered)
-        ((Some actual) (array/all actual (lambda [item]
-          (array/any allowed (lambda [other] (ref/same item other))))))
+        ((Some actual) :when (or (get required callback-row) (! (get offered callback-row)))
+          (array/all actual (lambda [item]
+            (array/any allowed (lambda [other] (ref/same item other))))))
         (_ false)))))
 
 ; Renders the permitted imports in the namespace of the caller.
@@ -750,7 +757,8 @@
         (match display
           ((Some show) (apply show item))
           (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
-        (text/format " :effects [" (text/join names " ") "])")))))
+        (text/format " :effects [" (text/join names " ")
+          (if (get type callback-row) (if (= (array/length names) 0) "(row 0)" " (row 0)") "") "])")))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

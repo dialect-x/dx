@@ -73,6 +73,14 @@ The model checks both the inferred type and the explicit bound and replays the p
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
 
+Run `node verify/effect.mjs --model helperRows --mutate` for 66 programs with a unary helper parameter.
+The receiver invokes the helper directly or through a local alias with a local or reading callback.
+The helper invokes that callback zero, one or two times and can also call `tick`.
+The receiver must cover the callback even when the supplied helper ignores it.
+The helper must have permission for its own `tick` independently of the callback.
+For rejected programs the replay removes the two bounds and checks the return value and both import counts.
+Skipping the proof of the supplied helper must let a forbidden `tick` execute.
+
 Run `node verify/effect.mjs --model rowChoices --mutate` for 192 programs that choose between two callbacks.
 Each side can be a forwarded parameter, a host import or a local function.
 The helper can invoke the selected callback or ignore it.

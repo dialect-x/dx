@@ -2830,3 +2830,37 @@
     (and (result/is-ok (check (text/format header local ")") ""))
       (apply denied local host)
       (apply denied host local))))
+
+(test "host effects preserve a helper row across imports and forwarding"
+  (let/* [
+    (dep (text/format "(fn apply-one [(f (-> i32/T))] i32/T (f)) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)])) (f (-> i32/T))] "
+      "i32/T :effects [(call f)] (k f))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 7) "
+      "(fn pass [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T :effects [] (dep/use k local)) "
+      "(fn root [] i32/T :effects [read] (+ (pass dep/apply-one) (dep/use dep/apply-one read)))"))]
+    (and (result/is-ok (check code dep))
+      (! (result/is-ok (check (text/replace code "[read]" "[]") dep)))
+      (! (result/is-ok (check (text/replace code "k local" "k read") dep)))
+      (! (result/is-ok (check code (text/replace dep "[(row 0)]" "[]")))))))
+
+(test "host effects require proof of unused helper arguments and reject unsupported row positions"
+  (let/* [
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn extra [(f (-> i32/T))] i32/T (+ (read) (f))) "
+      "(fn skip [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T 0) "
+      "(fn root [] i32/T (skip extra))"))
+    (bad (lambda [(type text/T)] bool/T
+      (match (check (text/format "(fn skip [(k " type ")] i32/T 0)") "")
+        ((Err {message message}) (text/contains message "expected one (row 0)"))
+        (_ false))))]
+    (and (result/is-ok (check (text/replace source "(row 0)" "read (row 0)") ""))
+      (match (check source "")
+        ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
+        (_ false))
+      (apply bad "(-> (-> i32/T) i32/T :effects [(row 1)])")
+      (apply bad "(-> (-> i32/T) i32/T :effects [(row 0) (row 0)])")
+      (apply bad "(-> i32/T i32/T :effects [(row 0)])")
+      (apply bad "(-> (FnRef i32/T) i32/T :effects [(row 0)])")
+      (apply bad "(-> (-> i32/T) i32/T i32/T :effects [(row 0)])"))))

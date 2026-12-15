@@ -269,3 +269,10 @@
       (at code 4 6 "(-> A (-> A B :effects [(row 1)]) B :effects [(row 1)])" false)
       (at code 6 7 "(-> i32/T (-> i32/T i32/T :effects [(row 1)]) i32/T :effects [(row 1)])" false)
       (at code 6 20 "(-> bool/T (-> bool/T i32/T :effects [(row 1)]) i32/T :effects [(row 1)])" false))))
+
+(test "host rows on a helper parameter survive local aliases"
+  (let/* [
+    (type "(-> (-> i32/T) i32/T :effects [read (row 0)])")
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn use [(k " type ")] i32/T\n  (let h k (h read)))"))]
+    (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))

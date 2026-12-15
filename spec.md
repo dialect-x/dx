@@ -1999,13 +1999,13 @@ Generic helpers now specialize host rows at calls with scalar type arguments.
 The [genericRows model](verify/README.md#host-access-through-callbacks) checks calls with identical arrow types that dispatch to different trait implementations.
 The annotation session checks that changing imported implementations invalidates their inferred rows.
 
-Next, carry a callback dependency in the checked type of a helper parameter.
-Start with a helper that invokes one required closure and returns a scalar.
-A caller that passes a host-independent closure should be able to promise `:effects []` without knowing the helper’s implementation.
-Check the helper argument against the promised relationship before allowing such a call.
-Reject a helper that also reads from the host unless the bound permits that import.
-Test the same parameter with a reading callback and require the caller to account for the read.
-Keep the inferred notation separate from accepted source syntax until those checks work together.
+A unary helper parameter can now promise `:effects [(row 0)]` or combine the callback’s effects with fixed imports.
+The [helperRows model](verify/README.md#host-access-through-callbacks) checks the helper and the receiver independently and replays the concrete calls.
+
+Next, check a lambda supplied as a helper when it invokes its own callback.
+Bind the callback by identity inside the lambda without granting the same permission to a captured function.
+Check distinct closures created at the same site and reject an unapproved host import in either the body or a capture.
+Keep the existing checks for named helpers and aliases.
 
 ## Design goals
 
@@ -2150,6 +2150,12 @@ Any fixed imports remain separate obligations even if the caller also grants a c
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.
+
+A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
+The checker verifies each supplied helper even when the receiver ignores it.
+Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
+The checked parameter supports a single closure with scalar inputs and result and a scalar helper result.
+The inner row shown by type queries remains implicit in source.
 
 Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
