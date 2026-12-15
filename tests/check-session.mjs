@@ -2592,12 +2592,16 @@ async function checkAnnotations() {
     // An unknown early exit invalidates the whole result row, including the known tail.
     for (const known of [true, false, true]) {
       const early = known ? '(lambda [] (f))' : '(array/get (array/literal (-> i32/T) f) 0)'
-      writeFileSync(file, `(fn choose [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T)
-  (do (if flag (return ${early}) ()) (lambda [] (g))))`)
       const type = known
         ? '(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) (-> i32/T :effects [(row 1) (row 2)]) :effects [])'
         : '(-> bool/T (-> i32/T) (-> i32/T) (-> i32/T))'
-      assert.deepEqual(await request('type 1 5'), {ok: true, type})
+      for (const body of [
+        `(do (if flag (return ${early}) ()) (lambda [] (g)))`,
+        `(let h (if flag (return ${early}) g) (lambda [] (h)))`,
+      ]) {
+        writeFileSync(file, `(fn choose [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${body})`)
+        assert.deepEqual(await request('type 1 5'), {ok: true, type})
+      }
     }
 
     // A changed result row can invalidate the producer or its consumer independently.

@@ -151,6 +151,8 @@ For a returned forwarding lambda, compare the checked argument slots and paramet
 Follow only result positions when rewriting the effect view.
 When all paths return explicitly, check both the displayed row and invocation through a local alias.
 The outer expression can have the exit type even though the factory returns a callback.
+Use `:nested false` when scanning for exits that bypass the current result.
+Test a nested return with an expected host path and a pure counterpart so an unresolved call cannot pass as a correct rejection.
 Keep all setup expressions in the effect pass and leave the emitted lambda intact.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.
 Test the same consumer with a substituted argument and with two swapped callbacks.

@@ -2071,7 +2071,15 @@ function* resultChoices() {
       const flag = setup ? '(do (tick) flag)' : 'flag'
       const yes = setup ? '(do (tick) (lambda [] (f)))' : '(lambda [] (f))'
       const no = setup ? '(let _ (tick) (lambda [] (g)))' : '(lambda [] (g))'
+      const bind = name => setup ? `(do (tick) ${name})` : name
       for (const [strict, choice] of [
+        [false, `(let h (if ${flag} (return ${yes}) ${bind('g')}) (lambda [] (h)))`],
+        [false, `(let h (if ${flag} ${bind('f')} (return ${no})) (lambda [] (h)))`],
+        [false, `(let/* [
+          (saved f)
+          (h (if ${flag} (return ${yes.replace('(f)', '(saved)')}) g))
+          (f ${bind('h')})]
+          (lambda [] (f)))`],
         [false, `(do (if ${flag} (return ${yes}) ()) ${no})`],
         [false, `(do (if ${flag} () (return ${no})) ${yes})`],
         [false, `(if ${flag} (return ${yes}) (return ${no}))`],
@@ -2120,7 +2128,7 @@ ${wrap}
 }
 
 const models = [
-  [resultChoices, 112, '(union (targets bindings scope yes) (targets bindings scope no))', '(targets bindings scope yes)'],
+  [resultChoices, 160, '(union (targets bindings scope yes) (targets bindings scope no))', '(targets bindings scope yes)'],
   [resultRows, 448, '(union items (list/map actual dependency))', 'items'],
   [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
   [inlineFactories, 72, '(same-targets items other)', 'true'],

@@ -1618,8 +1618,8 @@ For factories without a result bound the checker specializes each call separatel
 A final lambda that forwards its parameters unchanged to a named function or captured callback transfers the target’s effects to invocation.
 The checker recognizes these lambdas separately in each result arm of `if`, `match` and `select`.
 Other captured bodies can still contribute effects during construction.
-For callback results, the checker follows explicit returns in result positions and conditional returns in a `do` sequence.
-It conservatively skips target recovery for remaining early exits such as returns in binding initializers, propagation or an unsupported final expression.
+For callback results, the checker follows explicit returns in result positions and conditional returns in a `do` sequence or binding initializer.
+It conservatively skips target recovery for remaining early exits such as returns inside call arguments, propagation or an unsupported final expression.
 The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
@@ -1831,12 +1831,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend callback result inference to early returns inside a binding initializer.
-Start with a conditional that either returns a callback immediately or supplies a local used by the final lambda.
-Test setup on the continuing arm, shadowing and an unknown returned target.
-Keep nested lambda returns scoped to their own function.
+Track early callback returns in a `match` used as a binding initializer or a nonfinal sequence step.
+Preserve the scrutinee, guard effects and pattern bindings while sharing the continuation across arms.
+Test two continuing arms with different targets, a guarded return and an unknown payload.
+Avoid duplicating the suffix for every combination of nested choices.
 
 ### Recent progress
+
+An `if` in a `let` or `let/*` initializer can return a callback from either branch.
+Only the continuing arm supplies the binding and executes subsequent setup.
+A return inside a nested lambda belongs to that lambda and does not interrupt the enclosing factory.
 
 The effect checker follows a conditional return in a `do` sequence through the remaining steps of its continuing arm.
 It combines the possible callback targets even when both final arms return explicitly.

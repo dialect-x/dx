@@ -3734,3 +3734,45 @@
     (and
       (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
       (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+
+(test "initializer returns preserve earlier bindings and setup after multiple guards"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(fn choose [(x bool/T) (y bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) "
+    "  (let/* [(saved f) (h (if x (return (lambda [] (saved))) g)) "
+    "    (_ (tick)) (f (if y local (return (lambda [] (h)))))] (lambda [] (f)))) "
+    "(fn run [] i32/T :effects [tick] "
+    "  (let/* [(via choose) (a (via true true local local)) (b (via false false local read))] (a)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "run -> choose -> tick -> env.tick"))
+        (_ false))
+      (match (check (text/replace input "(a)))" "(b)))") "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false)))))
+
+(test "initializer returns cannot hide an unknown callback behind a known tail"
+  (let input (text/format
+    "(fn local [] i32/T 1) "
+    "(fn choose [(flag bool/T) (xs (array/T (-> i32/T)))] (-> i32/T) "
+    "  (let h (if flag (return (array/get xs 0)) local) (lambda [] (h)))) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (choose false xs)))")
+    (and
+      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
+      (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+
+(test "initializer returns inside nested lambdas do not exit the factory"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn local [] i32/T 1) "
+    "(fn choose [(flag bool/T)] (-> i32/T) "
+    "  (let h (if flag (return (lambda [] (read))) (lambda [] (return 1))) (lambda [] (h)))) "
+    "(fn run [] i32/T :effects [] (apply (choose true)))")
+    (and
+      (match (check input "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))
+      (result/is-ok (check (text/replace input "(lambda [] (read))" "(lambda [] (local))") "")))))

@@ -1337,45 +1337,64 @@
       (returns-value (array/get steps (- (array/length steps) 1))))
     (_ false)))
 
-(fn/private sequence-result [(parent body/Expr) (steps (array/T body/Expr))
-  (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
+(fn/private sequence-result [(parent body/Expr) (start i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (= start end) tail
-    (let prefix (array/init (+ (- end start) 1) (lambda [i]
-      (if (= (+ start i) end) tail (array/get steps (+ start i)))))
-      (with parent {op (variant _ Do prefix)}))))
+    (match (get parent op)
+      ((Let entries _)
+        (let prefix (array/init (- end start) (lambda [i] (array/get entries (+ start i))))
+          (with parent {op (variant _ Let prefix tail)})))
+      ((Do steps)
+        (let prefix (array/init (+ (- end start) 1) (lambda [i]
+          (if (= (+ start i) end) tail (array/get steps (+ start i)))))
+          (with parent {op (variant _ Do prefix)})))
+      (_ (trap)))))
 
-(fn/private guarded-result [(parent body/Expr) (steps (array/T body/Expr))
-  (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
+; Only the continuing arm binds the local and executes the suffix.
+; Reuse the binder token so later shadowing cannot redirect a captured read.
+(fn/private continue-arm [(parent body/Expr) (i i32/T) (arm body/Expr) (rest body/Expr)] body/Expr
+  (match (get parent op)
+    ((Let entries _)
+      (let entry (with (array/get entries i) {value arm})
+        (with parent {op (variant _ Let (array/literal body/Binding entry) rest)})))
+    ((Do _) (with parent {op (variant _ Do (array/literal body/Expr arm rest))}))
+    (_ (trap))))
+
+(fn/private guarded-result [(parent body/Expr) (i i32/T) (end i32/T) (tail body/Expr)] body/Expr
   (if (< i 0)
-    (if (= end (- (array/length steps) 1)) parent (sequence-result parent steps 0 end tail))
-    (let step (array/get steps i)
+    (match (get parent op)
+      ((Let entries _) :when (= end (array/length entries)) parent)
+      ((Do steps) :when (= end (- (array/length steps) 1)) parent)
+      (_ (sequence-result parent 0 end tail)))
+    (let step (match (get parent op)
+      ((Let entries _) (get (array/get entries i) value))
+      ((Do steps) (array/get steps i))
+      (_ (trap)))
       (match (get step op)
         ((If condition yes no) :when (or (returns-value yes) (returns-value no))
           (let/* [
-            (rest (sequence-result parent steps (+ i 1) end tail))
-            (resume (lambda [(arm body/Expr)] body/Expr
-              (with parent {op (variant _ Do (array/literal body/Expr arm rest))})))
+            (rest (sequence-result parent (+ i 1) end tail))
             (choice (if (returns-value yes)
-              (variant body/Op If condition yes (resume no))
-              (variant body/Op If condition (resume yes) no)))]
-            (guarded-result parent steps (- i 1) i
-              (with step {type (get parent type) op choice}))))
-        (_ (guarded-result parent steps (- i 1) end tail))))))
+              (variant body/Op If condition yes (continue-arm parent i no rest))
+              (variant body/Op If condition (continue-arm parent i yes rest) no)))]
+            (guarded-result parent (- i 1) i (with step {type (get parent type) op choice}))))
+        (_ (guarded-result parent (- i 1) end tail))))))
+
+(fn/private forwarding-sequence [(expr body/Expr) (end i32/T) (last body/Expr)
+  (parents (list/T ResultFrame))] body/Expr
+  (let guarded (guarded-result expr (- end 1) end last)
+    (if (ref/same guarded expr)
+      (forwarding-result last (list/prepend (variant _ Setup expr last) parents))
+      (forwarding-result guarded parents))))
 
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
 ; Verify slot order and binder identity before passing the caller's arguments through.
 (fn/private forwarding-result [(expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((Return value) (forwarding-result value parents))
-    ((Let _ body) (forwarding-result body (list/prepend (variant _ Setup expr body) parents)))
+    ((Let entries body) (forwarding-sequence expr (array/length entries) body parents))
     ((Do steps) :when (> (array/length steps) 0)
-      (let/* [
-        (end (- (array/length steps) 1))
-        (last (array/get steps end))
-        (guarded (guarded-result expr steps (- end 1) end last))]
-        (if (ref/same guarded expr)
-          (forwarding-result last (list/prepend (variant _ Setup expr last) parents))
-          (forwarding-result guarded parents))))
+      (let end (- (array/length steps) 1)
+        (forwarding-sequence expr end (array/get steps end) parents)))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
       (forwarding-result yes (list/prepend (variant _ First expr no) parents)))
     ((Match _ arms) :when (> (array/length arms) 0)
@@ -1428,7 +1447,7 @@
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.
-; Conservatively include nested lambdas when ruling out early exits.
+; Nested lambdas have their own return destination and are checked separately.
 (fn/private single-exit [(expr body/Expr)] bool/T
   (and (factory-tail expr)
     (let early (array/literal bool/T false)
@@ -1436,7 +1455,7 @@
         (demand/inspect expr (lambda [node]
           (match (get node op)
             ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
-            (_ ()))))
+            (_ ()))) :nested false)
         (! (array/get early 0))))))
 
 (fn/private factory-body [(item body/Function)] (option/T body/Function)
