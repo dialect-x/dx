@@ -1096,6 +1096,14 @@ Only the selected arm executes its calls, writes, returns or traps.
 A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch.
 Other block signatures currently report `UnsupportedControl`.
 
+## Concrete record and array globals
+
+Recovery retains the type of a [record or array global](wasm-interop.md#module-globals) across imports, exports, reads and writes.
+Initializers support a compatible null or a read of an earlier immutable global.
+A read of a mutable global captures the reference at the instruction, even if a later write replaces the global before the reference is used.
+The standalone `gc-recovery` checks compare sharing through table defaults, global aliases and selected exports.
+Constructing a fresh record or array directly in a global initializer is still unsupported.
+
 ## Concrete record and array tables
 
 The reader emits a visible record or array declaration for a [concrete table](wasm-interop.md#concrete-record-and-array-tables) or element segment.

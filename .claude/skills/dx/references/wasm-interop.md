@@ -612,6 +612,30 @@ A cycle between a callback and a global disappears if nothing reachable uses eit
 Direct calls alone do not retain a callback adapter requested by an unreachable function.
 Libraries retain all declared globals.
 
+A global can store a [concrete record or array](#concrete-record-and-array-tables).
+Start a nullable global with a typed null or read an earlier immutable global.
+An imported immutable global can also supply a table default.
+Mutating a field changes the shared object, while replacing a global leaves other references intact.
+
+```dx
+(struct Cell [(mut value i32/T)])
+(global (mut current) (Nullable Cell) (ref/null Cell))
+
+(fn run [] i32/T
+  (do
+    (global/set current (ref/nullable (new Cell 7)))
+    (let saved (ref/require-non-null (global/get current))
+      (do
+        (global/set current (ref/null Cell))
+        (set saved value 42)
+        (get saved value)))))
+```
+
+The function returns 42 and leaves the global empty.
+Use `(as structref (global/get seed))` for a non-null record or `(as arrayref (global/get items))` for a non-null array.
+These widenings need no runtime instruction.
+A nullable input requires a nullable destination.
+
 Widen a constant reference with `eq/of-ref` in a global initializer.
 For example, `(global (mut state) eq/T (eq/of-ref (i31/from-i32 0)))` starts with zero and can later hold a struct or array.
 Widening an absent value retains nullability, as in `(global absent (Nullable eq/T) (eq/of-ref (ref/null i31/T)))`.

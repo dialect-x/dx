@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support concrete WasmGC record and array globals.
-Start with a nullable global and an immutable imported reference that initializes a table.
-Preserve aliasing through global reads and table writes and reject incompatible initializers.
+Support constructing a record in a WasmGC global initializer.
+Start with a mutable i32 field initialized from a constant or an immutable import.
+Verify that aliases within one instance share mutations and two instances allocate distinct objects.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [concrete record and array globals](.claude/skills/dx/references/wasm-reader.md#concrete-record-and-array-globals).
+Immutable imports can supply global initializers and table defaults.
+Widening a concrete reference to `structref` or `arrayref` preserves nullability and requires no runtime cast.
 
 The self-hosted compiler and reader support [concrete record and array tables](.claude/skills/dx/references/wasm-interop.md#concrete-record-and-array-tables).
 A copied entry aliases the original object and retains its field or element mutability.

@@ -176,6 +176,71 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
+function checkAggregateGlobals(compile, recover, recoverAll) {
+  for (const [layout, make, read, write] of [
+    ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
+    ['(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'i32.const 0 i32.const 42 array.set $box'],
+  ]) {
+    const producer = assemble(`(module
+      (type $box ${layout})
+      (global $seed (export "seed") (ref $box) i32.const 7 ${make})
+      (func (export "read") (result i32) global.get $seed ${read}))`)
+    const heap = layout.startsWith('(array') ? 'array' : 'struct'
+    const client = assemble(`(module
+      (type $box ${layout})
+      (type $same ${layout})
+      (import "env" "seed" (global $seed (ref $box)))
+      (table $rows 1 (ref null $same) (global.get $seed))
+      (table $wide 1 ${heap}ref (global.get $seed))
+      (global $alias (ref $same) (global.get $seed))
+      (global (export "wide") ${heap}ref (global.get $alias))
+      (global $cell (export "cell") (mut (ref null $box)) (global.get $alias))
+      (global $saved (export "saved") (mut (ref null $box)) (ref.null none))
+      (func (export "run") (result i32)
+        global.get $cell
+        i32.const 5 ${make} global.set $cell
+        global.set $saved
+        i32.const 0 table.get $rows ${write}
+        global.get $saved ${read}
+        global.get $cell ${read} i32.add))`)
+    for (const bytes of [client, compile(recover(client, 'run')), compile(recoverAll(client))]) {
+      const env = new WebAssembly.Instance(new WebAssembly.Module(producer)).exports
+      const {cell, saved, wide, run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env}).exports
+      assert.equal(env.read(), 7)
+      if (saved) assert.equal(saved.value, null)
+      assert.equal(run(), 47)
+      assert.equal(env.read(), 42)
+      if (cell) {
+        assert.equal(wide.value, env.seed.value)
+        assert.equal(saved.value, env.seed.value)
+        assert.notEqual(cell.value, env.seed.value)
+      }
+    }
+    const local = assemble(`(module (type $box ${layout})
+      (global $root (export "root") (mut (ref null $box)) (ref.null $box))
+      (func (export "run") (result i32)
+        i32.const 7 ${make} global.set $root
+        global.get $root ${write}
+        global.get $root ${read}))`)
+    for (const bytes of [local, compile(recover(local, 'run')), compile(recoverAll(local))]) {
+      assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), 42)
+    }
+    const selected = compile(recover(local, 'root'))
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.root.value, null)
+  }
+  for (const init of [
+    '(global (export "bad") (ref $a) (ref.null $a))',
+    '(global (export "bad") (ref null $a) (ref.null $b))',
+    '(global (mut (ref null $a)) (ref.null $a)) (global (export "bad") (ref null $a) (global.get 0))',
+    '(global (ref null $a) (ref.null $a)) (global (export "bad") (ref $a) (global.get 0))',
+    '(global (ref null $b) (ref.null $b)) (global (export "bad") (ref null $a) (global.get 0))',
+  ]) {
+    const raw = assemble(`(module (type $a (struct (field i32))) (type $b (struct (field (mut i32)))) ${init})`)
+    assert.equal(WebAssembly.validate(raw), false, init)
+    assert.equal(recover(raw, 'bad'), 'unsupported global type', init)
+  }
+}
+
 function checkAggregateTables(compile, recover, recoverAll) {
   for (const [kind, shape, create, read, write] of [
     ['struct', '(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'struct.set $box 0'],
@@ -596,7 +661,10 @@ export function checkGcRecovery(compile, recover, recoverAll, standalone) {
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.equal(recover(invalid, 'bad'), 'invalid', body)
   }
-  if (standalone) checkAggregateTables(compile, recover, recoverAll)
+  if (standalone) {
+    checkAggregateTables(compile, recover, recoverAll)
+    checkAggregateGlobals(compile, recover, recoverAll)
+  }
   checkExceptionTables(compile, recover, recoverAll)
   checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)

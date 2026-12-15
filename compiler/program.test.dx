@@ -99,6 +99,21 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "aggregate globals preserve identity and allow immutable imports to supply table defaults"
+  (let/* [
+    (prefix "(struct Box [(mut n i32/T)]) (struct Other [(mut n i32/T)]) (import/global seed \"env\" \"seed\" Box) ")
+    (accept (lambda [(input text/T)] (result/is-ok (check (text/format prefix input) ""))))]
+    (and
+      (accept "(global copy Box (global/get seed)) (table slots (Nullable Box) 1 :init (ref/nullable (global/get seed)))")
+      (accept "(global wide (Nullable structref) (as (Nullable structref) (global/get seed)))")
+      (accept "(global (mut cell) (Nullable Box) (ref/null Box)) (fn f [] unit/T (global/set cell (ref/nullable (global/get seed))))")
+      (accept "(import/global items \"env\" \"items\" (array/T i32/T)) (global wide arrayref (global/get items))")
+      (! (accept "(global copy Other (global/get seed))"))
+      (! (accept "(global copy Box (ref/null Box))"))
+      (! (accept "(global wide arrayref (global/get seed))"))
+      (! (accept "(global (mut cell) Box (global/get seed)) (global copy Box (global/get cell))"))
+      (! (accept "(global copy structref (global/get seed)) (global bad Box (global/get copy))")))))
+
 (test "aggregate tables preserve nominal types, element mutability and nullability"
   (let/* [
     (prefix "(struct Box [(mut n i32/T)]) (struct Other [(mut n i32/T)]) (table boxes (Nullable Box) 2) ")

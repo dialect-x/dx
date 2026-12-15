@@ -538,7 +538,7 @@
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
     ; Widening hides the precise signature but the emitter still needs it on the operand.
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "Nullable")}
+      ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "structref" "arrayref" "Nullable")}
         :when (! (signature/same type (get value type)))
         (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value))))
       (_ value))))

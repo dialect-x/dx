@@ -42,7 +42,9 @@
     (_ (if (reference/guarded ctx type)
       (raise (signature/error ctx annotation "global cannot contain checked callback fields or payloads")) ()))]
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")}
+      ((:or {head (Named _)}
+        {head (Builtin) name (:or "array/T" "immutable-array/T" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T"
+          "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")})
         (do
           (symbol/refer index source token (get item source) (get item token))
           (match (symbol/cursors-at index source token false)
@@ -52,7 +54,7 @@
                   (text/format "(global " name ")")))))
             (_ ()))
           (variant _ Ok (new T item type mutable origin))))
-      (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
+      (_ (raise (signature/error ctx annotation "expected a scalar or reference global type"))))))
 
 ; Checks a global even when no reachable code accesses it.
 ; Finds its name in either an immutable or mutable declaration.

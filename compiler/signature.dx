@@ -620,10 +620,14 @@
 (fn exits [(type Type)] bool/T
   (match (get type head) ((Exit _) true) (_ false)))
 
-; Checks widening from an empty heap or a typed continuation within its reference hierarchy.
+; Checks widening from an empty or concrete heap within its reference hierarchy.
 ; The caller checks nullability independently.
 (fn heap-widens [(expected Type) (actual Type)] bool/T
   (match (underlying actual)
+    ({head (Named _)}
+      (match (underlying expected) ({head (Builtin) name "structref"} true) (_ false)))
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")}
+      (match (underlying expected) ({head (Builtin) name "arrayref"} true) (_ false)))
     ({head (Builtin) name "cont/T"}
       (match (underlying expected)
         ({head (Builtin) name "contref/T"} true)
