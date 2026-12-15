@@ -1,0 +1,13 @@
+(import std/cli)
+(import std/text)
+
+; Moves a UTF-8 block from stdin to a new margin without changing its line endings.
+(fn main [] unit/T
+  (let prefix (cli/parse-as "reindent" "Strip the shared margin of a block on stdin."
+    (cli/option-or "prefix" "" "p" "TEXT" "Prefix each nonblank line after removing the margin."))
+    (match (cli/read-stdin-text)
+      ((Ok source) (cli/print (text/indent (text/dedent source) prefix)))
+      ((Err (InvalidUtf8 at))
+        (do (cli/eprintln (text/format "reindent: invalid UTF-8 at byte " at)) (cli/exit 1)))
+      ((Err (Io code))
+        (do (cli/eprintln (text/format "reindent: stdin error " code)) (cli/exit 1))))))

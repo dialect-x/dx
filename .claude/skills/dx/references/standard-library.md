@@ -1893,6 +1893,22 @@ Each terminator ends one line, including an empty one.
 Empty input yields an empty array.
 A final unterminated line is included.
 
+Use `(text/dedent source)` to remove the longest exact sequence of leading spaces and tabs common to all nonblank lines.
+A tab matches only another tab.
+Use `(text/indent source prefix)` to prepend literal text to each nonblank line.
+Both operations preserve CR, LF, CRLF and the absence of a final newline.
+Lines made entirely of spaces and tabs stay unchanged and do not constrain the common margin.
+Other Unicode whitespace counts as content.
+The [reindent command](../../../../app/reindent.dx) combines these operations on UTF-8 stdin.
+
+```dx
+(import std/text)
+
+(test "quote a block without losing its relative indentation"
+  (text/= (text/indent (text/dedent "    a\r\n      b\n\n") "> ")
+    "> a\r\n>   b\n\n"))
+```
+
 Use `(text/split-once source separator)` to obtain an `(option/T (pair/T text/T text/T))`.
 A match keeps everything before and after the first separator, including empty fields.
 An empty separator matches the start and gives `Some` containing `""` and the whole source.

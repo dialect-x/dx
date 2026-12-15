@@ -24,3 +24,24 @@
     (= (text/levenshtein "🍋" "🍋") 0)
     (= (text/levenshtein "a🍋b" "ab🍋") 2)
     (= (text/levenshtein "é" "é") 2)))
+
+(test "indent preserves empty lines, whitespace-only lines and mixed line endings"
+  (and (text/= (text/indent "" "> ") "")
+    (text/= (text/indent "\r\n \t\n\r" "> ") "\r\n \t\n\r")
+    (text/= (text/indent "λ\r 🙂\r\n\n\tend\n" "> ") "> λ\r>  🙂\r\n\n> \tend\n")
+    (text/= (text/indent "x\ny" "") "x\ny")
+    (text/= (text/indent " \n \nend" "→ ") " \n→  \n→ end")))
+
+(test "dedent compares literal margins without expanding tabs"
+  (and (text/= (text/dedent "") "")
+    (text/= (text/dedent " \t\r\n  \n") " \t\r\n  \n")
+    (text/= (text/dedent "\t  λ\r\n\t \t🙂\r\t  z") " λ\r\n\t🙂\r z")
+    (text/= (text/dedent "  a\n\tb") "  a\n\tb")
+    (text/= (text/dedent " a\nb") " a\nb")
+    (text/= (text/dedent "\n    x\n \t\r\n  y\n") "\n  x\n \t\r\ny\n")
+    (text/= (text/dedent "  only  ") "only  ")))
+
+(test "dedent is idempotent and reverses a uniform indent on a flush-left block"
+  (let block "🙂\r\n  y\n \t\rz"
+    (and (text/= (text/dedent (text/indent block "\t  ")) block)
+      (text/= (text/dedent (text/dedent "\t  one\n\ttwo")) "  one\ntwo"))))

@@ -285,6 +285,58 @@
   (let out ((vector/create text/T))
     (do (collect-lines source 0 out) (array/of-vector out))))
 
+; Return the start of the next nonblank line, keeping separators in the source.
+(fn/private nonblank [(s text/T) (start i32/T) (at i32/T)] i32/T
+  (if (>= at (text/code-unit-length s)) (text/code-unit-length s)
+    (match (text/code-unit-at s at)
+      ((:or 32 9) (nonblank s start (+ at 1)))
+      ((:or 10 13) (nonblank s (+ at 1) (+ at 1)))
+      (_ start))))
+
+(fn/private following [(s text/T) (start i32/T)] i32/T
+  (let end (line-end s start)
+    (if (= end (text/code-unit-length s)) end
+      (nonblank s (+ end 1) (+ end 1)))))
+
+; Both lines contain a character after their margin.
+(fn/private shared-margin [(s text/T) (first i32/T) (start i32/T) (limit i32/T) (i i32/T)] i32/T
+  (if (= i limit) i
+    (match (text/code-unit-at s (+ first i))
+      ((:or 32 9) :when (= (text/code-unit-at s (+ first i)) (text/code-unit-at s (+ start i)))
+        (shared-margin s first start limit (+ i 1)))
+      (_ i))))
+
+(fn/private margin [(s text/T) (first i32/T) (start i32/T) (width i32/T)] i32/T
+  (if (or (= width 0) (= start (text/code-unit-length s))) width
+    (let next (shared-margin s first start width 0)
+      (if (= next 0) 0 (margin s first (following s start) next)))))
+
+(fn/private rewrite-margin [(s text/T) (start i32/T) (remove i32/T) (prefix text/T) (out Builder)] text/T
+  (if (= start (text/code-unit-length s)) (of-builder out)
+    (let next (following s start)
+      (do
+        (append out prefix)
+        (append out (text/slice s (+ start remove) next))
+        (rewrite-margin s next remove prefix out)))))
+
+(fn/private change-margin [(s text/T) (first i32/T) (remove i32/T) (prefix text/T)] text/T
+  (if (or (= first (text/code-unit-length s)) (and (= remove 0) (text/= prefix ""))) s
+    (let out (builder)
+      (do
+        (append out (text/slice s 0 first))
+        (rewrite-margin s first remove prefix out)))))
+
+; Adds a literal prefix to every nonblank line while preserving CR, LF and CRLF.
+; Empty lines and lines containing only spaces and tabs stay unchanged.
+(fn indent [(source text/T) (prefix text/T)] text/T
+  (change-margin source (nonblank source 0 0) 0 prefix))
+
+; Removes the longest exact prefix of spaces and tabs shared by all nonblank lines.
+; Preserves blank lines and line endings without expanding tabs.
+(fn dedent [(source text/T)] text/T
+  (let first (nonblank source 0 0)
+    (change-margin source first (margin source first first (- (text/code-unit-length source) first)) "")))
+
 (struct/private (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
   (mut at i32/T) (mut after-cr bool/T) (mut prefix Builder) (mut done bool/T)])
 (type/alias/private (LineStep E) (option/T (result/T text/T E)))

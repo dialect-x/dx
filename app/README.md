@@ -3,6 +3,21 @@
 Run a loose command from the repository root with `./dx run app/hello.dx "Hello!"`.
 Build the [text extension](extension.dx) with `./dx build --module app/extension.dx`.
 
+## Reindent
+
+Use [reindent](reindent.dx) to move a code sample into a Markdown quote.
+The command reads all of stdin, removes the common margin and adds the optional prefix to nonblank lines.
+It preserves line endings and leaves whitespace-only lines alone.
+
+```sh
+printf '    (fn answer [] i32/T\n      42)\n' | ./dx run app/reindent.dx --prefix '> '
+```
+
+```text
+> (fn answer [] i32/T
+>   42)
+```
+
 ## Motion
 
 The [motion module](motion/motion.dx) models a point bouncing between two walls.

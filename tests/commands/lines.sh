@@ -10,6 +10,15 @@ check_lines() {
   "$@" < line-input > out
   cmp expected-lines out
 }
+reindent="$repo/app/reindent.dx"
+printf '\r\n\t  λ\r\t \t🙂\n \t\n\t end' | "$repo/dx" run "$reindent" --prefix '> ' > out
+printf '\r\n>  λ\r> \t🙂\n \t\n> end' | cmp - out
+printf '  a\n    b\n' | "$repo/dx" run "$reindent" > out
+printf 'a\n  b\n' | cmp - out
+status=0
+printf 'valid\n\377' | "$repo/dx" run "$reindent" > out 2> err || status=$?
+[[ $status == 1 && ! -s out ]]
+grep -Fxq 'reindent: invalid UTF-8 at byte 6' err
 integer_script="$repo/app/read-integers.dx"
 printf ' 0012\t-7\r\n9007199254740993' | "$repo/dx" run "$integer_script" > out
 printf '12\n-7\n9007199254740993\n' > expected-integers

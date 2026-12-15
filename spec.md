@@ -1809,11 +1809,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add multiline indentation and common margin removal to `std/text` for scripts and documentation tools.
-Preserve line endings, define how blank lines and mixed whitespace behave and test non-ASCII content.
-Exercise the operations in a real caller and check that an unrelated program pays no Wasm size cost.
+Add explicit ASCII case conversion and case-insensitive comparison for protocol text.
+Use the comparison for HTTP field names and preserve case-sensitive request methods and values.
+Exercise all ASCII letters, punctuation boundaries and non-ASCII content.
+Keep Unicode case mapping separate from the ASCII contract.
 
 ### Recent progress
+
+The [reindent command](app/reindent.dx) uses `text/dedent` and `text/indent` to move a block to a new margin.
+Both operations preserve blank lines and exact line endings.
+The [text tests](tests/text.test.dx) cover mixed spaces and tabs, non-ASCII content and a final unterminated line.
 
 The first standalone release rehearsal passed at `ff0c137`.
 The downloaded compiler reproduced itself from a clean checkout without MoonBit and the installed archive passed external project and native tests.
@@ -2164,7 +2169,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add case conversion, multiline indentation and common margin removal.
+   Add case conversion with explicit ASCII and Unicode contracts.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.
