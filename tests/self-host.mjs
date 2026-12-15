@@ -377,6 +377,40 @@ ${ordered}
     assert.equal(invoke('type', position, 0).stdout, 'i32/T\n')
     assert.equal(invoke('definition', position, 0).stdout, join(script, name) + ':1:' + (head.indexOf('leaf') + 1) + '\n')
   }
+  // Alternate constructor spellings and put the next child between observable payloads.
+  const levels = 1024
+  const opens = []
+  const closes = []
+  for (let i = 0; i < levels; i++) {
+    const head = i === 0 ? '(Chain i32/T)' : '_'
+    opens.push(`(variant ${head} Next (variant _ Next (apply (variant/fn _ Next) (variant _ Pair (mark log ${i}) `)
+    closes.push(` (mark log ${2 * levels - 1 - i})))))`)
+  }
+  const chain = [
+    '(enum (Chain T) (End) (Next (Chain T)) (Pair T (Chain T) T))',
+    '(struct Log [(mut count i32/T)])',
+    '(fn mark [(log Log) (want i32/T)] i32/T',
+    '  (if (= (get log count) want) (do (set log count (+ want 1)) want) (trap)))',
+    '(fn length [(x (Chain i32/T)) (n i32/T)] i32/T',
+    '  (match x',
+    '    ((End) n)',
+    '    ((Next tail) (length tail (+ n 1)))',
+    '    ((Pair _ tail _) (length tail (+ n 1)))))',
+    '(fn run [(stop bool/T)] i32/T :effects []',
+    '  (let log (new Log 0)',
+    '    (let count (length ' + opens.join('') + '(if stop (return (get log count)) (variant _ End))' +
+      closes.reverse().join('') + ' 0)',
+    `      (if (= (get log count) ${2 * levels}) count (trap)))))`,
+  ]
+  write('chain.dx', chain.join('\n'))
+  const end = ['chain.dx', '12', String(chain[11].indexOf('End') + 1)]
+  assert.equal(invoke('type', end, 0).stdout, '(-> (Chain i32/T))\n')
+  assert.equal(invoke('definition', end, 0).stdout, join(script, 'chain.dx') + ':1:18\n')
+  invoke('build', ['--module', 'chain.dx', '-o', 'chain.wasm'], 0)
+  const module = new WebAssembly.Module(readFileSync(join(script, 'chain.wasm')))
+  const {run} = new WebAssembly.Instance(module).exports
+  assert.equal(run(0), 4 * levels)
+  assert.equal(run(1), levels)
   const prefix = '(fn shadow [(x bool/T)] i32/T ' + '(let/* [(y x) ((x _) (do () () '.repeat(1024)
   const local = '(let x 42 x)'
   const body = prefix + local + '))] (let z x z))'.repeat(1024) + ')'

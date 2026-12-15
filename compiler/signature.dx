@@ -210,7 +210,11 @@
             ((Projection _ item label)
               (refer-member ctx token item label))
             (_ ()))
-          (variant _ Ok (variant Head Substitution bound))))
+          ; Reusing a type argument in a recursive payload must not grow a chain of substitutions.
+          ; Keep the written token on this use and retain the original type including any alias.
+          (variant _ Ok (match (get bound head)
+            ((:as (Substitution _) existing) existing)
+            (_ (variant Head Substitution bound))))))
       ((None)
         (match name
           ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))

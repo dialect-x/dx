@@ -204,7 +204,11 @@
       ((New items) (initializers q items))
       ((With value items) (do (visit q value) (initializers q items)))
       ((Variant token item args)
-        (do (array/for-each args child) (constructor q token item type)))
+        ; Synthetic variant/fn arguments can share the written case token.
+        (if (hit q token) (constructor q token item type)
+          (match (array/find args (lambda [arg] (contains q (get arg form))))
+            ((Some arg) (visit q arg))
+            ((None) ()))))
       ((If condition yes no)
         (if (contains q (get condition form)) (visit q condition)
           (if (contains q (get yes form)) (visit q yes) (visit q no))))

@@ -147,3 +147,10 @@
         ((Variable binder _) (ref/same binder first))
         (_ false)))
     (_ false)))
+
+(test "forwarding a type argument keeps one substitution and the innermost use site"
+  (match (check "(type/alias (Id A) A) (type/alias (Forward B) (Id B)) (fn (f T) [(x T)] (Forward T) x)")
+    ((Ok {variables (:array binder)
+      result {head (Alias _ {head (Alias _ {token use head (Substitution {head (Variable first _)})})})}})
+      (and (ref/same first binder) (= (get use start) 19)))
+    (_ false)))

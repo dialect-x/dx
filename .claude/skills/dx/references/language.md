@@ -935,10 +935,14 @@ In `(apply callback a b)`, `a` is argument 1.
 
 Each call checks operands in source order and uses evidence from earlier operands to infer later ones.
 
-Direct `new` and `variant` expressions also use the checker work stack.
-Constructors check fields from left to right, whether a type comes from an annotation, the surrounding expression, or earlier fields.
+Constructors evaluate fields from left to right.
+An annotation, the surrounding expression or another payload can determine a missing type.
+For example, in `(variant Node Wrap (variant Leaf Empty) 42)` the integer can determine the type argument of `Leaf` if `Wrap` takes `(Leaf A)` and `A`.
 The WasmGC suite constructs 160 nested records and enum values, including cases where every generic argument is inferred.
-Record reads and writes use the same work stack.
+The self-hosted compiler also handles 4,096 consecutive enum constructors with a mix of explicit types, inferred heads and immediate applications of `variant/fn`.
+An early return in a payload skips all later payloads.
+
+Record reads and writes preserve evaluation order.
 A `set` evaluates its receiver before the new value.
 An early return in the receiver skips the write and the new value’s effects, while the compiler still checks the new value’s type.
 

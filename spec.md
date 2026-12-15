@@ -1680,12 +1680,16 @@ For example, an immutable `Spec` can hold a `Convert` case carrying a native ref
 The [language guide](.claude/skills/dx/references/language.md#host-access-bounds) shows how a helper invokes either a local function or a host import.
 Dynamically selected argument specifications still lack a known constructor.
 
-Next, make nested enum construction stack-safe.
-Use `(enum Chain (End) (Next Chain))` and a function returning `(variant Chain End)` inside repeated `(variant Chain Next …)` forms.
-On the default stack 512 levels pass checking and editor queries but exhaust the stack during emission.
-At 1,024 levels input inference exhausts the stack before emission.
-Handle explicit heads and inferred `_` heads, preserve payload order and source locations and exercise early exits.
-Verify the deepest type and definition, build the module and execute a consumer that checks the chain length.
+The self-hosted compiler checks and emits 4,096 nested generic enum constructors on the default stack.
+The [self-host test](tests/self-host.mjs) supplies `(Chain i32/T)` once and mixes inferred `_` heads with immediate `variant/fn` applications under `:effects []`.
+It checks the innermost case’s type and definition, executes a length calculation and observes payload order before and after an early return.
+
+Next, support the same depth when enum and record constructors alternate.
+Use `(enum Chain (End) (Next Link))` with `(struct Link [(tail Chain)])` and nest `(variant Chain Next (new Link …))` around `(variant Chain End)`.
+On the default stack 256 pairs pass checking but exhaust the stack during emission.
+At 1,024 pairs the checker also exhausts the stack.
+Preserve named field evaluation order, omitted defaults, generic inference and source positions.
+Test the same expressions through the host-access checker and editor queries.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals

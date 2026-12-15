@@ -1915,6 +1915,33 @@
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
 
+(struct/private PendingCase [(target i32/T) (args (array/T body/Expr)) (next i32/T)])
+
+; Write each tag before its payloads and allocate only after the last child.
+(fn/private emit-case [(state State) (expr body/Expr) (stack (list/T PendingCase))]
+  (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Variant _ item args)
+      (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
+        (do (constant (get state out) (get item index))
+          (case-args state target args 0 stack))))
+    (_ (trap))))
+
+(fn/private case-args [(state State) (target i32/T) (args (array/T body/Expr)) (i i32/T)
+  (stack (list/T PendingCase))] (result/T unit/T signature/Error)
+  (if (= i (array/length args))
+    (do (gc (get state out) 0 target)
+      (match stack
+        ((Empty) (variant _ Ok ()))
+        ((Link parent rest)
+          (case-args state (get parent target) (get parent args) (get parent next) rest))))
+    (let arg (array/get args i)
+      (match (get arg op)
+        ((Variant _ _ _)
+          (emit-case state arg (list/prepend (new PendingCase target args (+ i 1)) stack)))
+        (_ (do (try/result (expression state arg false))
+          (case-args state target args (+ i 1) stack)))))))
+
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (expr (direct-call state input))
@@ -1994,11 +2021,7 @@
         (do (constant out 1)
           (try/result (expression state arg false))
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 1)))))
-      ((Variant _ item args)
-        (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
-          (do (constant out (get item index))
-            (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (variant _ Ok (gc out 0 target)))))
+      ((Variant _ _ _) (emit-case state expr (list/empty)))
       ((New inputs) (construct state expr inputs))
       ((With base inputs) (copy-record state base inputs))
       ((Get base _ field)

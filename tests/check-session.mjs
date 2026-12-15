@@ -569,6 +569,22 @@ ${line}`)
 }
 
 async function checkConstructors() {
+  // The nested empty case must wait for its sibling before the checker can resolve its type.
+  const leaf = '(enum (Leaf A) (Empty) (Item A))'
+  for (const child of ['(variant Leaf Empty)', '(apply (variant/fn Leaf Empty))']) {
+    for (const [value, type] of [['42', 'i32/T'], ['true', 'bool/T']]) {
+      const line = `  (let item (variant Node Wrap ${child} ${value}) ())`
+      writeFileSync(file, [leaf, '(enum (Node A) (Wrap (Leaf A) A))',
+        '(fn run [] unit/T', line + ')'].join('\n'))
+      await compare(true)
+      const position = '4 ' + (line.indexOf('Empty') + 1)
+      assert.deepEqual(await request('type ' + position), {ok: true, type: `(-> (Leaf ${type}))`})
+      assert.deepEqual(await request('definition ' + position), {
+        ok: true, definition: file + ':1:' + (leaf.indexOf('Empty') + 1)
+      })
+    }
+  }
+
   // The same parameter can be visible or hidden behind an alias after a dependency edit.
   const declarations = '(enum (Choice A B) (Left A) (Right B)) (struct (Box A B) [(value A)])'
   for (const [expression, owner] of [

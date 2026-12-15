@@ -1356,6 +1356,30 @@
       ((Some ctor) (with problem {demand (variant _ Partial form ctor)}))
       (_ problem)))))
 
+(fn/private collect-input [(state inference/T) (pattern signature/Type) (site reader/Form)
+  (checked (result/T Expr signature/Error))] (result/T Expr signature/Error)
+  (let/* [
+    (value (match checked
+      ((Ok value) value)
+      ((Err (:as {demand (Partial origin ctor)} problem))
+        (do (match (lambda-type/parse site)
+          (_ :when (ref/same site origin)
+            (inference/collect-result state pattern (variant _ None) (variant _ Some ctor)))
+          ((Some input) :when (ref/same (get input body) origin)
+            (match (signature/underlying pattern)
+              ({name "->" args types}
+                (inference/collect-result state (array/get types (- (array/length types) 1))
+                  (variant _ None) (variant _ Some ctor)))
+              (_ ())))
+          (_ ()))
+          (raise problem)))
+      ((Err problem) (raise problem))))]
+    (do (match (get value op)
+      ; The call's signature can still constrain an enclosing argument even though control exits.
+      ((Interrupted result _) (inference/collect state pattern result))
+      (_ (if (signature/exits (get value type)) () (inference/collect state pattern (get value type)))))
+      (variant _ Ok value))))
+
 (fn/private infer-inputs [(scope Scope) (state inference/T) (result signature/Type)
   (expected (option/T signature/Type)) (count i32/T)
   (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
@@ -1368,27 +1392,8 @@
         (pattern (type-at i))
         (context (inference/with-result state result expected guide))
         (_ (match learn ((Some update) (try/result (apply update context true))) (_ ())))
-        (site (form-at i))
-        (value (match (generic-argument scope site context pattern receiver)
-          ((Ok value) value)
-          ((Err (:as {demand (Partial origin ctor)} problem))
-            (do (match (lambda-type/parse site)
-              (_ :when (ref/same site origin)
-                (inference/collect-result state pattern (variant _ None) (variant _ Some ctor)))
-              ((Some input) :when (ref/same (get input body) origin)
-                (match (signature/underlying pattern)
-                  ({name "->" args types}
-                    (inference/collect-result state (array/get types (- (array/length types) 1))
-                      (variant _ None) (variant _ Some ctor)))
-                  (_ ())))
-              (_ ()))
-              (raise problem)))
-          ((Err problem) (raise problem))))]
-        (do (match (get value op)
-          ; The call's signature can still constrain an enclosing argument even though control exits.
-          ((Interrupted result _) (inference/collect state pattern result))
-          (_ (if (signature/exits (get value type)) () (inference/collect state pattern (get value type)))))
-          (variant _ Ok value)))))
+        (site (form-at i))]
+        (collect-input state pattern site (generic-argument scope site context pattern receiver)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
       (if (needs-input scope state (form-at i) (type-at i))
         (variant _ Ok (variant Operand Deferred))
@@ -2972,10 +2977,15 @@
             (_ (variant _ None))))
         (_ (variant _ None))))))))
 
-(fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
+(struct/private VariantFrame [(form reader/Form) (items (array/T reader/Form)) (start i32/T)
+  (head reader/Form) (token reader/Form) (ctor signature/Constructor) (item variant/Case)
+  (state inference/T) (operands (array/T Operand))])
+(struct/private VariantParent [(frame VariantFrame) (index i32/T)])
+
+(fn/private prepare-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
-  (result/T Expr signature/Error)
+  (result/T VariantFrame signature/Error)
   (let/* [
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
@@ -2987,9 +2997,30 @@
     (types (get item payload))
     (count (array/length types))
     (_ (if (= start 2) (try/result (check-count scope items start "apply" count))
-      (try/result (arity scope token name count (- (array/length items) start)))))
-    (args (try/result (infer-inputs scope state pattern (variant _ None) count
-      (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))
+      (try/result (arity scope token name count (- (array/length items) start)))))]
+    (variant _ Ok (new VariantFrame form items start head token ctor item state
+      (array/repeat (variant Operand Deferred) count)))))
+
+(fn/private variant-input [(scope Scope) (frame VariantFrame) (i i32/T)] (result/T Expr signature/Error)
+  (let/* [
+    (state (get frame state))
+    (site (array/get (get frame items) (+ (get frame start) i)))
+    (pattern (array/get (get (get frame item) payload) i))]
+    (collect-input state pattern site (generic-argument scope site state pattern))))
+
+(fn/private finish-variant [(scope Scope) (frame VariantFrame)] (result/T Expr signature/Error)
+  (let/* [
+    (form (get frame form))
+    (head (get frame head))
+    (token (get frame token))
+    (start (get frame start))
+    (ctor (get frame ctor))
+    (pattern (signature/underlying (get ctor type)))
+    (item (get frame item))
+    (name (get item name))
+    (state (get frame state))
+    (types (get item payload))
+    (args (try/result (finish-inputs state (get frame operands) (lambda [i] (variant-input scope frame i)))
       :map-error (lambda [problem] (pending-input state pattern form problem))))
     (operation (if (= start 2) "apply" name))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
@@ -3004,6 +3035,64 @@
     (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
+
+; A child can contribute partial type information even when it needs a later sibling.
+(fn/private resume-variant [(scope Scope) (parents (list/T VariantParent))
+  (checked (result/T Expr signature/Error))] (result/T Expr signature/Error)
+  (match parents
+    ((Empty) checked)
+    ((Link {frame frame index i} rest)
+      (let/* [
+        (state (get frame state))
+        (site (array/get (get frame items) (+ (get frame start) i)))
+        (pattern (array/get (get (get frame item) payload) i))
+        (value (try/result (attempt state (inference/bound-count state)
+          (collect-input state pattern site checked))))]
+        (do (array/set (get frame operands) i value)
+          (variant-steps scope frame (+ i 1) rest))))))
+
+(fn/private descend-variant [(scope Scope) (frame VariantFrame) (i i32/T) (parents (list/T VariantParent))
+  (site reader/Form) (items (array/T reader/Form)) (start i32/T) (head reader/Form) (token reader/Form) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (state (get frame state))
+    (pattern (array/get (get (get frame item) payload) i))
+    (hint (inference/hint state pattern))
+    (guide (inference/partial state pattern))
+    (stack (list/prepend (new VariantParent frame i) parents))
+    (child (match (enum-constructor scope head hint guide)
+      ((Ok ctor) (prepare-variant scope site items start head token name ctor hint guide))
+      ((Err problem) (variant (result/T VariantFrame signature/Error) Err problem))))]
+    (match child
+      ((Ok next) (variant-steps scope next 0 stack))
+      ((Err problem) (resume-variant scope stack (variant _ Err problem))))))
+
+; Keep the first pass in source order and retry deferred inputs with the ordinary solver.
+(fn/private variant-steps [(scope Scope) (frame VariantFrame) (i i32/T) (parents (list/T VariantParent))]
+  (result/T Expr signature/Error)
+  (if (= i (array/length (get frame operands)))
+    (resume-variant scope parents (finish-variant scope frame))
+    (let site (array/get (get frame items) (+ (get frame start) i))
+      (match (get site value)
+        ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
+          (descend-variant scope frame i parents site items 3 head token name))
+        ((Group 40 (:as (:array {value (Symbol "apply")}
+          {value (Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))} :rest) items))
+          (descend-variant scope frame i parents site items 2 head token name))
+        (_
+          (let state (get frame state)
+            (do
+              (if (needs-input scope state site (array/get (get (get frame item) payload) i)) ()
+                (array/set (get frame operands) i (try/result (attempt state (inference/bound-count state)
+                  (variant-input scope frame i)))))
+              (variant-steps scope frame (+ i 1) parents))))))))
+
+(fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
+  (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (let frame (try/result (prepare-variant scope form items start head token name ctor expected guide))
+    (variant-steps scope frame 0 (list/empty))))
 
 ; Preserve the case site and let each payload position have its own binder.
 (fn/private local-callback [(scope Scope) (form reader/Form)] (result/T (option/T lambda-type/T) signature/Error)
