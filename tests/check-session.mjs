@@ -2415,6 +2415,23 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Editing only the nested field pattern must invalidate the previous callback selection.
+    for (const field of ['local', 'remote', 'missing', 'local']) {
+      writeFileSync(file, `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(type/alias Callback (option/T (-> i32/T)))
+(struct Hooks [(local Callback :optional) (remote Callback :optional) (missing Callback :optional)])
+(enum Action (Use Hooks) (Skip))
+(fn pure [] i32/T 42)
+(fn invoke [(action Action)] i32/T
+  (match action ((Use {${field} (Some f)}) (f)) (_ 0)))
+(fn run [] i32/T (invoke (variant Action Use (new Hooks {remote read local pure}))))`)
+      assert.deepEqual(await request('effects run'), {
+        ok: true,
+        effects: field === 'remote' ? '(effects\n  (import/fn "env" "read" (path "run" "invoke" "read")))' : '(effects)'
+      })
+    }
+
     // A text line cursor stores the input iterator inside another record.
     writeFileSync(file, readFileSync(new URL('../app/read-integers.dx', import.meta.url)))
     const lines = await request('effects main')

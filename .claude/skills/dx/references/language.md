@@ -347,7 +347,8 @@ The checker follows the case and payload position through immutable records and 
 ```dx
 (import/fn read "env" "read" [] i32/T)
 
-(enum Convert (Skip) (Use (FnRef i32/T)))
+(struct Hook [(run (FnRef i32/T))])
+(enum Convert (Skip) (Use Hook))
 (struct Spec [(convert Convert)])
 
 (fn local [] i32/T 42)
@@ -355,18 +356,20 @@ The checker follows the case and payload position through immutable records and 
 (fn invoke [(spec Spec)] i32/T
   (match (get spec convert)
     ((Skip) 0)
-    ((Use f) (apply f))))
+    ((Use {run f}) (apply f))))
 
 (fn clean [] i32/T :effects []
-  (invoke (new Spec (variant Convert Use (ref/func local)))))
+  (invoke (new Spec (variant Convert Use (new Hook (ref/func local))))))
 
 (fn host [] i32/T :effects [read]
-  (invoke (new Spec (variant Convert Use (ref/func read)))))
+  (invoke (new Spec (variant Convert Use (new Hook (ref/func read))))))
 ```
 
 The same `invoke` helper calls `local` for `clean` and `read` for `host`.
 Querying `invoke` without a caller leaves the callback unresolved.
-A direct payload binding like `f` is available in the arm’s guard and body.
+The nested pattern binds `f` to the immutable `run` field before the guard and body are checked.
+The checker also follows `:as` aliases and matches fields by declaration regardless of their written order.
+A mutable field or a missing callback source leaves the call unresolved.
 A known `Skip` cannot supply a callback to `Use`.
 The checker still visits all initializers, guards and arm bodies for other effects.
 

@@ -5,6 +5,7 @@
 (import function)
 (import inference)
 (import instance)
+(import pattern)
 (import std/reader)
 (import record)
 (import signature)
@@ -105,43 +106,57 @@
 (fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
 
-; A different case cannot supply a callback to this arm.
-; Missing information about a matching slot still means unknown.
-(fn/private unpack-case [(scope Scope) (item variant/Case) (slots Callbacks) (arm body/Arm)] unit/T
-  (match (get (get arm pattern) op)
-    ((Case _ pattern _ parts)
-      (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
-        (match (array/get parts i)
-          ({op (Bind) form token type type}
-            (match (lookup scope token)
-              ((Some _) ())
-              (_ :when (same-case item pattern)
-                (match (list/find slots (lambda [slot] (= (get slot slot) i)))
-                  ((Some slot) (bind scope token (get slot value)))
-                  (_ ())))
-              (_ :when (or (callable type) (optional-callback type))
-                (bind scope token (variant _ Direct (list/empty))))
+; An absent slot stays unknown, while a different case cannot supply any targets.
+; Keep this distinction through every nested projection.
+(enum/private Evidence (Selected Known) (Excluded))
+
+(fn/private bind-pattern [(scope Scope) (token reader/Form) (type signature/Type) (source Evidence)] unit/T
+  (match (lookup scope token)
+    ((Some _) ())
+    (_ (match source
+      ((Selected value) (bind scope token value))
+      ((Excluded) :when (or (callable type) (optional-callback type))
+        (bind scope token (variant _ Direct (list/empty))))
+      (_ ())))))
+
+; Follow the checked field identity and payload position, independent of written field order.
+; Only immutable fields appear in the record summary.
+(fn/private project [(scope Scope) (part pattern/T) (source Evidence)] unit/T
+  (match (get part op)
+    ((Bind) (bind-pattern scope (get part form) (get part type) source))
+    ((Alias child token)
+      (do (bind-pattern scope token (get part type) source)
+        (project scope child source)))
+    ((Record _ members)
+      (array/for-each members (lambda [member]
+        (match source
+          ((Excluded) (project scope (get member pattern) source))
+          ((Selected (Aggregate {content (Record entries)}))
+            (match (list/find entries (lambda [entry] (same-field (get entry field) (get member field))))
+              ((Some field) (project scope (get member pattern) (variant _ Selected (get field value))))
               (_ ())))
           (_ ())))))
+    ((Case _ expected _ parts)
+      (match source
+        ((Selected (Aggregate {content (Choice item slots)})) :when (same-case item expected)
+          (list/for-each slots (lambda [slot]
+            (project scope (array/get parts (get slot slot)) (variant _ Selected (get slot value))))))
+        ((Selected (Direct _)) :when (and (optional-callback (get part type)) (text/= (get expected name) "Some"))
+          (project scope (array/get parts 0) source))
+        ((:or (Excluded) (Selected (Aggregate {content (Choice _ _)})))
+          (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))))
+        (_ ())))
     (_ ())))
 
-; A known None has no possible target, while an unknown option may still carry a host call.
-; Learn the binder before inspecting a guard or collecting a callback returned by the match.
+; Learn bindings before inspecting guards or collecting callbacks returned by the match.
 (fn/private unpack [(bindings inference/T) (scope Scope) (subject body/Expr) (arms (array/T body/Arm))] unit/T
-  (if (optional-callback (get subject type))
-    (array/for-each arms (lambda [arm]
-      (match (get (get arm pattern) op)
-        ((Case _ {name "Some"} _ (:array {op (Bind) form token}))
-          (match (lookup scope token)
-            ((Some _) ())
-            (_ (bind scope token (variant _ Direct (targets bindings scope subject))))))
-        (_ ()))))
-    (if (variant/is-enum (get subject type))
+  (match (get (signature/underlying (get subject type)) head)
+    ((Named _)
       (match (known-value bindings scope subject)
-        ((Some (Aggregate {content (Choice item slots)}))
-          (array/for-each arms (lambda [arm] (unpack-case scope item slots arm))))
-        (_ ()))
-      ())))
+        ((Some value)
+          (array/for-each arms (lambda [arm] (project scope (get arm pattern) (variant _ Selected value)))))
+        (_ ())))
+    (_ ())))
 
 (fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
   (let scope (new Scope (map/create) factory)

@@ -268,6 +268,40 @@ function* payloads() {
   }
 }
 
+// Both cases carry the same record but bind a different field under the same name.
+// Vary the field order independently of the order used by each pattern.
+function* patterns() {
+  for (const native of [false, true]) for (const guarded of [false, true]) {
+    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
+    const ref = name => native ? `(ref/func ${name})` : name
+    const action = guarded ? ':when (= (apply f) 7) 7' : '(apply f)'
+    for (const left of ['read', 'local']) for (const right of targets) {
+      for (const reversed of [false, true]) {
+        const inputs = reversed
+          ? `{right ${ref(right)} left ${ref(left)}}`
+          : `${ref(left)} ${ref(right)}`
+        const use = tag => `(invoke (variant Convert ${tag} 0 (new Hooks ${inputs})))`
+        const cases = {First: left, Second: right}
+        for (const first of Object.keys(cases)) for (const second of Object.keys(cases)) {
+          const text = `(import/fn read "env" "read" [] i32/T)
+(struct Hooks [(left ${type}) (right ${type})])
+(enum Convert (First i32/T Hooks) (Second i32/T Hooks))
+(fn local [] i32/T 42)
+(fn invoke [(choice Convert)] i32/T
+  (match choice
+    ((First _ {right _ left f}) ${action})
+    ((Second _ {right f left _}) ${action})${guarded ? '\n    (_ 42)' : ''}))
+(fn root [] i32/T :effects []
+  (+ (* 2 ${use(first)}) ${use(second)}))`
+          const calls = Number(cases[first] === 'read') + Number(cases[second] === 'read')
+          const result = 2 * (cases[first] === 'read' ? 7 : 42) + (cases[second] === 'read' ? 7 : 42)
+          yield {text, expected: calls > 0, path: calls ? ['root', 'invoke', 'read'] : null, calls, result}
+        }
+      }
+    }
+  }
+}
+
 // Both calls use the same factory with independently selected callback arguments.
 // Early returns may bypass the final local callback and must stay unresolved.
 function* factories() {
@@ -521,10 +555,12 @@ function* delegation() {
 
 const models = [
   [payloads, 128, '(same-case item other)', 'true'],
+  [patterns, 128, '(same-field (get entry field) (get member field))',
+    '(! (same-field (get entry field) (get member field)))'],
   [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
   [factories, 40, '(if (array/get early 0)', '(if false'],
   [fields, 144, '(same-field (get item field) field)', 'true'],
-  [mutable, 16, '(if (get field mutable) known', '(if false known'],
+  [mutable, 16, '(if (get (get item field) mutable)', '(if false'],
   [nested, 128, '(ref/same left right)', 'true'],
   [records, 128, '(same-field (get x field) (get y field))', 'true'],
   [optional, 144, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -546,6 +582,16 @@ const models = [
 
 const chosen = models.filter(([source]) => model === undefined || source.name === model)
 if (!chosen.length) throw new Error('Expected --model ' + models.map(([source]) => source.name).join('|'))
+
+// A checker refactor can leave a mutation stale even when all programs still pass.
+const original = readFileSync('compiler/effect.dx', 'utf8')
+const reporting = '(record-finding report work kind (array/literal _ module field))'
+for (const [source, , before] of chosen) {
+  assert.equal(original.split(before).length - 1, 1, `Expected one ${source.name} mutation site for ${before}`)
+}
+if (!model || model === 'callbacks') {
+  assert.equal(original.split(reporting).length - 1, 1, 'Expected one reporting mutation site')
+}
 
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 const file = join(work, 'program.dx')
@@ -663,16 +709,15 @@ try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   for (const [source, count] of chosen) {
     await verify(selected, source, count)
-    if ([fields, records, nested, mutable, payloads, factories, wrappers].includes(source)) await replayValues(selected, source)
+    if ([fields, records, nested, mutable, payloads, patterns, factories, wrappers].includes(source)) await replayValues(selected, source)
   }
   if (mutate) {
     const dir = join(work, 'compiler')
     cpSync('compiler', dir, {recursive: true})
     const path = join(dir, 'effect.dx')
-    const original = readFileSync(path, 'utf8')
     if (!model || model === 'callbacks') {
       // A report can lose an import even if the checker still enforces the bound.
-      const missing = original.replace('(record-finding report work kind (array/literal _ module field))', '()')
+      const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)
       writeFileSync(path, missing)
       const silent = join(work, 'silent.wasm')

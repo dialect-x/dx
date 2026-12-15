@@ -1422,7 +1422,8 @@ It selects the field by declaration and checks every initializer in the construc
 A field can hold another record, including a different instantiation of the same generic record.
 The checker reuses comparisons of shared subtrees and stops at a repeated concrete type on a field path.
 Invoking a callback through a mutable link or an unknown record remains unresolved.
-For a known enum constructor the checker binds direct payload names before checking the guard and body of each matching case.
+For a known enum or record constructor the checker follows nested case and record patterns before inspecting the guard and body.
+An `:as` alias keeps the projected value while the inner pattern introduces its own names.
 The enum declaration, case index and original payload positions distinguish visits even when the callbacks are identical.
 An incompatible case supplies no target to a callback binder.
 A matching case with an unknown payload still leaves an unresolved call.
@@ -1680,9 +1681,8 @@ The session test checks two independent trees of 40 levels with shared children.
 It also checks `app/read-integers.dx`, where a line cursor holds the input iterator.
 The report resolves the pull callback and lists the same three imports as the compiled command.
 
-The checker follows a callback from a known enum constructor through a direct payload binder.
-For example, an immutable `Spec` can hold a `Convert` case carrying a native reference.
-The [language guide](.claude/skills/dx/references/language.md#host-access-bounds) shows how a helper invokes either a local function or a host import.
+The [language guide](.claude/skills/dx/references/language.md#host-access-bounds) shows how a nested `(Use {run f})` pattern selects a callback.
+The [session test](tests/check-session.mjs) edits just the field in a pattern and verifies that the report follows local, imported and omitted optional callbacks.
 Dynamically selected argument specifications still lack a known constructor.
 
 The self-hosted compiler checks and emits 4,096 nested generic enum constructors on the default stack.
@@ -1693,11 +1693,10 @@ The same test checks 4,096 alternating pairs of enum and record constructors wit
 It observes named fields in written order, reads them back in declaration order and uses each omitted default to compute the result.
 The checker resolves the deepest field and case in one editor session.
 
-Next, follow callback bindings through a record pattern inside an enum payload.
-For `(struct Hook [(run (FnRef i32/T))])` and `(enum Convert (Skip) (Use Hook))`, match the arm `((Use {run f}) (apply f))`.
-Both a known local function and a known import currently report an unresolved indirect call through this arm.
-Resolve them separately in guards and bodies while keeping mutable fields and unknown inputs conservative.
-Check the inferred effects against generated programs and actual host calls in the [effect model](verify/README.md#host-access-through-callbacks).
+Next, track callback binders shared by `:or` alternatives.
+For `(:or (First {left f}) (Second {right f}))`, a known case should select the matching field.
+Both cases currently report an unresolved indirect call.
+Align the alternatives by binding name, combine all possible targets and preserve unresolved calls when a possible target remains unknown.
 
 ## Design goals
 
@@ -1814,7 +1813,7 @@ Distinguish absence of host access from stronger claims about mutation, traps, t
 Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
 For paths, check that normalizing a normalized path preserves its value and state the lexical rules used.
-Extend the [effect model](verify/README.md#host-access-through-callbacks) to nested patterns, including a record pattern inside an enum payload.
+The [effect model](verify/README.md#host-access-through-callbacks) checks record patterns inside enum payloads against reachable host calls.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.

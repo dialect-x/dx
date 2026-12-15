@@ -80,6 +80,14 @@ The callback can be an ordinary function or a native reference and the call can 
 The model varies the case on two visits and passes the enum directly or in an immutable record.
 Check the exact reported path, bound diagnostic, return value and number of host calls.
 
+Run `node verify/effect.mjs --model patterns --mutate` for 128 programs that bind a callback inside a record pattern in an enum payload.
+Both cases carry the same record after an integer payload.
+The first case calls the left field and the second calls the right field.
+Both patterns list the right field first and bind the selected callback as `f`.
+The generator varies initializer order, function representation, invocation in a guard or body and the case on each of two visits.
+The model selects by case and field name, then weights the first result twice and counts both visits to the host.
+A callback bound only in the other case must contribute no host access.
+
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
@@ -127,6 +135,7 @@ For each pair of choices the model checks all four subsets of default methods th
 A host call is reachable only through a required field without a written case.
 
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
+Even without `--mutate`, the verifier checks that each selected mutation still identifies exactly one location in the checker.
 One reporting mutation drops reachable imports while leaving enforcement intact.
 The verifier requires a falsely empty report for a graph that reaches `read`.
 
@@ -155,6 +164,8 @@ A fifteenth treats all nested record summaries as equal and misses a host call a
 A sixteenth trusts a mutable field’s initializer even after an alias replaces it with a host callback.
 A seventeenth ignores the enum case when comparing visits.
 The same payload now selects a different callback and the replay reaches the forbidden import.
+An eighteenth selects the other field when matching a record pattern inside an enum payload.
+The checker then trusts a local function while the actual pattern binds the host import.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

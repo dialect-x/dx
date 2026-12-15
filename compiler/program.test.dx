@@ -1519,3 +1519,51 @@
         "(do (set c action (variant Action Use (new Hook read))) (run (get c action)))))") "")
         ((Err {message "cannot verify :effects []: unknown -> run -> indirect call"}) true)
         (_ false)))))
+
+(test "host effects resolve nested record fields and aliases separately in guards and bodies"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct (Hook A) [(run A) (ready A) (unused A)]) (enum (Action A) (Use (Hook A)) (Skip)) "
+    "(fn (make A) [(check A) (call A) (other A)] (Action A) "
+    "  (variant Action Use (new Hook {unused other ready check run call}))) "
+    "(fn invoke [(x (Action (-> i32/T)))] i32/T "
+    "  (match x ((Use (:as {ready test} hook)) :when (= (test) 42) (apply (get hook run))) (_ 0))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (invoke (make local local read))) "
+        "(fn pass [(f (-> i32/T))] i32/T :effects [(call f)] (invoke (make f f read)))") ""))
+      (array/all (array/literal text/T "(make read local local)" "(make local read local)") (lambda [input]
+        (match (check (text/format helpers "(fn host [] i32/T :effects [] (invoke " input "))") "")
+          ((Err {message "cannot verify :effects []: host -> invoke -> read -> env.read"}) true)
+          (_ false)))))))
+
+(test "host effects follow nested record and case patterns to a native callback"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(struct Hook [(run (FnRef i32/T))]) (enum Choice (Use Hook) (Skip)) (struct Config [(choice Choice)]) "
+    "(fn invoke [(config Config)] i32/T "
+    "  (match config ({choice (Use {run f})} (apply f)) ({choice (Skip)} 0))) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn clean [] i32/T :effects [] (do (invoke (new Config (variant Choice Skip))) "
+        "  (invoke (new Config (variant Choice Use (new Hook (ref/func local)))))))") ""))
+      (match (check (text/format helpers
+        "(fn host [] i32/T :effects [] (invoke (new Config (variant Choice Use (new Hook (ref/func read))))))") "")
+        ((Err {message "cannot verify :effects []: host -> invoke -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects keep nested record callbacks unresolved through mutable fields or unknown inputs"
+  (let helpers (text/format
+    "(fn local [] i32/T 42) (struct Hook [(mut run (-> i32/T)) (other (-> i32/T))]) "
+    "(enum Action (Use Hook)) ")
+    (and
+      (match (check (text/format helpers
+        "(fn invoke [(x Action)] i32/T (match x ((Use {run f}) (f)))) "
+        "(fn bad [] i32/T :effects [] (invoke (variant Action Use (new Hook local local))))") "")
+        ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn invoke [(x Action)] i32/T (match x ((Use {other f}) (f)))) "
+        "(fn bad [(hook Hook)] i32/T :effects [] (invoke (variant Action Use hook)))") "")
+        ((Err {message "cannot verify :effects []: bad -> invoke -> indirect call"}) true)
+        (_ false)))))

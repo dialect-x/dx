@@ -74,11 +74,15 @@ Use `node verify/effect.mjs --model optional --mutate` to exercise both represen
 
 Use `effect/known-value` to collect an enum constructor and its payload slots.
 Keep the original payload indices even when some arguments carry no callback.
-Match the enum declaration and case index in both `effect/unpack-case` and `effect/same-content`.
-Only a known different case rules out a target for a direct callback binder.
+Match the enum declaration and case index in both `effect/project` and `effect/same-content`.
+Only a known different case rules out a target for a nested callback binder.
+Pass `Excluded` through its children and use `Selected` for known matching slots.
+Match record projections by declaration and field index even when initializers or pattern fields change order.
 Leave a missing slot in a matching case unknown.
 Bind before visiting guards and preserve the separate `option/T` callback handling.
 Run `node verify/effect.mjs --model payloads --mutate` to catch a missing second visit when only the case changes.
+Use `--model patterns --mutate` to check nested record selection and `--model mutable --mutate` for aliased writes.
+When a refactor moves a mutation site, update the verifier and replay that mutation to confirm it still produces an executable counterexample.
 
 Track immutable callback fields through local aliases.
 Match a `Get` against the declaring record and field index because `New` retains source evaluation order.
