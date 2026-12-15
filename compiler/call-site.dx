@@ -1,0 +1,92 @@
+; @module
+; Records checked calls before specialization and dead code elimination.
+
+(import body)
+(import demand)
+(import source)
+(import symbol)
+(import std/array)
+(import std/json)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(struct/private Target [(token reader/Form) (id i32/T)])
+(struct/private State [(files (vector/T source/Source)) (paths (map/T text/T i32/T))
+  (targets (map/T i32/T (list/T Target))) (declarations (vector/T text/T)) (calls (vector/T text/T))])
+
+(fn/private file-id [(state State) (file source/Source)] i32/T
+  (match (map/get (get state paths) (get file path))
+    ((Some id) id)
+    (_ (let id (vector/length (get state files))
+      (do (map/put (get state paths) (get file path) id)
+        (vector/push (get state files) file)
+        id)))))
+
+(fn/private span [(form reader/Form)] text/T
+  (text/format (get form start) " " (get form end)))
+
+; Use the offset to find candidates and token identity to distinguish declarations across files.
+(fn/private declaration [(state State) (item symbol/Definition)] i32/T
+  (let/* [
+    (token (get item token))
+    (table (get state targets))
+    (bucket (option/value-or (map/get table (get token start)) (list/empty)))]
+    (match (list/find bucket (lambda [target] (ref/same token (get target token))))
+      ((Some target) (get target id))
+      (_
+        (let/* [
+          (id (vector/length (get state declarations)))
+          (file (file-id state (get item source)))]
+          (do
+            (map/put table (get token start) (list/prepend (new Target token id) bucket))
+            (vector/push (get state declarations)
+              (text/format " (decl " id " " file " " (span (get item form)) " " (span token) ")"))
+            id))))))
+
+(fn/private argument [(arg body/Argument)] text/T
+  (if (get arg omitted) (text/format " (omitted " (get arg slot) ")")
+    (text/format " (arg " (get arg slot) " " (span (get (get arg value) form)) ")")))
+
+(fn/private inspect [(state State) (expr body/Expr)] unit/T
+  (match (get expr op)
+    ((Call target args)
+      (let/* [
+        (rows (get state calls))
+        (callee (match (get target op)
+          ((:or (Function item _) (Native item _)) (text/format "(direct " (declaration state item) ")"))
+          (_ (text/format "(indirect " (span (get target form)) ")"))))]
+        (vector/push rows (text/format " (call " (vector/length rows) " " (span (get expr form)) " "
+          callee (text/join (array/map args argument) "") ")"))))
+    (_ ())))
+
+; Reports one result span per checked invocation and one declaration per resolved target.
+; File zero is the entry and every referenced file has its own UTF-8 source digest.
+(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))]
+  (result/T text/T text/T)
+  (let/* [
+    (entry (get (array/get (get input units) 0) source))
+    (state (new State (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
+    (_ (file-id state entry))
+    (visit (lambda [(item body/Function)]
+      (match (get item body)
+        ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
+          (demand/inspect expr (lambda [node] (inspect state node))))
+        (_ ()))))
+    (_ (array/for-each items visit))
+    (_ (array/for-each tests visit))
+    (files (array/of-vector (get state files)))
+    (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)
+      (let/* [
+        (file (array/get files id))
+        (bytes (try/result (utf8/encode (get file text)) :map-error (lambda [_] "invalid input source")))]
+        (variant _ Ok (text/format " (file " id " " (json/quote (get file path)) " \"sha256:" (sha256/hex bytes) "\")")))))))]
+    (variant _ Ok (text/format "(calls 1" (text/join headers "")
+      (text/join (array/of-vector (get state declarations)) "")
+      (text/join (array/of-vector (get state calls)) "") ")"))))

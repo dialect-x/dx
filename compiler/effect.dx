@@ -1053,7 +1053,7 @@
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
         (actual (array/init (array/length args)
-          (lambda [i] (new body/Argument i (variant _ None) (array/get args i) (variant _ None)))))]
+          (lambda [i] (new body/Argument i false (variant _ None) (array/get args i) (variant _ None)))))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
           (apply-type (get expr type)) (array/map extra apply-type) (callbacks bindings scope actual))))
     ((Try _ handlers)

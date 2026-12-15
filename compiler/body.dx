@@ -95,7 +95,8 @@
 ; Lowers a labeled call.
 ; Keeps each typed value in evaluation order with its parameter slot and optional label.
 ; Retains callback requirements at the call site because two aliases can impose different bounds.
-(struct Argument [(slot i32/T) (label (option/T reader/Form)) (value Expr)
+; Omitted arguments carry forms from the declaration, which can be in another file.
+(struct Argument [(slot i32/T) (omitted bool/T) (label (option/T reader/Form)) (value Expr)
   (contract (option/T function/Parameter))])
 ; Lowers a checked match branch.
 ; Pairs the resolved pattern with its optional guard and typed body.
@@ -1508,14 +1509,14 @@
           (value (array/get written i))
           (type (array/get resolved slot))
           (param (array/get params slot))]
-          (new Argument slot (get input label)
+          (new Argument slot false (get input label)
             (if (optional-input params slot direct)
               (new Expr (get value form) type (variant Op Present value)) value)
             (if (signature/bounded (get param type))
               (do (set (get scope caller) contracts true) (variant _ Some param))
               (variant _ None))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
-          (new Argument slot (variant _ None)
+          (new Argument slot true (variant _ None)
             (default-value (array/get resolved slot) (get (array/get params slot) presence)) (variant _ None)))))))]
     (match (array/find written (lambda [arg] (signature/exits (get arg type))))
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
@@ -1616,7 +1617,7 @@
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
       (array/init count (lambda [i]
-        (new Argument i (variant _ None) (array/get args i)
+        (new Argument i false (variant _ None) (array/get args i)
           (if (signature/bounded (array/get types i))
             (do (set (get scope caller) contracts true)
               (variant _ Some (new function/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))

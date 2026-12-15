@@ -944,6 +944,33 @@ Edits invalidate the whole set.
 A subsequent edit can recover in the same process.
 Test with `tests/commands.sh type-query check-session`.
 
+### Call snapshots
+
+Run `./dx calls FILE` with the self-hosted compiler to inspect checked calls in entry functions and tests.
+The command checks the entire graph without running the program.
+It produces one `(calls 1 ROW ...)` expression on success and no partial snapshot on error.
+
+- `(file ID PATH REVISION)` identifies the entry as file zero and lists each additional file that defines a direct target.
+  Paths are relative to the compiler input roots and revisions are `sha256:` followed by the digest of the UTF-8 source text.
+- `(decl ID FILE START END NAME-START NAME-END)` points to the defining form and the name within it.
+  Use the form range to associate leading documentation with a declaration and the name range for navigation.
+- `(call ID START END TARGET INPUT ...)` gives each result its own identity and records the range of the invocation.
+  A `(direct DECL)` target refers to a resolved declaration.
+  An `(indirect START END)` target locates a callee expression whose declaration is unknown to this query.
+- `(arg SLOT START END)` records a supplied value in written order and identifies its zero-based parameter slot.
+  `(omitted SLOT)` follows the supplied arguments for each defaulted or absent parameter.
+
+For example, if `wait` takes `id`, `delay` and an optional `limit`, the inputs for `(wait :delay (clock) :id 3)` have slots 1, 0 and 2 in that order.
+The first range covers `(clock)`, the second covers `3` and the last input is `(omitted 2)`.
+A second call to `wait` shares the declaration ID and gets its own result ID.
+
+All spans are half-open UTF-16 offsets starting at zero.
+File, declaration and call IDs occupy independent spaces within one snapshot.
+Call row order does not indicate execution order.
+The query covers checked function invocations before optimization, including nested closures.
+Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
+Recheck after edits and verify every referenced revision before joining results to other data.
+
 ### Binding snapshots
 
 Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.

@@ -9,6 +9,7 @@ Start with the relevant stage.
 | --- | --- | --- |
 | Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary.test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
+| Checked call snapshots | `call-site.dx`, `body.dx`, `pipeline.dx` | `./dx calls tools/find-files.dx` and `tests/commands.sh type-query` |
 | Checked binding snapshots | `binding.dx`, `demand.dx`, `pipeline.dx` | `./dx bindings tools/find-files.dx` and `tests/commands.sh type-query` |
 | Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
 | Forms and spans | `std/reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
@@ -453,6 +454,10 @@ When matching checked locals to source, test both construction and destructuring
 A single keyword expands to separate tokens for the field and the local.
 Use the original span and spelling to recognize this expansion, then join reads by checked binder identity.
 Generated temporaries can share offsets.
+
+For [call snapshots](../../dx/references/commands.md#call-snapshots), read `body/Argument.slot` for the destination and `omitted` for provenance.
+The argument array preserves evaluation order and appends defaults whose forms belong to the defining file.
+Test a named call that reverses two slots and compare omission with explicitly passing the default value.
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
 Run `tests/commands.sh --compiler FILE.wasm source-ranges` to compare the editing API with the range command without MoonBit.

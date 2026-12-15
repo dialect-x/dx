@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -1823,12 +1823,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Expose checked direct calls with their defining declarations, result sites and formal argument slots on demand.
-Keep source argument order separate from parameter order and preserve the distinction between explicit and defaulted arguments.
-Test a reordered named call, two calls to the same helper, a shadowed name and an unresolved callback.
-Keep the binding query independent of call extraction.
+Read call snapshots in the analysis package and join nested call results to their actual argument slots.
+Use caller-supplied source text for every referenced file and verify each digest before reading declaration comments.
+Exercise two calls to the same producer with different consumers and a shadowed callback.
+Keep unknown targets explicit and avoid inferring that a computation preserves the value of its input.
 
 ### Recent progress
+
+[`dx calls FILE`](.claude/skills/dx/references/commands.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
+Supplied arguments retain source order and carry their formal slots.
+Omitted slots have no caller span.
+The binding query stays independent of call extraction.
 
 The [analysis package](pkg/analysis) validates binding snapshots and reports unread names in source order.
 Closure captures count as reads.

@@ -5,11 +5,11 @@ import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
-const bindings = mode === 'bindings'
+const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
 const references = mode === 'references' || rename
-const syntax = bindings ? '' : effects ? 'NAME' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
+const syntax = snapshot ? '' : effects ? 'NAME' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
   : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
 const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
 const definition = mode === 'definition'
@@ -22,8 +22,9 @@ const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1]
 const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
-  if (bindings) {
-    console.log('Print checked local bindings and reads as a versioned S-expression with UTF-16 spans.')
+  if (snapshot) {
+    const facts = mode === 'calls' ? 'calls, targets and argument slots' : 'local bindings and reads'
+    console.log(`Print checked ${facts} as a versioned S-expression with UTF-16 spans.`)
     process.exit(0)
   }
   if (references) {
@@ -46,7 +47,7 @@ const offset = value === '--offset' && !effects
 const batch = value === '--offsets' && !effects
 const select = value === '--select' && !effects
 function validRequest() {
-  if (bindings) return args.length === 1
+  if (snapshot) return args.length === 1
   if (effects) return args.length === 2 && value
   if (batch) return !references && args.length >= 3 && args.slice(2).every(n => coordinate(n, 0))
   if (rename ? args.length !== 4 || !args[3] : args.length !== 3) return false
@@ -59,12 +60,12 @@ if (workspace === '' || !file || !validRequest()) {
 }
 function query() {
   const entry = resolve(file)
-  if ((bindings || effects || references) && !standalone) throw new Error('dx ' + mode + ' requires the self-hosted compiler.')
+  if ((snapshot || effects || references) && !standalone) throw new Error('dx ' + mode + ' requires the self-hosted compiler.')
   if ((offset || batch || select) && !standalone) throw new Error(value + ' requires the self-hosted compiler.')
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
-    if (bindings) return compileStandalone(standalone, entry, mode, {layout}).toString().trimEnd()
+    if (snapshot) return compileStandalone(standalone, entry, mode, {layout}).toString().trimEnd()
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
     const names = rename || offset || batch || select ? ['--', ...args.slice(1)] : [value, column]
     const answer = compileStandalone(standalone, entry, references ? mode : mode + '-at', {names, layout}).toString().trimEnd()
