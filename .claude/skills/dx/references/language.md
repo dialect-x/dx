@@ -322,6 +322,9 @@ Pass a helper by name or choose it inside the checked argument.
 Here `run` returns 42 or 84.
 Writing `(pass (match flag (true checked) (_ twice)))` gives the same result.
 Each arm must fit the receiving slot even if the condition is constant.
+The final expression in `do`, `let` or `let/*` can also supply the helper.
+For example, `(pass (let alias checked (do 0 alias)))` passes the same helper as `(pass checked)`.
+An earlier call such as `(log)` in `(pass (do (log) checked))` still counts toward the caller’s host access.
 Keep constrained declarations out of Wasm exports.
 An unrestricted function type would let an unchecked caller bypass the promise.
 

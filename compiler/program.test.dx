@@ -2122,3 +2122,26 @@
       (bad "(do (read) local) read false")
       (bad "local (do (read) read) true")
       (bad "local read (do (read) true)"))))
+
+(test "host effects authorize only the final helper value of a sequence or binding"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f)) "
+      "(fn/private loose [(f (-> i32/T))] i32/T (f)) "
+      "(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local)) "))
+    (code (lambda [(value text/T)] (text/format helpers "(fn root [] i32/T (pass " value "))")))
+    (bad (lambda [(value text/T)] bool/T
+      (match (check (code value) "")
+        ((Err {message message}) (text/contains message "must be called directly"))
+        (_ false))))
+    (access "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")]
+    (and
+      (text/= (report-effects (code "(do (read) invoke)") "root") access)
+      (text/= (report-effects (code "(let/* [(alias invoke) (n (read))] (if (= n 0) alias loose))") "root") access)
+      (result/is-ok (check (code "(let (alias (-> (-> i32/T :effects []) i32/T)) loose alias)") ""))
+      (result/is-ok (check (code "(let/* [(alias loose) (alias invoke)] (do 0 alias))") ""))
+      (bad "(do invoke loose)")
+      (bad "(let (alias (-> (-> i32/T) i32/T)) invoke alias)")
+      (bad "(let/* [(alias (if true invoke loose)) (n (alias read))] alias)"))))

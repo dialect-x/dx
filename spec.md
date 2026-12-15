@@ -1433,6 +1433,9 @@ Forwarding a helper parameter uses the same rule.
 A checked argument can select a helper with `if`, `if/likely`, `if/unlikely`, `if/let`, `match` or `select`.
 Check each result arm against the receiving slot before joining types, including arms behind constant conditions.
 Only the result arms inherit that slot.
+The final expression of `do`, `let` or `let/*` can also supply a checked helper.
+Earlier expressions still contribute their effects and cannot use the slot to hide a requirement.
+An initializer that happens to be returned by name may have other uses, so it receives only inference hints.
 Conditions, scrutinees, guards, casts and generic identities cannot use it to erase a requirement.
 The host access report includes all possible targets even when the emitted code selects just one.
 Only one level of helper inputs is supported and a result cannot carry a guarantee.
@@ -1600,7 +1603,7 @@ Another 128 programs exercise recursive forwarding of record arguments through c
 The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The aliases model checks 64 programs where two names for one declaration require host independence in different argument slots.
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
-The selection model checks 90 helper choices and executes both outcomes of each choice.
+The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
@@ -1812,11 +1815,16 @@ The editor invalidates a choice when an imported arm changes the slot it restric
 Eager `select` now tracks both callback targets through helpers, factories and immutable fields.
 The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/self-host.mjs) checks operand order with both flag values.
 
-Next, carry a checked helper slot through the result of `do`, `let` and `let/*`.
-Allow a checked call such as `(pass (do (log) invoke))` and retain the host effect of `log`.
-Restrict the slot to the final result so initializers and discarded values cannot erase a requirement.
-Check nested choices, shadowing, explicit aliases and deep binding chains.
-Keep ordinary results, generic identities, native references and exports closed to constrained helpers.
+A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
+The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.
+
+Next, allow a required callback parameter to name a bounded set of host functions, starting with `(f (-> i32/T :effects [read]))`.
+Resolve each permission where the parameter was declared and compare imported functions by declaration identity.
+Reject an extra dependency even if the caller may use it or the callee ignores its callback.
+Check that a helper invoking the parameter accounts for its permitted effects and that an empty bound still accepts only host-independent callbacks.
+Start with direct calls and reject any unsupported form that could erase or widen a bound.
+Exercise same-spelling imports from separate namespaces, aliases, captured callbacks and changes to dependency signatures.
+Compare accepted calls and denied counterexamples with executed Wasm.
 
 ## Design goals
 
@@ -1920,7 +1928,8 @@ General effect inference remains planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
 Extend function types with effect sets so those guarantees can travel with function values.
-Explicit callback effect bounds should eventually let a library promise host independence without knowing its callers.
+Required callbacks already support an empty effect bound without knowing their callers.
+Extend this to named permissions and preserve those bounds through higher-order arguments.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.
 

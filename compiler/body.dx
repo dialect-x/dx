@@ -167,8 +167,9 @@
     (_ problem)))
 
 (fn/private tail-value [(scope Scope) (outer reader/Form) (body reader/Form)
-  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
-  (match (branch scope body expected guide)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
+  (match (branch scope body expected guide :recipient recipient)
     ((:or (Err problem) (Ok (Pending _ _ problem))) (raise (tail-error outer body problem)))
     ((Ok (Ready value)) (variant _ Ok value))))
 
@@ -4229,7 +4230,8 @@
 ; A single let has no binding list.
 ; For let/* the first item is the list marker and the cursor starts at one.
 (struct/private BindingSite [(form reader/Form) (items (array/T reader/Form)) (out (vector/T Binding))
-  (body reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))])
+  (body reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))])
 
 ; Initializers inherit the outer scope while bodies see all completed bindings.
 (enum/private PendingValue
@@ -4296,7 +4298,7 @@
   (result/T Expr signature/Error)
   (if (= i (array/length (get site items)))
     (descend-tail scope (get site body) (get site expected) (get site guide)
-      (list/prepend (variant _ Body site) stack))
+      (list/prepend (variant _ Body site) stack) (get site recipient))
     (let item (array/get (get site items) i)
       (match (get item value)
         ((Group 40 (:array binder init)) (binding-value scope site i item binder init stack))
@@ -4305,7 +4307,7 @@
 ; Delayed callbacks and patterns introduce their own scope around the remaining bindings.
 (fn/private binding-rest [(scope Scope) (site BindingSite) (i i32/T)] (result/T Expr signature/Error)
   (if (= i 0)
-    (tail-value scope (get site form) (get site body) (get site expected) (get site guide))
+    (tail-value scope (get site form) (get site body) (get site expected) (get site guide) (get site recipient))
     (bindings scope (with site {out (vector/create)}) (+ i 1) (list/empty))))
 
 (fn/private bound-value [(scope Scope) (site BindingSite) (i i32/T) (entry Binding) (stack (list/T PendingValue))]
@@ -4378,6 +4380,7 @@
 (fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
   (binder reader/Form) (init reader/Form) (stack (list/T PendingValue))] (result/T Expr signature/Error)
   (do
+    ; A returned initializer can still be used in a later binding, so it gets only type hints.
     ; Keep the binding so its initializer runs once and references retain their declaration.
     (let/* [
       (returned (match (get (get site body) value)
@@ -4429,35 +4432,38 @@
         (_ result))))))
 
 (fn/private descend-value [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
   (match (get form value)
     ((Group 40 (:array {value (Symbol "let")} binder init body))
-      (let site (new BindingSite form (array/literal reader/Form) (vector/create) body expected guide)
+      (let site (new BindingSite form (array/literal reader/Form) (vector/create) body expected guide recipient)
         (binding-value scope site 0 form binder init stack)))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
       (do (try/result (validate-bindings scope items 1))
-        (bindings scope (new BindingSite form items (vector/create) body expected guide) 1 stack)))
+        (bindings scope (new BindingSite form items (vector/create) body expected guide recipient) 1 stack)))
     ((Group 40 (:array {value (Symbol "let/*")} input _))
       (raise (error scope input "let/* expects a binding list. Use [(name value)]")))
     ((Group 40 (:array (:as {value (Symbol "let/*")} token) :rest))
       (raise (error scope token "let/* expects a binding list and a body. Use (let/* [(name value)] body)")))
     ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))
-      (sequence scope form items 1 (vector/create) false expected guide stack))
+      (sequence scope form items 1 (vector/create) false expected guide stack recipient))
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
       (finish-values stack (invoke scope form items name expected guide)))
     (_ (trap))))
 
 (fn/private descend-tail [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
-  (if (nested-value form) (descend-value scope form expected guide stack)
-    (match (branch scope form expected guide)
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))
+  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
+  (if (nested-value form) (descend-value scope form expected guide stack recipient)
+    (match (branch scope form expected guide :recipient recipient)
       ((:or (Err problem) (Ok (Pending _ _ problem))) (finish-values stack (variant _ Err problem)))
       ((Ok (Ready value)) (finish-values stack (variant _ Ok value))))))
 
 ; An unreachable suffix can borrow a hint for holes without constraining a reachable sibling.
 (fn/private sequence [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (i i32/T)
   (steps (vector/T Expr)) (exited bool/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (stack (list/T PendingValue))
+  (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (if (= i (array/length items))
     ; A reachable final step resumes through a Sequence frame.
     (let type (if exited (exit-type scope form) (builtin scope form "unit/T"))
@@ -4466,7 +4472,7 @@
       (last (= (+ i 1) (array/length items)))
       (item (array/get items i))
       (_ (if (and last (! exited))
-        (return (descend-tail scope item expected guide (list/prepend (variant PendingValue Sequence scope form item steps) stack))) ()))
+        (return (descend-tail scope item expected guide (list/prepend (variant PendingValue Sequence scope form item steps) stack) recipient)) ()))
       (step (if last
         (match (infer scope item)
           ((Ok value) value)
@@ -4474,7 +4480,7 @@
           (_ (try/result (infer scope item expected :guide guide))))
         (try/result (infer scope item))))]
       (do (vector/push steps step)
-        (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide stack)))))
+        (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide stack recipient)))))
 
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))
@@ -4530,7 +4536,7 @@
     ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "if" "if/likely" "if/unlikely") tag))} token) :rest) items))
       (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest))
-      (descend-value scope form expected guide (list/empty)))
+      (descend-value scope form expected guide (list/empty) recipient))
     ((Group 40 (:array {value (Symbol "select")} yes no condition))
       (conditional scope form condition yes no expected guide true recipient))
     ((Group 40 (:as (:array (:as {value (Symbol "select")} token) :rest) items))

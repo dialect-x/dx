@@ -37,7 +37,7 @@ For [host-access bounds](../../dx/references/language.md#host-access-bounds), in
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.
-Collect callback targets from the results of `if`, `match`, `let` and `do` in `effect/targets`.
+Collect callback targets from the results of `if`, `match`, `select`, `let` and `do` in `effect/targets`.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 Both `effect/check` and `effect/report` use `effect/walk`.
@@ -86,6 +86,8 @@ Use the 4,000-link import edit in the annotation session to check stack depth an
 Only grant permission to pass a constrained helper at a checked argument position.
 A type hint can flow through inference or a cast and does not identify the eventual caller.
 Propagate the receiving slot only to result arms and keep it on retries after sibling inference.
+For bindings and sequences, pass it through the final expression only.
+An initializer returned by name can still be used by later bindings before the result is consumed.
 Use `node verify/effect.mjs --model selection --mutate` to catch a lost target and run both outcomes.
 When adding a callback producer, check direct targets, aggregate fields and named factory results together.
 Use `node verify/effect.mjs --model eager --mutate` to distinguish constructing a value from calling it.

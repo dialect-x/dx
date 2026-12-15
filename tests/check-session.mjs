@@ -2484,6 +2484,26 @@ ${chain}]
       if (required) assert.match(reply.diagnostic, /callback argument 'f' must be host-independent/)
     }
 
+    // A long alias chain can also end in a checked argument.
+    writeFileSync(file, `(import dep)
+(fn local [] i32/T 42)
+(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))
+(fn run [] i32/T :effects []
+  (pass (let/* [
+    (a0 dep/invoke)
+${chain}]
+    (do 0 a4000))))`)
+    for (const body of ['(f)', '(read)', '(f)']) {
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(fn invoke [(f (-> i32/T :effects []))] i32/T ${body})`)
+      const reply = await request()
+      if (body === '(read)') {
+        assert.match(reply.diagnostic, /run -> pass -> dep\/invoke -> dep\/read -> env.read/)
+      } else {
+        assert.equal(reply.ok, true, reply.diagnostic)
+      }
+    }
+
     // Repeated calls to one captured lambda must share its proof.
     const layers = Array.from({length: 2000}, (_, i) =>
       `  (f${i + 1} (lambda [] i32/T (+ (f${i}) (f${i}))))`).join('\n')

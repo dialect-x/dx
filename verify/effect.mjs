@@ -618,6 +618,8 @@ function* selection() {
   const names = ['invoke', 'loose', 'host']
   for (const left of names) for (const right of names) {
     for (const choice of [`(if flag ${left} ${right})`, `(select ${left} ${right} flag)`, `(if/let true flag ${left} ${right})`,
+      `(do 0 (if flag ${left} ${right}))`, `(let alias ${left} (if flag alias ${right}))`,
+      `(let/* [(a ${left}) (b ${right})] (select a b flag))`,
       `(match flag (true ${left}) (false ${right}))`, `(match flag (_ :when flag ${left}) (_ ${right}))`]) {
       for (const apply of [false, true]) {
         const text = `(import/fn read "env" "read" [] i32/T)
@@ -966,7 +968,7 @@ function* delegation() {
 const models = [
   [eager, 144, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
-  [selection, 90, '(union (targets bindings scope yes) (targets bindings scope no))',
+  [selection, 144, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],
   [higher, 48, '(vector/push pending (new Obligation (get arg value) param))',
     '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (new Obligation (get arg value) param))))'],
