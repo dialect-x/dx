@@ -202,6 +202,26 @@ function* allowances() {
   }
 }
 
+// Check a helper first with abstract slots and then with actual callbacks in reverse label order.
+function* delegation() {
+  const imports = ['read', 'tick']
+  const names = ['local', ...imports]
+  for (const f of names) for (const g of names) {
+    for (let used = 0; used < 4; used++) for (let allowed = 0; allowed < 4; allowed++) {
+      const bound = imports.filter((_, i) => allowed & (1 << i))
+      const denied = [f, g].filter((name, i) =>
+        (used & (1 << i)) && name !== 'local' && !bound.includes(name))
+      const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn helper [(f (-> i32/T)) (g (-> i32/T))] i32/T :effects [(call f) (call g)]
+  (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))
+(fn root [] i32/T :effects [${bound.join(' ')}] (helper :g ${g} :f ${f}))`
+      yield {text, expected: denied.length > 0, denied, bound}
+    }
+  }
+}
+
 const models = [
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
   [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
@@ -211,6 +231,8 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
+  [delegation, 144, '(same-target item target)',
+    '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
     '(body/default-record (get item decl) receiver (array/literal record/Field))'],
 ]

@@ -1402,6 +1402,9 @@ The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/referenc
 A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls to the listed `import/fn` or `import/values` declarations.
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
+A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
+The checker resolves the binder by its parameter slot and follows the actual callback when checking each bounded caller.
+A local binding with the same spelling has its own identity.
 Each caller must cover the reachable imports even when another caller allows more.
 Bounds neither retain unused imports in a command nor grant access at runtime.
 The checker follows immutable aliases and diagnoses a path to an imported operation or an unresolved call.
@@ -1619,14 +1622,14 @@ It retains indexed documents in WasmGC across session requests.
 The host handles file filters, table queries, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support explicit sets of imported functions.
-The [effect model](verify/README.md#host-access-through-callbacks) checks all subsets of three imports across callers that share a helper.
+[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support `:effects [(call f)]` on higher-order helpers.
+The [effect model](verify/README.md#host-access-through-callbacks) checks concrete calls after checking the helper’s own declaration.
 
-Next, let a higher-order helper declare the effects of a callback parameter with `:effects [(call f)]`.
-Resolve the parameter by binder identity and reject unrelated host calls in the helper.
-At a bounded call site follow the actual callback through aliases and forwarding helpers.
-Test a host-independent callback, an allowed import, a disallowed import and an unknown callback.
-Keep function types and Wasm signatures unchanged in this step.
+Next, expose the checker’s findings with a read-only `dx effects FILE NAME` query for a named function.
+Start with an unannotated command and report each reachable host import with a call path in deterministic order.
+Distinguish host independence from unresolved calls and include the imported module and field even for transitive dependencies.
+Reuse the checked call traversal and compare its results with the diagnostics from explicit bounds.
+Keep `dx inspect FILE.wasm` focused on the compiled module and its runtime requirements.
 Keep multi-argument allocation and string results on the [component roadmap](#2-versioned-interfaces-and-components).
 
 ## Design goals
@@ -1729,7 +1732,8 @@ The static check follows named calls and known callbacks and rejects host import
 It conservatively rejects operations whose host access cannot yet be determined.
 General effect inference remains planned.
 
-Extend function types with effect sets and allow a variable for effects supplied by a callback.
+Named functions can already declare a dependence on a callback’s effects with `(call f)`.
+Extend function types with effect sets so those guarantees can travel with function values.
 Explicit callback effect bounds should eventually let a library promise host independence without knowing its callers.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.
 Keep the syntax open until those cases work together.

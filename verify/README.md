@@ -58,6 +58,12 @@ The final caller independently chooses one of the eight possible bounds.
 For each of the eight subsets of calls, the checker must accept exactly when the final bound contains every used import.
 A rejection must identify a missing import and the path through the helper.
 
+The callback allowance model checks 144 programs.
+A helper declares two callback effects and invokes neither, either or both parameters.
+Its caller supplies the arguments in reverse label order and chooses each from a local function and two host imports.
+Each of the four possible import bounds is checked against the imports reached through the invoked slots.
+This tests whether checking the helper in isolation accidentally hides a host call when the caller supplies concrete functions.
+
 Another 36 programs construct a record through a generic wrapper’s derived default.
 Each of two enum fields is required, optional or initialized with a written case.
 For each pair of choices the model checks all four subsets of default methods that can call the host.
@@ -70,7 +76,8 @@ A third treats all derived methods of the same concrete type as interchangeable.
 A fourth drops the false branch when combining callback targets.
 A fifth omits the result of the guarded match arm.
 A sixth shares successful checks across distinct bounds of equal size.
-A seventh hides record fields from the checker while leaving the emitted default intact.
+A seventh reuses the proof for an abstract callback parameter when the caller supplies a concrete target.
+An eighth hides record fields from the checker while leaving the emitted default intact.
 
 A helper that calls its callback and then recurses with `read` looks safe on its first visit with the local callback.
 The verifier compiles the accepted counterexample with the mutated compiler and runs the Wasm with host stubs that throw a unique exception on the first disallowed call.

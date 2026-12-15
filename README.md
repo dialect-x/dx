@@ -41,7 +41,7 @@ An agent can review the proposed edit, apply it with `--write` and run `./dx che
 
 - **Static typing** with type inference, generics and traits in the style of Rust and MoonBit.
   Traits can declare associated types.
-- **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` for host independence or `:effects [read]` to allow a specific imported function.
+- **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` for host independence, `:effects [read]` for an imported function and `:effects [(call f)]` for a callback parameter.
   The checker follows known callbacks and concrete trait implementations and shows the call path when a check fails.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
 - **[WebAssembly SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions)** with six lane layouts.

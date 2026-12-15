@@ -2398,6 +2398,21 @@ async function checkAnnotations() {
         assert.match((await request()).diagnostic, /run -> api\/helper -> api\/tick -> env\.tick$/)
       }
     }
+    // Editing only the bound must select the right slot even when the signatures match.
+    for (const name of ['f', 'g', 'f']) {
+      const params = '(fn invoke [(f (-> i32/T)) (g (-> i32/T))] i32/T'
+      const bound = `  :effects [(call ${name})]`
+      writeFileSync(file, [params, bound, '  (f))'].join('\n'))
+      await compare(name === 'f')
+      if (name === 'f') {
+        const at = '2 ' + (bound.lastIndexOf('f') + 1)
+        assert.deepEqual(await request('definition ' + at),
+          {ok: true, definition: file + ':1:' + (params.indexOf('(f (') + 2)})
+        assert.deepEqual(await request('type ' + at), {ok: true, type: '(-> i32/T)'})
+      } else {
+        assert.match((await request()).diagnostic, /:effects \[\(call g\)\]: invoke -> indirect call$/)
+      }
+    }
   }
   // Only the closest ascription supplies the literal's element.
   for (const [inner, element, inferred] of [

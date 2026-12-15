@@ -41,7 +41,10 @@ Collect callback targets from the results of `if`, `match`, `let` and `do` in `e
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 `effect/check` follows the growing queue with a lazy cursor because vector folds capture their initial length.
-Resolve each entry to a visible host function declaration in the root’s namespace.
+Resolve bare entries to visible host function declarations in the root’s namespace.
+Resolve `(call f)` to a named function parameter and seed its slot with `Delegated` only when checking that declaration as a root.
+When following calls, pass the actual argument targets through the ordinary slots.
+Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.
 Keep annotation references available to type and definition queries without adding edges to the emitter.
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.

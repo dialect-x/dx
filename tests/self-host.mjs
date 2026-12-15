@@ -157,9 +157,24 @@ ${ordered}
     assert.match(invoke(mode, ['ordered-host.dx'], 1).stderr,
       /bad -> array\/upper-bound .* -> order\/compare -> compare -> signal -> host\.signal/)
   }
+  const delegation = `(import std/cli)
+(fn (invoke A) [(f (-> A A)) (x A)] A :effects [(call f)]
+  (let alias f (alias x)))
+(fn (forward A) [(g (-> A A)) (x A)] A :effects [(call g)]
+  (invoke g x))
+(fn inc [(x i32/T)] i32/T (+ x 1))
+(fn edit [] i32/T :effects [] (forward inc 41))
+(fn main [] unit/T (cli/print (edit)))`
+  write('delegation.dx', delegation)
+  write('plain-delegation.dx', delegation.replace(/ :effects \[[^\]]*\]/g, ''))
+  assert.equal(invoke('type', ['delegation.dx', '2', '55'], 0).stdout, '(-> A A)\n')
+  assert.match(invoke('definition', ['delegation.dx', '2', '55'], 0).stdout, /delegation\.dx:2:18\n$/)
+  assert.equal(invoke('run', ['delegation.dx'], 0).stdout, '42')
+  for (const name of ['delegation', 'plain-delegation']) invoke('build', [name + '.dx'], 0)
+  assert.deepEqual(readFileSync(join(script, 'delegation.wasm')), readFileSync(join(script, 'plain-delegation.wasm')))
   write('forward.dx', `(import std/cli)
-(fn invoke [(f (-> text/T text/T)) (s text/T)] text/T (f s))
-(fn forward [(g (-> text/T text/T)) (s text/T)] text/T (invoke g s))
+(fn invoke [(f (-> text/T text/T)) (s text/T)] text/T :effects [(call f)] (f s))
+(fn forward [(g (-> text/T text/T)) (s text/T)] text/T :effects [(call g)] (invoke g s))
 (fn read [(path text/T)] text/T
   (match (cli/read-file-text path) ((Ok s) s) (_ "")))
 (fn edit [] text/T :effects [] (forward read "input"))

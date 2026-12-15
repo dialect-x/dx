@@ -234,7 +234,34 @@ It checks the input, guards and earlier expressions for host calls even if the s
 
 Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
 A helper can accept a function without invoking it.
-An annotation on the helper itself must hold for any caller, so invoking an unrestricted callback parameter there still fails.
+A helper with `:effects []` cannot invoke a callback supplied by an arbitrary caller.
+Use `:effects [(call f)]` to declare that the helper can invoke its parameter `f` and depends on the effects of that callback.
+
+```dx
+(import std/array)
+(import std/clock)
+
+(fn (transform A B) [(items (array/T A)) (f (-> A B))] (array/T B) :effects [(call f)]
+  (array/map items f))
+
+(fn double [(n i32/T)] i32/T (+ n n))
+(fn now [(_ i32/T)] i64/T (clock/read-nanoseconds))
+
+(fn local [(items (array/T i32/T))] (array/T i32/T) :effects []
+  (transform items double))
+
+(fn times [(items (array/T i32/T))] (array/T i64/T) :effects [clock/read-nanoseconds]
+  (transform items now))
+```
+
+Here `local` can promise host independence because `double` only adds integers.
+Changing `times` to `:effects []` fails because `now` reads the clock.
+Calling the clock directly inside `transform` would require its own entry, as in `:effects [clock/read-nanoseconds (call f)]`.
+
+Each `(call f)` must name a distinct parameter with a function type such as `(-> A B)` or `(FnRef A B)`.
+A local binding that shadows `f` receives no permission from the parameter.
+When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
+These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
 
 For a concrete receiver, the checker follows the selected trait implementation, including an explicit default when there is no override.
 It also tracks callbacks passed as method arguments.

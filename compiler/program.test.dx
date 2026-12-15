@@ -797,7 +797,7 @@
       ((Err {message "expected a host effect list in brackets"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [1] 1)" "")
-      ((Err {message "expected a host function name"}) true)
+      ((Err {message "expected a host function name or (call parameter)"}) true)
       (_ false))
     (match (check "(fn run [] i32/T :effects [run] 1)" "")
       ((Err {message "run is not a host function import"}) true)
@@ -1107,4 +1107,69 @@
       "(import/fn read \"env\" \"read\" [] i32/T) (import/memory m \"env\" \"data\" 1) "
       "(fn run [] i32/T :effects [read] (memory/load-i32 m 0))") "")
       ((Err {message "cannot verify :effects [read]: run -> m -> env.data"}) true)
+      (_ false))))
+
+(test "host effects instantiate callback bounds through aliases and generic forwarding"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+    "(fn (invoke A) [(f (-> A A)) (x A)] A :effects [(call f)] (let alias f (alias x))) "
+    "(fn/private (forward A) [(g (-> A A)) (x A)] A :effects [(call g)] (invoke g x)) "
+    "(fn inc [(x i32/T)] i32/T (+ x 1)) "
+    "(fn local [] i32/T :effects [] (forward inc 1)) "
+    "(fn allowed [] i32/T :effects [read] (forward read 1)) ")
+    (and
+      (result/is-ok (check helpers ""))
+      (match (check (text/format helpers "(fn bad [] i32/T :effects [] (forward read 1))") "")
+        ((Err {message "cannot verify :effects []: bad -> forward -> invoke -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers
+        "(fn bad [(x (-> i32/T i32/T))] i32/T :effects [] (forward x 1))") "")
+        ((Err {message "cannot verify :effects []: bad -> forward -> invoke -> indirect call"}) true)
+        (_ false)))))
+
+(test "host effects authorize a parameter by identity and keep other calls visible"
+  (let helpers (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn run [(f (-> i32/T)) (g (-> i32/T))] i32/T :effects [tick (call f)] ")
+    (and
+      (result/is-ok (check (text/format helpers "(+ (tick) (f)))") ""))
+      (match (check (text/format helpers "(let f read (f)))") "")
+        ((Err {message "cannot verify :effects [tick (call f)]: run -> read -> env.read"}) true)
+        (_ false))
+      (match (check (text/format helpers "(let f g (f)))") "")
+        ((Err {message "cannot verify :effects [tick (call f)]: run -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format helpers "(+ (read) (f)))") "")
+        ((Err {message "cannot verify :effects [tick (call f)]: run -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects follow native callbacks and recursive slot changes"
+  (let helpers (text/format
+    "(fn rotate [(f (FnRef i32/T)) (g (FnRef i32/T)) (n i32/T)] i32/T "
+    ":effects [(call f) (call g)] (if (= n 0) (apply f) (rotate g f (- n 1)))) "
+    "(fn local [] i32/T 1) (import/fn read \"env\" \"read\" [] i32/T) ")
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn ok [] i32/T :effects [] (rotate (ref/func local) (ref/func local) 1))") ""))
+      (match (check (text/format helpers
+        "(fn bad [] i32/T :effects [] (rotate (ref/func local) (ref/func read) 1))") "")
+        ((Err {message "cannot verify :effects []: bad -> rotate -> rotate -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "host effects reject invalid callback entries even in unused declarations"
+  (and
+    (match (check "(fn run [(x i32/T)] i32/T :effects [(call x)] x)" "")
+      ((Err {message "x is not a callback parameter"}) true)
+      (_ false))
+    (match (check "(fn run [] i32/T :effects [(call run)] 1)" "")
+      ((Err {message "unknown callback parameter run"}) true)
+      (_ false))
+    (match (check "(fn run [(_ (-> i32/T))] i32/T :effects [(call _)] 1)" "")
+      ((Err {message "unknown callback parameter _"}) true)
+      (_ false))
+    (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f) (call f)] 1)" "")
+      ((Err {message "duplicate callback effect f"}) true)
+      (_ false))
+    (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f 1)] 1)" "")
+      ((Err {message "expected a host function name or (call parameter)"}) true)
       (_ false))))

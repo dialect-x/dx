@@ -23,7 +23,7 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (type/alias/private Bodies (map/T Key body/Function))
-(enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure) (Unknown))
+(enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure) (Delegated reader/Form) (Unknown))
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (targets Targets)])
 (type/alias/private Callbacks (list/T Callback))
@@ -35,6 +35,7 @@
 (type/alias/private Visits (map/T Key (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form))])
 (type/alias/private Imports (array/T symbol/Definition))
+(struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
 (struct/private Search [(queue (vector/T Work)) (seen Visits)
   (mut unknown (option/T Work)) (mut reason text/T)])
@@ -49,6 +50,7 @@
       (match b
         ((Named other args) (and (ref/same item other) (signature/same-types types args)))
         (_ false)))
+    ((Delegated token) (match b ((Delegated other) (ref/same token other)) (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
 
@@ -173,7 +175,7 @@
     (list/for-each (targets bindings scope target) (lambda [item]
       (match item
         ((Named decl types) (follow search work decl types actual))
-        ((Closure) ())
+        ((:or (Closure) (Delegated _)) ())
         ((Unknown) (unknown search work "indirect call")))))))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
@@ -284,37 +286,73 @@
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _
       (:as {value (Keyword "effects")} site) {value (Group 91 entries)} _))
-      (variant _ Some (new Annotation site entries)))
+      ; Drop the synthetic list head before interpreting the written effects.
+      (variant _ Some (new Annotation site (array/init (- (array/length entries) 1)
+        (lambda [i] (array/get entries (+ i 1)))))))
     (_ (variant _ None))))
 
-; Only resolved declarations can authorize an edge, including across namespace aliases.
-(fn/private resolve-imports [(index symbol/T) (root symbol/Definition) (bound Annotation)]
-  (result/T Imports signature/Error)
+(fn/private resolve-import [(index symbol/T) (root symbol/Definition) (token reader/Form) (name text/T)]
+  (result/T symbol/Definition signature/Error)
   (let/* [
-    (entries (get bound entries))
-    (owner (get root owner))
     (file (get root source))
-    (seen ((set/create Key)))]
-    ; The first element is the reader's synthetic list head.
-    (array/try-init (- (array/length entries) 1) (lambda [(i i32/T)] (result/T symbol/Definition signature/Error)
-      (let/* [
-        (token (array/get entries (+ i 1)))
-        (name (match (get token value)
-          ((Symbol name) name)
-          (_ (raise (signature/problem file token "expected a host function name")))))
-        (item (try/result (symbol/lookup index owner (variant _ Function) name)
-          :map-error (lambda [_] (signature/problem file token (text/format "unknown host function " name)))))]
-        (do
-          (match (get (get item form) value)
-            ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest)) ())
-            (_ (raise (signature/problem file token (text/format name " is not a host function import")))))
-          (if (set/insert seen (symbol/result-key item)) ()
-            (raise (signature/problem file token (text/format "duplicate host function " name))))
-          (symbol/refer index file token (get item source) (get item token))
-          (match (symbol/cursor-at index file token false)
-            ((Some cursor) (set cursor answer (function/render (try/result (function/check-in index item owner)))))
-            (_ ()))
-          (variant _ Ok item)))))))
+    (owner (get root owner))
+    (item (try/result (symbol/lookup index owner (variant _ Function) name)
+      :map-error (lambda [_] (signature/problem file token (text/format "unknown host function " name)))))]
+    (do
+      (match (get (get item form) value)
+        ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest)) ())
+        (_ (raise (signature/problem file token (text/format name " is not a host function import")))))
+      (symbol/refer index file token (get item source) (get item token))
+      (match (symbol/cursor-at index file token false)
+        ((Some cursor) (set cursor answer (function/render (try/result (function/check-in index item owner)))))
+        (_ ()))
+      (variant _ Ok item))))
+
+; Authorize this binder only while checking the helper's own declaration.
+; Calls from another root supply actual targets through the ordinary callback slots.
+(fn/private delegate [(index symbol/T) (sig function/T) (token reader/Form) (name text/T)]
+  (result/T Callback signature/Error)
+  (let/* [
+    (file (get (get sig definition) source))
+    (params (get sig parameters))
+    (slot (match (array/find-index params (lambda [param]
+      (match (get (get param token) value)
+        ((Symbol label) (and (! (text/= label "_")) (text/= name label)))
+        (_ false))))
+      ((Some slot) slot)
+      (_ (raise (signature/problem file token (text/format "unknown callback parameter " name))))))
+    (param (array/get params slot))
+    (binder (get param token))]
+    (do
+      (match (signature/underlying (get param type))
+        ({head (Builtin) name (:or "->" "FnRef")} ())
+        (_ (raise (signature/problem file token (text/format name " is not a callback parameter")))))
+      (symbol/refer index file token file binder)
+      (signature/report (get sig body-context) token (get param type))
+      (variant _ Ok (new Callback slot (single (variant _ Delegated binder)))))))
+
+(fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
+  (result/T Allowance signature/Error)
+  (let/* [
+    (root (get sig definition))
+    (file (get root source))
+    (seen ((set/create Key)))
+    (imports ((vector/create symbol/Definition)))
+    (calls (try/result (array/try-fold (get bound entries) ((list/empty Callback))
+      (lambda [(calls Callbacks) (entry reader/Form)] (result/T Callbacks signature/Error)
+        (match (get entry value)
+          ((Symbol name)
+            (let item (try/result (resolve-import index root entry name))
+              (if (set/insert seen (symbol/result-key item))
+                (do (vector/push imports item) (variant _ Ok calls))
+                (raise (signature/problem file entry (text/format "duplicate host function " name))))))
+          ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
+            (let arg (try/result (delegate index sig token name))
+              (if (list/any calls (lambda [prior] (= (get prior slot) (get arg slot))))
+                (raise (signature/problem file token (text/format "duplicate callback effect " name)))
+                (variant _ Ok (list/prepend arg calls)))))
+          (_ (raise (signature/problem file entry "expected a host function name or (call parameter)"))))))))]
+    (variant _ Ok (new Allowance (array/of-vector imports) calls))))
 
 (fn/private permits [(imports Imports) (item symbol/Definition)] bool/T
   (array/any imports (lambda [allowed] (ref/same allowed item))))
@@ -333,9 +371,11 @@
   (let/* [
     (names (array/map (array/of-list (path (get work origin) (list/empty)))
       (lambda [item] (symbol/display-name index (get root owner) item))))
-    (entries (get bound entries))
-    (labels (array/init (- (array/length entries) 1) (lambda [i]
-      (match (get (array/get entries (+ i 1)) value) ((Symbol name) name) (_ (trap))))))]
+    (labels (array/map (get bound entries) (lambda [entry]
+      (match (get entry value)
+        ((Symbol name) name)
+        ((Group 40 (:array _ {value (Symbol name)})) (text/format "(call " name ")"))
+        (_ (trap))))))]
     (signature/problem (get root source) (get bound site)
       (text/format "cannot verify :effects [" (text/join labels " ") "]: " (text/join names " -> ") " -> " reason))))
 
@@ -369,7 +409,8 @@
 ; Standard library bodies are normally checked on demand.
 ; A failed search stops the pass, so earlier searches have proved every node they visited.
 ; Share the visited set across roots with the same resolved bound.
-(fn/private verify [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition) (bound Annotation)
+(fn/private verify [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition)
+  (bound Annotation) (calls Callbacks)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -378,7 +419,7 @@
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
       (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))
-    (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) (list/empty)))]
+    (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) calls))]
     (do
       (try/result (iter/try-for-each pending (lambda [work] (result/T unit/T signature/Error)
         (match (get work derived)
@@ -406,6 +447,6 @@
             (let root (get (get item signature) definition)
               (match (annotation root)
                 ((Some bound)
-                  (let imports (try/result (resolve-imports index root bound))
-                    (verify index cache (proof-for proofs imports) root bound resolve)))
+                  (let allowed (try/result (resolve-bound index (get item signature) bound))
+                    (verify index cache (proof-for proofs (get allowed imports)) root bound (get allowed callbacks) resolve)))
                 (_ (variant _ Ok ())))))))))))
