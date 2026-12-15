@@ -1976,12 +1976,15 @@ Local constructor aliases now carry payload requirements through calls, generic 
 The [constructorAliases model](verify/README.md#host-access-through-callbacks) checks both accepted and rejected calls and executes a counterexample with the argument proof removed.
 The self-host suite checks byte equality and invocation timing and the annotation session checks edits to an imported case.
 
-Next, shorten the compiler edit loop using the existing in-memory adapter.
-Measure rebuilding a command and its adapter from the same source tree with a trusted command seed and a trusted adapter seed.
-Allow the clean bootstrap to retain its verified adapter for the next edit without building it again.
-Keep ordinary launcher selection, runtime grants and release checks independent of this local optimization.
-Test an invalid seed, a diagnostic during recompilation and an occupied output path.
-Verify that a retained adapter reproduces the command and itself before using it as a seed.
+The clean bootstrap can now retain its verified adapter with `--keep-adapter FILE.wasm`.
+It times command and adapter rebuilds and checks that the adapter reproduces both outputs byte for byte.
+The output must be new and is created only after all requested checks succeed.
+Launcher selection, runtime grants and release checks remain independent of the saved adapter.
+
+Next, infer the [host effect row](#row-polymorphic-host-effects-planned) for a helper that invokes one callback and calls a host import.
+Start with a direct required callback and preserve the inferred dependency through a local alias and a source import.
+Compare the inferred signature with the existing `(call f)` proof and keep concrete call paths available for diagnostics.
+Test distinct callbacks at the same binding and a callback sharing the helper’s own host import.
 
 ## Design goals
 

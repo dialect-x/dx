@@ -1,19 +1,30 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
-const {values: {candidate, native, 'commands-only': commandsOnly}, positionals} = parseArgs({
+const {values: {candidate, native, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter}, positionals} = parseArgs({
   allowPositionals: true, options: {
     candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'commands-only': {type: 'boolean'},
+    'keep-adapter': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
-if (!seed || (commandsOnly ? candidate || native : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] | COMPILER.wasm --commands-only [GROUP ...]')
+if (!seed || keepAdapter === '' || (commandsOnly ? candidate || native || keepAdapter : groups.length > 0)) {
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] [--keep-adapter FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
+}
+
+if (keepAdapter && lstatSync(keepAdapter, {throwIfNoEntry: false})) {
+  throw new Error('Output already exists: ' + keepAdapter)
+}
+
+function timed(label, build) {
+  const start = performance.now()
+  build()
+  console.log(label + ' ' + ((performance.now() - start) / 1000).toFixed(3) + 's')
 }
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -58,7 +69,7 @@ function verify() {
   }
   function rebuild(input, name) {
     const output = join(work, name + '.wasm')
-    run('node', 'tools/bootstrap.mjs', output, input)
+    timed(name + ' command', () => run('node', 'tools/bootstrap.mjs', output, input))
     return output
   }
   function install(compiler) {
@@ -105,7 +116,7 @@ function verify() {
   const adapter = join(work, 'adapter.wasm')
   run('./dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter)
   const standaloneSeed = join(work, 'standalone-seed.wasm')
-  run('node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler)
+  timed('Command to adapter', () => run('node', 'tools/bootstrap.mjs', '--module', standaloneSeed, compiler))
   assert.ok(readFileSync(standaloneSeed).equals(readFileSync(adapter)), 'Bootstrap and launcher modules differ')
   const fromMemory = join(work, 'from-memory.wasm')
   const isolated = {cwd, env: {PATH: ''}, stdio: 'inherit'}
@@ -120,9 +131,20 @@ function verify() {
   reject([fromMemory, empty], /Expected a dX command or an import-free in-memory compiler seed/)
   assert.equal(existsSync(fromMemory), false)
   const next = join(work, 'next-adapter.wasm')
-  execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', next, adapter], isolated)
+  const entry = join(cwd, 'compiler/adapter.dx')
+  const original = readFileSync(entry)
+  try {
+    appendFileSync(entry, '\n(fn broken [] i32/T missing-bootstrap-name)\n')
+    reject(['--module', next, adapter], /compiler\/adapter\.dx:\d+:\d+: unbound name 'missing-bootstrap-name'/)
+    assert.equal(existsSync(next), false)
+  } finally {
+    writeFileSync(entry, original)
+  }
+  timed('Adapter to adapter', () =>
+    execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', next, adapter], isolated))
   assert.ok(readFileSync(next).equals(readFileSync(adapter)), 'In-memory compiler did not reproduce its own module')
-  execFileSync(process.execPath, ['tools/bootstrap.mjs', fromMemory, next], isolated)
+  timed('Adapter to command', () =>
+    execFileSync(process.execPath, ['tools/bootstrap.mjs', fromMemory, next], isolated))
   assert.ok(readFileSync(fromMemory).equals(readFileSync(compiler)), 'In-memory seed changed the compiler command')
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
@@ -136,6 +158,10 @@ function verify() {
   const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
   run('./dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx')
   if (native) checkNative(compiler)
+  if (keepAdapter) {
+    writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
+    console.log('Saved verified adapter to ' + keepAdapter)
+  }
 
   function checkNative(compiler) {
     // Only the native checks can see the system C toolchain.

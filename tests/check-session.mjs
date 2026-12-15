@@ -2415,6 +2415,33 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Reuse one imported helper without carrying a previous callback's imports into a later call.
+    for (const bound of ['', ' :effects [log (call f)]']) {
+      writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)
+(fn invoke [(f (-> i32/T))] i32/T${bound} (+ (log) (f)))`)
+      for (const [callback, allowRead] of [['local', false], ['read', true], ['read', false], ['api/log', false]]) {
+        writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 1)
+(fn run [] i32/T :effects [api/log${allowRead ? ' read' : ''}]
+  (let invoke api/invoke
+    (+ (invoke local) (invoke ${callback}))))`)
+        if (callback === 'read' && !allowRead) {
+          assert.match((await request()).diagnostic, /cannot verify :effects \[api\/log\]: run -> api\/invoke -> read -> env.read/)
+          continue
+        }
+        assert.deepEqual(await request('effects api/invoke'), {
+          ok: true,
+          effects: '(effects\n  (callback "f" (path "api/invoke"))\n  (import/fn "env" "log" (path "api/invoke" "api/log")))'
+        })
+        const read = allowRead ? '\n  (import/fn "env" "read" (path "run" "api/invoke" "read"))' : ''
+        assert.deepEqual(await request('effects run'), {
+          ok: true,
+          effects: `(effects\n  (import/fn "env" "log" (path "run" "api/invoke" "api/log"))${read})`
+        })
+      }
+    }
+
     // The imported signature owns its permission even when a local import has the same name.
     for (const [kind, argument, call] of [['->', 'd/read', '(f)'], ['FnRef', '(ref/func d/read)', '(apply f)']]) {
       writeFileSync(file, `(import dep :as d)

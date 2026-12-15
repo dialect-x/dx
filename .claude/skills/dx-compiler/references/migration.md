@@ -492,6 +492,10 @@ Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
 Run `node tests/bootstrap.mjs SEED.wasm` for a clean rebuild with an older trusted compiler.
 This copies the working sources into an isolated checkout, compares the second and third builds and runs the dX and documentation tests.
+Add `--keep-adapter ADAPTER.wasm` with a fresh destination to reuse the verified module for later edits.
+The clean test compares the adapter against the launcher build and checks that it reproduces itself and the command before saving it.
+Compare the printed bootstrap times on a command candidate from the same revision to measure the two seed paths.
+The `--commands-only` shortcut skips the rebuild and cannot retain an adapter.
 Pass `--candidate` only for an artifact emitted by this exact source revision.
 After an emitter change, a single build with an older seed still reflects that seed’s encoding.
 To check whether a refactor changed code generation, compile one frozen source tree with both compiler versions and compare those outputs.
