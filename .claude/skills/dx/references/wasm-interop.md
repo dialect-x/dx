@@ -613,6 +613,26 @@ Direct calls alone do not retain a callback adapter requested by an unreachable 
 Libraries retain all declared globals.
 
 A global can store a [concrete record or array](#concrete-record-and-array-tables).
+A record initializer may use `new` with constant fields, including nested records and reads of earlier immutable globals.
+Use boolean literals for boolean fields because reading a boolean global can require runtime normalization.
+Wasm allocates the record once per module instance.
+Copying the reference into a second global preserves identity.
+
+```dx
+(struct Counter [(mut value i32/T) (step i32/T)])
+(global root Counter (new Counter {step 2 value 40}))
+(global alias Counter (global/get root))
+
+(fn run [] i32/T
+  (let counter (global/get root)
+    (do
+      (set counter value (+ (get counter value) (get counter step)))
+      (get (global/get alias) value))))
+```
+
+Successive calls return 42 and 44.
+A fresh instance starts again at 42.
+
 Start a nullable global with a typed null or read an earlier immutable global.
 An imported immutable global can also supply a table default.
 Mutating a field changes the shared object, while replacing a global leaves other references intact.

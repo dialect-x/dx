@@ -1102,7 +1102,9 @@ Recovery retains the type of a [record or array global](wasm-interop.md#module-g
 Initializers support a compatible null or a read of an earlier immutable global.
 A read of a mutable global captures the reference at the instruction, even if a later write replaces the global before the reference is used.
 The standalone `gc-recovery` checks compare sharing through table defaults, global aliases and selected exports.
-Constructing a fresh record or array directly in a global initializer is still unsupported.
+The reader recovers `struct.new` and `struct.new_default` in global initializers, including nested records, integer arithmetic and exact floating-point bits.
+It checks field types and retains earlier immutable dependencies when selecting one export.
+Array allocation and direct `ref.func` fields in record initializers remain unsupported.
 
 ## Concrete record and array tables
 

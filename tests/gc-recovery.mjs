@@ -176,7 +176,70 @@ function checkInvalidTables(recover, cases) {
   }
 }
 
+function checkRecordInitializers(compile, recover, recoverAll) {
+  const raw = compile(`
+    (struct Cell [(mut value i32/T) (step i32/T)])
+    (struct Box [(cell Cell)])
+    (import/global seed "env" "seed" i32/T)
+    (global root Cell (new Cell {step 2 value (+ (global/get seed) 1)}))
+    (global box Box (new Box (global/get root)))
+    (global alias Cell (global/get root))
+    (fn run [] i32/T
+      (let cell (get (global/get box) cell)
+        (do
+          (set cell value (+ (get cell value) (get cell step)))
+          (get (global/get alias) value))))`)
+  for (const bytes of [raw, compile(recover(raw, 'run')), compile(recoverAll(raw))]) {
+    const module = new WebAssembly.Module(bytes)
+    const make = seed => new WebAssembly.Instance(module, {env: {seed}}).exports
+    const first = make(39)
+    const second = make(39)
+    assert.equal(first.run(), 42)
+    assert.equal(first.run(), 44)
+    assert.equal(second.run(), 42)
+    assert.equal(make(7).run(), 10)
+  }
+  const nested = assemble(`(module
+    (type $inner (struct (field i32) (field f32) (field f64)))
+    (type $outer (struct (field (ref $inner)) (field (ref $inner))))
+    (global $pair (export "pair") (ref $outer)
+      i32.const 42 f32.const -0 f64.const nan:0x8123456789abc struct.new $inner
+      struct.new_default $inner struct.new $outer)
+    (func (export "run") (result i32)
+      global.get $pair struct.get $outer 0 struct.get $inner 0
+      global.get $pair struct.get $outer 1 struct.get $inner 0 i32.add)
+    (func (export "bits") (result i64)
+      global.get $pair struct.get $outer 0 struct.get $inner 2 i64.reinterpret_f64))`)
+  for (const bytes of [nested, compile(recoverAll(nested)), compile(recover(nested, 'run'))]) {
+    const {run, bits} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(run(), 42)
+    if (bits) assert.equal(bits(), 0x7ff8123456789abcn)
+  }
+  for (const heap of ['structref', 'eqref', 'anyref']) {
+    const erased = assemble(`(module (type $row (struct (field i32)))
+      (global (export "row") ${heap} (struct.new_default $row)))`)
+    const source = recover(erased, 'row')
+    const module = new WebAssembly.Module(compile(source))
+    assert.notEqual(new WebAssembly.Instance(module).exports.row.value, null)
+  }
+  const skipped = assemble(`(module
+    (type $box (struct (field funcref)))
+    (func $callback)
+    (global (ref $box) (struct.new $box (ref.func $callback)))
+    (global (export "answer") i32 (i32.const 42)))`)
+  const answer = compile(recover(skipped, 'answer'))
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(answer)).exports.answer.value, 42)
+  for (const input of ['i64.const 1', 'i32.const 1 i32.const 2', '', 'global.get 0', 'global.get 1']) {
+    const invalid = assemble(`(module (type $s (struct (field i32)))
+      (global (mut i32) (i32.const 1))
+      (global (export "bad") (ref $s) ${input} struct.new $s))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'bad'), 'unsupported global type')
+  }
+}
+
 function checkAggregateGlobals(compile, recover, recoverAll) {
+  checkRecordInitializers(compile, recover, recoverAll)
   for (const [layout, make, read, write] of [
     ['(struct (field (mut i32)))', 'struct.new $box', 'struct.get $box 0', 'i32.const 42 struct.set $box 0'],
     ['(array (mut i32))', 'i32.const 1 array.new $box', 'i32.const 0 array.get $box', 'i32.const 0 i32.const 42 array.set $box'],
@@ -203,17 +266,20 @@ function checkAggregateGlobals(compile, recover, recoverAll) {
         i32.const 0 table.get $rows ${write}
         global.get $saved ${read}
         global.get $cell ${read} i32.add))`)
+    const providers = heap === 'struct' ? [producer, compile(recoverAll(producer))] : [producer]
     for (const bytes of [client, compile(recover(client, 'run')), compile(recoverAll(client))]) {
-      const env = new WebAssembly.Instance(new WebAssembly.Module(producer)).exports
-      const {cell, saved, wide, run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env}).exports
-      assert.equal(env.read(), 7)
-      if (saved) assert.equal(saved.value, null)
-      assert.equal(run(), 47)
-      assert.equal(env.read(), 42)
-      if (cell) {
-        assert.equal(wide.value, env.seed.value)
-        assert.equal(saved.value, env.seed.value)
-        assert.notEqual(cell.value, env.seed.value)
+      for (const source of providers) {
+        const env = new WebAssembly.Instance(new WebAssembly.Module(source)).exports
+        const {cell, saved, wide, run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env}).exports
+        assert.equal(env.read(), 7)
+        if (saved) assert.equal(saved.value, null)
+        assert.equal(run(), 47)
+        assert.equal(env.read(), 42)
+        if (cell) {
+          assert.equal(wide.value, env.seed.value)
+          assert.equal(saved.value, env.seed.value)
+          assert.notEqual(cell.value, env.seed.value)
+        }
       }
     }
     const local = assemble(`(module (type $box ${layout})

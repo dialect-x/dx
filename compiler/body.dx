@@ -2532,12 +2532,33 @@
             (variant _ Ok ())
             (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))))
 
+(fn/private constant-field [(scope Scope) (value Expr)] (result/T Expr signature/Error)
+  (match (get value op)
+    ; Bit reinterpretation and normalization of imported booleans are runtime instructions.
+    ((Primitive "f32/from-bits" (:array {op (Int bits)}))
+      (variant _ Ok (with value {op (variant _ Float32 bits)})))
+    ((Primitive "f64/from-bits" (:array {op (Int high)} {op (Int low)}))
+      (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits high low))})))
+    ((GlobalGet _) :when (text/= (get (signature/underlying (get value type)) name) "bool/T")
+      (raise (error scope (get value form) "a boolean global read needs runtime normalization in a record field")))
+    (_ (variant _ Ok value))))
+
 (fn/private constant [(scope Scope) (site ConstantSite) (expr Expr) (pending (list/T Expr))]
   (result/T unit/T signature/Error)
   (do
     (match (get expr op)
       ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
+      ((New fields) :when (match site ((GlobalCell _) true) (_ false))
+        ; Only constant operands can be reordered without observable effects.
+        ; Normalize this fresh initializer so emission never needs local spill slots.
+        (do (try/result (array/try-for-each (array/clone fields)
+          (lambda [(input Initializer)] (result/T unit/T signature/Error)
+            (let value (try/result (constant-field scope (get input value)))
+              (variant _ Ok (array/set fields (get (get input field) index) (with input {:value})))))))
+          (match (array/fold fields pending (lambda [rest input] (list/prepend (get input value) rest)))
+            ((Link next rest) (return (constant scope site next rest)))
+            ((Empty) (return (variant _ Ok ()))))))
       ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))

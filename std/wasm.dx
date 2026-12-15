@@ -1992,7 +1992,7 @@
 
 ; FromGlobal keeps the direct source for declarations and the root for standalone expressions.
 (enum/private FloatInitializer (Bits i32/T i32/T) (FromGlobal i32/T i32/T))
-(enum/private GlobalValue (VectorLiteral bool/T i32/T) (ImportedFloat Import bool/T) (ImportedVector Import) (FloatGlobal bool/T bool/T FloatInitializer) (ConvertedGlobal RefType bool/T Expression) (GcAlias RefType bool/T i32/T RefType) (GcNull RefType bool/T) (ImportedGc Import RefType) (PackedGlobal RefType bool/T IntegerInitializer) (ImportedWide Import) (WideGlobal bool/T IntegerInitializer) (ImportedCallback Import RefType) (Callback RefType bool/T CallbackInitializer) (Constant i32/T) (External Import) (Formula i32/T Expression) (Variable Expression) (OtherType))
+(enum/private GlobalValue (Allocation RefType bool/T (list/T Instruction)) (VectorLiteral bool/T i32/T) (ImportedFloat Import bool/T) (ImportedVector Import) (FloatGlobal bool/T bool/T FloatInitializer) (ConvertedGlobal RefType bool/T Expression) (GcAlias RefType bool/T i32/T RefType) (GcNull RefType bool/T) (ImportedGc Import RefType) (PackedGlobal RefType bool/T IntegerInitializer) (ImportedWide Import) (WideGlobal bool/T IntegerInitializer) (ImportedCallback Import RefType) (Callback RefType bool/T CallbackInitializer) (Constant i32/T) (External Import) (Formula i32/T Expression) (Variable Expression) (OtherType))
 (struct/private GlobalReader [(names (map/T i32/T text/T)) (values (vector/T GlobalValue)) (first-local i32/T) (mut types (option/T TypeSection)) (mut cursor i32/T) (end i32/T) (mut remaining i32/T)])
 
 (fn/private global-read-error [(e ReadError)] GlobalError (variant GlobalError Read e))
@@ -2138,11 +2138,34 @@
               (_ (variant result/T Err (variant GlobalError InvalidDeclaration at)))))
           (_ (variant result/T Err (variant GlobalError UnsupportedInitializer at))))))))
 
+(fn/private immutable-input [(reader GlobalReader) (i i32/T)] bool/T
+  (match (vector/maybe-get (get reader values) i)
+    ((Some (:or (External entry) (ImportedFloat entry _) (ImportedVector entry) (ImportedWide entry)
+      (ImportedGc entry _) (ImportedCallback entry _))) (! (mutable-import entry)))
+    ((Some (:or (Constant _) (Formula _ _) (WideGlobal false _) (FloatGlobal _ false _) (VectorLiteral false _)
+      (Allocation _ false _) (Callback _ false _) (ConvertedGlobal _ false _) (GcAlias _ false _ _)
+      (GcNull _ false) (PackedGlobal _ false _))) true)
+    (_ false)))
+
 (fn/private aggregate-global [(bytes byte-array/T) (reader GlobalReader) (start i32/T) (ty RefType) (mutable bool/T)] (ReadStep GlobalValue GlobalError)
   (let [[_ last] stop] (try/result (scan-constant-from bytes start (get reader end) (list/empty) start))
     (let code (if (= (byte-array/get bytes last) 251)
       (get (try/result (constant-u32 bytes (+ last 1) stop)) value) -1)
       (match code
+        ((:or 0 1)
+          (let/* [
+            (fail (variant GlobalError UnsupportedInitializer start))
+            (ops (try/result (body-sequence bytes start (+ stop 1)) :map-error (lambda [_] fail)))]
+            ; Check the prefix before the reader advances to later declarations.
+            (if (list/all ops (lambda [op]
+              (match op
+                ((GlobalGet i) (immutable-input reader i))
+                ((:or (StructNew _) (StructNewDefault _) (RefNull _) (RefI31) (I32Const _) (I64Const _)
+                  (F32Const _) (F64Const _) (V128Const _) (I32Add) (I32Sub) (I32Mul) (I64Add) (I64Sub) (I64Mul) (End)) true)
+                (_ false))))
+              (variant _ Ok (pair/make (variant GlobalValue Allocation ty mutable ops) stop))
+              ; Selection can skip a global with an unsupported initializer.
+              (variant _ Ok (pair/make (variant GlobalValue OtherType) stop)))))
         ((:or 26 27)
           (let/* [
             (fail (variant GlobalError UnsupportedInitializer start))
@@ -2163,7 +2186,7 @@
       (if (mutable-import entry) (return (variant result/T Err (variant GlobalError Mutable index))) ref))
     ((Some (Callback ref changed _))
       (if changed (return (variant result/T Err (variant GlobalError Mutable index))) ref))
-    ((:or (Some (ConvertedGlobal ref changed _)) (Some (GcAlias ref changed _ _)) (Some (GcNull ref changed)) (Some (PackedGlobal ref changed _)))
+    ((:or (Some (Allocation ref changed _)) (Some (ConvertedGlobal ref changed _)) (Some (GcAlias ref changed _ _)) (Some (GcNull ref changed)) (Some (PackedGlobal ref changed _)))
       (if changed (return (variant result/T Err (variant GlobalError Mutable index))) ref))
     (_ (return (variant result/T Ok (variant GlobalValue OtherType)))))
     (if (and (or (! (get source nullable)) (get ty nullable))
@@ -2495,7 +2518,7 @@
       (write-parameter-types out layout (+ i 1)))))
 
 (struct/private Reconstructor [(branches BodyInfo) (resume Resume) (start i32/T) (cells (option/T text/Builder)) (result ResultLayout) (parameters ParameterLayout) (locals (list/T LocalGroup)) (output text/Builder)
-  (writes bool/T) (initialized (set/T i32/T)) (values (map/T i32/T Expression)) (bytes byte-array/T) (mut globals (option/T GlobalReader)) (bindings (option/T DeclarationBindings))])
+  (constant bool/T) (writes bool/T) (initialized (set/T i32/T)) (values (map/T i32/T Expression)) (bytes byte-array/T) (mut globals (option/T GlobalReader)) (bindings (option/T DeclarationBindings))])
 
 (fn/private local-group-type [(ctx Reconstructor) (groups (list/T LocalGroup)) (offset i32/T) (index i32/T)]
   (result/T SlotType ExpressionError)
@@ -3352,14 +3375,14 @@
       ((:or (ImportedGc entry _) (ImportedCallback entry _) (ImportedWide entry) (ImportedVector entry) (ImportedFloat entry _)) :when (or (! store) (mutable-import entry)) i)
       ((GcNull ty false) :when (! store)
         (return (variant result/T Ok (variant Expression Reference (variant ReferenceValue Null (get ty heap))))))
-      ((ConvertedGlobal _ false _) :when (! store) i)
+      ((:or (Allocation _ false _) (ConvertedGlobal _ false _)) :when (! store) i)
       ((GcAlias _ false source _) :when (! store) source)
       ((PackedGlobal ty false (Literal n)) :when (! store)
         (return (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic ty
           (packed-value ty (variant IntegerInitializer Literal n)))))))
       ((PackedGlobal _ false (Derived origin _)) :when (! store) origin)
       ((WideGlobal false (Literal n)) :when (! store) (return (variant result/T Ok (variant Expression Wide (variant Expression WideLiteral n)))))
-      ((:or (ConvertedGlobal _ true _) (GcAlias _ true _ _) (GcNull _ true) (PackedGlobal _ true _) (Callback _ true _) (WideGlobal true _)) i)
+      ((:or (Allocation _ true _) (ConvertedGlobal _ true _) (GcAlias _ true _ _) (GcNull _ true) (PackedGlobal _ true _) (Callback _ true _) (WideGlobal true _)) i)
       ((:or (Callback _ false (Seed source)) (WideGlobal false (Derived source _))) :when (! store) source)
       ((Callback ty false _) :when (and (! store) (match (get ctx bindings)
         ((Some b) (indexed-storage (get (get b interface) types) ty)) (_ false))) i)
@@ -3389,7 +3412,7 @@
           (let init (try/result (resolve-callback ctx reader i position value ty))
             (global-callback ctx i position ty init)))
         (_ (variant result/T Err (variant ExpressionError Globals (match value
-          ((:or (ConvertedGlobal _ true _) (GcAlias _ true _ _) (GcNull _ true) (PackedGlobal _ true _) (Variable _) (VectorLiteral true _) (WideGlobal true _) (FloatGlobal _ true _) (Callback _ true _)) (variant GlobalError Mutable i)) (_ (variant GlobalError Imported origin))))))))
+          ((:or (Allocation _ true _) (ConvertedGlobal _ true _) (GcAlias _ true _ _) (GcNull _ true) (PackedGlobal _ true _) (Variable _) (VectorLiteral true _) (WideGlobal true _) (FloatGlobal _ true _) (Callback _ true _)) (variant GlobalError Mutable i)) (_ (variant GlobalError Imported origin))))))))
       ((Some bindings)
         (do (set bindings reader (variant option/T Some reader))
           (map/put (get bindings needed) (text/of-i32 i) true)
@@ -3398,7 +3421,7 @@
               ((ImportedGc entry ty)
                 (let expr (if (and (mutable-import entry) (! store)) (capture ctx position read) read)
                   (variant result/T Ok (slot-value (gc-slot ty) expr))))
-              ((:or (ConvertedGlobal ty mutable _) (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
+              ((:or (Allocation ty mutable _) (ConvertedGlobal ty mutable _) (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
                 (let expr (if (and mutable (! store)) (capture ctx position read) read)
                   (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic ty expr)))))
               ((:or (VectorLiteral _ _) (ImportedVector _))
@@ -3487,7 +3510,7 @@
     (types (get (get bindings interface) types))
     (ref (match value
       ((:or (ImportedCallback entry ref) (ImportedGc entry ref)) :when (! (mutable-import entry)) ref)
-      ((:or (ConvertedGlobal ref false _) (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
+      ((:or (Allocation ref false _) (ConvertedGlobal ref false _) (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
       ((Callback ref false _) :when (indexed-storage types ref) ref)
       ((Callback ref false init)
         (do (try/result (check-callback-global reader bindings index ref init true) :map-error (lambda [_] fail))
@@ -4393,7 +4416,7 @@
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
-            (variant result/T Ok (widen-gc ref target operand)))
+            (variant result/T Ok (widen-gc ref target operand :constant (get ctx constant))))
           (_ (variant result/T Err failure)))))
     ((Erased nullable)
       (if (or nullable (match value
@@ -5271,7 +5294,7 @@
       (do (text/append out "(let/* [") (iteration-inputs out (get join position) (get join layout) (- (input-count (get join layout)) 1) ((list/empty Expression))))
       (get join inputs)))
     (child (new Reconstructor (get ctx branches) resume (text/builder-length out) (get ctx cells) (get ctx result) (get ctx parameters)
-      (get ctx locals) out true (set/create) (get ctx values) (get ctx bytes) (get ctx globals) (get ctx bindings)))]
+      (get ctx locals) out false true (set/create) (get ctx values) (get ctx bytes) (get ctx globals) (get ctx bindings)))]
     (reconstruct ops child (+ (get join position) 1) inputs)))
 
 (fn/private result-expression [(values (list/T Expression)) (block-result bool/T)] Expression
@@ -5989,7 +6012,10 @@
             (list/prepend (float-from-bits false (variant Expression Constant bits)) stack)))
         ((F64Const bits)
           (reconstruct rest ctx (+ position 1)
-            (list/prepend (float-from-bits true (variant Expression WideLiteral bits)) stack)))
+            (list/prepend (if (get ctx constant)
+              (variant Expression Float true (variant Expression Binary (variant Operator Numeric "(f64/from-bits ")
+                (variant Expression Constant (i64/high-bits bits)) (variant Expression Constant (i64/low-bits bits))))
+              (float-from-bits true (variant Expression WideLiteral bits))) stack)))
         ((F32Eq) (reconstruct-binary (variant SlotType Float false) (variant Operator Predicate "(f32/= ") rest ctx position stack))
         ((F32Ne) (reconstruct-binary (variant SlotType Float false) (variant Operator Predicate "(f32/!= ") rest ctx position stack))
         ((F32Lt) (reconstruct-binary (variant SlotType Float false) (variant Operator Predicate "(f32/< ") rest ctx position stack))
@@ -6225,6 +6251,8 @@
             (default (match op ((StructNewDefault _) true) (_ false)))
             (record (try/result (aggregate-layout ctx index false
               (variant ExpressionError UnsupportedAggregate position (if default "struct.new_default" "struct.new")))))
+            ; A public initializer names its constructor even when its result type is erased.
+            (_ (if (get ctx constant) (set (get record visibility) exposed true) ()))
             (layout (get record fields))
             (count (get layout count))
             ([remaining args] (if default
@@ -6674,7 +6702,7 @@
       (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
         (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T))))
       (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
-        result-type layout (get locals groups) (text/builder) (needs-bindings ops)
+        result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
         (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
       (source (do (scan-branches ops ((list/empty (list/T Instruction))) branches)
         (bind-default-locals ctx cells)
@@ -7141,6 +7169,9 @@
     (if (map/contains needed (text/of-i32 i))
       (do (match (array/get values i)
         ((:or (FloatGlobal _ _ (FromGlobal source _)) (GcAlias _ _ source _) (Callback _ _ (Seed source))) (do (map/put needed (text/of-i32 source) true) ()))
+        ((Allocation _ _ ops)
+          (list/for-each ops (lambda [op]
+            (match op ((GlobalGet source) (do (map/put needed (text/of-i32 source) true) ())) (_ ())))))
         ((:or (ConvertedGlobal _ _ expr) (PackedGlobal _ _ (Derived _ expr)) (WideGlobal _ (Derived _ expr)) (Formula _ expr) (Variable expr)) (mark-global-inputs (list/prepend expr ((list/empty Expression))) needed))
         (_ ()))
         (required-globals values (- i 1) needed (list/prepend i acc)))
@@ -7182,7 +7213,7 @@
       ((Seed source) :when (i32/less-unsigned source i)
         (let ty (match (vector/maybe-get (get reader values) source)
           ((Some (:or (ImportedCallback entry ty) (ImportedGc entry ty))) :when (! (mutable-import entry)) ty)
-          ((Some (:or (Callback ty false _) (GcAlias ty false _ _) (GcNull ty false))) ty)
+          ((Some (:or (Allocation ty false _) (Callback ty false _) (GcAlias ty false _ _) (GcNull ty false))) ty)
           (_ (return (raise bad))))
           (if (accepts-entry types slot (try/result (storage-slot bindings ty bad)))
             (widen-gc ty ref (global-reference reader source))
@@ -7193,6 +7224,25 @@
       (write-slot-type out slot)
       (text/append out " ")
       (write-expression (list/prepend expr (list/empty)) out)
+      (text/append out ")\n")
+      (variant _ Ok ()))))
+
+; Reuse function operand checking with one result and no local captures.
+(fn/private write-allocation [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
+  (i i32/T) (ty RefType) (mutable bool/T) (ops (list/T Instruction))] (result/T unit/T ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
+    (slot (try/result (storage-slot bindings ty fail)))
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create)))
+    (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
+      (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
+      (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))
+    (expr (try/result (reconstruct ops ctx 0 (list/empty)) :map-error (lambda [_] fail)))
+    (out (get bindings source))]
+    (do (write-global-head out "(global " (source-global bindings i) mutable)
+      (write-slot-type out slot)
+      (text/append out " ")
+      (text/append out expr)
       (text/append out ")\n")
       (variant _ Ok ()))))
 
@@ -7210,6 +7260,7 @@
             (do (match value
               ((:or (External entry) (ImportedFloat entry _) (ImportedVector entry) (ImportedWide entry) (ImportedGc entry _) (ImportedCallback entry _))
                 (try/result (write-global-import bindings i entry)))
+              ((Allocation ty mutable ops) (try/result (write-allocation bytes bindings reader i ty mutable ops)))
               ((Callback ty mutable init) :when (indexed-storage (get (get bindings interface) types) ty)
                 (try/result (write-indexed-global bindings reader i ty mutable init)))
               ((Callback ty mutable init)
@@ -7420,7 +7471,7 @@
         ((Callback ty _ init) (try/result (check-callback-global reader bindings index ty init true)))
         ((ImportedCallback _ ty)
           (do (try/result (function-slot types ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
-        ((:or (ConvertedGlobal _ _ _) (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
+        ((:or (Allocation _ _ _) (ConvertedGlobal _ _ _) (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
         ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
         (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
       (map/put (get bindings needed) (text/of-i32 index) true)

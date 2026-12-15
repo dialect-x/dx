@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support constructing a record in a WasmGC global initializer.
-Start with a mutable i32 field initialized from a constant or an immutable import.
-Verify that aliases within one instance share mutations and two instances allocate distinct objects.
+Support fixed-length array literals in WasmGC global initializers.
+Start with `array.new_fixed` and verify that shared mutable entries, empty arrays and separate instances round-trip correctly.
+Reject nonconstant inputs and incompatible element types.
 
 ### Recent progress
+
+A [record global initializer](.claude/skills/dx/references/wasm-interop.md#module-globals) can allocate a fresh object with constant fields.
+The self-hosted compiler places named fields in declaration order without local variables.
+Recovery preserves aliases, nested records and per-instance allocation for `struct.new` and `struct.new_default`.
 
 The self-hosted compiler and reader support [concrete record and array globals](.claude/skills/dx/references/wasm-reader.md#concrete-record-and-array-globals).
 Immutable imports can supply global initializers and table defaults.

@@ -227,6 +227,11 @@ Check the origin and mutability of each global read through nullable wrappers an
 Reject table reads before inferring an initializer so a table cannot recursively resolve itself.
 Verify the resolved operations again before emitting the constant expression.
 
+For aggregate constants, compare a concrete global with one whose declared type hides the layout.
+A public initializer still needs a visible constructor name when its result is erased.
+Run the standalone `gc-recovery` group and instantiate the rebuilt module twice to check that aliases share state only within an instance.
+Check reordered fields and floating-point bits because ordinary function lowering can introduce local spills or runtime conversions that are invalid in constant expressions.
+
 Trace active element segments from `program/check` through `body/active-elements` to `emit/active-elements`.
 Retain them in declaration order across tables and lower offsets with the same code as active data.
 Reserve exported function slots before lowering initializers so a stored callback and its export share identity.

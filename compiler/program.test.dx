@@ -99,6 +99,19 @@
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
       (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
 
+(test "record global initializers check each field as a constant"
+  (let/* [
+    (prefix "(struct Cell [(mut value i32/T) (flag bool/T)]) (struct Box [(cell Cell)]) ")
+    (accept (lambda [(input text/T)] (result/is-ok (check (text/format prefix input) ""))))]
+    (and
+      (accept "(global cell Cell (new Cell {flag true value 7})) (global box Box (new Box (global/get cell)))")
+      (accept "(import/global n \"env\" \"n\" i32/T) (global box Box (new Box (new Cell (+ (global/get n) 1) false)))")
+      (! (accept "(global (mut n) i32/T 1) (global cell Cell (new Cell (global/get n) false))"))
+      (! (accept "(global cell Cell (new Cell (global/get n) true)) (global n i32/T 1)"))
+      (! (accept "(fn f [] i32/T 1) (global box Box (new Box (new Cell (f) true)))"))
+      (! (accept "(import/global flag \"env\" \"flag\" bool/T) (global cell Cell (new Cell 1 (global/get flag)))"))
+      (! (accept "(global cell Cell (new Cell (/ 6 2) true))")))))
+
 (test "aggregate globals preserve identity and allow immutable imports to supply table defaults"
   (let/* [
     (prefix "(struct Box [(mut n i32/T)]) (struct Other [(mut n i32/T)]) (import/global seed \"env\" \"seed\" Box) ")
