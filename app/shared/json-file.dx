@@ -1,8 +1,11 @@
 (import std/cli)
 (import std/directory :as dir)
+(import std/diagnostic :as d)
 (import std/iter)
+(import std/json)
 (import std/result)
 (import std/text)
+(import std/validation :as v)
 
 (fn/private visible [(entry dir/Visit)] bool/T
   (let name (get entry name)
@@ -11,10 +14,6 @@
 (fn/private selected [(entry dir/Visit)] bool/T
   (and (visible entry) (text/ends-with (get entry name) ".json")))
 
-; Reads visible JSON files in directory traversal order without following symlinks.
-(fn (files A E) [(root text/T) (read (-> text/T (result/T A E)))] (iter/T (dir/Read A E))
-  (dir/read-files (dir/walk root cli/read-directory :descend visible) read :select selected))
-
 ; Reads a UTF-8 source file and rejects a final symlink.
 (fn read-text [(path text/T)] (result/T text/T text/T)
   (match (cli/read-file-text path :follow false)
@@ -22,10 +21,43 @@
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))
     ((Ok source) (variant _ Ok source))))
 
-; Describes a directory listing failure without its path.
-(fn listing-error [(error dir/Error)] text/T
+(fn/private listing-error [(error dir/Error)] text/T
   (match error
     ((Io code) (text/format "cannot list directory, I/O error " code))
     ((Malformed at) (text/format "malformed directory entry at byte " at))
     ((InvalidUtf8 at) (text/format "invalid directory name at byte " at))
     ((TooLarge) "directory entry too large")))
+
+; Chooses a diagnostic format and whether to report progress.
+(struct Options [(structured bool/T) (progress bool/T)])
+
+; Parses the reporting flags shared by JSON directory commands.
+(fn options [] (cli/Parser Options)
+  (cli/combine
+    (cli/flag "json" :help "Write diagnostics as JSON Lines on stderr.")
+    (cli/flag "progress" :help "Report counts every 100 paths and at the end of each phase.")
+    (lambda [structured progress] (new Options structured progress))))
+
+(fn/private emit [(settings Options) (event d/T)] unit/T
+  (if (get settings structured)
+    (match (json/write event)
+      ((Ok line) (cli/eprintln line))
+      ((Err _) (trap)))
+    (cli/eprintln (text/of event))))
+
+; Reports each failure and returns whether all consumed operations succeeded.
+(fn report [(settings Options) (phase text/T) (items (iter/T d/Outcome)) (stop bool/T :default false)] bool/T
+  (let counts (d/process phase items (lambda [event] (emit settings event))
+    :every (if (get settings progress) 100 0) :stop stop)
+    (= (get counts failed) 0)))
+
+; Visits all selected files and reports listing and file failures in traversal order.
+(fn scan [(settings Options) (phase text/T) (root text/T) (visit (-> text/T (result/T unit/T v/Error)))] bool/T
+  (let/* [
+    (steps (dir/walk root cli/read-directory :descend visible))
+    (files (dir/read-files steps visit :select selected))]
+    (report settings phase (iter/map files (lambda [item]
+      (match (get item result)
+        ((Ok _) (variant d/Outcome Success))
+        ((Err (Listing error)) (variant d/Outcome Failed (get item path) (v/root-error (listing-error error))))
+        ((Err (Reading error)) (variant d/Outcome Failed (get item path) error))))))))

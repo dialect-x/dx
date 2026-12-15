@@ -598,6 +598,7 @@ Run `./dx run --read-dir ./configs app/check-directory.dx --json` to [check a di
 The checker reports each failing file and keeps going after a malformed record.
 Preview [JSON formatting](app/README.md#format-a-directory-of-json-files) with `./dx run --read-dir ./configs app/format-json.dx`.
 The formatter keeps duplicate keys, number spellings and string escapes intact.
+Both directory commands support [JSON Lines diagnostics and progress](app/README.md#directory-diagnostics-and-progress) on stderr with `--json --progress`.
 
 The [JSON Lines totals command](app/json-total.dx) checks each payment and adds up the paid amounts in cents.
 

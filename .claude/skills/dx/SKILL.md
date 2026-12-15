@@ -31,7 +31,8 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
   Use [pkg/](../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.
-  See [adding a library module](../dx-compiler/references/frontend.md#libraries-and-resolution) when embedding a new module.
+  Before integration, [register new standard library modules](../dx-compiler/references/frontend.md#libraries-and-resolution) and run their tests with `DX_MOONBIT=1 ./dx test tests/NAME.test.dx` with `DX_COMPILER` unset.
+  A standalone import only checks the checkout.
 
 For example, save this as `map.test.dx` and run `./dx test map.test.dx`.
 

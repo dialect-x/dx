@@ -45,7 +45,32 @@ The checker continues after a listing, reading or validation failure and exits w
 With `--json` it writes one JSON line per failing path to stderr.
 Each line carries the file name, up to eight issues with typed paths and a truncation flag.
 Without `--json` it prefixes each diagnostic with the quoted path.
-Success produces no output, including when no files match.
+Success is silent unless progress reporting is enabled.
+
+## Directory diagnostics and progress
+
+Both directory commands accept `--json` and `--progress` independently.
+Diagnostics go to stderr so they never become part of a preview or a list of paths on stdout.
+Use `--json` for one event per line.
+A failure identifies the phase and file, with an array of issues and a truncation flag.
+
+```sh
+./dx run --read-dir ./configs app/check-directory.dx --json --progress
+```
+
+For a single file with an empty server list this prints two events.
+
+```jsonl
+{"event":"failure","phase":"check","file":"server.json","issues":[{"path":["servers"],"reason":"expected at least one server"}],"truncated":false}
+{"event":"progress","phase":"check","processed":1,"failed":1}
+```
+
+Progress counts appear every 100 operations and at the end of the phase, including an empty phase.
+The checker uses `check` and the formatter uses `scan` followed by `write` only when replacements were requested and the scan succeeded.
+Scan and check count selected files and failed directory listings.
+Each failing path counts once regardless of its issue count.
+Formatting differences alone do not count as errors, even when `--check` exits 1.
+Write counts attempted replacements, including the first failure that stops the phase.
 
 ## Latest event per UUID
 

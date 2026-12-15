@@ -1,41 +1,20 @@
 (import check-config)
-(import std/array)
-(import std/cli)
 (import shared/json-file)
-(import std/iter)
-(import std/json)
+(import std/cli)
 (import std/result)
-(import std/text)
 (import std/validation :as v)
-
-(struct/private Failure [(file text/T) (issues (array/T v/Issue)) (truncated bool/T)] :derive [json/Encode])
 
 (fn/private read-config [(path text/T)] (result/T unit/T v/Error)
   (check-config/try-check (try/result (json-file/read-text path) :map-error v/root-error)))
 
-(fn/private show [(structured bool/T) (path text/T) (error v/Error)] unit/T
-  (if structured
-    (match (json/write (new Failure path (get error issues) (get error truncated)))
-      ((Ok line) (cli/eprintln line))
-      ((Err _) (trap)))
-    (array/for-each (text/lines (text/of error)) (lambda [line]
-      (cli/eprintln (text/format (json/quote path) ": " line))))))
-
-(fn/private run [(structured bool/T) (root text/T)] unit/T
-  (let/* [
-    (files (json-file/files root read-config))
-    (failed (iter/fold files false (lambda [previous item]
-      (match (get item result)
-        ((Ok _) previous)
-        ((Err (Listing error)) (do (show structured (get item path) (v/root-error (json-file/listing-error error))) true))
-        ((Err (Reading error)) (do (show structured (get item path) error) true))))))]
-    (if failed (cli/exit 1) ())))
+(fn/private run [(settings json-file/Options) (root text/T)] unit/T
+  (if (json-file/scan settings "check" root read-config) () (cli/exit 1)))
 
 ; Checks visible JSON server configurations under a granted directory.
 ; Reports all failing paths in traversal order and exits with status 1 on any failure.
 (fn main [] unit/T
   (cli/parse-as "check-directory" "Validate JSON server configurations recursively."
     (cli/combine
-      (cli/flag "json" :help "Write one JSON object per failing path to stderr.")
+      (json-file/options)
       (cli/optional-or "root" "." "Directory relative to the granted root.")
       run)))

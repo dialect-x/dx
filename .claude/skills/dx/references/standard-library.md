@@ -3224,6 +3224,43 @@ The configuration command accepts `--json` to write an empty report to stdout on
 Input and syntax failures use an empty path.
 Decoding stops on the first structural error before independent checks begin.
 
+## Structured diagnostics
+
+Use `std/diagnostic` to process a lazy stream of `Success` and `Failed` outcomes independently of the output destination.
+A failure carries a path and a [validation error](#typed-validation).
+Pass a callback to `diagnostic/process` to collect or render its events.
+Each failure is emitted before progress for that operation.
+The returned `Counts` contains `processed` and `failed` totals.
+Use `diagnostic/advance` to update a count snapshot manually.
+
+```dx
+(import std/diagnostic :as d)
+(import std/iter)
+(import std/validation :as v)
+(import std/vector)
+
+(test "two operations produce one failure and a final count"
+  (let/* [
+    (input (array/literal d/Outcome
+      (variant _ Success)
+      (variant _ Failed "a.json" (v/root-error "invalid JSON"))))
+    (out ((vector/create d/T)))
+    (counts (d/process "scan" (iter/of-array input)
+      (lambda [event] (vector/push out event)) :every 10))]
+    (and
+      (= (get counts processed) 2)
+      (= (get counts failed) 1)
+      (= (vector/length out) 2))))
+```
+
+Progress is disabled by default.
+A positive `:every` emits a progress event at each multiple and one final count unless the last multiple already reported it.
+An empty phase emits a zero count when progress is enabled.
+Use `:stop true` for operations such as file replacement that must leave the next item unread after a failure.
+
+Use `text/of` for terminal output or `json/write` for lossless structured events.
+The [directory commands](../../../../app/README.md#directory-diagnostics-and-progress) send both formats to stderr.
+
 ## JSON-RPC
 
 Request, response, ID, parameter and error types implement [typed JSON encoding](#typed-json-encoding).

@@ -320,6 +320,7 @@ fn standard_source(name : String) -> String? {
       "std/reader" => reader_source
       "std/selector" => selector_source
       "std/vector" => vector_source
+      "std/diagnostic" => diagnostic_source
       "std/directory" => directory_source
       "std/cli" => cli_source
       "std/wide" => wide_source

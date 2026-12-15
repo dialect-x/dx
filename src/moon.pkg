@@ -712,6 +712,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-diagnostic",
+  command: "moon tool embed --text --name diagnostic_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-diagnostic",
+  input: "../std/diagnostic.dx",
+  output: "diagnostic_source.mbt",
+)
+
+rule(
   name: "embed-directory",
   command: "moon tool embed --text --name directory_source -i $input -o $output",
 )

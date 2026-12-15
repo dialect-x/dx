@@ -1,0 +1,74 @@
+(import std/array)
+(import std/diagnostic :as d)
+(import std/iter)
+(import std/json)
+(import std/text)
+(import std/validation :as v)
+(import std/vector)
+
+(test "one failed operation contributes one count and snapshots remain unchanged"
+  (let/* [
+    (empty (new d/Counts 0 0))
+    (one (d/advance empty true))
+    (two (d/advance one false))]
+    (and
+      (= (get empty processed) 0)
+      (= (get one processed) 1)
+      (text/= (text/of (variant d/T Progress "scan" two)) "scan: 2 processed, 1 failed")
+      (match (json/write (variant d/T Progress "scan" two))
+        ((Ok line) (text/= line "{\"event\":\"progress\",\"phase\":\"scan\",\"processed\":2,\"failed\":1}"))
+        (_ false)))))
+
+(test "terminal output quotes filenames and prefixes each issue and omission marker"
+  (let/* [
+    (issue (new v/Issue (array/literal v/Segment (variant _ Field "0") (variant _ Index 2)) "bad port"))
+    (error (new v/Error (array/literal _ issue) true))
+    (event (variant d/T Failure "check" "a\nb" error))]
+    (text/= (text/of event) "\"a\\nb\": $[\"0\"][2]: bad port\n\"a\\nb\": ...")))
+
+(test "JSON diagnostics retain field and index types and escaped strings"
+  (let/* [
+    (issue (new v/Issue (array/literal v/Segment (variant _ Field "0") (variant _ Index 2)) "bad\nport"))
+    (event (variant d/T Failure "check" "a\nb" (new v/Error (array/literal _ issue) true)))]
+    (match (json/write event)
+      ((Ok line) (text/= line "{\"event\":\"failure\",\"phase\":\"check\",\"file\":\"a\\nb\",\"issues\":[{\"path\":[\"0\",2],\"reason\":\"bad\\nport\"}],\"truncated\":true}"))
+      (_ false))))
+
+(fn/private events [(input (array/T d/Outcome)) (every i32/T)] (array/T d/T)
+  (let out ((vector/create d/T))
+    (do
+      (d/process "scan" (iter/of-array input) (lambda [event] (vector/push out event)) :every every)
+      (array/of-vector out))))
+
+(test "progress includes empty phases and the final partial interval exactly once"
+  (let/* [
+    (ok (variant d/Outcome Success))
+    (bad (variant d/Outcome Failed "path" (v/root-error "missing")))]
+    (and
+      (match (events (array/literal d/Outcome) 2)
+        ((:array (Progress "scan" {processed 0 failed 0})) true) (_ false))
+      (match (events (array/literal _ ok bad) 2)
+        ((:array (Failure "scan" "path" _) (Progress "scan" {processed 2 failed 1})) true) (_ false))
+      (match (events (array/literal _ ok bad ok) 2)
+        ((:array (Failure "scan" "path" _) (Progress "scan" {processed 2 failed 1})
+          (Progress "scan" {processed 3 failed 1})) true) (_ false))
+      (match (events (array/literal _ bad ok) -1)
+        ((:array (Failure "scan" "path" _)) true) (_ false)))))
+
+(test "stopping reports the failing attempt and leaves later work unconsumed"
+  (let/* [
+    (ok (variant d/Outcome Success))
+    (bad (variant d/Outcome Failed "b" (v/root-error "occupied")))
+    (input (iter/of-array (array/literal _ ok bad ok)))
+    (out ((vector/create d/T)))
+    (result (d/process "write" input (lambda [event] (vector/push out event)) :every 100 :stop true))]
+    (and
+      (= (get result processed) 2)
+      (= (get result failed) 1)
+      (match (array/of-vector out)
+        ((:array (Failure "write" "b" _) (Progress "write" {processed 2 failed 1})) true)
+        (_ false))
+      (match (iter/next input) ((Some (Success)) true) (_ false)))))
+
+(test "an empty reason still identifies the affected file"
+  (text/= (text/of (variant d/T Failure "scan" "config" (v/root-error ""))) "\"config\": $: "))

@@ -1810,11 +1810,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate structured diagnostic events from terminal rendering in command tools.
-Start with path-specific failures and progress counts from directory processing.
-Keep machine-readable output deterministic and test terminal output and JSON independently.
+Use resident compiler sessions for interactive expression evaluation.
+Start with pure expressions, render typed results and recover after syntax or type errors.
+Verify isolation between evaluations and measure repeated evaluation against fresh invocations.
 
 ### Recent progress
+
+[`diagnostic/process`](.claude/skills/dx/references/standard-library.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
+The [directory commands](app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
+Check interval boundaries, empty phases and early stopping with `./dx test tests/diagnostic.test.dx` and `tests/commands.sh codec`.
 
 [`json/try-format`](.claude/skills/dx/references/standard-library.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
@@ -2213,7 +2217,6 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 2. **Parsing and validation.**
    Add namespace-aware XML with ordered mixed content and no external resources.
 3. **Testing and tools.**
-   Keep structured logs and progress events independent of terminal rendering.
    Use resident compiler sessions for interactive evaluation.
 4. **Concurrency and services.**
    Model bounded channels, selection, serial work, task groups and event subscriptions with deterministic transitions.

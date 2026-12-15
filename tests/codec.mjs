@@ -98,7 +98,12 @@ try {
   symlinkSync('z.json', join(root, 'alias.json'))
   symlinkSync('..', join(root, 'a/loop'))
   assert.equal(run(0, ['--json', 'clean']), '')
-  const rows = run(1, ['--json']).trimEnd().split('\n').map(line => JSON.parse(line))
+  const events = output => output.trimEnd().split('\n').map(line => JSON.parse(line))
+  const progress = (phase, processed, failed) => ({event: 'progress', phase, processed, failed})
+  const rows = events(run(1, ['--json']))
+  assert.ok(rows.every(row => row.event === 'failure' && row.phase === 'check'))
+  assert.deepEqual(events(run(1, ['--progress', '--json'])), [...rows, progress('check', 6, 5)])
+  assert.equal(run(0, ['--progress', 'clean']), 'check: 1 processed, 0 failed\n')
   assert.deepEqual(rows.map(row => row.file), ['a/config.json', 'a/quoted"\n.json', 'a.json', 'b.json', 'z.json'])
   assert.deepEqual(rows.map(row => row.issues.map(issue => issue.path)),
     [[[]], [['servers']], [['servers']], [[]], [['servers', 1, 'host'], ['servers', 1, 'port']]])
@@ -121,7 +126,7 @@ try {
       {encoding: 'utf8', timeout: 15000})
     assert.equal(result.status, status, result.stderr)
     assert.equal(result.stdout, stdout)
-    if (status === 0) assert.equal(result.stderr, '')
+    if (status === 0 && !args.includes('--progress')) assert.equal(result.stderr, '')
     return result.stderr
   }
   const original = '{"x":1.00e2,"x":"\\u0061"}\r\n'
@@ -129,6 +134,10 @@ try {
   const target = join(root, '0.json')
   file('0.json', original)
   assert.match(format(1, ['--write']), /"a\/config.json": invalid JSON at UTF-16 offset 1/)
+  const blocked = events(format(1, ['--write', '--progress', '--json']))
+  assert.deepEqual(blocked.slice(0, -1).map(row => [row.event, row.phase, row.file]),
+    [['failure', 'scan', 'a/config.json'], ['failure', 'scan', 'b.json']])
+  assert.deepEqual(blocked.at(-1), progress('scan', 7, 2))
   assert.equal(readFileSync(target, 'utf8'), original)
   assert.match(format(2, ['--write', '--check']), /cannot be combined/)
   rmSync(join(root, 'a/config.json'))
@@ -138,15 +147,26 @@ try {
   const preview = names.map((name, i) => paths[i] + (i === 0 ? formatted
     : JSON.stringify(JSON.parse(readFileSync(join(root, name), 'utf8')), null, 2) + '\n')).join('')
   format(0, [], preview)
+  assert.deepEqual(events(format(0, ['--progress', '--json'], preview)), [progress('scan', 5, 0)])
+  assert.equal(format(0, ['--progress'], preview), 'scan: 5 processed, 0 failed\n')
   assert.equal(format(1, ['--check'], paths.join('')), '')
   assert.equal(readFileSync(target, 'utf8'), original)
   const stage = target + '.dx-stage'
   file('0.json.dx-stage', 'occupied')
   assert.match(format(1, ['-w']), /"0.json": cannot create stage/)
+  const conflict = events(format(1, ['--write', '--json', '--progress']))
+  assert.equal(conflict.length, 3)
+  assert.deepEqual(conflict[0], progress('scan', 5, 0))
+  assert.equal(conflict[1].event, 'failure')
+  assert.equal(conflict[1].phase, 'write')
+  assert.equal(conflict[1].file, '0.json')
+  assert.deepEqual(conflict[1].issues[0].path, [])
+  assert.deepEqual(conflict[2], progress('write', 1, 1))
   assert.equal(readFileSync(stage, 'utf8'), 'occupied')
   assert.equal(readFileSync(target, 'utf8'), original)
   rmSync(stage)
-  format(0, ['--write'])
+  assert.deepEqual(events(format(0, ['--write', '--json', '--progress'])),
+    [progress('scan', 5, 0), progress('write', 5, 0)])
   assert.equal(readFileSync(target, 'utf8'), formatted)
   assert.equal(existsSync(stage), false)
   assert.equal(readFileSync(join(root, '.ignored.json'), 'utf8'), '{')
@@ -154,8 +174,18 @@ try {
   file('0.json.dx-stage', 'still occupied')
   format(0, ['--check'])
   format(0, ['-w'])
+  assert.deepEqual(events(format(0, ['--write', '--json', '--progress'])),
+    [progress('scan', 5, 0), progress('write', 0, 0)])
   assert.equal(statSync(target).ino, inode)
   assert.equal(readFileSync(stage, 'utf8'), 'still occupied')
+
+  mkdirSync(join(root, 'batch'))
+  const configText = JSON.stringify({servers: [local]})
+  for (let i = 0; i < 100; i++) file('batch/' + i + '.json', configText)
+  assert.deepEqual(events(run(0, ['--json', '--progress', 'batch'])), [progress('check', 100, 0)])
+  file('batch/z.json', configText)
+  assert.deepEqual(events(run(0, ['--json', '--progress', 'batch'])),
+    [progress('check', 100, 0), progress('check', 101, 0)])
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
