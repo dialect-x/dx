@@ -302,7 +302,28 @@ For multiple native results, write the result slots before the bound as in `(FnR
 Keep the precise reference type until the checked call.
 A runtime cast can recover a signature but cannot establish a host permission.
 
-Use this guarantee on a required callback parameter of `fn` or `fn/private`.
+For a callback that can be absent, put the bound inside one standard option.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+
+(fn/private use [(callback (option/T (-> i32/T :effects [read])) :optional)] i32/T :effects [read]
+  (match callback
+    ((Some f) (f))
+    ((None) 0)))
+
+(fn skip [] i32/T :effects [] (use))
+(fn run [] i32/T :effects [read] (use :callback read))
+```
+
+Here `(apply use (variant option/T Some read))` matches the labeled call.
+Without `:optional`, supply the full option even in direct calls.
+An omitted callback or a known `None` cannot invoke a host function.
+Constructing the option can still perform host calls.
+The checker verifies every possible payload even when the helper ignores its argument.
+
+Use these guarantees on parameters of `fn` or `fn/private`.
 Call the helper directly by name or with `apply`.
 You can import it from another dX file and give it a local name with `let` or `let/*`.
 An inferred alias keeps the callback requirements and any generic parameters.

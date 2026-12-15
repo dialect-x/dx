@@ -2207,6 +2207,38 @@
       (bad "write read" "(call f)" "expected a host function name")
       (bad "write read" "absent" "unknown host function absent"))))
 
+(test "host effects separate optional callback construction from invocation"
+  (let/* [
+    (helpers (text/format
+      "(import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn/private use [(f (o/T (-> i32/T :effects [read])) :optional)] i32/T :effects [read] "
+      "(match f ((Some g) (g)) ((None) 0))) "
+      "(fn/private skip [(f (o/T (-> i32/T :effects [])) :optional)] i32/T 0) "))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (check (text/format helpers "(fn run [] i32/T :effects [] " body ")") "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/format helpers
+        "(fn run [] i32/T :effects [] (+ (use) (+ (use :f local) (apply use (variant o/T None))))) "
+        "(fn host [] i32/T :effects [read] (apply use (variant o/T Some read)))") ""))
+      (bad "(skip :f read)" "must be host-independent")
+      (bad "(use :f tick)" "exceeds its permitted effects")
+      (bad "(use :f read)" "run -> use -> read -> env.read")
+      (bad "(apply use (do (tick) (variant o/T None)))" "run -> tick -> env.tick")
+      (bad "(let (k (-> (o/T (-> i32/T :effects [read])) i32/T)) skip (k))" "widens"))))
+
+(test "host effects reject hidden bounds in unsupported containers"
+  (let valid (lambda [(type text/T)] bool/T
+    (result/is-ok (check (text/format "(import std/option) (import std/pair) (enum (Box A) (Some A) (None)) "
+      "(fn/private ignore [(f " type ")] i32/T 0)") "")))
+    (and
+      (valid "(Box (-> i32/T))")
+      (! (valid "(Box (-> i32/T :effects []))"))
+      (! (valid "(option/T (option/T (-> i32/T :effects [])))"))
+      (! (valid "(pair/T i32/T (FnRef i32/T :effects []))")))))
+
 (test "host effects check native callback parameters and preserve exact import paths"
   (let/* [
     (source (text/format

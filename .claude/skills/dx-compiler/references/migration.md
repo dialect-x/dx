@@ -86,6 +86,8 @@ For native callbacks, run `node verify/effect.mjs --model native --mutate` and e
 When widening a typed reference, keep the operand’s exact type for emission and expose the widened type to later checks.
 Test an erased argument, a typed local and a constant initializer because they share the ascription path.
 
+Use `signature/permissions` to read a parameter bound and keep the annotation on the callback itself for rendering.
+Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads and explicit options.
 Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.
 Collect obligations during the demand walk and check them by source position because the traversal can visit later arguments first.
 Use `node verify/effect.mjs --model aliases --mutate` to exercise both call orders and compare the selected parameter with the diagnostic.

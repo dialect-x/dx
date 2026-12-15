@@ -1432,7 +1432,16 @@ Ascribing `funcref`, `non-null-funcref` or a nullable type hides the more precis
 A cast or null check alone cannot prove what a callback may call.
 Constrained helpers themselves cannot become native references.
 
-The guarantee applies to a required parameter of a named declaration or a local alias of that declaration.
+A parameter may wrap the bounded callback in one standard option, including through a namespace alias.
+A required option takes an explicit value.
+With `:optional`, a direct call can omit the argument or supply its payload by label.
+An `apply` call takes the full option in either case.
+Every possible present callback must meet its bound even when the helper ignores it.
+Omission and known absence contribute no invocation effects.
+The expressions constructing the option still contribute their own effects.
+Nested options, other containers and defaulted parameters cannot carry this guarantee.
+
+The guarantee applies to a named declaration or a local alias of that declaration.
 An unannotated `let` or `let/*` alias preserves every requirement and specializes generic declarations at each use.
 A local alias of a nongeneric helper can explicitly require host independence in additional callback slots.
 Each slot must retain the declared type.
@@ -1625,6 +1634,7 @@ The aliases model checks 64 programs where two names for one declaration require
 The higher model checks 48 combinations of constrained and ordinary helpers, captured calls, call syntax and callback producers.
 The permissions model checks 108 named callback bounds against direct and captured choices with two independent host counters.
 The native model checks 144 typed reference choices under empty and named bounds.
+The optionalBounds model checks 128 combinations of presence, invocation, call syntax and callback permissions.
 The selection model checks 144 helper choices and executes both outcomes of each choice.
 The eager model compares evaluation and invocation counts in 144 programs with ordinary closures or native function references.
 The returns model compares 48 programs that call returned functions directly or through another helper.
@@ -1848,12 +1858,13 @@ Required native callbacks now accept empty and named effect bounds, including mu
 The [native model](verify/README.md#host-access-through-callbacks) checks both outcomes and runs a counterexample after treating native targets as host-independent.
 The [self-host suite](tests/self-host.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
 
-Next, check a bounded callback inside one standard option such as `(option/T (-> i32/T :effects [read]))`.
-Cover required option arguments, `:optional` parameters, labeled payloads, explicit `Some` and `None` and omitted arguments.
-Prove each possible present callback even when the helper ignores it.
-Keep omitted and known absent inputs free of invocation effects while checking their construction.
-Reject lookalike enums and unsupported containers that could hide a requirement.
-Exercise both closures and typed native references with generated examples and compare host calls in emitted Wasm.
+Required and optional parameters now accept a bounded callback in one standard option.
+The [optionalBounds model](verify/README.md#host-access-through-callbacks) checks both representations and counts host calls after replay.
+
+Next, support a known absent default such as `(f (option/T (-> i32/T :effects [read])) :default (variant _ None))`.
+Keep explicit option arguments distinct from the labeled payload convention of `:optional`.
+Check default omission, supplied values, aliases and forwarding without permitting arbitrary callback factories.
+Compare host effects and emitted bytes with the equivalent explicit calls.
 
 ## Design goals
 

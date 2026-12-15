@@ -702,16 +702,27 @@
         (if (>= i 1) (match (get (array/get parts i) value) ((Keyword "effects") i) (_ 0)) 0)))
     (_ 0)))
 
+; Resolves a standard option around a callback whose permissions have already been checked.
+(fn callback-option [(ctx Context) (token reader/Form) (name text/T) (item Type)] (result/T Type Error)
+  (make-type ctx token name (array/literal Type item)))
+
+; Reads the guarantee on a direct callback or the payload of one standard option.
+(fn permissions [(type Type)] (option/T (array/T symbol/Definition))
+  (match type
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+      (get item permissions))
+    (_ (get type permissions))))
+
 ; Recognizes a callback guarantee retained on a checked parameter annotation.
 (fn bounded [(type Type)] bool/T
-  (match (get type permissions) ((Some _) true) (_ false)))
+  (match (permissions type) ((Some _) true) (_ false)))
 
 ; Checks whether a receiving slot promises every restriction needed by a helper.
 (fn accepts-bound [(required Type) (offered Type)] bool/T
-  (match (get required permissions)
+  (match (permissions required)
     ((None) true)
     ((Some allowed)
-      (match (get offered permissions)
+      (match (permissions offered)
         ((Some actual) (array/all actual (lambda [item]
           (array/any allowed (lambda [other] (ref/same item other))))))
         (_ false)))))

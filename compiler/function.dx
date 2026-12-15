@@ -40,7 +40,11 @@
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
 (fn/private constrained [(parts (array/T reader/Form))] bool/T
-  (array/any parts (lambda [part] (> (signature/callback-bound part) 0))))
+  (array/any parts (lambda [part]
+    (or (> (signature/callback-bound part) 0)
+      (match (get part value)
+        ((Group 40 (:array _ child)) (> (signature/callback-bound child) 0))
+        (_ false))))))
 
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
 (fn helper [(type signature/Type)] bool/T
@@ -88,7 +92,7 @@
           (_ (raise (signature/error ctx entry "expected a host function name in callback effects")))))))))
 
 ; Keep native result lists in the signature when stripping the trailing effect clause.
-(fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
       (match (get written value)
@@ -102,6 +106,14 @@
                 (variant _ Ok (with type {token written permissions (variant _ Some allowed)}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
+
+(fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (match (get written value)
+    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+      :when (and (> (signature/callback-bound child) 0)
+        (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
+      (signature/callback-option ctx head kind (try/result (callback-type index ctx child))))
+    (_ (callback-type index ctx written))))
 
 ; Only direct inputs of a required helper can carry a guarantee.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
@@ -142,7 +154,7 @@
             (raise (signature/error ctx site "alias drops a bounded callback requirement")) ())
           (if (! (signature/accepts-bound actual type))
             (raise (signature/error ctx site "alias widens the permitted callback effects")) ())
-          (if (and (signature/bounded type) (match (get param presence) ((Required) false) (_ true)))
+          (if (and (signature/bounded type) (match (get param presence) ((:or (Required) (Optional _)) false) (_ true)))
             (raise (signature/error ctx site "a bounded callback must be a required parameter")) ())
           (variant _ Ok (with param {type type}))))))))
     (output (try/result (signature/annotation ctx (array/get parts (+ count 1)))))]
@@ -161,7 +173,10 @@
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
           (type (try/result (parameter-type index ctx written)))
-          (_ (if (and (restricted-input type) (> (array/length parts) 2))
+          (_ (if (and (restricted-input type) (> (array/length parts) 2)
+            (match parts
+              ((:array _ _ {value (Keyword "optional")}) (match (default/payload type) ((Some _) false) (_ true)))
+              (_ true)))
             (raise (signature/error ctx token "a bounded callback must be a required parameter")) ()))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))

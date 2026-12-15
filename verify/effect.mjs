@@ -935,6 +935,33 @@ function* native() {
   yield* permissionCases(true)
 }
 
+function* optionalBounds() {
+  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
+    const clause = ` :effects [${bound.join(' ')}]`
+    const invoke = raw ? '(apply g)' : '(g)'
+    for (const used of [true, false]) for (const optional of [true, false]) {
+      for (const name of ['local', 'read', 'tick', null]) for (const indirect of [false, true]) {
+        const value = raw ? `(ref/func ${name})` : name
+        const option = name ? `(variant option/T Some ${value})` : '(variant option/T None)'
+        const call = indirect ? `(apply helper ${option})` : !optional ? `(helper :f ${option})`
+          : name ? `(helper :f ${value})` : '(helper)'
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+(fn/private helper [(f (option/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${optional ? ' :optional' : ''})] i32/T
+  ${used ? `(match f ((Some g) ${invoke}) ((None) 0))` : '0'})
+(fn root [] i32/T :effects [read tick] ${call})`
+        const expected = name !== null && name !== 'local' && !bound.includes(name)
+        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
+          result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
+        yield {text, bound, denied: expected ? [name] : [], expected, runs,
+          replay: expected ? text.replace(clause, '') : text}
+      }
+    }
+  }
+}
+
 function* permissionCases(raw) {
   const bounds = [['read'], ['tick'], ['tick', 'read']]
   if (raw) bounds.push([])
@@ -1006,6 +1033,8 @@ function* delegation() {
 }
 
 const models = [
+  [optionalBounds, 128, '(vector/push pending (new Obligation (get arg value) param))',
+    '(if (optional-callback (get param type)) () (vector/push pending (new Obligation (get arg value) param)))'],
   [native, 144, '((:or (Function item types) (Native item types))',
     '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],
   [permissions, 108, '(if (permits imports item) (variant _ Ok ())',
@@ -1170,7 +1199,7 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (source === permissions || source === native) {
+        if (source === permissions || source === native || source === optionalBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const prefix = `callback argument 'f' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
@@ -1204,7 +1233,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

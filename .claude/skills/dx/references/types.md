@@ -18,6 +18,8 @@ Generated WAT uses WebAssembly’s native type names.
 In a required parameter, `(-> i32/T :effects [])` promises a callback can run without host access.
 In `(-> i32/T :effects [read])` the callback can use `read` or run without host access.
 The same permission list works on a typed native callback such as `(FnRef i32/T :effects [read])`.
+Wrap either callback in one `option/T` for a required option value or an `:optional` parameter.
+The bound belongs on the callback inside the option.
 An explicit `(as non-null-funcref (ref/func read))` erases its signature.
 A nullable annotation likewise requires the caller to establish presence before invocation.
 In `(-> (-> i32/T :effects []) i32/T)` the promise applies to the argument supplied to the helper.

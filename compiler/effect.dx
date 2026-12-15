@@ -229,7 +229,7 @@
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
       (array/for-each parameters (lambda [param]
         (let token (get param token)
-          (match (get (get param type) permissions)
+          (match (signature/permissions (get param type))
             ((Some (:array)) (bind scope token (variant _ Direct (single (variant _ Closure)))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
             ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
@@ -1195,7 +1195,7 @@
     (value (get obligation argument))
     (site (get value form))
     (param (get obligation parameter))
-    (allowed (match (get (get param type) permissions) ((Some imports) imports) (_ (trap))))
+    (allowed (match (signature/permissions (get param type)) ((Some imports) imports) (_ (trap))))
     (bound (new Annotation site (signature/effect-entries index (get root owner) allowed)))
     (mode (variant Mode Enforce bound allowed))
     (search (new Search (factories index cache resolve) mode (vector/create) (map/create) (map/create) (variant _ None) ""))
