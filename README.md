@@ -555,7 +555,29 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":["(atom x)","(add 
 # {"jsonrpc":"2.0","id":1,"result":[[5,6],[7,8]]}
 ```
 
-The example limits selectors to 1,024 UTF-16 units and source to 65,536.
+Pass an array of selectors in the first position to parse a buffer once for several queries.
+The result contains one array per selector in request order, including empty and repeated matches.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":[["(atom x)","(atom y)"],"(add x x)"],"id":3}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":3,"result":[[[5,6],[7,8]],[]]}
+```
+
+Use `dx/replace` with a third string containing one replacement form to preview a patch.
+The service checks that the edits do not overlap or merge with neighboring tokens.
+It returns the replacement once and leaves the document untouched.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add x x)","value"],"id":2}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":2,"result":{"spans":[[5,6],[7,8]],"replacement":"value"}}
+```
+
+Apply the returned spans from right to left to obtain `(add value value)`.
+Discard the preview if the source has changed since the request.
+
+The example limits selectors to 1,024 UTF-16 units.
+An array can contain up to 32 selectors totaling at most 4,096 units and returning at most 65,536 matches.
+The source, replacement and resulting document may each contain up to 65,536 UTF-16 units.
 Malformed inputs and oversized arguments return error `-32602`.
 Transport byte limits apply separately.
 

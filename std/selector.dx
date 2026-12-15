@@ -218,9 +218,9 @@
 (fn select [(query T) (doc Document)] (array/T Span)
   (array/map (select-forms query doc) (lambda [form] (new Span (get form start) (get form end)))))
 
-; Pairs the complete edited source with the original occurrences in source order.
+; Holds the edited source, original occurrences in source order and exact replacement form.
 ; Match offsets refer to the input document.
-(struct Patch [(source text/T) (matches (array/T reader/Form))])
+(struct Patch [(source text/T) (matches (array/T reader/Form)) (replacement text/T)])
 
 (fn/private replacement-form [(replacement text/T)] (result/T text/T text/T)
   (let parsed (try/result (parse "<replacement>" replacement))
@@ -233,7 +233,7 @@
 
 ; Keep the unchanged intervals and join them with the replacement as separator.
 (fn/private splice [(doc Document) (forms (array/T reader/Form)) (replacement text/T)
-  (starts (vector/T i32/T))] (result/T text/T text/T)
+  (starts (vector/T i32/T)) (limit i32/T)] (result/T text/T text/T)
   (let/* [
     (source (get doc source))
     (pieces ((vector/create text/T)))
@@ -241,14 +241,14 @@
     (cursor (try/result (array/try-fold forms (new Cursor 0 0) (lambda [pos form]
       (let gap (- (get form start) (get pos before))
         (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label)))
-          (if (> gap (- (- 2147483647 width) (get pos after))) (raise "Replacement result too large")
+          (if (> gap (- (- limit (get pos after)) width)) (raise "Replacement result too large")
             (let start (+ (get pos after) gap)
               (do
                 (vector/push pieces (text/slice source (get pos before) (get form start)))
                 (vector/push starts start)
                 (variant _ Ok (new Cursor (get form end) (+ start width))))))))))))
     (end (text/code-unit-length source))]
-    (if (> (- end (get cursor before)) (- 2147483647 (get cursor after)))
+    (if (> (- end (get cursor before)) (- limit (get cursor after)))
       (raise "Replacement result too large")
       (do
         (vector/push pieces (text/slice source (get cursor before) end))
@@ -269,16 +269,21 @@
 
 ; Replaces every match with one written form and checks the resulting syntax.
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
-; @returns The edited source and original matches or a diagnostic for invalid or overlapping edits.
-(fn try-replace [(query T) (doc Document) (replacement text/T)] (result/T Patch text/T)
+; @param limit Maximum UTF-16 length of the edited document, checked before joining pieces.
+; @returns The validated patch or a diagnostic for invalid, overlapping or oversized edits.
+(fn try-replace [(query T) (doc Document) (replacement text/T) (limit i32/T :default 2147483647)]
+  (result/T Patch text/T)
   (let/* [
     (value (try/result (replacement-form replacement)))
-    (forms (select-forms query doc))]
-    (if (= (array/length forms) 0) (variant _ Ok (new Patch (get doc source) forms))
-      (let/* [
-        (starts ((vector/create i32/T)))
-        (updated (try/result (splice doc forms value starts)))
-        (parsed (try/result (parse (get doc label) updated)))]
-        (if (intact (get parsed written) (array/of-vector starts) (text/code-unit-length value) 0 0)
-          (variant _ Ok (new Patch updated forms))
-          (raise "Replacement would merge with adjacent syntax"))))))
+    (forms (select-forms query doc))
+    (empty (= (array/length forms) 0))]
+    (if (or (< limit 0) (and empty (> (text/code-unit-length (get doc source)) limit)))
+      (raise "Replacement result too large")
+      (if empty (variant _ Ok (new Patch (get doc source) forms value))
+        (let/* [
+          (starts ((vector/create i32/T)))
+          (updated (try/result (splice doc forms value starts limit)))
+          (parsed (try/result (parse (get doc label) updated)))]
+          (if (intact (get parsed written) (array/of-vector starts) (text/code-unit-length value) 0 0)
+            (variant _ Ok (new Patch updated forms value))
+            (raise "Replacement would merge with adjacent syntax")))))))

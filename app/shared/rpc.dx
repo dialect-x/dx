@@ -2,6 +2,7 @@
 (import std/json)
 (import std/jsonrpc :as rpc)
 (import std/option)
+(import std/reader)
 (import std/result)
 (import std/selector)
 (import std/text)
@@ -10,24 +11,75 @@
   (new rpc/Error {code -32602 message message}))
 
 ; Return offsets so nested matches never duplicate the source in the reply.
-(fn/private select-spans [(params (option/T rpc/Params))] (result/T json/T rpc/Error)
-  (match params
-    ((Some (Positional (:array (String query) (String source))))
-      (if (or (> (text/code-unit-length query) 1024) (> (text/code-unit-length source) 65536))
-        (raise (invalid "Selector or source too long"))
-        (let/* [
-          (pattern (try/result (selector/try-parse query) :map-error invalid))
-          (doc (try/result (selector/try-read "<source>" source) :map-error invalid))
-          (matches (selector/select pattern doc))]
-          (variant _ Ok (variant json/T Array (array/map matches (lambda [span]
-            (variant json/T Array (array/literal json/T
-              (variant json/T Number (text/of (get span start)))
-              (variant json/T Number (text/of (get span end))))))))))))
-    (_ (raise (invalid "Expected [selector, source] strings")))))
+(fn/private spans [(forms (array/T reader/Form))] json/T
+  (variant json/T Array (array/map forms (lambda [form]
+    (variant json/T Array (array/literal json/T
+      (variant json/T Number (text/of (get form start)))
+      (variant json/T Number (text/of (get form end)))))))))
+
+; Send the validated form once even when a selector matches thousands of tokens.
+(fn/private preview [(patch selector/Patch)] json/T
+  (variant json/T Object (array/literal json/Member
+    (new json/Member "spans" (spans (get patch matches)))
+    (new json/Member "replacement" (variant json/T String (get patch replacement))))))
+
+(fn/private document [(source text/T)] (result/T selector/Document rpc/Error)
+  (if (> (text/code-unit-length source) 65536) (raise (invalid "Source too long"))
+    (result/map-error (selector/try-read "<source>" source) invalid)))
+
+(fn/private compile-query [(query text/T)] (result/T selector/T rpc/Error)
+  (if (> (text/code-unit-length query) 1024) (raise (invalid "Selector too long"))
+    (result/map-error (selector/try-parse query) invalid)))
+
+; Keep one budget per request, including repeated queries.
+(struct/private Budget [(mut units i32/T) (mut hits i32/T)])
+
+(fn/private select-many [(queries (array/T json/T)) (source text/T)] (result/T json/T rpc/Error)
+  (if (> (array/length queries) 32) (raise (invalid "Too many selectors"))
+    (let/* [
+      (budget (new Budget 4096 65536))
+      (plans (try/result (array/try-map queries (lambda [item]
+        (match item
+          ((String query)
+            (let size (text/code-unit-length query)
+              (if (> size (get budget units)) (raise (invalid "Selectors too long"))
+                (do
+                  (set budget units (- (get budget units) size))
+                  (compile-query query)))))
+          (_ (raise (invalid "Expected selector strings"))))))))
+      (doc (try/result (document source)))
+      (answers (try/result (array/try-map plans (lambda [plan]
+        (let matches (selector/select-forms plan doc)
+          (if (> (array/length matches) (get budget hits)) (raise (invalid "Too many matches"))
+            (do
+              (set budget hits (- (get budget hits) (array/length matches)))
+              (variant _ Ok (spans matches)))))))))]
+      (variant _ Ok (variant json/T Array answers)))))
+
+(fn/private structural [(query text/T) (source text/T) (replacement (option/T text/T) :optional)]
+  (result/T json/T rpc/Error)
+  (let/* [
+    (pattern (try/result (compile-query query)))
+    (doc (try/result (document source)))]
+    (match replacement
+      ((None) (variant _ Ok (spans (selector/select-forms pattern doc))))
+      ((Some value)
+        (if (> (text/code-unit-length value) 65536) (raise (invalid "Replacement too long"))
+          (let patch (try/result (selector/try-replace pattern doc value :limit 65536) :map-error invalid)
+            (variant _ Ok (preview patch))))))))
 
 (fn/private invoke [(request rpc/Request)] (result/T json/T rpc/Error)
   (match (get request method)
-    ("dx/select" (select-spans (get request params)))
+    ("dx/select"
+      (match (get request params)
+        ((Some (Positional (:array (String query) (String source)))) (structural query source))
+        ((Some (Positional (:array (Array queries) (String source)))) (select-many queries source))
+        (_ (raise (invalid "Expected a selector or selector array followed by source")))))
+    ("dx/replace"
+      (match (get request params)
+        ((Some (Positional (:array (String query) (String source) (String value))))
+          (structural query source :replacement value))
+        (_ (raise (invalid "Expected [selector, source, replacement] strings")))))
     ("echo"
       (match (get request params)
         ((Some (Positional xs)) (variant result/T Ok (variant json/T Array xs)))

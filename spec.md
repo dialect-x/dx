@@ -1821,11 +1821,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add a structural patch preview alongside `dx/select` using the existing selector replacement API.
-Return source edits against the original document without writing files.
-Check overlapping matches, malformed replacements and UTF-16 offsets against the CLI.
+Let compiler clients query a type or definition directly at a selector’s UTF-16 offset.
+Share the lookup implementation with line and column queries.
+Check agreement across CRLF and supplementary characters and reject positions inside surrogate pairs or outside the document.
 
 ### Recent progress
+
+The [JSON-RPC handler](app/shared/rpc.dx) can reuse one document index across an array of selectors.
+It bounds query count, total selector length and total matches before returning results in request order.
+
+The [patch preview](app/shared/rpc.dx) accepts `dx/replace` with a selector, source and replacement form.
+It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.
+[CLI comparisons](tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
 
 The [JSON-RPC handler](app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.
 The reply contains only match spans so nested matches never duplicate source text.

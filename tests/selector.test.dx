@@ -78,10 +78,29 @@
     (doc (read "🙂 x ; x\r\n[x \"x\"]"))
     (query (parse "(atom x)"))]
     (match (selector/try-replace query doc " ; skip\n(g \"🙂\" [x]) ; skip")
-      ((Ok {source updated matches (:array {start 3 end 4} {start 11 end 12})})
+      ((Ok {source updated matches (:array {start 3 end 4} {start 11 end 12}) :replacement})
         (and
+          (text/= replacement "(g \"🙂\" [x])")
           (text/= updated "🙂 (g \"🙂\" [x]) ; x\r\n[(g \"🙂\" [x]) \"x\"]")
           (= 2 (array/length (selector/select query doc)))))
+      (_ false))))
+
+(fn/private too-large [(source text/T) (value text/T) (limit i32/T)] bool/T
+  (match (selector/try-replace (parse "(atom x)") (read source) value :limit limit)
+    ((Err "Replacement result too large") true)
+    (_ false)))
+
+(test "replacement bounds include repeated forms, gaps, the unchanged suffix and unmatched input"
+  (and
+    (too-large "x x" "🙂" 4)
+    (too-large "x x " "🙂" 5)
+    (too-large " y" "z" 1)
+    (too-large "" "x" -2147483648)
+    (match (selector/try-replace (parse "(atom x)") (read "x x ") " 🙂 " :limit 6)
+      ((Ok {source "🙂 🙂 "}) true)
+      (_ false))
+    (match (selector/try-replace (parse "(form)") (read "(x)") "y" :limit 1)
+      ((Ok {source "y"}) true)
       (_ false))))
 
 (test "replacement validates exactly one form even when no matches exist"

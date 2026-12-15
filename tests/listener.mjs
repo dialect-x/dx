@@ -188,6 +188,8 @@ try {
   }
   const invalidUtf8 = rpcPost([255])
   const selection = rpcPost(query)
+  const edit = rpcPost(JSON.stringify({jsonrpc: '2.0', method: 'dx/replace', id: 8,
+    params: ['(atom x)', '(add x x)', ' value ; skip']}))
   const missingType = 'POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}'
   const samples = [
     'GET /query?tag=x%20y&tag=z HTTP/1.1\r\nHost: localhost\r\n\r\n',
@@ -197,6 +199,7 @@ try {
     rpcPost('{"jsonrpc":"2.0","method":"echo","params":["🙂"],"id":9007199254740993}'),
     rpcPost(note),
     selection,
+    edit,
     rpcPost('{'),
     invalidUtf8,
     missingType,
@@ -205,10 +208,11 @@ try {
     const replay = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', replayCommand, '--mode', 'replay'], {input, timeout: 30000})
     assert.equal(replay.status, 0, replay.stderr.toString())
     assert.equal(replay.stderr.length, 0)
-    if (input === selection) {
+    if (input === selection || input === edit) {
       const [headers, body] = replay.stdout.toString().split('\r\n\r\n')
       assert.match(headers, /^HTTP\/1\.1 200 OK/)
-      assert.deepEqual(JSON.parse(body), spans)
+      assert.deepEqual(JSON.parse(body), input === selection ? spans :
+        {jsonrpc: '2.0', id: 8, result: {spans: [[5, 6], [7, 8]], replacement: 'value'}})
     }
     if (input === invalidUtf8) {
       assert.equal(replay.stdout.toString(), 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')

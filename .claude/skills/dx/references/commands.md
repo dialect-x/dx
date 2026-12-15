@@ -2029,7 +2029,9 @@ Review the preview and follow up with `./dx fmt --check FILE` and `./dx check FI
 Use `selector/try-replace` for the same structural edits in a dX program.
 It takes a compiled query, a document and text containing one form.
 It discards comments and whitespace surrounding that form and keeps its exact internal spelling.
-The result contains the new `source` and the original `matches` in source order.
+The result contains the new `source`, the original `matches` in source order and the exact `replacement` form.
+Pass `:limit n` to reject a result longer than `n` UTF-16 units before joining or reparsing the edited text.
+The limit also applies to an unchanged document when there are no matches.
 The original document remains reusable.
 Read the edited text into a new document before applying a second edit.
 
@@ -2052,6 +2054,15 @@ Read the edited text into a new document before applying a second edit.
 ```
 
 This edit matches token spelling and does not resolve shadowed bindings.
+
+For an unsaved buffer, call the [JSON-RPC command](../../../../app/jsonrpc.dx) with `dx/select` and parameters `[selector, source]` or `[[selector1, selector2], source]`.
+The latter reads the document once and returns a separate list of spans for every selector.
+An invalid query fails the entire request.
+
+Use `dx/replace` with positional strings `[selector, source, replacement]` to preview edits.
+It returns `{spans, replacement}` with half-open UTF-16 spans in ascending order and the replacement stripped of surrounding trivia.
+Apply those spans in reverse order to the same buffer version.
+The service checks syntax without running the supplied code or writing to disk.
 
 ### Repairing missing closers
 

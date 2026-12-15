@@ -71,6 +71,91 @@ function comparePatch(input, expr, expected) {
   }
 }
 
+function compareRpc() {
+  const rpc = join(dir, 'jsonrpc.wasm')
+  const build = spawnSync(dx, ['build', ...flags, 'app/jsonrpc.dx', '-o', rpc],
+    {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
+  assert.equal(build.status, 0, build.stderr)
+  compareRpcQueries(rpc)
+  compareRpcPatches(rpc)
+}
+
+function messages(rpc, method, requests) {
+  const input = requests.map((params, id) =>
+    JSON.stringify({jsonrpc: '2.0', method, params, id}) + '\n').join('')
+  const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,tail-call=y,function-references=y', rpc],
+    {input, encoding: 'utf8'})
+  assert.equal(result.status, 0, result.stderr)
+  const replies = result.stdout.trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies.map(r => r.id), requests.map((_, i) => i))
+  return replies
+}
+
+function compareRpcQueries(rpc) {
+  const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
+  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)']
+  const atom = '(atom x)'
+  const full = Array(4).fill(atom.padEnd(1024))
+  const requests = [
+    [selectors, source], ...selectors.map(s => [s, source]),
+    [[], source], [full, 'x'], [Array(32).fill(atom), 'x'],
+    [[atom, 1], source], [[atom, '('], source], [[], '('],
+    [Array(33).fill(atom), ''], [[...full, atom], ''], [[atom.padEnd(1025)], ''],
+    [[atom, atom, atom], 'x '.repeat(32768)],
+    [[atom], 'x'],
+  ]
+  const [group, ...rest] = messages(rpc, 'dx/select', requests)
+  assert.deepEqual(group.result, rest.splice(0, selectors.length).map(r => r.result))
+  assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
+  assert.deepEqual(rest.shift().result, [])
+  for (const count of [4, 32]) assert.deepEqual(rest.shift().result, Array(count).fill([[0, 1]]))
+  for (const reply of rest.slice(0, -1)) assert.equal(reply.error.code, -32602)
+  assert.deepEqual(rest.at(-1).result, [[[0, 1]]])
+}
+
+// Replay the service's original offsets in reverse so earlier positions remain valid.
+function compareRpcPatches(rpc) {
+  const cases = [
+    ['(enclosing (form g) (atom x))', '🙂 (g x x)(g x) ; hi\r\n', ' ; before\n [🙂] ; after\n'],
+    ['(atom x)', '(g x "x" ; x\r\n x)', '(h "🙂")'],
+    ['(form g)', '(g)(g)', 'atom'],
+    ['(form g)', '(g (g))', '[1]'],
+    ['(atom missing)', 'abc', 'x y'],
+    ['(atom x)', 'x', '['],
+    ['(atom missing)', 'abc', 'x'],
+  ]
+  const requests = [...cases,
+    ['(atom x)', 'x x', 'y'.repeat(32768)],
+    ['(atom x)', 'x', 'y'.repeat(65537)],
+    ['(atom x)', 'x'],
+    ['(atom x)', 'x', 'z'],
+  ]
+  const replies = messages(rpc, 'dx/replace', requests)
+  for (const [id, [selector, source, value]] of cases.entries()) {
+    writeFileSync(path, source)
+    const expr = `(replace ${selector} ${value})`
+    const reply = replies[id]
+    if (reply.error) {
+      assert.equal(reply.error.code, -32602)
+      assert.throws(() => query(expr))
+      assert.equal(read(), source)
+      continue
+    }
+    const preview = query(expr)
+    assert.equal(read(), source)
+    assert.deepEqual(reply.result.spans, preview.map(hit => [hit.start, hit.end]))
+    assert.equal(reply.result.replacement, preview[0]?.replacement ?? value)
+    let edited = source
+    for (const [start, end] of reply.result.spans.toReversed()) {
+      edited = edited.slice(0, start) + reply.result.replacement + edited.slice(end)
+    }
+    query('--write', expr)
+    assert.equal(read(), edited)
+  }
+  for (const reply of replies.slice(cases.length, -1)) assert.equal(reply.error.code, -32602)
+  assert.deepEqual(replies.at(-1).result, {spans: [[0, 1]], replacement: 'z'})
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.']]) {
     assert.equal(command('select', '--stdio', ...args).status, 2)
@@ -148,6 +233,7 @@ try {
     const bounded = command('check', 'code.dx')
     assert.equal(bounded.status, 0, bounded.stderr)
   }
+  compareRpc()
   writeFileSync(path, '(test "a\\u0062" [true :flag 01]) (test ab {}) (new X {:field})')
   compareSpans('(form)', '(form test "ab")', '(form test ab)', '(atom :flag)', '(atom 01)',
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
