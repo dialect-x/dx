@@ -50,7 +50,7 @@
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
-  (calls (map/T i32/T (list/T Returned)))])
+  (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (derived (option/T Derivation))])
@@ -69,8 +69,9 @@
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
 (type/alias/private Schemes (map/T Key (list/T Scheme)))
+(struct/private Capture [(target Target) (args Callbacks)])
 (struct/private Search [(factory Factories) (schemes Schemes) (inputs Callbacks) (mode Mode) (queue (vector/T Job)) (seen Visits)
-  (captures (map/T i32/T Targets))
+  (captures (map/T i32/T (list/T Capture)))
   (mut unknown (option/T Work)) (mut reason text/T)])
 
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
@@ -119,9 +120,16 @@
     (map/put (get scope aliases) start (list/prepend (new Alias token items)
       (option/value-or (map/get (get scope aliases) start) (list/empty))))))
 
-(fn/private lookup [(scope Scope) (token reader/Form)] (option/T Alias)
+(fn/private local-alias [(scope Scope) (token reader/Form)] (option/T Alias)
   (let entries (option/value-or (map/get (get scope aliases) (get token start)) (list/empty))
     (list/find entries (lambda [entry] (ref/same (get entry token) token)))))
+
+(fn/private lookup [(scope Scope) (token reader/Form)] (option/T Alias)
+  (match (local-alias scope token)
+    ((None) (match (get scope outer)
+      ((Some parent) (lookup parent token))
+      (_ (variant _ None))))
+    ((Some entry) (variant _ Some entry))))
 
 ; Avoid walking non-function control flow again just to collect callback targets.
 (fn/private callable [(type signature/Type)] bool/T
@@ -164,7 +172,7 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (map/create) (get scope factory) (map/create))
+      (let local (new Scope (map/create) (get scope factory) (map/create) (variant _ None))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -256,7 +264,7 @@
       (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))
 
 (fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
-  (let scope (new Scope (map/create) factory (map/create))
+  (let scope (new Scope (map/create) factory (map/create) (variant _ None))
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -445,8 +453,9 @@
   (match stack
     ((Empty) value)
     ((Link (Argument call i args) rest)
-      (let slot (get (array/get (get call args) i) slot)
-        (arguments bindings scope call (+ i 1) (add-callback args slot value) rest)))
+      (let arg (array/get (get call args) i)
+        (arguments bindings scope call (+ i 1)
+          (if (demand/inline-helper arg) args (add-callback args (get arg slot) value)) rest)))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -562,7 +571,7 @@
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
     (let token (get entry token)
-      (match (lookup scope token)
+      (match (local-alias scope token)
         ((Some _) ())
         (_ (match (known-value bindings scope (get entry value))
           ((Some value) (bind scope token value))
@@ -578,8 +587,8 @@
     ((:or (Return _) (Trap)) (list/empty))
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
-    ((Lambda _ body)
-      (single (if (get (get scope factory) capture) (variant _ Captured body bindings scope) (variant _ Closure))))
+    ((Lambda _ _)
+      (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (variant _ Closure))))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -617,7 +626,9 @@
 
 (fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    (add-callback out (get arg slot) (known-value bindings scope (get arg value))))))
+    ; A delayed inline helper contributes its checked row through the receiving parameter.
+    (if (demand/inline-helper arg) out
+      (add-callback out (get arg slot) (known-value bindings scope (get arg value)))))))
 
 (fn/private same-targets [(a Targets) (b Targets)] bool/T
   (and (= (list/length a) (list/length b))
@@ -737,17 +748,23 @@
       (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
 
 ; A chain of closures may call the same inner lambda from many different sites.
-; Queue it once per captured environment and proof, even when arguments are shared.
-(fn/private capture [(search Search) (work Work) (target Target) (body body/Expr) (bindings inference/T)
-  (scope Scope)] unit/T
+; Distinguish invocations by both the defining environment and the supplied callbacks.
+(fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
+  (scope Scope) (actual Callbacks)] unit/T
   (let/* [
-    (at (get (get body form) start))
+    (at (get (get expr form) start))
     (seen (get search captures))
     (prior (option/value-or (map/get seen at) (list/empty)))]
-    (if (contains prior target) ()
-      (do
-        (map/put seen at (list/prepend target prior))
-        (vector/push (get search queue) (variant _ Inspect work body bindings scope))))))
+    (if (list/any prior (lambda [entry]
+      (and (same-target (get entry target) target) (same-callbacks (get entry args) actual)))) ()
+      (match (get expr op)
+        ((Lambda params body)
+          (let inner (environment (get search factory) params actual)
+            (do
+              (map/put seen at (list/prepend (new Capture target actual) prior))
+              (vector/push (get search queue)
+                (variant _ Inspect work body bindings (with inner {outer (variant _ Some scope)}))))))
+        (_ (trap))))))
 
 (fn/private invoke [(search Search) (work Work) (items Targets) (actual Callbacks)] unit/T
   (list/for-each items (lambda [item]
@@ -758,7 +775,7 @@
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual))
       ((Closure) ())
-      ((Captured body types outer) (capture search work item body types outer))
+      ((Captured expr types outer) (capture search work item expr types outer actual))
       ((Projected token path)
         (match (get search mode)
           ((Infer out) (set out complete false))
@@ -1194,9 +1211,8 @@
     (do
       (try/result (iter/try-for-each pending (lambda [job] (result/T unit/T signature/Error)
         (match job
-          ((Inspect work body types outer)
-            (let inner (with outer {factory (get search factory) calls (map/create)})
-              (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node)) :defer-fields true))))
+          ((Inspect work body types inner)
+            (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node)) :defer-fields true)))
           ((Visit work)
             (match (get work derived)
               ((Some derived) (inspect-derived index search work derived))

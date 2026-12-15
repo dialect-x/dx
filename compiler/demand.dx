@@ -131,6 +131,12 @@
             (collect live next (list/prepend expr out)))
           (_ (collect live next out)))))))
 
+; Identifies an inline helper whose body is checked separately against its callback row.
+(fn inline-helper [(arg body/Argument)] bool/T
+  (match arg
+    ({contract (Some {type {callback-row true}}) value {op (Lambda _ _)}} true)
+    (_ false)))
+
 ; Directly stored lambdas are proved at the field boundary.
 ; Evaluating the receiver and producing the callback still count at the write site.
 (fn/private field-step [(checked bool/T) (value body/Expr) (rest (list/T Step))] (list/T Step)
@@ -160,6 +166,9 @@
               :when defer-fields
               (need target (array/fold args rest (lambda [stack arg]
                 (field-step (match (get arg contract) ((Some _) true) (_ false)) (get arg value) stack)))))
+            ((Call target args) :when (and defer-fields (array/any args inline-helper))
+              (need target (array/fold args rest (lambda [stack arg]
+                (if (inline-helper arg) stack (need (get arg value) stack))))))
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))
             ((Variant _ {checked checked} args) :when (and defer-fields (> (array/length checked) 0))

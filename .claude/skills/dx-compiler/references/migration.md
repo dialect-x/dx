@@ -72,6 +72,12 @@ A bound with no fixed imports can still depend on its callback.
 Run the `helperRows` model with `--mutate` to check that skipping the argument proof lets a forbidden import execute.
 Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
 
+When deferring a lambda body at a checked argument, keep the demand walk and both callback paths in sync.
+Use `demand/inline-helper` to let the receiving parameter supply its checked row in ordinary calls and factory summaries.
+Treating a deferred lambda as an already checked empty target loses its invocation effects.
+Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
+Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
+
 For inferred host rows, use `effect/infer-row` on the checked root and keep declaration identities until rendering in the caller’s namespace.
 Use binder identity to map a delegated target to its parameter slot.
 Suppress partial rows when a call is unresolved or involves an unsupported dependency.

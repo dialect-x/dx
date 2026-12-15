@@ -643,6 +643,9 @@ The helper can invoke that callback any number of times, including zero.
 
 (fn run [] i32/T :effects [read]
   (+ (offline twice) (online twice)))
+
+(fn inline [] i32/T :effects []
+  (offline (lambda [f] (+ (f) (f)))))
 ```
 
 The checker verifies `offline` and `online` using only the helper’s type.
@@ -652,8 +655,10 @@ To allow that extra call, write `:effects [read (row 0)]` on the helper and incl
 
 This syntax covers a required helper parameter taking one closure and returning a scalar.
 The closure’s inputs and result must also be scalar.
-Supply a named helper when the helper invokes its own callback.
-The checker can still report an unresolved indirect call for a lambda in that position.
+Pass a named function or supply the lambda directly as in `inline`.
+Only the lambda’s own parameter `f` receives the callback permission.
+A call to a captured function still needs to fit the fixed imports on the helper.
+Binding the lambda in a separate `let` before passing it can still produce an unresolved indirect call in a bounded caller.
 Write the row only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.

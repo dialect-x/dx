@@ -2864,3 +2864,41 @@
       (apply bad "(-> i32/T i32/T :effects [(row 0)])")
       (apply bad "(-> (FnRef i32/T) i32/T :effects [(row 0)])")
       (apply bad "(-> (-> i32/T) i32/T i32/T :effects [(row 0)])"))))
+
+(test "host effects instantiate an inline helper row at each invocation"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 7) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn root [] i32/T :effects [] (use (lambda [f] (let g f (g)))))"))
+    (reading (text/replace code "k local" "k read"))]
+    (and (result/is-ok (check code ""))
+      (result/is-ok (check (text/replace reading ":effects []" ":effects [read]") ""))
+      (match (check reading "")
+        ((Err {message message}) (text/contains message "root -> use -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace code "(g)" "(+ (g) (read))") "")
+        ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
+        (_ false)))))
+
+(test "host effects distinguish environments of closures made at one site"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn make [(other (-> i32/T))] (-> (-> i32/T) i32/T) (lambda [f] (+ (other) (f)))) "
+      "(fn root [(flag bool/T)] i32/T (use (if flag (make local) (make read))))"))
+    (denied (lambda [(source text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check (text/replace code "make read" "make local") ""))
+      (apply denied code)
+      (apply denied (text/replace code "(make local) (make read)" "(make read) (make local)")))))
+
+(test "host effects keep the row when a factory returns its inline helper argument"
+  (let code (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn keep [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] (-> (-> i32/T) i32/T) k) "
+    "(fn root [] i32/T :effects [] (let h (keep (lambda [f] (f))) (h read)))")
+    (and (result/is-ok (check (text/replace code ":effects []" ":effects [read]") ""))
+      (match (check code "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))

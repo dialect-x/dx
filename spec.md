@@ -2002,10 +2002,15 @@ The annotation session checks that changing imported implementations invalidates
 A unary helper parameter can now promise `:effects [(row 0)]` or combine the callback’s effects with fixed imports.
 The [helperRows model](verify/README.md#host-access-through-callbacks) checks the helper and the receiver independently and replays the concrete calls.
 
-Next, check a lambda supplied as a helper when it invokes its own callback.
-Bind the callback by identity inside the lambda without granting the same permission to a captured function.
-Check distinct closures created at the same site and reject an unapproved host import in either the body or a capture.
-Keep the existing checks for named helpers and aliases.
+An inline lambda can now invoke the callback covered by a unary helper’s row.
+The [lambdaRows model](verify/README.md#host-access-through-callbacks) checks repeated calls to a captured closure with different callbacks.
+An independent test checks two closures created at one site with different captures.
+
+Next, preserve this behavior when extracting the inline lambda into a local binding.
+Start with a bounded caller that uses the binding only as a checked helper argument.
+Track the binding by identity and account for all its uses before deferring the body.
+Check that a second use cannot hide a host call and that evaluation of the initializer still counts.
+Compare the direct form and the extracted form in the checker, effects report and Wasm execution.
 
 ## Design goals
 
@@ -2156,6 +2161,9 @@ The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 The checked parameter supports a single closure with scalar inputs and result and a scalar helper result.
 The inner row shown by type queries remains implicit in source.
+An inline lambda supplied at this boundary is checked using a fresh binding for its callback.
+The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
+Captured functions retain their own obligations.
 
 Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
