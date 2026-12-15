@@ -29,6 +29,7 @@
 (type/alias/private Bodies (map/T Key body/Function))
 (struct/private Step [(field record/Field) (site reader/Form)])
 (enum/private Target (Named symbol/Definition (array/T signature/Type)) (Closure)
+  (Captured body/Expr inference/T Scope)
   (Delegated reader/Form) (Projected reader/Form (list/T Step)) (Unknown))
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
@@ -46,7 +47,7 @@
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
 (struct/private Factories [(lookup (-> symbol/Definition (option/T body/Function)))
-  (active (set/T Key)) (results (map/T Key (list/T Summary)))])
+  (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned)))])
@@ -60,7 +61,9 @@
 (struct/private Proof [(imports Imports) (seen Visits)])
 (struct/private Report [(index symbol/T) (owner text/T) (found (set/T text/T)) (rows (set/T text/T))])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report))
-(struct/private Search [(factory Factories) (mode Mode) (queue (vector/T Work)) (seen Visits)
+(enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope))
+(struct/private Search [(factory Factories) (mode Mode) (queue (vector/T Job)) (seen Visits)
+  (captures (map/T i32/T Targets))
   (mut unknown (option/T Work)) (mut reason text/T)])
 
 (fn/private specialize [(bindings inference/T) (type signature/Type)] signature/Type
@@ -85,6 +88,9 @@
       ((Projected binder other) (and (ref/same token binder) (same-path path other)))
       (_ false)))
     ((Delegated token) (match b ((Delegated other) (ref/same token other)) (_ false)))
+    ((Captured expr _ scope) (match b
+      ((Captured other _ caller) (and (ref/same expr other) (ref/same scope caller)))
+      (_ false)))
     ((Closure) (match b ((Closure) true) (_ false)))
     ((Unknown) (match b ((Unknown) true) (_ false)))))
 
@@ -221,6 +227,9 @@
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
+      (array/for-each parameters (lambda [param]
+        (if (signature/independent (get param type))
+          (bind scope (get param token) (variant _ Direct (single (variant _ Closure)))) ())))
       scope)))
 
 (fn/private substitutions [(sig function/T) (types (array/T signature/Type))] inference/T
@@ -523,7 +532,8 @@
   (match (get expr op)
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
-    ((Lambda _ _) (single (variant _ Closure)))
+    ((Lambda _ body)
+      (single (if (get (get scope factory) capture) (variant _ Captured body bindings scope) (variant _ Closure))))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -645,7 +655,7 @@
       (let next (new Work origin args derived)
         (do
           (map/put seen key (list/prepend next prior))
-          (vector/push (get search queue) next))))))
+          (vector/push (get search queue) (variant _ Visit next)))))))
 
 (fn/private names [(index symbol/T) (owner text/T) (work Work)] (array/T text/T)
   (array/map (array/of-list (path (get work origin) (list/empty)))
@@ -677,6 +687,19 @@
       (unknown search work "expanding generic call")
       (enqueue search (new instance/T item types (variant _ Some origin)) args derived))))
 
+; A chain of closures may call the same inner lambda from many different sites.
+; Queue it once per captured environment and proof, even when arguments are shared.
+(fn/private capture [(search Search) (work Work) (target Target) (body body/Expr) (bindings inference/T)
+  (scope Scope)] unit/T
+  (let/* [
+    (at (get (get body form) start))
+    (seen (get search captures))
+    (prior (option/value-or (map/get seen at) (list/empty)))]
+    (if (contains prior target) ()
+      (do
+        (map/put seen at (list/prepend target prior))
+        (vector/push (get search queue) (variant _ Inspect work body bindings scope))))))
+
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
   (target body/Expr) (args (array/T body/Argument))] unit/T
   (let actual (callbacks bindings scope args)
@@ -684,6 +707,7 @@
       (match item
         ((Named decl types) (follow search work decl types actual))
         ((Closure) ())
+        ((Captured body types outer) (capture search work item body types outer))
         ((Projected token path)
           (match (get search mode)
             ((Collect report)
@@ -959,6 +983,8 @@
     (do
       (symbol/refer index file token file binder)
       (signature/report ctx token type)
+      (if (signature/independent type)
+        (raise (signature/problem file token "a host-independent callback needs no call permission")) ())
       (match labels
         ((Empty)
           (do
@@ -1061,7 +1087,7 @@
             ; The normal call walk propagates any error.
             (_ (variant _ None)))
             (do (map/put plans key plan) plan))))))
-      (set/create) (map/create))))
+      (set/create) (map/create) false)))
 
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
@@ -1092,18 +1118,28 @@
   (resolve Resolver)]
   (result/T unit/T signature/Error)
   (let/* [
-    (search (new Search (factories index cache resolve) mode (vector/create) seen (variant _ None) ""))
+    (search (new Search (factories index cache resolve) mode (vector/create) seen (map/create) (variant _ None) ""))
+    (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) calls))]
+    (finish index cache root search resolve)))
+
+(fn/private finish [(index symbol/T) (cache Bodies) (root symbol/Definition) (search Search) (resolve Resolver)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (mode (get search mode))
     (queue (get search queue))
     ; Read the growing frontier lazily so calls discovered during traversal are included.
     (pending (iter/unfold 0 (lambda [i]
-      (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))
-    (_ (enqueue search (new instance/T root (array/literal signature/Type) (variant _ None)) calls))]
+      (option/map (vector/maybe-get queue i) (lambda [item] (pair/make item (+ i 1)))))))]
     (do
-      (try/result (iter/try-for-each pending (lambda [work] (result/T unit/T signature/Error)
-        (match (get work derived)
-          ((Some derived) (inspect-derived index search work derived))
-          ((None)
-            (inspect-function index cache search work root resolve))))))
+      (try/result (iter/try-for-each pending (lambda [job] (result/T unit/T signature/Error)
+        (match job
+          ((Inspect work body types outer)
+            (let inner (with outer {factory (get search factory) calls (map/create)})
+              (variant _ Ok (demand/inspect body (lambda [node] (observe index search work types inner node))))))
+          ((Visit work)
+            (match (get work derived)
+              ((Some derived) (inspect-derived index search work derived))
+              ((None) (inspect-function index cache search work root resolve))))))))
       (match mode
         ((Enforce bound _)
           (match (get search unknown)
@@ -1156,6 +1192,61 @@
     (rows (set/values (get out rows)))]
     (variant _ Ok (if (= (array/length rows) 0) "(effects)"
       (text/format "(effects\n  " (text/join rows "\n  ") ")")))))
+
+(struct/private Obligation [(argument body/Expr) (parameter function/Parameter)])
+
+; Check invocation separately from evaluating the expression that produces the callback.
+; A caller's own host permissions cannot discharge an argument's stronger requirement.
+(fn/private prove [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
+  (scope Scope) (bindings inference/T) (obligation Obligation)] (result/T unit/T signature/Error)
+  (let/* [
+    (value (get obligation argument))
+    (site (get value form))
+    (bound (new Annotation site (array/literal reader/Form)))
+    (mode (variant Mode Enforce bound (array/literal symbol/Definition)))
+    (search (new Search (factories index cache resolve) mode (vector/create) (map/create) (map/create) (variant _ None) ""))
+    (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
+    (work (new Work origin (list/empty) (variant _ None)))
+    (name (match (get (get (get obligation parameter) token) value) ((Symbol name) name) (_ "_")))]
+    (do
+      (call search work bindings scope value (array/literal body/Argument))
+      (result/map-error (finish index cache root search resolve) (lambda [issue]
+        (signature/problem (get root source) site
+          (text/format "callback argument '" name "' must be host-independent: " (get issue message))))))))
+
+; Validate every supplied callback even if the callee never invokes it.
+(fn contracts [(index symbol/T) (item body/Function)
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (result/T unit/T signature/Error)
+  (match item
+    ({signature {contracts (Link _ _)} body (Some expr)}
+      (let/* [
+        (sig (get item signature))
+        (cache (bodies (array/literal _ item)))
+        (required ((map/create Key function/T)))
+        (_ (list/for-each (get sig contracts) (lambda [callee]
+          (map/put required (symbol/result-key (get callee definition)) callee))))
+        (factory (with (factories index cache resolve) {capture true}))
+        (scope (environment factory (get sig parameters) (list/empty)))
+        (bindings (inference/create sig))
+        (pending ((vector/create Obligation)))]
+        (do
+          (demand/inspect expr (lambda [node]
+            (match (get node op)
+              ((Let entries _) (learn bindings scope entries))
+              ((Match subject arms) (unpack bindings scope subject arms))
+              ((Call {op (Function target _)} args)
+                (match (map/get required (symbol/result-key target))
+                  ((Some callee)
+                    (array/for-each args (lambda [arg]
+                      (let param (array/get (get callee parameters) (get arg slot))
+                        (if (signature/independent (get param type))
+                          (vector/push pending (new Obligation (get arg value) param)) ())))))
+                  (_ ())))
+              (_ ()))))
+          (array/try-for-each (array/of-vector pending) (lambda [entry]
+            (prove index cache resolve (get sig definition) scope bindings entry))))))
+    (_ (variant _ Ok ()))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.
 (fn check [(index symbol/T) (items (array/T body/Function))

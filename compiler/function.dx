@@ -6,6 +6,7 @@
 (import symbol)
 (import trait)
 (import std/array)
+(import std/list)
 (import std/option)
 (import std/result)
 (import std/set)
@@ -18,7 +19,8 @@
 ; Inspects a function before checking its body.
 ; Groups the declaration with its bounds, parameters and result.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)])
+  (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
+  (mut contracts (list/T T))])
 
 ; Recognizes a test wrapper whose generated name and function head share the source keyword.
 (fn is-test [(item symbol/Definition)] bool/T
@@ -36,6 +38,26 @@
     (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
+; Identifies declarations whose callback requirements must survive at each call site.
+(fn restricted [(sig T)] bool/T
+  (array/any (get sig parameters) (lambda [param] (signature/independent (get param type)))))
+
+; Resolve the ordinary arrow first and retain the guarantee on its outermost annotation.
+(fn/private input-type [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (match (get written value)
+    ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
+      (let end (- (array/length parts) 2)
+        (if (and (>= end 1) (match (get (array/get parts end) value) ((Keyword "effects") true) (_ false)))
+          (match (get (array/get parts (+ end 1)) value)
+            ((Group 91 (:array _))
+              (let/* [
+                (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
+                (type (try/result (signature/annotation ctx plain)))]
+                (variant _ Ok (with type {token written}))))
+            (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected [] for a host-independent callback"))))
+          (signature/annotation ctx written))))
+    (_ (signature/annotation ctx written))))
+
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
 (fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
@@ -46,7 +68,9 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (signature/annotation ctx written)))
+          (type (try/result (input-type ctx written)))
+          (_ (if (and (signature/independent type) (> (array/length parts) 2))
+            (raise (signature/error ctx token "a host-independent callback must be a required parameter")) ()))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
@@ -119,7 +143,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx))))
+            inputs output (variant _ None) ctx (list/empty)))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
@@ -139,7 +163,7 @@
           (plan (match resolve
             ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
             (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx)))]
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) (list/empty)))]
           (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (variant _ Ok (with sig {result (try/result (apply infer sig plan))})))

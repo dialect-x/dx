@@ -686,6 +686,19 @@
           (variant _ Ok (nest (with output {head (variant _ Named item) name "pair/T"}) slots 0)))))
     (_ (variant _ Ok output))))
 
+; Recognizes a callback guarantee retained on a checked parameter annotation.
+(fn independent [(type Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" token {value (Group 40 (:as (:array {value (Symbol "->")} :rest) parts))}}
+      (and (>= (array/length parts) 4)
+        (match (get (array/get parts (- (array/length parts) 2)) value)
+          ((Keyword "effects") true)
+          (_ false))))
+    (_ false)))
+
+(fn/private suffix [(type Type)] text/T
+  (if (independent type) " :effects [])" ")"))
+
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
@@ -694,7 +707,7 @@
       (text/format "[" (text/join (array/map (get type args) render-type) " ") "]"))
     ((:or (Alias _ value) (Substitution value)) (render-type value))
     (_ (if (= (array/length (get type args)) 0) (get type name)
-      (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") ")")))))
+      (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") (suffix type))))))
 
 ; Formats a type with the import names visible in the querying namespace.
 (fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
@@ -710,7 +723,7 @@
         (if (= (array/length args) 0) name
           (let parts (text/join (array/map args (lambda [arg] (render-in index owner arg))) " ")
             (if (text/= name "[values]") (text/format "[" parts "]")
-              (text/format "(" name " " parts ")"))))))))
+              (text/format "(" name " " parts (suffix type)))))))))
 
 ; Records an inferred type before checking erases its written placeholder.
 (fn report [(ctx Context) (token reader/Form) (type Type)] unit/T

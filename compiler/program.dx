@@ -59,6 +59,13 @@
 ; Checks a single resolved function on demand.
 ; Retains its generic body for reuse across specializations.
 (fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T body/Function signature/Error)
+  (let checked (try/result (resolve-body index item))
+    (do
+      (try/result (effect/contracts index checked resolve-body))
+      (variant _ Ok checked))))
+
+; Proof searches can revisit the caller without starting another proof of the same argument.
+(fn/private resolve-body [(index symbol/T) (item symbol/Definition)] (result/T body/Function signature/Error)
   (let/* [
     (sig (try/result (body/resolve index item)))
     (body (match (get sig body)

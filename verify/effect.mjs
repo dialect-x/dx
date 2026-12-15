@@ -542,6 +542,27 @@ ${decl}
   }
 }
 
+// Admission depends on every possible target, even when the helper ignores the callback.
+function* contracts() {
+  for (const used of [true, false]) for (const name of targets) {
+    for (const value of [name, `(keep ${name})`, `(let alias ${name} alias)`,
+      `(lambda [] (${name}))`, `(wrap ${name})`, `(if false ${name} local)`]) {
+      for (const apply of [false, true]) {
+        const call = apply ? `(apply use ${value})` : `(use :f ${value})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn (keep A) [(x A)] A x)
+(fn wrap [(g (-> i32/T))] (-> i32/T) (lambda [] (g)))
+(fn/private use [(f (-> i32/T :effects []))] i32/T ${used ? '(f)' : '0'})
+(fn root [] i32/T ${call})`
+        const expected = name === 'read'
+        const calls = Number(used && expected && !value.startsWith('(if'))
+        yield {text, expected, calls, result: used ? (calls ? 7 : 42) : 0}
+      }
+    }
+  }
+}
+
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -841,6 +862,8 @@ function* delegation() {
 }
 
 const models = [
+  [contracts, 48, '(if (signature/independent (get param type))\n                          (vector/push pending',
+    '(if false\n                          (vector/push pending'],
   [returns, 49, '((:or (Get _ _ _) (Call _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((Get _ _ _)'],
   [paths, 128, '(same-field (get x field) (get y field))',
@@ -989,7 +1012,10 @@ async function verify(args, source, count, mutation = null) {
         }
         accepted++
       } else {
-        if (path) {
+        if (source === contracts) {
+          assert.ok(diagnostic.includes("callback argument 'f' must be host-independent"), text + '\n' + diagnostic)
+          assert.ok(diagnostic.endsWith('root -> read -> env.read'), text + '\n' + diagnostic)
+        } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
@@ -1016,7 +1042,7 @@ async function verify(args, source, count, mutation = null) {
 try {
   writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns])
+    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts])
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
     await verify(selected, source, count)

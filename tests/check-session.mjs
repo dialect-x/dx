@@ -2415,6 +2415,41 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Changing only a dependency's callback guarantee must invalidate the caller.
+    for (const [required, target] of [[false, 'read'], [true, 'read'], [true, 'local'], [false, 'read']]) {
+      const type = required ? '(-> i32/T :effects [])' : '(-> i32/T)'
+      writeFileSync(dep, `(fn invoke [(f ${type})] i32/T (f))`)
+      writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 42)
+(fn run [] i32/T (dep/invoke ${target}))`)
+      if (required && target === 'read') {
+        assert.match((await request()).diagnostic, /callback argument 'f' must be host-independent: .*run -> read -> env.read$/)
+      } else {
+        assert.deepEqual(await request('type 4 19'), {ok: true, type: `(-> ${type} i32/T)`})
+        assert.deepEqual(await request('effects run'), {
+          ok: true,
+          effects: required ? '(effects)' : '(effects\n  (import/fn "env" "read" (path "run" "dep/invoke" "read")))'
+        })
+      }
+    }
+
+    // Repeated calls to one captured lambda must share its proof.
+    const layers = Array.from({length: 2000}, (_, i) =>
+      `  (f${i + 1} (lambda [] i32/T (+ (f${i}) (f${i}))))`).join('\n')
+    for (const first of ['42', '(read)']) {
+      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(fn use [(f (-> i32/T :effects []))] i32/T :effects [] (f))
+(fn run [] i32/T
+  (let/* [
+    (f0 (lambda [] i32/T ${first}))
+${layers}]
+    (use f2000)))`)
+      const reply = await request()
+      assert.equal(reply.ok, first === '42', reply.diagnostic)
+      if (!reply.ok) assert.match(reply.diagnostic, /run -> read -> env.read$/)
+    }
+
     // Editing only the nested field pattern must invalidate the previous callback selection.
     for (const field of ['local', 'remote', 'missing', 'local']) {
       writeFileSync(file, `(import std/option)

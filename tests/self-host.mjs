@@ -140,6 +140,26 @@ function checkScripts(command, cwd) {
   assert.equal(invoke('run', ['mapped.dx'], 0).stdout, 'bbcabcabcabc')
   for (const name of ['mapped', 'plain-map']) invoke('build', [name + '.dx'], 0)
   assert.deepEqual(readFileSync(join(script, 'mapped.wasm')), readFileSync(join(script, 'plain-map.wasm')))
+  const constrained = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T :effects [] (f))
+(fn run [(n i32/T)] i32/T (invoke (lambda [] (+ n 1))))`
+  write('constrained.dx', constrained)
+  write('ordinary.dx', constrained.replaceAll(' :effects []', ''))
+  for (const name of ['constrained', 'ordinary']) {
+    invoke('build', ['--module', name + '.dx', '-o', name + '.wasm'], 0)
+  }
+  const constrainedBytes = readFileSync(join(script, 'constrained.wasm'))
+  assert.deepEqual(constrainedBytes, readFileSync(join(script, 'ordinary.wasm')))
+  const constrainedModule = new WebAssembly.Module(constrainedBytes)
+  assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
+  write('public.dx', constrained.replace('fn/private', 'fn'))
+  assert.match(invoke('build', ['--module', 'public.dx', '-o', 'public.wasm'], 1).stderr,
+    /cannot export a function requiring a host-independent callback/)
+  write('explicit.dx', constrained + '\n(export "call" invoke)')
+  assert.match(invoke('check', ['explicit.dx'], 1).stderr, /cannot export a function requiring a host-independent callback/)
+  write('bad-callback.test.dx', `(import/fn read "env" "read" [] i32/T)
+${constrained}
+(test "unsafe" (= (invoke read) 42))`)
+  assert.match(invoke('check', ['bad-callback.test.dx'], 1).stderr, /callback argument 'f' must be host-independent/)
   const range = `(import std/iter)
 (fn sum [] i32/T :effects []
   (iter/fold (iter/range 0 10) 0 (lambda [total item] (+ total item))))`

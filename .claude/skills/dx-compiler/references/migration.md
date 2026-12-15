@@ -68,6 +68,15 @@ Run `node tests/check-session.mjs --compiler FILE.wasm --annotations` after edit
 It checks every dX block containing `:effects [` in the language guide, including examples without named tests.
 Keep these blocks free of named tests because the shared documentation suite also runs them through the reference compiler.
 Run `DX_MOONBIT=1 ./dx test .claude/skills/dx/references/language.md` with `DX_COMPILER` unset to catch accidental inclusion before the full comparison.
+
+Run `effect/contracts` at `program/check-definition` so test bodies and lazily loaded functions receive the same checks.
+Use `resolve-body` within an argument proof to avoid starting the same proof recursively.
+Keep callback invocation separate from the caller’s permission set and the cost of evaluating the argument.
+For captured lambdas, queue each body with its defining scope once per proof.
+The same source expression can capture different targets and repeated calls to the same closure can otherwise cause exponential work.
+Run `node verify/effect.mjs --model contracts --mutate` and the standalone annotation session after changes.
+When allowing a new use of a constrained helper, verify that no unchecked caller can supply an ordinary callback through a native reference, trait or export.
+
 Share checked bodies across roots, but share visits only for the same set of resolved imports.
 Exercise two bounds of equal size that allow different imports after a common helper has passed under a wider bound.
 A failure ends the pass before another root can use a partially checked result.

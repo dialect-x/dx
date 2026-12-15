@@ -1,6 +1,7 @@
 (import body)
 (import emit)
 (import effect)
+(import function)
 (import global :as cell)
 (import line-map)
 (import position)
@@ -73,6 +74,8 @@
     (sig (try/result (body/resolve index item) :map-error signature/format-error))
     (native (text/= op "export/values"))]
     (do
+      (if (function/restricted sig)
+        (raise "cannot export a function requiring a host-independent callback") ())
       (if (> (array/length (get sig variables)) 0)
         (raise (text/format "cannot export generic function " name)) ())
       (if native (do (try/result (signature/native-parts (body/arrow sig) op)

@@ -1405,6 +1405,22 @@ The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/referenc
 A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls to the listed `import/fn` or `import/values` declarations.
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
+
+A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
+The guarantee belongs to invocation of the supplied callback.
+Evaluating the argument expression still contributes to the caller’s own effects.
+The checker proves the requirement at each direct call, including calls written with `apply` or labeled arguments.
+It checks all possible targets even if the helper ignores the argument or the caller has permission to use the host.
+A named function can satisfy the requirement by its body without an explicit annotation.
+Captured callbacks retain their defining bindings and a forwarded unrestricted parameter fails the proof.
+No `(call f)` permission is needed or accepted for such a parameter.
+
+The guarantee currently applies only to the outer arrow of a required parameter on a named declaration.
+A helper with this requirement can be imported and called from dX.
+It cannot be used as an unrestricted function value, native reference, trait implementation or Wasm export.
+These checks prevent the requirement from being erased where callers cannot be checked.
+The [self-host tests](tests/self-host.mjs) compare the emitted bytes with an equivalent program without annotations.
+
 A `(call f)` entry allows the helper to invoke its named callback parameter `f` directly or through forwarding helpers.
 The parameter can be a function, a native function reference or a standard option containing either.
 A `(call (get h run))` entry permits the same callback types in the immutable field `run` of parameter `h`.
@@ -1557,6 +1573,7 @@ Each runs with both inputs to check guard and body calls against the emitted Was
 The partial model checks 16 more programs where a helper receives a known argument before an alternative adds an unknown source.
 The checker must revisit the helper even when the known part of the argument stays the same.
 Another 128 programs exercise recursive forwarding of record arguments through concrete and generic helpers and compare both visits with executable Wasm.
+The contracts model checks 48 combinations of callback producers, call syntax and whether the callee invokes the callback.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.
@@ -1747,12 +1764,15 @@ It also verifies that making an imported child opaque invalidates an enclosing f
 The checker now follows a callback through 4,000 nested calls to a generic identity function on the default Wasm stack.
 The [returns model](verify/README.md#host-access-through-callbacks) verifies that forwarding a host import this way still requires permission to call it.
 
-Next, let a function type carry an explicit guarantee of host independence.
-Start with a callback parameter such as `(f (-> i32/T :effects []))` and a helper that calls it under `:effects []`.
-Keep unrestricted callback types available and require a proof before admitting a function into the restricted type.
-Check named functions, lambdas with captures and forwarding through aliases.
-Reject a host import or an unrestricted parameter even when it reaches the helper through another generic call.
-Test the boundary at function values, including indirect calls and exported functions, before relying on these guarantees across a host interface.
+Named functions now accept required host-independent callback parameters.
+The [contracts model](verify/README.md#host-access-through-callbacks) checks admission even when a callee ignores its argument.
+A captured lambda is checked once per binding environment in each proof.
+The [editor checks](tests/check-session.mjs) exercise a chain of 2,000 closures with two uses of each predecessor.
+
+Next, allow a local alias of a constrained helper to preserve its requirement.
+Start with `(let apply-local invoke (apply-local f))` and explicit `apply`.
+Carry the requirement through inference and editor queries and prevent it from disappearing through an ascription or a generic identity.
+Check both directions of function assignment before extending the syntax to nested arrows and results.
 Use the `offer` and `invoke` exports in the returns model as a control.
 A host can pass an ordinary closure back into the module, so an exported parameter cannot rely on a guarantee erased from its Wasm type.
 Keep the Wasm calling convention unchanged.

@@ -1135,6 +1135,8 @@
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)]
   (result/T Expr signature/Error)
   (let/* [
+    (_ (if (function/restricted sig)
+      (raise (error scope form "a function requiring a host-independent callback must be called directly")) ()))
     (types (arrow sig))
     (value (if (= (array/length (get sig variables)) 0)
       (function scope form sig types (array/literal signature/Type))
@@ -1454,6 +1456,11 @@
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
+    (_ (if (function/restricted signature)
+      (let caller (get scope caller)
+        (if native
+          (raise (error scope form "a function requiring a host-independent callback cannot be a native reference"))
+          (set caller contracts (list/prepend signature (get caller contracts))))) ()))
     ; Native references are invoked through apply, but specialization still belongs to the declaration.
     (label (if native "apply" name))
     (written (array/get items (- start 1)))
@@ -1886,6 +1893,8 @@
               (args (try/result (infer-inputs scope state output expected count
                 (lambda [i] (array/get items (+ i 2))) (lambda [i] (array/get types i)) :guide guide :receiver true)))
               (_ (inference/collect-result state output expected guide))
+              (_ (if (function/restricted sig)
+                (raise (error scope token "a function requiring a host-independent callback cannot be a continuation")) ()))
               (callee (try/result (specialize scope token id sig types state)))
               (native (try/result (native-reference callee values)))
               (type (with (get native type) {name "cont/T"}))
@@ -2161,7 +2170,7 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx)
+  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx (list/empty))
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty))))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -2424,7 +2433,7 @@
     (owner (get item owner))
     (ctx (signature/context index item owner))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx (list/empty)))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty)))
     (form (match (get target origin)
       ((Local init) init)

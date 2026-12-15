@@ -357,6 +357,7 @@
     (definition (try/result (symbol/lookup index owner (variant _ Function) target)
       :map-error (lambda [_] (apply failure "unknown function"))))
     (sig (try/result (body/resolve index definition)))
+    (_ (if (function/restricted sig) (raise (apply failure "method requires a host-independent callback")) ()))
     (method (try/result (inspect-method index trait members name)))
     (prefix (get members prefix))
     (extra (method-types trait (get method variables) (get method bounds)))
@@ -855,7 +856,7 @@
 
 (fn/private matches [(sig function/T) (args (array/T signature/Type))
   (inputs (array/T signature/Type)) (output signature/Type)] bool/T
-  (and (= (array/length (get sig variables)) (array/length args))
+  (and (! (function/restricted sig)) (= (array/length (get sig variables)) (array/length args))
     (let bindings (inference/of-arguments (get sig variables) args)
       (and
         (signature/same-types inputs (array/map (get sig parameters)
@@ -881,6 +882,7 @@
       :map-error (lambda [_] (apply failure "unknown function"))))
     (_ (symbol/refer index (get trait source) target (get definition source) (get definition token)))
     (sig (try/result (function/check index definition)))
+    (_ (if (function/restricted sig) (raise (apply failure "method requires a host-independent callback")) ()))
     (parents (try/result (signature/parents index trait)))
     (count (match (get head value) ((Group 40 parts) (array/length parts)) (_ 1)))
     (actual (array/length (get sig variables)))

@@ -236,7 +236,30 @@ It checks the input, guards and earlier expressions for host calls even if the s
 
 Each call is checked with its own callback arguments, including calls that forward them through another helper or reorder them by label.
 A helper can accept a function without invoking it.
-A helper with `:effects []` cannot invoke a callback supplied by an arbitrary caller.
+
+Put `:effects []` inside a required callback parameter’s arrow when the helper must only accept callbacks that can run without host access.
+The outer `:effects []` checks the helper’s own body.
+
+```dx
+(fn/private (twice A) [(f (-> A A :effects [])) (x A)] A :effects []
+  (f (f x)))
+
+(fn add-offset [(offset i32/T)] i32/T :effects []
+  (twice (lambda [n] (+ n offset)) 40))
+```
+
+Here `add-offset` returns 42 when the offset is 1.
+The lambda captures an integer and needs no host permission.
+A function that reads a clock would fail at the call to `twice`, even if its caller could read the clock.
+The checker also rejects an unrestricted callback parameter whose target is unknown.
+An argument expression can read a value from the host before constructing a callback if the caller has that permission.
+
+Use this guarantee on the outer arrow of a required parameter of `fn` or `fn/private`.
+Call the helper directly by name or with `apply`.
+You can import it from another dX file.
+Keep it out of Wasm exports and avoid passing the helper itself as a function value because those interfaces cannot express the requirement yet.
+
+For a helper that can run callbacks with arbitrary host access, leave the callback arrow unrestricted.
 Use `:effects [(call f)]` to declare that the helper can invoke its parameter `f` and depends on the effects of that callback.
 
 ```dx

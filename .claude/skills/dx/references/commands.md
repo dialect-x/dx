@@ -639,6 +639,7 @@ The children of `effects` are sorted by their printed form.
 
 - Each `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` row gives the module, field and one shortest call path for that combination.
 - A `callback` row names an invoked parameter of the queried function, including a callback unpacked from an option.
+  A parameter declared with `:effects []` inside its arrow contributes no row because callers must prove host independence.
   The report uses the parameter name even when a pattern gives the payload a different name.
   For a callback reached through immutable record fields, each field name follows the parameter in selection order.
   For example, `(callback "box" "inner" "run" (path "invoke"))` means `invoke` calls `(get (get box inner) run)`.
