@@ -335,7 +335,11 @@ Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tes
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.
 When running just this group with multiple workers and `flock`, overlap the runtime checks with the command checks against the same verified compiler.
-Give each check its own fixtures and wait for both to finish before removing the compiler, including on failure.
+With three or more workers the [test runner comparison](../../../../tests/self-host-suite.mjs) also runs alongside those checks.
+Give each check its own fixtures outside the checkout so recursive discovery sees only the project’s suites.
+Wait for every started check before removing the compiler, including on failure.
+Use `tests/commands.sh --jobs 2 --timings self-host` to measure the cost of running the test runner comparison separately.
+Run `tests/commands.sh command-runner` after changing phase ordering or failure handling.
 Keep release verification serial with `node tests/self-host.mjs --save-command OUTPUT.wasm`.
 The full runtime suite uses Wasmtime to prepare the selected compiler once in the suite’s temporary directory.
 Keep each fixture in its own process and import tree.

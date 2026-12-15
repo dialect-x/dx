@@ -91,7 +91,7 @@ if (jobs > 1 && names.length > 1 && !canLock) {
   process.exit(2)
 }
 const parallelSelfHost = names.length === 1 && names[0] === 'self-host' && jobs > 1 && canLock
-if (parallelSelfHost) groups.get('self-host').push('--parallel')
+if (parallelSelfHost) groups.get('self-host').push('--jobs', String(Math.min(3, jobs)))
 if (values.timings && names.includes('self-host')) groups.get('self-host').push('--timings')
 const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
 const env = {...process.env, DX_CACHE_DIR: join(work, 'cache')}

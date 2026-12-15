@@ -2140,7 +2140,7 @@ The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offse
 The first offset includes the beginning of the body and the second points just past its end.
 The runner recovers the expression and Unicode scalar location from the source.
 Imported tests stay out of the suite.
-The [self-hosting check](tests/self-host.mjs) compares listing and execution with the production runner across all recursively discovered `*.test.dx` files.
+The [self-hosting check](tests/self-host-suite.mjs) compares listing and execution with the production runner across all recursively discovered `*.test.dx` files.
 It also compares the README and all Markdown guides in the language skill.
 The runner pads each example with blank lines and sends it over stdin with `--test-block`.
 The document path supplies the diagnostic label and import directory.

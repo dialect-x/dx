@@ -1,15 +1,21 @@
-// Both paths use the same immutable command and independent fixture directories.
-export async function checkPhases({traits, runtime, scripts, launcher, compare}, parallel) {
+// All phases use the same immutable command and independent fixture directories.
+export async function checkPhases({traits, runtime, scripts, launcher, compare, suites}, jobs) {
   async function commands() {
     await traits()
-    if (!parallel) await runtime()
+    if (jobs === 1) await runtime()
     await scripts()
     await launcher()
     await compare()
   }
-  if (!parallel) return commands()
-  // Even a failing check must leave the compiler available until its sibling exits.
-  const results = await Promise.allSettled([commands(), runtime()])
+  // Wait for every started group before the shared compiler can be removed.
+  if (jobs === 1) {
+    await commands()
+    return suites()
+  }
+  const tasks = [commands(), runtime()]
+  if (jobs >= 3) tasks.push(suites())
+  const results = await Promise.allSettled(tasks)
   const errors = results.filter(r => r.status === 'rejected').map(r => r.reason)
   if (errors.length) throw new AggregateError(errors, 'Self-host checks failed')
+  if (jobs === 2) await suites()
 }

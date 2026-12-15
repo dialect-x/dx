@@ -55,10 +55,10 @@ esac
     assert.equal(result.stdout, 'first\nlast\n')
     assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
   }
-  const order = ['traits', 'runtime', 'scripts', 'launcher', 'compare']
+  const order = ['traits', 'runtime', 'scripts', 'launcher', 'compare', 'suites']
   const seen = []
   const phases = Object.fromEntries(order.map(name => [name, () => seen.push(name)]))
-  await checkPhases(phases, false)
+  await checkPhases(phases, 1)
   assert.deepEqual(seen, order)
   seen.length = 0
   const failure = new Error('runtime failed')
@@ -68,18 +68,32 @@ esac
   }, async scripts() {
     await new Promise(resolve => setImmediate(resolve))
     seen.push('scripts')
-  }}, true), error => error instanceof AggregateError && error.errors[0] === failure)
+  }}, 2), error => error instanceof AggregateError && error.errors[0] === failure)
   assert.deepEqual(seen, ['traits', 'scripts', 'launcher', 'compare'])
 
+  seen.length = 0
+  await checkPhases(phases, 2)
+  assert.deepEqual(seen, order)
+  seen.length = 0
+  await assert.rejects(checkPhases({...phases, async runtime() {
+    throw failure
+  }, async suites() {
+    assert.deepEqual(seen, ['traits'])
+    await new Promise(resolve => setImmediate(resolve))
+    seen.push('suites')
+  }}, 3), error => error instanceof AggregateError && error.errors[0] === failure)
+  assert.deepEqual(seen, ['traits', 'scripts', 'launcher', 'compare', 'suites'])
+
   writeFileSync(join(cwd, 'tests/self-host.mjs'), `
-if (process.argv.includes('--parallel') && !process.env.DX_TEST_LOCK) process.exit(1)
+if (process.argv.includes('--jobs') && !process.env.DX_TEST_LOCK) process.exit(1)
 console.log(process.argv.slice(2).join(' '))
 `, {flag: 'wx'})
   assert.equal(run('--jobs', '1', 'self-host').stdout, '\ndX command checks passed\n')
   if (parallel) {
     const single = run('--jobs', '2', '--timings', 'self-host')
     assert.equal(single.status, 0, single.stderr)
-    assert.match(single.stdout, /^--parallel --timings\n/)
+    assert.match(single.stdout, /^--jobs 2 --timings\n/)
+    assert.equal(run('--jobs', '4', 'self-host').stdout, '--jobs 3\ndX command checks passed\n')
     assert.equal(run('--jobs', '2', 'self-host', 'display').stdout, '\nlast\ndX command checks passed\n')
     // The longer job can finish only once the driver reports the shorter job's failure.
     writeFileSync(join(dir, 'clock.sh'), `for i in {1..100}; do

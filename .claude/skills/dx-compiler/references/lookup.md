@@ -764,7 +764,7 @@ Keep open shapes in `inference/partial` separate from concrete argument slots un
 In `finish-inputs`, measure bound slots before checking an operand because a failed attempt can supply the evidence needed on retry.
 Test both operand orders and keep the unresolved nested call check in `tests/signatures.mjs` fast.
 Before rechecking a sibling lambda, use `gains-evidence` to verify that its own signature gains a binding or a type constructor.
-The nested lambda test in `tests/self-host.mjs` catches repeated work even when every level produces the correct diagnostic.
+The nested lambda test in `tests/self-host-suite.mjs` catches repeated work even when every level produces the correct diagnostic.
 
 For local composition, trace `composition/infer` from `family` in `body.dx`.
 Each parameter represents either a value or the result of calling that parameter.
