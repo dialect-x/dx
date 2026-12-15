@@ -19,6 +19,8 @@ try {
   assert.equal(invoke('starts-with("a🙂", "a🙂b")'), 'false')
   assert.equal(invoke('initial("🙂ab")'), '"🙂"')
   assert.equal(invoke('initial("")'), '""')
+  assert.equal(invoke('inspect([65, 255])'), 'err(1)')
+  assert.equal(invoke('inspect([65, 195, 169])'), 'ok(2)')
   if (process.argv.includes('--native')) {
     execFileSync(process.env.CC || 'cc', ['-O2', '-Wall', '-Wextra', '-Werror',
       '-I' + join(sdk, 'include'), 'tests/component-string.c', join(sdk, 'lib/libwasmtime.so'),
@@ -34,7 +36,7 @@ try {
   const module = new WebAssembly.Module(readFileSync(core))
   const instance = () => new WebAssembly.Instance(module).exports
   const {memory, measure, 'starts-with': starts, initial,
-    cabi_post_initial: release, cabi_realloc: reserve} = instance()
+    cabi_post_initial: release, inspect, cabi_post_inspect: finish, cabi_realloc: reserve} = instance()
   assert.equal(memory.buffer.byteLength, 65536)
   assert.throws(() => memory.grow(1), RangeError)
   for (const args of [[1, 0, 1, 1], [0, 1, 1, 1], [0, 0, 2, 1], [0, 0, 1, -1], [0, 0, 1, 65537]]) {
@@ -69,9 +71,9 @@ try {
     assert.throws(() => guest['starts-with'](...args), WebAssembly.RuntimeError)
   }
 
-  // Reuse a single page across mixed calls and compare both allocation orders.
-  function lower(text) {
-    const bytes = Buffer.from(text)
+  // Reuse a single page across strings and byte lists.
+  function lower(input) {
+    const bytes = Buffer.from(input)
     const offset = reserve(0, 0, 1, bytes.length)
     new Uint8Array(memory.buffer).set(bytes, offset)
     return [offset, bytes.length]
@@ -92,7 +94,8 @@ try {
     }
     verify()
     for (const call of [() => reserve(0, 0, 1, 0), () => reserve(0, 0, 1, 1),
-      () => initial(0, 0), () => measure(0, 0), () => starts(0, 0, 0, 0), () => release(8)]) {
+      () => inspect(0, 0), () => finish(descriptor), () => initial(0, 0),
+      () => measure(0, 0), () => starts(0, 0, 0, 0), () => release(8)]) {
       assert.throws(call, WebAssembly.RuntimeError)
     }
     verify()
@@ -102,6 +105,18 @@ try {
     assert.equal(measure(0, 0), 0)
   }
 
+  for (const [bytes, tag, payload] of [
+    [[], 0, 0], [[0xff], 1, 0], [[65, 0, 66], 0, 3], [[0xc0, 0x80], 1, 0],
+    [[0xc3, 0xa9, 0xf0, 0x9f], 1, 2], [Buffer.alloc(65536), 0, 65536],
+  ]) {
+    const descriptor = inspect(...lower(bytes))
+    assert.throws(() => release(descriptor), WebAssembly.RuntimeError)
+    assert.throws(() => reserve(0, 0, 1, 1), WebAssembly.RuntimeError)
+    assert.equal(view.getUint8(descriptor), tag)
+    assert.equal(view.getUint32(descriptor + 4, true), payload)
+    finish(descriptor)
+    assert.throws(() => finish(descriptor), WebAssembly.RuntimeError)
+  }
   const labels = ['', 'a', 'a\0', 'a\0é', 'e', 'é', 'e\u0301', '🙂', '🙂木', '木🙂']
   for (const label of labels) {
     for (const prefix of labels) {

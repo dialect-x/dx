@@ -1,3 +1,4 @@
+(import std/result)
 (import std/text)
 (import std/utf8)
 
@@ -6,7 +7,7 @@
 ; Exposes the page to the canonical ABI adapter.
 (export "memory" (memory input))
 
-; A negative cursor keeps the page reserved until post-return.
+; Negative cursors identify the pending result, -1 for initial and -2 for inspect.
 (global (mut cursor) i32/T 0)
 
 (fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
@@ -39,12 +40,15 @@
     ((Err _) (trap))
     ((Ok value) value)))
 
-(fn/private count-input [(offset i32/T) (length i32/T)] i32/T
+(fn/private scan [(offset i32/T) (length i32/T)] (result/T i32/T i32/T)
   (if (and (= offset 0) (valid offset length))
-    (match (utf8/scalar-count (bytes offset length))
-      ((Err _) (trap))
-      ((Ok count) count))
+    (utf8/scalar-count (bytes offset length))
     (trap)))
+
+(fn/private count-input [(offset i32/T) (length i32/T)] i32/T
+  (match (scan offset length)
+    ((Err _) (trap))
+    ((Ok count) count)))
 
 ; Counts Unicode scalar values in one UTF-8 input.
 (fn measure [(offset i32/T) (length i32/T)] i32/T
@@ -80,10 +84,29 @@
       (global/set cursor -1)
       4)))
 
-(fn/private release [(descriptor i32/T)] unit/T
-  (if (and (= descriptor 4) (= (global/get cursor) -1))
+; An indirect result occupies the page until its own post-return hook runs.
+(fn/private release [(descriptor i32/T) (owner i32/T)] unit/T
+  (if (and (= descriptor 4) (= (global/get cursor) owner))
     (global/set cursor 0)
     (trap)))
 
+(fn/private release-initial [(descriptor i32/T)] unit/T (release descriptor -1))
+
 ; Releases the page once the caller has lifted the string.
-(export/values "cabi_post_initial" release)
+(export/values "cabi_post_initial" release-initial)
+
+; Returns a scalar count or an invalid byte offset for an arbitrary byte list.
+(fn inspect [(offset i32/T) (length i32/T)] i32/T
+  (do
+    (match (scan offset length)
+      ((Ok count)
+        (do (memory/store-byte input 4 0) (memory/store-i32 input 8 count)))
+      ((Err at)
+        (do (memory/store-byte input 4 1) (memory/store-i32 input 8 at))))
+    (global/set cursor -2)
+    4))
+
+(fn/private release-inspect [(descriptor i32/T)] unit/T (release descriptor -2))
+
+; Releases the page after either result case has been lifted.
+(export/values "cabi_post_inspect" release-inspect)

@@ -1,6 +1,6 @@
 package dx:label@0.1.0;
 
-/// Accepts up to 65536 UTF-8 bytes per call.
+/// Accepts up to 65536 input bytes per call.
 world measurement {
   /// Counts Unicode scalar values including embedded zeros.
   export measure: func(text: string) -> u32;
@@ -10,4 +10,7 @@ world measurement {
 
   /// Returns the first Unicode scalar or an empty string for an empty label.
   export initial: func(label: string) -> string;
+
+  /// Counts Unicode scalars or reports the byte offset of the first malformed sequence.
+  export inspect: func(data: list<u8>) -> result<u32, u32>;
 }

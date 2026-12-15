@@ -59,7 +59,7 @@ The [viewport host](../host/README.md#viewport) demonstrates how to grant the im
 
 ## Label
 
-The [measurement world](label/0.1.0/label.wit) exports [dX functions](../app/label/label.dx) for counting Unicode scalar values, checking a literal prefix and returning the first scalar.
+The [measurement world](label/0.1.0/label.wit) exports [dX functions](../app/label/label.dx) for counting Unicode scalars, checking a prefix, returning the first scalar and validating bytes.
 Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtime.
 
 ```sh
@@ -71,10 +71,11 @@ Run from the checkout root with the self-hosted compiler, wasm-tools and Wasmtim
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'measure("a🙂b")' "$work/label.wasm"
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'starts-with("a🙂b", "a🙂")' "$work/label.wasm"
   wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'initial("🙂ab")' "$work/label.wasm"
+  wasmtime run -W gc=y,tail-call=y,function-references=y --invoke 'inspect([65, 255])' "$work/label.wasm"
 )
 ```
 
-The results are `3`, `true` and `"🙂"`.
+The results are `3`, `true`, `"🙂"` and `err(1)`.
 An empty label yields an empty initial.
 An embedded zero counts as one scalar and a combining mark counts separately from the preceding letter.
 The prefix comparison preserves case and does no Unicode normalization.
@@ -83,6 +84,11 @@ The canonical ABI adapter requests byte-aligned storage through `cabi_realloc` a
 The module advances an allocation cursor through one fixed 65,536-byte page.
 The limit applies to the combined encoded inputs of one call.
 For example, a 65,532-byte label leaves exactly four bytes for a prefix.
+
+Use `inspect` when the input may contain malformed UTF-8.
+Its `list<u8>` argument can carry arbitrary bytes.
+The `ok` case reports a Unicode scalar count and the `err` case reports the byte offset of the first invalid sequence.
+Both cases leave the instance available for subsequent calls.
 
 The core exports check input ranges before reading memory and validate all UTF-8 bytes.
 The scalar exports release the page before returning.
@@ -98,5 +104,10 @@ A caller using the raw core module must read the result and pass the descriptor 
 Until then, new allocations and calls that would reuse the page trap.
 The [host test](../tests/component-string.c) holds the lifted string across a call that overwrites the entire page.
 
-Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component-string` to check all three exports and the core memory boundary.
+The `inspect` result uses the same descriptor address.
+Its first byte selects success (0) or failure (1) and the aligned word at address 8 stores the count or error offset.
+Raw callers pass the descriptor address to `cabi_post_inspect` after reading either case.
+Each cleanup hook rejects descriptors owned by the other export.
+
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component-string` to check all four exports and the core memory boundary.
 Add `--native` with the [Wasmtime C SDK](../host/README.md#viewport) to exercise repeated calls on one instance and the exact page limit.

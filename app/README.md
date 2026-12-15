@@ -33,6 +33,7 @@ Follow the [host walkthrough](../host/README.md#viewport) to try the same compon
 ## Label
 
 The [label component](label/label.dx) counts Unicode scalars, checks a prefix and returns the first scalar as text.
+Its `inspect` export accepts arbitrary bytes and reports the offset of malformed UTF-8.
 The [walkthrough](../wit/README.md#label) shows how to pass UTF-8 in both directions through a single memory page.
 
 ## Replay

@@ -73,6 +73,24 @@ static void expect_string(wasmtime_component_val_t *value, const char *bytes, si
   wasmtime_component_val_delete(value);
 }
 
+static void expect_count(wasmtime_component_func_t *function, wasmtime_context_t *context,
+    const char *data, size_t length, bool ok, uint32_t expected) {
+  wasmtime_component_val_t input = {.kind = WASMTIME_COMPONENT_LIST};
+  wasmtime_component_vallist_new_uninit(&input.of.list, length);
+  for (size_t i = 0; i < length; ++i) {
+    input.of.list.data[i] = (wasmtime_component_val_t){
+      .kind = WASMTIME_COMPONENT_U8, .of.u8 = (uint8_t)data[i]
+    };
+  }
+  wasmtime_component_val_t output = {0};
+  check(wasmtime_component_func_call(function, context, &input, 1, &output, 1));
+  wasmtime_component_val_delete(&input);
+  assert(output.kind == WASMTIME_COMPONENT_RESULT && output.of.result.is_ok == ok);
+  const wasmtime_component_val_t *value = output.of.result.val;
+  assert(value && value->kind == WASMTIME_COMPONENT_U32 && value->of.u32 == expected);
+  wasmtime_component_val_delete(&output);
+}
+
 int main(void) {
   static uint8_t bytes[1024 * 1024];
   size_t length = fread(bytes, 1, sizeof bytes, stdin);
@@ -94,11 +112,18 @@ int main(void) {
   wasmtime_component_func_t starts = lookup(&instance, context, "starts-with");
 
   wasmtime_component_func_t first = lookup(&instance, context, "initial");
+  wasmtime_component_func_t inspect = lookup(&instance, context, "inspect");
   char label[65537];
   memset(label, 'x', sizeof label);
   memcpy(label + 65532, "🙂", 4);
   const char mixed[] = "a\0é木🙂e\xcc\x81";
   for (int i = 0; i < 3; ++i) {
+    expect_count(&inspect, context, "", 0, true, 0);
+    expect_count(&inspect, context, mixed, sizeof mixed - 1, true, 7);
+    expect_count(&inspect, context, "\xff", 1, false, 0);
+    expect_count(&inspect, context, "a🙂\xe0\x80", 7, false, 5);
+    expect_count(&inspect, context, label, 65535, false, 65532);
+    expect_count(&inspect, context, label, 65536, true, 65533);
     // Lifted strings must survive a later call overwriting the entire guest page.
     wasmtime_component_val_t saved = initial(&first, context, "🙂abc", 7);
     expect(&measure, context, label, 65536, NULL, 0, 65533);
