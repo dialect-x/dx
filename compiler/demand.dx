@@ -8,7 +8,7 @@
 (import std/map)
 (import std/option)
 
-(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T)])
+(struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)])
 
 ; Tracks local declarations whose values are read by the emitted program.
 (struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T)])
@@ -19,12 +19,12 @@
     ((Some items) (list/find items (lambda [item] (ref/same (get item token) token))))
     (_ (variant _ None))))
 
-(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T)] unit/T
+(fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)] unit/T
   (let/* [
     (table (get live entries))
     (start (get token start))
     (prior (option/value-or (map/get table start) (list/empty)))]
-    (map/put table start (list/prepend (new Entry token target read) prior))))
+    (map/put table start (list/prepend (new Entry token target read forward) prior))))
 
 ; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T
@@ -148,15 +148,6 @@
         (_ false)))
     (_ false)))
 
-(fn/private delayed [(uses T) (target body/Expr) (arg body/Argument)] bool/T
-  (or (row-argument arg) (and (get uses forwarders) (forward-argument target arg))))
-
-; Identifies a forwarding lambda whose body will run with the callee’s receiver bindings.
-(fn inline-forwarder [(target body/Expr) (arg body/Argument)] bool/T
-  (match (get (get arg value) op)
-    ((Lambda _ _) (forward-argument target arg))
-    (_ false)))
-
 ; An entry with no escaping reads has at least one direct call or checked use.
 ; An unused initializer still gets the usual conservative walk.
 (fn/private local-only [(uses T) (token reader/Form)] bool/T
@@ -164,15 +155,41 @@
     ((Some {read false}) true)
     (_ false)))
 
-(fn/private local-use [(uses T) (value body/Expr) (rest (list/T Step))] (list/T Step)
+(fn/private local-use [(uses T) (value body/Expr) (rest (list/T Step)) (forward bool/T :default false)] (list/T Step)
   (match (get value op)
     ((Local token)
       (do
         (match (lookup uses token)
-          ((None) (insert uses token (variant _ None) false))
+          ((None) (insert uses token (variant _ None) false forward))
+          ((Some entry) :when forward (set entry forward true))
           (_ ()))
         rest))
     (_ (need value rest))))
+
+; Follow only values that can become the forwarder.
+; Conditions, guards and earlier expressions are ordinary reads even when the result is ignored.
+(fn/private forward-use [(uses T) (value body/Expr) (rest (list/T Step))
+  (capture (-> reader/Form body/Expr unit/T))] (list/T Step)
+  (match (get value op)
+    ((Lambda _ body)
+      (do
+        (insert uses (get value form) (variant _ Some value) false true)
+        (apply capture (get value form) value)
+        (need body rest)))
+    ((:or (If test yes no) (Primitive "select" (:array yes no test)))
+      (need test (forward-use uses yes (forward-use uses no rest capture) capture)))
+    ((Match subject arms)
+      (need subject (array/fold arms rest (lambda [stack arm]
+        (forward-use uses (get arm body)
+          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)) capture)))))
+    ((Let entries result)
+      (forward-use uses result (array/fold entries rest (lambda [stack binding]
+        (list/prepend (variant _ Define binding) stack))) capture))
+    ((Do steps) :when (> (array/length steps) 0)
+      (let last (- (array/length steps) 1)
+        (forward-use uses (array/get steps last)
+          (iter/fold (iter/range 0 last) rest (lambda [stack i] (need (array/get steps i) stack))) capture)))
+    (_ (local-use uses value rest true))))
 
 ; Find the delayed body without discarding earlier effects in an initializer.
 (fn/private helper-value [(value body/Expr)] (option/T body/Expr)
@@ -190,21 +207,25 @@
     ((Empty) ())
     ((Link (Define binding) rest)
       (let token (get binding token)
-        (helper-uses uses (if (local-only uses token)
-          (do
-            (match (helper-value (get binding value))
-              ((Some expr) (apply capture token expr))
-              (_ ()))
-            (local-use uses (get binding value) rest))
-          (need (get binding value) rest)) capture)))
+        (helper-uses uses (match (lookup uses token)
+          ((Some {read false forward true}) (forward-use uses (get binding value) rest capture))
+          ((Some {read false})
+            (do
+              (match (helper-value (get binding value))
+                ((Some expr) (apply capture token expr))
+                (_ ()))
+              (local-use uses (get binding value) rest)))
+          (_ (need (get binding value) rest))) capture)))
     ((Link (Visit expr _) rest)
       (helper-uses uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
           ((Call target args)
             (let stack (array/fold args rest (lambda [stack arg]
-              (if (delayed uses target arg) (local-use uses (get arg value) stack)
-                (need (get arg value) stack))))
+              (if (and (get uses forwarders) (forward-argument target arg))
+                (forward-use uses (get arg value) stack capture)
+                (if (row-argument arg) (local-use uses (get arg value) stack)
+                  (need (get arg value) stack)))))
               (if (function/row-helper (signature/underlying (get target type)))
                 (local-use uses target stack) (need target stack))))
           (_ (children uses expr true (lambda [_] false) rest true))) capture))))
@@ -235,6 +256,13 @@
   (array/fold items rest (lambda [stack item]
     (field-step (get (get item field) checked) (get item value) stack))))
 
+; A generated lambda can share a source location with another checked expression.
+(fn/private deferred [(uses T) (expr body/Expr)] bool/T
+  (and (get uses forwarders)
+    (match (lookup uses (get expr form))
+      ((Some {target (Some saved)}) (ref/same saved expr))
+      (_ false))))
+
 (fn/private inspect-steps [(live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T)] unit/T
   (match steps
@@ -247,7 +275,7 @@
         (apply visit expr)
         (inspect-steps live
           (match (get expr op)
-            ((Lambda _ _) :when (! nested) rest)
+            ((Lambda _ _) :when (or (! nested) (deferred live expr)) rest)
             ; A local case constructor stores its checked arguments without invoking them.
             ((Call (:as {op (Local _) type {token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))}}} target) args)
               :when defer-fields
@@ -256,7 +284,7 @@
             ((Call target args) :when defer-fields
               (need target (array/fold args rest (lambda [stack arg]
                 (match (get (get arg value) op)
-                  ((Lambda _ _) :when (delayed live target arg) stack)
+                  ((Lambda _ _) :when (row-argument arg) stack)
                   (_ (need (get arg value) stack)))))))
             ((Set base _ field value) :when defer-fields
               (need base (field-step (get field checked) value rest)))

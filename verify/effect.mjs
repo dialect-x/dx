@@ -1375,6 +1375,41 @@ function* receiverRows() {
   }
 }
 
+// Evaluating a choice and invoking its result are separate sources of host access.
+function* relayChoices() {
+  const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
+  for (const kind of ['if', 'select', 'match']) for (const bind of [false, true]) {
+    for (const invoke of [true, false]) for (const source of ['body', 'condition', 'initializer', 'none']) {
+      const yes = '(lambda [r] (r (lambda [x] (x))))'
+      const body = '(s (lambda [y] (y)))'
+      const lambda = `(lambda [s] ${source === 'body' ? `(+ (read) ${body})` : body})`
+      const no = source === 'initializer' ? `(do (read) ${lambda})` : lambda
+      const test = source === 'condition' ? '(do (read) (= n 1))' : '(= n 1)'
+      const choice = kind === 'if' ? `(if ${test} ${yes} ${no})`
+        : kind === 'select' ? `(select ${yes} ${no} ${test})` : `(match n (_ :when ${test} ${yes}) (_ ${no}))`
+      const expr = bind ? `(let chosen ${choice} (relay chosen))` : `(relay ${choice})`
+      const path = source === 'initializer' || source === 'condition' ? ['root', 'read']
+        : invoke && source === 'body' ? ['root', 'relay', 'read'] : null
+      for (const allow of [false, true]) {
+        const bound = allow ? ' :effects [read]' : ' :effects []'
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local))
+(fn/private relay [(f (-> ${run} i32/T))] i32/T ${invoke ? '(f use)' : '0'})
+(fn root [(n i32/T)] i32/T${bound} ${expr})`
+        const runs = [0, 1].map(input => {
+          const invoked = invoke && !input && source === 'body'
+          const eager = source === 'condition' || (source === 'initializer' && (!input || kind === 'select'))
+          return {input, calls: Number(invoked || eager), result: invoke ? (invoked ? 10 : 3) : 0}
+        })
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        yield {text, expected, path, unbounded, replay: expected ? unbounded : text, runs}
+      }
+    }
+  }
+}
+
 // One forwarding closure receives a new callback environment on each invocation.
 function* inlineRelays() {
   const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
@@ -1717,7 +1752,9 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
-  [inlineRelays, 60, '(variant Target Captured expr bindings scope)', '(variant Target Closure)'],
+  [relayChoices, 96, '(union (targets bindings scope yes) (targets bindings scope no))',
+    '(targets bindings scope yes)'],
+  [inlineRelays, 60, '(ref/same saved expr)', 'false'],
   [relayRows, 96, '(invoke search work (targets bindings scope target) actual)',
     '(match (get target op) ((Local _) ()) (_ (invoke search work (targets bindings scope target) actual)))'],
   [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
@@ -2014,7 +2051,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

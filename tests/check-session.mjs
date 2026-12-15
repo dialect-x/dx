@@ -2555,6 +2555,26 @@ async function checkAnnotations() {
       }
     }
 
+    // The first checked use supplies the type for both arms of a local choice.
+    const localType = '(-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T)'
+    for (const body of ['(x)', '(+ (read) (x))', '(x)']) {
+      writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn root [(flag bool/T)] i32/T :effects []
+  (let h (if flag
+      (lambda [r] (r (lambda [x] (x))))
+      (lambda [r] (r (lambda [x] ${body}))))
+    (api/relay h)))`)
+      if (body !== '(x)') {
+        assert.match((await request()).diagnostic, /callback argument 'r' exceeds its permitted effects/)
+      } else {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 4 8'), {ok: true, type: localType})
+        assert.deepEqual(await request('type 7 16'), {ok: true, type: localType})
+        assert.deepEqual(await request('definition 7 16'), {ok: true, definition: file + ':4:8'})
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

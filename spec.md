@@ -2033,10 +2033,14 @@ A mismatch such as `callback input 0.1` identifies the second input of the first
 A named relay now supplies its actual receivers to inline and locally bound forwarding lambdas.
 The [inlineRelays model](verify/README.md#host-access-through-callbacks) compares the same closure called with different receivers against the named version and checks captured imports.
 
-Next, preserve this proof when the argument selects a forwarder with `if`, `select` or `match`.
-Today a choice between two host-independent lambdas can leave an unresolved indirect call.
-Check all alternatives and retain the effects of evaluating conditions, guards and initializers even when the relay never invokes the result.
-Use the same distinction between producing a closure and invoking it for local bindings and inline arguments.
+Named relays now preserve forwarding lambdas selected by `if`, `select` and `match`.
+The [relayChoices model](verify/README.md#host-access-through-callbacks) checks direct arguments and local bindings against both runtime branches.
+A local choice can take its parameter types from its first checked use.
+
+Next, allow a generic function to declare a helper input such as `(-> (-> A) A :effects [(row 0)])`.
+Start with explicit and inferred scalar instantiations of `A`.
+Compare the same generic declaration at distinct call sites with different callbacks.
+Keep unproven dependencies unresolved when a type argument can itself carry callbacks and test attempts to hide an effect in the returned value.
 
 ## Design goals
 
@@ -2218,6 +2222,9 @@ Captured functions retain their own obligations.
 
 When a named function takes a forwarder, inspect an inline forwarding lambda with its original bindings and the actual receiver at each invocation.
 A locally bound lambda can use the same proof when its uses stay within checked calls.
+For a choice of forwarders, combine all possible invocation targets.
+Check effects of conditions, match subjects, guards and earlier initializer expressions even when the relay ignores the result.
+An inferred local choice retains the receiver contract at later uses.
 Forwarding the same closure recursively can reuse a previous visit.
 When recursion creates new forwarding closures, inspect their bodies conservatively to keep the search finite.
 

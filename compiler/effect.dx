@@ -592,7 +592,10 @@
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
     ((Lambda _ _)
-      (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (variant _ Closure))))
+      (match (local-alias scope (get expr form))
+        ((Some {value (Direct (:as (Link (Captured saved _ _) _) delayed))}) :when (ref/same saved expr)
+          delayed)
+        (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (variant _ Closure))))))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (optional-callback (get expr type)) (targets bindings scope value))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
@@ -648,15 +651,9 @@
       (_ (trap)))
     (add-callback out (get arg slot) value)))
 
-(fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))
-  (target (option/T body/Expr) :default (variant _ None))] Callbacks
+(fn/private callbacks [(bindings inference/T) (scope Scope) (args (array/T body/Argument))] Callbacks
   (array/fold args ((list/empty Callback)) (lambda [out arg]
-    (let expr (get arg value)
-      (match target
-        ((Some callee) :when (demand/inline-forwarder callee arg)
-          (let captured (variant Target Captured expr bindings scope)
-            (list/prepend (new Callback (get arg slot) (variant _ Direct (single captured))) out)))
-        (_ (add-argument out arg (known-value bindings scope expr))))))))
+    (add-argument out arg (known-value bindings scope (get arg value))))))
 
 (fn/private same-targets [(a Targets) (b Targets)] bool/T
   (and (= (list/length a) (list/length b))
@@ -828,8 +825,8 @@
       ((Unknown) (unknown search work "indirect call"))))))
 
 (fn/private call [(search Search) (work Work) (bindings inference/T) (scope Scope)
-  (target body/Expr) (args (array/T body/Argument)) (forwarders bool/T :default false)] unit/T
-  (let actual (callbacks bindings scope args (if forwarders (variant _ Some target) (variant _ None)))
+  (target body/Expr) (args (array/T body/Argument))] unit/T
+  (let actual (callbacks bindings scope args)
     (invoke search work (targets bindings scope target) actual)))
 
 (fn/private resource [(search Search) (work Work) (item symbol/Definition)] unit/T
@@ -898,7 +895,7 @@
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let forwarders (and helpers nested (! (reentered (get work origin) (get (get work origin) target))))
-    (demand/inspect expr (lambda [node] (observe index search work bindings scope node forwarders))
+    (demand/inspect expr (lambda [node] (observe index search work bindings scope node))
       :nested nested :defer-fields true :forwarders forwarders
       :capture (if helpers (variant _ Some (lambda [token value]
         (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope))))))
@@ -914,11 +911,11 @@
     (inspect-local index search work bindings scope expr helpers (! producer))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
-  (scope Scope) (expr body/Expr) (forwarders bool/T)] unit/T
+  (scope Scope) (expr body/Expr)] unit/T
   (match (get expr op)
     ((Let entries _) (learn bindings scope entries))
     ((Match subject arms) (unpack bindings scope subject arms))
-    ((Call target args) (call search work bindings scope target args forwarders))
+    ((Call target args) (call search work bindings scope target args))
     ((TryResult _ _ (Some target)) (call search work bindings scope target (array/literal body/Argument)))
     ((Method decl name receiver extra inputs args)
       (let/* [

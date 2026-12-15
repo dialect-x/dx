@@ -110,7 +110,7 @@
 (enum/private Uses (Unused) (One reader/Form) (Several))
 (struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization))
   (mut fixed bool/T) (mut uses Uses)])
-(enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form))
+(enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form) (Choice reader/Form))
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T reader/Form))
   (problem signature/Error) (mut value (option/T Expr))])
 (enum/private LocalType (Alias function/T) (Known signature/Type) (Await Delayed))
@@ -880,6 +880,10 @@
           ((Partial origin (:as {type {head (Builtin) name "->"}} plan)) :when (ref/same init origin)
             (new Delayed (variant _ None) scope (variant _ Method init plan) annotation problem (variant _ None)))
           (_ (raise problem))))
+      (_ :when (match (get init value)
+        ((Group 40 (:array {value (Symbol (:or "if" "select" "match"))} :rest)) true)
+        (_ false))
+        (new Delayed (variant _ None) scope (variant _ Choice init) annotation problem (variant _ None)))
       (_ (match (try/result (local-callback scope init))
         ((Some input) (new Delayed (family scope input annotation) scope (variant _ Lambda input) annotation problem (variant _ None)))
         (_ (raise problem))))))
@@ -977,7 +981,7 @@
         ((Group 40 (:array head :rest)) :when (ref/same head arg)
           (match (get pending input)
             ((Method _ plan) plan)
-            ((Unbound _) (return false))
+            ((:or (Unbound _) (Choice _)) (return false))
             ((Lambda input)
               (match (lambda-type/template (get scope context) input)
                 ((Ok template) template)
@@ -992,7 +996,10 @@
     (_ (later-receivers scope items (+ i 1) body names hidden state pattern))]
     (if (= (inference/progress state) 0) false
       (match (generic-argument (get pending scope)
-        (match (get pending input) ((:or (Method init _) (Unbound init)) init) ((Lambda input) (get input form))) state pattern)
+        (match (get pending input)
+          ((:or (Method init _) (Unbound init)) init)
+          ((Choice _) (return false))
+          ((Lambda input) (get input form))) state pattern)
         ((Ok value) (do (set pending value (variant _ Some value)) true))
         (_ false)))))
 
@@ -1783,6 +1790,7 @@
       ((Some {shape (Projection _)}) (variant option/T None))
       (_ expected)))
     (result (match (get pending input)
+      ((Choice _) (raise (get pending problem)))
       ((Unbound init)
         (let/* [
           (header (match (get init value) ((Group 40 parts) parts) (_ (trap))))
@@ -1836,11 +1844,18 @@
     ((Some type) :when (match (signature/underlying type) ({head (Builtin) name "->"} true) (_ false))
       (let/* [
         (scope (get pending scope))
-        (value (match (get pending input)
+        (raw (match (get pending input)
+          ((Choice init)
+            (if (and (function/forwarder type) (match context ((None) true) (_ false)))
+              (try/result (infer scope init expected :recipient recipient))
+              (raise (get pending problem))))
           ((:or (Method init _) (Unbound init)) (match context
             ((Some state) (try/result (generic-argument scope init state type)))
             (_ (try/result (infer scope init expected)))))
           ((Lambda input) (try/result (callback scope input (callback-hints expected context) guide)))))
+        ; Keep the checked receiver contract on the binding so later uses cannot erase it.
+        (value (if (and (function/forwarder type) (signature/same type (get raw type)))
+          (do (try/result (forwarder scope type raw)) (with raw {type type})) raw))
         (_ (try/result (local-reference scope site value recipient)))
         (_ (match (get pending annotation)
           ((Some written)

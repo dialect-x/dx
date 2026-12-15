@@ -772,7 +772,29 @@ The named and inline versions both return `3` without host access.
 Each time `relay` calls the lambda, the checker follows the receiver it supplies at that call.
 If a second receiver invokes the helper with `read`, both versions need permission for `read`.
 A host call made through a captured binding also counts when the lambda runs.
-Choosing between forwarding lambdas or creating a fresh one on a recursive call can still leave an unresolved indirect call.
+Creating a fresh forwarding lambda on a recursive call can still leave an unresolved indirect call.
+
+You can choose a forwarder with `if`, `select` or `match`.
+The first checked use can supply the missing lambda parameter types for a local choice.
+
+```dx
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T
+  (k local))
+(fn/private relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T
+  (f use))
+(fn root [(twice bool/T)] i32/T :effects []
+  (let chosen
+    (if twice
+      (lambda [r] (r (lambda [x] (+ (x) (x)))))
+      (lambda [r] (r (lambda [x] (x)))))
+    (relay chosen)))
+```
+
+Here `(root true)` returns `6` and `(root false)` returns `3`.
+Calling `relay` checks both possible forwarders.
+If `relay` ignores its argument, the caller still needs permission for host calls made while choosing or constructing the forwarder.
+For example, a call in a match guard counts even if the selected lambda never runs.
 
 Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.

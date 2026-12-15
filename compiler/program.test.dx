@@ -3132,3 +3132,29 @@
       (match (check code "")
         ((Err {message message}) (text/contains message "root -> loop -> loop -> indirect call"))
         (_ false)))))
+
+(test "host effects preserve the selected forwarder through local aliases and shadowing"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(fn relay [(f (-> (-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T) i32/T))] i32/T (f use)) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "))
+    (forward "(lambda [r] (r (lambda [x] (x))))")
+    (captured "(lambda [r] (+ (g) (r (lambda [x] (x)))))")
+    (choice (text/format "(if flag " forward " " forward ")"))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") "")))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run (text/format "(let h " forward " (relay (if flag h h)))")))
+      (result/is-ok (apply run (text/format "(let h " choice " (let alias h (+ (relay h) (relay alias))))")))
+      (result/is-ok (apply run (text/format "(relay (let h " choice " h))")))
+      (apply bad (text/format "(let h " choice " (do (relay h) (array/literal _ h) 0))") "must be called directly")
+      (apply bad (text/format "(relay (match flag (true " forward ") (_ (let g read " captured "))))")
+        "root -> relay -> read -> env.read")
+      (apply bad (text/format "(let g read (relay (if flag (let g local " captured ") " captured ")))")
+        "root -> relay -> read -> env.read"))))
