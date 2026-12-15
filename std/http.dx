@@ -12,6 +12,13 @@
 ; Holds one HTTP/1.1 request with ordered headers and an uninterpreted body.
 (struct Request [(method text/T) (target text/T) (headers (array/T Header)) (body byte-array/T)])
 
+; Returns every matching header value in wire order, preserving duplicates and original case.
+; Field names compare without regard to ASCII letter case.
+(fn header-values [(request Request) (name text/T)] (array/T text/T)
+  (array/map (array/filter (get request headers)
+    (lambda [field] (ascii/equal-ignore-case (get field name) name)))
+    (lambda [field] (get field value))))
+
 ; Reports whether another chunk is needed or where the request ends in the current chunk.
 (enum Step (More) (Complete Request i32/T))
 
@@ -72,12 +79,6 @@
     ((:or 9 32) (skip s (+ i step) step))
     (_ i)))
 
-(fn/private same [(s text/T) (lower text/T) (i i32/T)] bool/T
-  (let c (code s i)
-    (if (= c -1) (= (code lower i) -1)
-      (if (= (if (and (>= c 65) (<= c 90)) (+ c 32) c) (code lower i))
-        (same s lower (+ i 1)) false))))
-
 (fn/private decimal [(s text/T) (i i32/T) (n i32/T)] (result/T i32/T Error)
   (let c (code s i)
     (if (and (= c -1) (> i 0)) (variant _ Ok n)
@@ -110,11 +111,11 @@
         (last (skip s (- (text/code-unit-length s) 1) -1))
         (value (if (= last end) "" (text/slice s (skip s (+ end 1) 1) (+ last 1))))]
         (do
-          (if (same name "transfer-encoding" 0) (raise (variant Error TransferEncoding)) ())
-          (if (same name "host" 0)
+          (if (ascii/equal-ignore-case name "transfer-encoding") (raise (variant Error TransferEncoding)) ())
+          (if (ascii/equal-ignore-case name "host")
             (if (or (get r host) (! (authority value 0)))
               (raise (variant Error InvalidHost)) (set r host true)) ())
-          (if (same name "content-length" 0)
+          (if (ascii/equal-ignore-case name "content-length")
             (if (>= (get r length) 0) (raise (variant Error InvalidLength))
               (set r length (try/result (decimal value 0 0)))) ())
           (vector/push (get r headers) (new Header name value))
@@ -124,7 +125,7 @@
   (do
     (if (! (get r host)) (raise (variant Error InvalidHost)) ())
     ; Decide before allocating a body that the client may be waiting to send.
-    (if (vector/any (get r headers) (lambda [h] (same (get h name) "expect" 0)))
+    (if (vector/any (get r headers) (lambda [h] (ascii/equal-ignore-case (get h name) "expect")))
       (raise (variant Error UnsupportedExpectation)) ())
     (let/* [
       (size (if (< (get r length) 0) 0 (get r length)))
@@ -203,9 +204,10 @@
   (InvalidField i32/T) (ReservedField i32/T) (HeaderLimit) (BodyLimit))
 
 (fn/private reserved [(name text/T)] bool/T
-  (or (same name "content-length" 0) (same name "transfer-encoding" 0)
-    (same name "connection" 0) (same name "trailer" 0) (same name "upgrade" 0)
-    (same name "keep-alive" 0) (same name "proxy-connection" 0)))
+  (or (ascii/equal-ignore-case name "content-length") (ascii/equal-ignore-case name "transfer-encoding")
+    (ascii/equal-ignore-case name "connection") (ascii/equal-ignore-case name "trailer")
+    (ascii/equal-ignore-case name "upgrade")
+    (ascii/equal-ignore-case name "keep-alive") (ascii/equal-ignore-case name "proxy-connection")))
 
 (fn/private valid-value [(s text/T) (i i32/T)] bool/T
   (match (code s i)

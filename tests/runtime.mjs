@@ -38,8 +38,22 @@ for (const check of Object.values(moduleGroups)) check(work, compile, Boolean(se
 {
   const wasm = compile(`(import std/ascii :as a)
 (fn whitespace [(code i32/T)] bool/T (a/is-whitespace code))
-(fn digit [(code i32/T)] bool/T (a/is-digit code))`)
+(fn digit [(code i32/T)] bool/T (a/is-digit code))
+(fn/private character [(code i32/T)] text/T
+  (text/from-code-units (array/literal i32/T code) 0 1))
+(fn lower [(code i32/T)] i32/T (text/code-unit-at (a/lowercase (character code)) 0))
+(fn upper [(code i32/T)] i32/T (text/code-unit-at (a/uppercase (character code)) 0))
+(fn same [(a1 i32/T) (a2 i32/T)] bool/T
+  (a/equal-ignore-case (character a1) (character a2)))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+  const ascii = Array.from({length: 128}, (_, i) => String.fromCharCode(i))
+  for (const [i, left] of ascii.entries()) {
+    assert.equal(api.lower(i), left.toLowerCase().charCodeAt(0), `lower ${i}`)
+    assert.equal(api.upper(i), left.toUpperCase().charCodeAt(0), `upper ${i}`)
+    for (const [j, right] of ascii.entries()) {
+      assert.equal(api.same(i, j), Number(left.toLowerCase() === right.toLowerCase()), `same ${i} ${j}`)
+    }
+  }
   const spaces = new Set([9, 10, 11, 12, 13, 32])
   const digits = new Set(Array.from('0123456789', c => c.charCodeAt(0)))
   for (const code of [...Array(128).keys(), -2147483648, -1, 160, 0x660, 0xff10, 2147483647]) {

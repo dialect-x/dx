@@ -1997,11 +1997,25 @@ Adjacent ASCII whitespace produces no empty tokens.
 For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
 `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
 
-`std/ascii` accepts i32 character codes.
+The character predicates in [std/ascii](../../../../std/ascii.dx) accept i32 character codes.
 `ascii/is-whitespace` recognizes space and codes 9 through 13.
 `ascii/is-digit` recognizes the ten ASCII decimal digits.
 Both return false for values outside ASCII.
-[Implementation](../../../../std/ascii.dx)
+
+Use `ascii/lowercase` and `ascii/uppercase` on text to convert only the English letters A through Z and a through z.
+Use `ascii/equal-ignore-case` for a direct comparison without constructing new strings.
+Non-ASCII characters remain distinct, including accented letters with different case.
+
+```dx
+(import std/ascii)
+(import std/text)
+
+(test "ASCII protocol comparison preserves Unicode distinctions"
+  (and (ascii/equal-ignore-case "Host" "hOST")
+    (! (ascii/equal-ignore-case "É" "é"))
+    (text/= (ascii/lowercase "Résumé") "résumé")
+    (text/= (ascii/uppercase "façade") "FAçADE")))
+```
 
 Import `std/text` to format a signed integer.
 For example, `(text/of-i32 -42)` returns `"-42"`.
@@ -3526,6 +3540,11 @@ The reader copies input as it consumes it, so a producer can reuse its buffer.
   Pass the suffix starting at `next` to a new reader for the next request.
 - `(Err error)` ends parsing.
   Stop reading the stream on malformed or ambiguous input.
+
+Use `(http/header-values request "X-Id")` to collect matching field values in wire order.
+The lookup ignores ASCII case in names and returns an empty array for an absent field.
+Duplicate and empty values stay separate.
+The request retains the original spelling of the method, target and field names.
 
 Call `http/finish` at EOF to detect an `Incomplete` request.
 It succeeds after completion.

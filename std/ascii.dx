@@ -7,3 +7,35 @@
 ; Accepts codes 48 through 57.
 (fn is-digit [(code i32/T)] bool/T
   (match code ((:range 48 57) true) (_ false)))
+
+(fn/private lower [(unit i32/T)] i32/T
+  (match unit ((:range 65 90) (+ unit 32)) (_ unit)))
+
+(fn/private upper [(unit i32/T)] i32/T
+  (match unit ((:range 97 122) (- unit 32)) (_ unit)))
+
+(fn/private convert [(source text/T) (uppercase bool/T) (out (array/T i32/T)) (i i32/T)] text/T
+  (if (= i (array/length out)) (text/from-code-units out 0 i)
+    (let unit (text/code-unit-at source i)
+      (do
+        (array/set out i (if uppercase (upper unit) (lower unit)))
+        (convert source uppercase out (+ i 1))))))
+
+; Converts ASCII A through Z to lowercase and preserves all other characters.
+(fn lowercase [(source text/T)] text/T
+  (convert source false (array/new-default i32/T (text/code-unit-length source)) 0))
+
+; Converts ASCII a through z to uppercase and preserves all other characters.
+(fn uppercase [(source text/T)] text/T
+  (convert source true (array/new-default i32/T (text/code-unit-length source)) 0))
+
+(fn/private same [(left text/T) (right text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length left)) true
+    (if (= (lower (text/code-unit-at left i)) (lower (text/code-unit-at right i)))
+      (same left right (+ i 1)) false)))
+
+; Compares text without allocating converted strings.
+; Ignores ASCII letter case and compares every other character exactly.
+(fn equal-ignore-case [(left text/T) (right text/T)] bool/T
+  (and (= (text/code-unit-length left) (text/code-unit-length right))
+    (same left right 0)))

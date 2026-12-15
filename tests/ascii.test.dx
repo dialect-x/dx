@@ -1,0 +1,32 @@
+(import std/ascii)
+(import std/text)
+
+(test "ASCII conversion covers both alphabets and preserves adjacent punctuation"
+  (let/* [
+    (upper "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`")
+    (lower "@abcdefghijklmnopqrstuvwxyz[\\]^_`")]
+    (and (text/= (ascii/lowercase upper) lower)
+      (text/= (ascii/uppercase lower) upper)
+      (text/= (ascii/lowercase lower) lower)
+      (text/= (ascii/uppercase upper) upper)
+      (ascii/equal-ignore-case lower upper)
+      (ascii/equal-ignore-case upper lower))))
+
+(test "ASCII case operations preserve non-ASCII text and embedded controls"
+  (and (text/= (ascii/lowercase "ÅßİΣ🙂X\r\n9") "ÅßİΣ🙂x\r\n9")
+    (text/= (ascii/uppercase "éßıλ🙂z{|}~") "éßıλ🙂Z{|}~")
+    (text/= (ascii/uppercase "") "")
+    (text/= (ascii/lowercase "") "")
+    (ascii/equal-ignore-case "λ-A🙂z" "λ-a🙂Z")
+    (! (ascii/equal-ignore-case "Å" "å"))
+    (! (ascii/equal-ignore-case "ß" "SS"))
+    (! (ascii/equal-ignore-case "K" "K"))))
+
+(test "ASCII comparison rejects prefixes and punctuation differing in the case bit"
+  (and (ascii/equal-ignore-case "" "")
+    (! (ascii/equal-ignore-case "host" "Hosts"))
+    (! (ascii/equal-ignore-case "Hosts" "host"))
+    (! (ascii/equal-ignore-case "" "x"))
+    (! (ascii/equal-ignore-case "x@" "X`"))
+    (! (ascii/equal-ignore-case "[" "{"))
+    (! (ascii/equal-ignore-case "a_" "A?"))))

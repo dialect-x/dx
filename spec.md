@@ -1809,12 +1809,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add explicit ASCII case conversion and case-insensitive comparison for protocol text.
-Use the comparison for HTTP field names and preserve case-sensitive request methods and values.
-Exercise all ASCII letters, punctuation boundaries and non-ASCII content.
-Keep Unicode case mapping separate from the ASCII contract.
+Add source spans to parser combinators for tools that need the decoded value and original spelling together.
+Track zero-based half-open UTF-16 offsets so callers can slice the source directly.
+Use the same grammar for ordinary and located top-level S-expressions.
+Check quoted escapes, supplementary characters, lookahead, backtracking and exact error parity.
 
 ### Recent progress
+
+The [ASCII helpers](std/ascii.dx) convert ASCII letter case and compare text without folding non-ASCII characters.
+The [HTTP reader and writer](std/http.dx) use that comparison for field names.
+`http/header-values` retains ordered duplicate values and the request keeps the original method and target.
 
 The [reindent command](app/reindent.dx) uses `text/dedent` and `text/indent` to move a block to a new margin.
 Both operations preserve blank lines and exact line endings.
@@ -2169,7 +2173,7 @@ Give each addition a runnable example, a failure or boundary test and a check th
 Treat this list as planned work and consult the [library guide](.claude/skills/dx/references/standard-library.md) for available APIs.
 
 1. **Collections and text.**
-   Add case conversion with explicit ASCII and Unicode contracts.
+   Keep Unicode case conversion separate from the existing ASCII protocol operations.
    Support payloads on ranges with an explicit policy for merging overlaps.
 2. **Parsing and validation.**
    Extend grammars with source spans, labels, longest matches and bounded scans.
