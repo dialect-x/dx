@@ -2121,7 +2121,7 @@
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
     (_ (match heap
-      ({head (Builtin) name (:or "eq/T" "any/T" "structref" "arrayref" "i31/T")} ())
+      ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "structref" "arrayref" "i31/T")} ())
       (_ (if (reference/concrete (get scope context) heap) ()
         (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
     (site (array/get items 2))
@@ -2295,7 +2295,7 @@
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx annotation "table cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 

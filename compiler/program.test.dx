@@ -82,6 +82,23 @@
         ((Err {message "unreachable match pattern"}) true)
         (_ false)))))
 
+(test "null-only references reject inhabited sources and unrelated heaps"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn f [(x (Nullable none/T))] (Nullable text/T) x)" ""))
+      (result/is-ok (check "(fn f [(x none/T)] i31/T x)" ""))
+      (blocked "(global g (Nullable none/T) (ref/null eq/T))")
+      (blocked "(global g none/T (ref/null none/T))")
+      (blocked "(global (mut g) (Nullable none/T) (ref/null none/T)) (fn f [] unit/T (global/set g (ref/nullable (i31/from-i32 7))))")
+      (blocked "(fn f [(x (Nullable none/T))] text/T x)")
+      (blocked "(fn f [(x (Nullable none/T))] funcref x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable extern/T) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable exception) x)")
+      (blocked "(fn f [(x (Nullable none/T))] (Nullable (FnRef i32/T)) x)")
+      (blocked "(fn f [(x (array/T (Nullable none/T)))] (array/T (Nullable eq/T)) x)")
+      (blocked "(fn f [(x (Nullable none/T))] bool/T (match x ((non-null _) false) (null true)))")
+      (blocked "(fn f [(x (Nullable none/T))] bool/T (match x (null true) (_ false)))"))))
+
 (test "reference conversions keep internal and external heaps separate"
   (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
     (and

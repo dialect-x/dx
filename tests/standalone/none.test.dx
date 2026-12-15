@@ -1,0 +1,32 @@
+(import std/none :as empty)
+
+(type/alias OnlyNull (Nullable empty/T))
+(global missing OnlyNull (ref/null empty/T))
+(global wider (Nullable i31/T) (global/get missing))
+
+(fn/private is-empty [(value OnlyNull)] bool/T
+  (match value (null true)))
+
+(fn/private as-text [(value OnlyNull)] (Nullable text/T) value)
+
+(test "null-only references widen within the internal hierarchy"
+  (let value (global/get missing)
+    (and
+      (is-empty value)
+      (ref/is-null (as-text value))
+      (ref/is-null (global/get wider))
+      (ref/is-null (eq/of-ref value))
+      (ref/same value (ref/null none/T))
+      (ref/test OnlyNull (any/of-ref value))
+      (! (ref/test OnlyNull (i31/from-i32 1)))
+      (! (ref/test empty/T value)))))
+
+(test "null-only array slots can be copied into nullable internal slots"
+  (let/* [
+    (xs (array/new-default OnlyNull 2))
+    (ys (array/repeat (ref/nullable "filled") 2))
+    (_ (array/copy ys 1 xs 0 1))]
+    (and
+      (match xs ((:array null null) true) (_ false))
+      (! (ref/is-null (array/get ys 0)))
+      (ref/is-null (array/get ys 1)))))

@@ -212,7 +212,7 @@
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "structref"
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->" "FnRef" "cont/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T" "eq/T" "any/T" "none/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
@@ -620,10 +620,20 @@
 (fn exits [(type Type)] bool/T
   (match (get type head) ((Exit _) true) (_ false)))
 
+; Checks widening from the empty internal heap to another internal heap.
+; The caller checks nullability independently.
+(fn bottom-fits [(expected Type) (actual Type)] bool/T
+  (match (underlying actual)
+    ({head (Builtin) name "none/T"}
+      (match (underlying expected)
+        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T")} false)
+        (_ (reference expected))))
+    (_ false)))
+
 ; Checks an expression against an expected type.
-; Accepts matching types, native function reference widening and expressions that exit early.
+; Accepts matching types, reference widening and expressions that exit early.
 (fn accepts [(expected Type) (actual Type)] bool/T
-  (or (exits actual) (same expected actual)
+  (or (exits actual) (same expected actual) (bottom-fits expected actual)
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
         (match (underlying actual)
@@ -634,7 +644,10 @@
       ({head (Builtin) name "non-null-funcref"}
         (match (underlying actual) ({head (Builtin) name "FnRef"} true) (_ false)))
       ({head (Builtin) name "Nullable" args (:array inner)}
-        (match (underlying actual) ({head (Builtin) name "FnRef"} (same inner actual)) (_ false)))
+        (match (underlying actual)
+          ({head (Builtin) name "FnRef"} (same inner actual))
+          ({head (Builtin) name "Nullable" args (:array source)} (bottom-fits inner source))
+          (_ (bottom-fits inner actual))))
       (_ false))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.

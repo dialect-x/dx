@@ -42,7 +42,7 @@
     (_ (if (reference/guarded ctx type)
       (raise (signature/error ctx annotation "global cannot contain checked callback fields or payloads")) ()))]
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")}
+      ({head (Builtin) name (:or "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")}
         (do
           (symbol/refer index source token (get item source) (get item token))
           (match (symbol/cursors-at index source token false)

@@ -5020,7 +5020,7 @@
   (result/T (pair/T RefType Expression) ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
     (match (try/result (resolve-heap ctx (get source heap) position))
-      ((:or (Any) (Eq) (I31) (Array) (Struct))
+      ((:or (Any) (Eq) (I31) (Array) (Struct) (None))
         ; Keep the emitted name and stack type on the same canonical index.
         (let dest (match (get target heap)
           ((TypeIndex index)
@@ -5037,7 +5037,7 @@
       (_ (variant _ Err failure)))))
 
 (fn/private internal-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array)) true) (_ false)))
+  (match (get ref heap) ((:or (Any) (Eq) (I31) (Struct) (Array) (None)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
   (match (get ref heap) ((:or (Exn) (Extern)) true) (_ (internal-slot-type ref))))
@@ -5047,6 +5047,7 @@
     ((Exn) "exception")
     ((Extern) "extern/T")
     ((Any) "any/T")
+    ((None) "none/T")
     ((Eq) "eq/T")
     ((I31) "i31/T")
     ((TypeIndex index) (aggregate-name index))

@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Investigate null-only WasmGC reference types in the self-hosted reader and compiler.
-Start with the internal bottom heap in global declarations and typed null initializers.
-Preserve the declared type across recovery and test rejection of non-null assignments.
+Extend null-only references to the external heap.
+Preserve `nullexternref` across imported and exported signatures, globals and tables.
+Check the boundary between host and internal references and keep the two bottom heaps distinct.
 
 ### Recent progress
+
+The self-hosted compiler and reader support [null-only internal references](.claude/skills/dx/references/types.md#null-only-internal-references).
+Wasm `nullref` round trips through `(Nullable none/T)` and the uninhabited non-null form uses `none/T`.
+Coverage checking treats an unguarded null arm as exhaustive on the nullable form.
 
 The [UTF-16 library](.claude/skills/dx/references/standard-library.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
 It reports unpaired surrogates in original slot coordinates.

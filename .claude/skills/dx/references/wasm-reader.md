@@ -629,7 +629,7 @@ An immutable array can supply the source of a copy.
 Reject set, fill, copy destinations and segment initializations that write to immutable slots.
 Self-referential array types remain unsupported.
 
-Arrays and record fields accept `any/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
+Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 Resolve dependencies with an explicit work list.
 Compare parent layouts using the canonical names of their children.
 Equivalent child indices share one declaration.
@@ -877,7 +877,7 @@ Direct function declarations and imports can mix i32, i64, f32 and f64 parameter
 A declaration names them in Wasm order, for example `[(p0 i64/T) (p1 i32/T)]`.
 Local reads, writes and tees retain the parameter type, including assignments inside branches.
 Direct calls and tail calls validate each argument at its declared width.
-Each field of a multi-result call can independently be a number, an erased or typed callback, an exception reference or a supported abstract GC reference (`any/T`, `eq/T`, `i31/T`, `structref`, `arrayref`).
+Each field of a multi-result call can independently be a number, an erased or typed callback, an exception reference or a supported abstract GC reference (`any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`).
 Reference fields retain nullability.
 For example, a nullable unary callback followed by an i64 becomes `(pair/T (Nullable (FnRef i32/T i32/T)) i64/T)`.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
@@ -1102,7 +1102,9 @@ Keep the exception inside Wasm and compare the handler’s result.
 
 ## Equality reference tables
 
-The reader recovers Wasm32 tables over the abstract `any`, `eq`, `struct` and `array` heaps.
+The reader recovers Wasm32 tables over the abstract `any`, `eq`, `struct`, `array` and `none` heaps.
+The [null-only type](types.md#null-only-internal-references) preserves `nullref` as `(Nullable none/T)` across tables, globals, signatures and aggregate storage.
+A global of this type accepts `ref.null none` and rejects `ref.null eq` because the initializer’s static heap is wider.
 Use `any/T` for `(ref any)` and `(Nullable any/T)` for `anyref`.
 Recover widening to the any heap with `any/of-ref`.
 Reject `ref.eq` on these slots until narrowed, even for two `ref.null any` operands.
@@ -1469,7 +1471,7 @@ Both initially refer to the same object.
 A later write replaces only the mutable global’s value.
 Nullable globals can also start with `ref.null` of a concrete struct or array type in the declared hierarchy.
 
-For runtime `any/T`, `eq/T`, `i31/T`, `structref` and `arrayref`, the reader reconstructs standalone reference tests and casts with either nullability.
+For runtime `any/T`, `none/T`, `eq/T`, `i31/T`, `structref` and `arrayref`, the reader reconstructs standalone reference tests and casts with either nullability.
 Tests produce Wasm’s integer 0 or 1.
 Casts preserve identity and execute at their original instruction even if the result is dropped.
 A recovered `ref.eq` widens the operands to a common equality-reference type before comparing them.

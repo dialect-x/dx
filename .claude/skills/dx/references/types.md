@@ -1007,6 +1007,25 @@ Default-initialized arrays of optional callbacks contain nulls.
 Use `ref/is-null` to test presence.
 Wasm excludes function references from `ref.eq`, so dX rejects `ref/same` on either form.
 
+### Null-only internal references
+
+Use `(Nullable none/T)` for Wasm `nullref` in the self-hosted compiler.
+Its only value is null, so a single unguarded `null` arm is exhaustive.
+The non-null type `none/T` represents Wasm `(ref none)` and has no values.
+Requiring a non-null value from a null-only reference traps.
+
+```dx
+(global empty (Nullable none/T) (ref/null none/T))
+(fn absent [(x (Nullable none/T))] bool/T
+  (match x (null true)))
+```
+
+A null-only reference can widen to a nullable internal reference, including a nullable record or array.
+Function references, external handles and exception references have separate heap hierarchies.
+A null of a wider static type needs a checked cast to narrow it.
+For example, `(ref/cast (Nullable none/T) x)` traps on a non-null `any/T` value.
+See the [null-only tests](../../../../tests/standalone/none.test.dx) for aliases and array copies.
+
 ### General internal references
 
 The self-hosted compiler uses `any/T` for Wasm `(ref any)` and `(Nullable any/T)` for `anyref`.
@@ -1105,7 +1124,7 @@ Use `(array _)` to check the heap kind alone.
 
 A function reference can be tested with `(ref/test (FnRef bool/T bool/T) value)` or narrowed with `ref/cast`.
 The input can be erased or typed, including nullable function references.
-The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`any/T`, `eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types.
+The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`any/T`, `none/T`, `eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types.
 The checker examines every nested parameter and result.
 For records, enums and arrays, the same eligibility rule applies as for a direct cast to that concrete type.
 This includes package records with a stable nominal identity, generic package enums whose arguments retain their identity and arrays of supported scalars, packed types, abstract references, functions or package types.

@@ -31,14 +31,14 @@
     ({head (Named _)} "structref")
     ({head (Builtin) name (:or "structref" "->")} "structref")
     ({head (Builtin) name (:or "arrayref" "array/T" "immutable-array/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} "arrayref")
-    ({head (Builtin) name (:as (:or "any/T" "eq/T" "i31/T") name)} name)
+    ({head (Builtin) name (:as (:or "any/T" "eq/T" "i31/T" "none/T") name)} name)
     ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref")} "funcref")
     (_ "")))
 
 ; Validates an operand of an equality reference operation.
 ; Excludes the broader any heap even when a runtime value might support equality.
 (fn equality [(type signature/Type)] bool/T
-  (match (kind type) ((:or "structref" "arrayref" "i31/T" "eq/T") true) (_ false)))
+  (match (kind type) ((:or "structref" "arrayref" "i31/T" "eq/T" "none/T") true) (_ false)))
 
 ; Copies individual elements between arrays.
 ; Allows widening while keeping mutable array types invariant.
@@ -46,6 +46,7 @@
   (let target (heap into)
     (and (or (! (nullable from)) (nullable into))
       (or (signature/same (heap from) target)
+        (signature/bottom-fits target (heap from))
         (match target
           ({head (Builtin) name (:or "eq/T" "any/T")} (equality from))
           ({head (Builtin) name (:or "arrayref" "structref")} (text/= (kind from) (get target name)))
