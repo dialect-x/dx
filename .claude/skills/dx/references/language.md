@@ -460,6 +460,12 @@ The caller needs the permissions of `f` when invoking the extracted callback.
 A type alias for the standard result works too.
 If any success branch supplies an unknown callback, the checker leaves the invocation row unspecified.
 
+A callback can also arrive in `Err`.
+When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
+Only the error escapes early.
+An intermediate success carries no obligation for the caller unless the function returns it.
+A mapper that replaces the error can leave the target unresolved.
+
 In `(let h (try/result (make flag f)) (variant _ Ok h))`, the returned callback keeps its invocation row.
 The same rule applies to `try/option` when forwarding a callback in `Some` or converting absence to an eligible error with `:error`.
 Calls in `:map-error` and `:error` need permission in the enclosing function even if its caller discards the result.

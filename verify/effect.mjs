@@ -2123,6 +2123,34 @@ function* propagatedResults() {
   }
 }
 
+// Each early failure can independently produce the callback invoked by the caller.
+// An intermediate success carrying read never escapes through the final Ok.
+function* failureResults() {
+  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
+    for (const last of ['Ok', 'Err']) for (const use of ['Ok', 'Err', 'discard']) {
+      const invoke = tag => tag === use ? '(h)' : '0'
+      const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(n i32/T) (f (-> i32/T)) (g (-> i32/T))] (result/T (-> i32/T) (-> i32/T))
+  (let/* [
+    (alias f)
+    (_ (try/result (if (= n 0) (variant _ Err alias) (variant (result/T (-> i32/T) (-> i32/T)) Ok read))))
+    (_ (try/result (if (= n 1) (variant _ Err g) (variant (result/T i32/T (-> i32/T)) Ok 1))))]
+    (variant _ ${last} local)))
+(fn root [(n i32/T)] i32/T :effects []
+  (match (make n ${first} ${second}) ((Ok h) ${invoke('Ok')}) ((Err h) ${invoke('Err')})))`
+      const runs = [first, second, 'local'].map((target, input) => {
+        const used = use === (input === 2 ? last : 'Err')
+        const calls = Number(used && target === 'read')
+        return {input, calls, result: calls ? 7 : used ? 3 : 0}
+      })
+      const hit = runs.find(run => run.calls)
+      yield {text, runs, expected: !!hit, input: hit?.input ?? 0, path: hit ? ['root', 'read'] : null}
+    }
+  }
+}
+
 // An early error can carry a callable in one specialization and only data in another.
 function* genericResults() {
   const callback = '(-> i32/T)'
@@ -2155,12 +2183,12 @@ function* genericResults() {
         const text = replay.replace('root [(flag bool/T)] i32/T', 'root [(flag bool/T)] i32/T :effects []')
         const queries = [['4 6', signature('A', false)], [reverse ? '10 9' : '9 9', signature(type, true)],
           [reverse ? '9 9' : '10 9', signature(callback, false)]]
-        const unresolved = mode === 'error'
+        const failureCall = mode === 'error'
         const host = mode === 'run' && target === 'read'
-        const path = unresolved ? ['root'] : host ? ['root', 'read'] : null
-        const runs = [{input: 0, calls: Number(unresolved), result: unresolved ? 7 : 0},
+        const path = failureCall || host ? ['root', 'read'] : null
+        const runs = [{input: 0, calls: Number(failureCall), result: failureCall ? 7 : 0},
           {input: 1, calls: Number(host), result: mode === 'discard' ? 0 : host ? 7 : 3}]
-        yield {text, replay, queries, runs, unresolved, path, expected: unresolved || host, input: Number(host)}
+        yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host)}
       }
     }
   }
@@ -2484,6 +2512,7 @@ ${wrap}
 }
 
 const models = [
+  [failureResults, 24, '(set view errors (list/prepend operand (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
   [enumResults, 128, '(variant _ Direct (success-targets value))',
     '(variant _ Direct (list/empty))'],
@@ -2816,7 +2845,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

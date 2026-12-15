@@ -4117,6 +4117,26 @@
       (conservative (text/replace code "(Status A)" "(Status A) (Retry (-> i32/T))"))
       (conservative (text/replace code "(Status A)" "(Status A) (Again (Error A))")))))
 
+(test "propagated errors retain known and unknown callbacks and reject untracked mappers"
+  (let/* [
+    (prefix (text/format
+      "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(fn replace [(f (-> i32/T))] (-> i32/T) read) "
+      "(fn make [(flag bool/T)] (result/T i32/T (-> i32/T)) "
+      "  (let _ (try/result (if flag (variant (result/T i32/T (-> i32/T)) Ok 0) (variant _ Err read))) "
+      "    (variant _ Err local))) "
+      "(fn run [(flag bool/T)] i32/T (match (make flag) ((Ok n) n) ((Err h) (h))))"))
+    (unknown (text/replace prefix "Err local" "Err (array/get (array/literal (-> i32/T) local) 0)"))
+    (mapped (text/replace prefix "Err read)))" "Err local)) :map-error replace)"))]
+    (and
+      (text/= (report-effects unknown "run") (text/format
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
+        "\n  (unresolved \"indirect call\" (path \"run\")))"))
+      (match (check (text/replace mapped "(match (make" ":effects [] (match (make") "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
 (test "generic result factories keep distinct error shapes across imported calls"
   (let/* [
     (dep (text/format

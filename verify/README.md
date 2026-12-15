@@ -164,6 +164,11 @@ Compare named and inline operands with closures and native references.
 Count setup calls on either side of propagation, error mapping, eager invocation and invocation after extraction.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model failureResults --mutate` for 24 programs with two early failures and a final result.
+Execute all three paths while invoking only the success callback, only the error callback or neither.
+The first operand also carries a host callback in its intermediate success case that must never reach the caller.
+Dropping the early failures must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model genericResults --mutate` for 60 programs calling one generic factory at two different error types.
 Compare the generic declaration and both call-site rows in both orders.
 Run each program on success and on a propagated failure with a callable error.

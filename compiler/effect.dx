@@ -29,7 +29,7 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (mut eligible (option/T bool/T))])
+  (mut eligible (option/T bool/T)) (mut errors (list/T body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
@@ -54,7 +54,7 @@
 (struct/private Alias [(token reader/Form) (value Known)])
 (type/alias/private Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
 (struct/private Summary [(types (array/T signature/Type)) (args Callbacks) (value (option/T Known))])
-(struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T body/Function)))
+(struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
@@ -300,7 +300,7 @@
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(struct/private Invocation [(sig function/T) (expr body/Expr)
+(struct/private Invocation [(sig function/T) (expr body/Expr) (errors (list/T body/Expr))
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
 ; A checked expression can be visited first as an argument and again as a call.
@@ -350,11 +350,11 @@
         (variant _ Some (variant _ Direct items))))
     ((Link (Named item types) rest)
       (match (apply (get (get scope factory) lookup) item types)
-        ((Some {signature sig body (Some expr)})
+        ((Some {checked {signature sig body (Some expr)} errors errors})
           (let next (producer-stack rest args prior stack)
             (match (signature/permissions (get sig result))
               ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
-              (_ (arguments bindings scope (new Invocation sig expr types args) 0 (list/empty) next)))))
+              (_ (arguments bindings scope (new Invocation sig expr errors types args) 0 (list/empty) next)))))
         (_ (resume-value bindings scope stack (variant _ None)))))
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
@@ -394,8 +394,13 @@
         (and (signature/same-types (get entry types) types) (same-callbacks (get entry args) args))))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
         (_ :when (set/insert (get factory active) key)
-          (descend (substitutions sig types) (environment factory (get sig parameters) args) (get call expr)
-            (list/prepend (variant _ Restore bindings scope key types args) stack)))
+          (let/* [
+            (inner (substitutions sig types))
+            (next (list/prepend (variant Parent Restore bindings scope key types args) stack))]
+            (descend inner (environment factory (get sig parameters) args) (get call expr)
+              (match (get call errors)
+                ((Empty) next)
+                (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get call errors)) next))))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
@@ -519,6 +524,8 @@
   (Success)
   (ApplyResult (array/T body/Argument))
   (Producers Targets (array/T body/Argument) (option/T Known))
+  (Exits signature/Type (list/T body/Expr))
+  (Failure signature/Type (list/T body/Expr) Known)
   (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
@@ -541,6 +548,26 @@
       (let arg (array/get (get call args) i)
         (arguments bindings scope call (+ i 1)
           (factory-argument args arg value) rest)))
+    ((Link (Exits type errors) rest)
+      (match errors
+        ((Link operand more)
+          (match value
+            ((Some normal) (descend bindings scope operand (list/prepend (variant _ Failure type more normal) rest)))
+            (_ (resume-value bindings scope rest value))))
+        (_ (resume-value bindings scope rest value))))
+    ; A propagated operand can have a different success type from the enclosing result.
+    ; Only its Err slots reach this exit, with the original case identity.
+    ((Link (Failure type more normal) rest)
+      (match value
+        ((Some (Aggregate {partial false content (Choices cases)}))
+          (let combined (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err")))
+            ((None) (variant _ Some normal))
+            ((Some entry)
+              (let slots (list/filter (get entry slots) (lambda [slot] (! (repeats (get slot value) type))))
+                (merge-result (variant _ Some normal)
+                  (aggregate type (variant _ Choices (list/prepend (with entry {:slots}) (list/empty))))))))
+            (resume-value bindings scope (list/prepend (variant _ Exits type more) rest) combined)))
+        (_ (resume-value bindings scope rest (variant _ None)))))
     ((Link (Restore outer caller key types args) rest)
       (let/* [
         (factory (get caller factory))
@@ -1663,7 +1690,7 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (view (new View types (effect-body original output) output (variant _ None)))]
+          (view (new View types (effect-body original output) output (variant _ None) (list/empty)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -1686,7 +1713,8 @@
 
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.
-(fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)] bool/T
+(fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
+  (collect (option/T View) :default (variant _ None))] bool/T
   (and (factory-tail expr)
     (let early (array/literal bool/T false)
       (do
@@ -1694,21 +1722,26 @@
           (match (get node op)
             ; Neither absence nor a checked data error can contribute a successful callback.
             ((:or (TryResult _ _ _) (TryOption _ _ _)) :when allow-error ())
+            ((TryResult _ operand (None))
+              (match collect
+                ((Some view) (set view errors (list/prepend operand (get view errors))))
+                (_ (array/set early 0 true))))
             ((:or (Return _) (Raise _ _) (TryResult _ _ _) (TryOption _ _ _)) (array/set early 0 true))
             (_ ()))) :nested false)
         (! (array/get early 0))))))
 
 ; Cache the early-exit check alongside the body it inspected.
-(fn/private factory-body [(view View)] (option/T body/Function)
+(fn/private factory-body [(view View)] (option/T View)
   (let/* [
     (item (get view checked))
     (eligible (option/value-or-else (get view eligible) (lambda []
       (let ok (match (get item body)
         ((Some expr) (or (signature/bounded (get (get item signature) result))
-          (single-exit expr :allow-error (callable (get view output)))))
+          (single-exit expr :allow-error (callable (get view output))
+            :collect (if (propagation/is-result (get (get item signature) result)) (variant _ Some view) (variant _ None)))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
-    (if eligible (variant _ Some item) (variant _ None))))
+    (if eligible (variant _ Some view) (variant _ None))))
 
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
   (new Factories (lambda [item types]

@@ -1625,6 +1625,8 @@ For `result/T` the checker infers the invocation row of a callback inside `Ok` w
 All cases must be visible and satisfy this rule, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the error.
 Keep the declaration conservative when its error is still unknown.
+When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
+Only the failure case flows to the caller through this early exit.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
 A returned lambda with scalar parameters and result can combine scalar calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on scalars and primitive operations.
@@ -1850,13 +1852,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track a callback propagated through `Err` when the error itself is a function.
-Start with `(try/result (if flag (variant _ Ok 0) (variant _ Err f)))` followed by a successful return.
-Keep both cases in the factory summary so matching the failure can recover the original callback.
-Check a local callback, a host import and an unknown alternative.
-Preserve the conservative check when an error mapper changes the target without a known summary.
+Track a callable error returned by a named `:map-error` function.
+Start with a mapper returning its input or a named replacement and distinguish effects during conversion from invocation of the returned callback.
+Check that a mapper replacing a local function with a host import cannot hide that import.
+Keep unknown mapper results conservative.
 
 ### Recent progress
+
+Factory summaries now merge unchanged errors from multiple `try/result` sites with the final result.
+Matching an error can recover a callback even when the operand and factory have different success types.
+An unknown alternative still requires an indirect call check.
 
 A generic callback factory can infer separate construction and invocation rows once a call fixes its error type.
 The checker shares the original declaration and caches its effect analysis by ordered type arguments.
