@@ -288,6 +288,9 @@ Use the `nested` model for records inside records and `mutable` for updates thro
 
 For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
 Use a fresh environment for each call’s argument slots and type substitutions.
+Use the type arguments already specialized by `effect/targets` when a parameter supplies the factory.
+Merge every possible producer result and abandon the proof when even one alternative is unknown.
+Run `factoryInputs` to compare creating a callback with invoking it on both branches.
 Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
 Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
 Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.

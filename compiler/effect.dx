@@ -291,21 +291,33 @@
 
 ; A checked expression can be visited first as an argument and again as a call.
 ; Share its result only within one specialization and set of parameter bindings.
-(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr) (item symbol/Definition)
-  (types (array/T signature/Type)) (args (array/T body/Argument)) (stack (list/T Parent))] (option/T Known)
+(fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr) (target body/Expr)
+  (args (array/T body/Argument)) (stack (list/T Parent))] (option/T Known)
   (let/* [
     (at (get (get value form) start))
     (prior (option/value-or (map/get (get scope calls) at) (list/empty)))]
     (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
       ((Some entry) (resume-value bindings scope stack (get entry value)))
-      (_ (match (apply (get (get scope factory) lookup) item)
+      (_ (factory-results bindings scope (targets bindings scope target) args (variant _ None)
+        (list/prepend (variant _ Remember value) stack))))))
+
+; Resolve each named producer in its own specialization.
+; An unknown alternative invalidates the whole result even if another branch is known.
+(fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
+  (args (array/T body/Argument)) (prior (option/T Known)) (stack (list/T Parent))] (option/T Known)
+  (match choices
+    ((Link (Named item types) rest)
+      (match (apply (get (get scope factory) lookup) item)
         ((Some {signature sig body (Some expr)})
-          (match (signature/permissions (get sig result))
-            ((Some allowed) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
-            (_ (let call (new Invocation sig expr (array/map types (lambda [type] (specialize bindings type))) args)
-              (arguments bindings scope call 0 (list/empty)
-                (list/prepend (variant _ Remember value) stack))))))
-        (_ (resume-value bindings scope stack (variant _ None))))))))
+          (let next (match rest
+            ((Empty) :when (match prior ((None) true) (_ false)) stack)
+            (_ (list/prepend (variant _ Producers rest args prior) stack)))
+            (match (signature/permissions (get sig result))
+              ((Some allowed) (resume-value bindings scope next (variant _ Some (permitted-targets allowed))))
+              (_ (arguments bindings scope (new Invocation sig expr types args) 0 (list/empty) next)))))
+        (_ (resume-value bindings scope stack (variant _ None)))))
+    ((Empty) (resume-value bindings scope stack prior))
+    (_ (resume-value bindings scope stack (variant _ None)))))
 
 ; Stop cycles by declaration even when recursive calls change their arguments.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
@@ -445,11 +457,17 @@
 (enum/private Parent
   (Argument Invocation i32/T Callbacks)
   (Remember body/Expr)
+  (Producers Targets (array/T body/Argument) (option/T Known))
   (Restore inference/T Scope Key (array/T signature/Type) Callbacks)
   (Read reader/Form record/Field)
   (Branches (array/T body/Expr) i32/T (option/T Known))
   (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks)
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field)))
+
+(fn/private merge-result [(prior (option/T Known)) (value (option/T Known))] (option/T Known)
+  (match prior
+    ((None) value)
+    ((Some left) (option/and-then value (lambda [right] (merge-known left right (vector/create)))))))
 
 ; Retain sibling bindings across both kinds of constructor and cut only the recursive edge.
 (fn/private resume-value [(bindings inference/T) (scope Scope) (stack (list/T Parent)) (value (option/T Known))]
@@ -469,6 +487,10 @@
           (set/remove (get factory active) key)
           (map/put results key (list/prepend (new Summary types args value) prior))
           (resume-value outer caller rest value))))
+    ((Link (Producers choices args prior) rest)
+      (match (merge-result prior value)
+        ((Some known) (factory-results bindings scope choices args (variant _ Some known) rest))
+        (_ (resume-value bindings scope rest (variant _ None)))))
     ((Link (Remember site) rest)
       (let/* [
         (at (get (get site form) start))
@@ -485,9 +507,7 @@
         (_ (variant _ None)))
         (resume-value bindings scope rest selected)))
     ((Link (Branches choices next prior) rest)
-      (let combined (match prior
-        ((None) value)
-        ((Some left) (option/and-then value (lambda [right] (merge-known left right (vector/create))))))
+      (let combined (merge-result prior value)
         (match combined
           ((Some _) :when (< next (array/length choices))
             (descend bindings scope (array/get choices next)
@@ -538,11 +558,11 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (list/T Parent))]
   (option/T Known)
   (match (get value op)
-    ((Call {op (Function item types)} args)
+    ((Call (:as {op (:or (Function _ _) (Local _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         (_ false))
-      (returned bindings scope value item types args stack))
+      (returned bindings scope value target args stack))
     ((Get _ _ {checked true type type})
       (match (signature/permissions type)
         ((Some allowed) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
@@ -1161,7 +1181,7 @@
     ((Let _ value) (factory-tail value))
     ((Do steps) :when (> (array/length steps) 0) (factory-tail (array/get steps (- (array/length steps) 1))))
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _)
-      (Call {op (Function _ _)} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
+      (Call {op (:or (Function _ _) (Local _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
 ; A return in an initializer can bypass the final constructor.

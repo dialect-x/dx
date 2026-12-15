@@ -153,7 +153,12 @@ Dropping the alternatives’ rows must expose a call to `read` without permissio
 
 Run `node verify/effect.mjs --model genericHelperRows --mutate` to check 20 programs with a generic helper contract.
 Compare declaration and call-site rows for inferred and explicit types with both named and inline helpers.
-Replaying a returned callback without the enclosing bound demonstrates the host read behind the unresolved call.
+The named helper preserves the returned host function while an inline helper still leaves the call unresolved.
+Both replays reach the same host read.
+
+Run `node verify/effect.mjs --model factoryInputs --mutate` to check 48 programs that select a named factory and pass it to a generic function.
+Execute both branches with the result discarded, invoked directly or invoked through an alias.
+Dropping an alternative from the result must allow a forbidden read at runtime.
 
 Run `node verify/effect.mjs --model genericRows --mutate` to check specialized trait dispatch in 256 programs.
 A generic helper invokes its callback and calls a static trait method selected by the second type argument.

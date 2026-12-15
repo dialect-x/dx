@@ -1041,6 +1041,26 @@ Here `keep` needs no host access and `run` needs permission to call `f`.
   (run (lambda [] 42)))
 ```
 
+A generic function can also call a named factory and return its callback.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn safe [] (-> i32/T) local)
+(fn host [] (-> i32/T) read)
+(fn/private (produce A) [(make (-> A))] A :effects [(call make)] (make))
+
+(fn offline [] i32/T :effects []
+  (let _ (produce host) (apply (produce safe))))
+(fn online [(flag bool/T)] i32/T :effects [read]
+  (apply (produce (if flag safe host))))
+```
+
+Creating the callback in `offline` never invokes `read`.
+The checker accounts for any calls made inside the factory even if the caller discards its result.
+Invoking the result in `online` requires permission for both possible targets.
+An unknown factory in either branch leaves the indirect call unresolved.
+
 A named factory can return a record with an immutable callback field.
 The checker follows a final `new` through enclosing `let` bindings and calls to other named factories.
 It resolves callback arguments separately at each call site.

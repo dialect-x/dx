@@ -2040,10 +2040,12 @@ A local choice can take its parameter types from its first checked use.
 Generic functions now accept helper contracts such as `(-> (-> A) A :effects [(row 0)])`.
 The [genericHelperRows model](verify/README.md#host-access-through-callbacks) checks explicit and inferred specializations and rejects unproven calls through generic results.
 
-A generic identity function already preserves the target of a callback passed through it.
-Next, resolve the result of a known factory in a generic function such as `(fn (produce A) [(make (-> A))] A (make))`.
-Compare returning a local function with returning a host import and check that merely returning either one incurs no host access.
-Keep unknown producers unresolved and check both direct and aliased calls before extending this to higher-order helpers.
+A generic function that calls a named factory now preserves the returned callback through local aliases and choices between named factories.
+The [factoryInputs model](verify/README.md#host-access-through-callbacks) checks both branches and distinguishes producer effects from later invocation.
+
+Next, resolve a callback returned by an inline factory such as `(lambda [] read)`.
+Keep the factory’s captured bindings separate from the consumer’s scope and test shadowing and repeated calls at the same site with different captures.
+Reject unproven results on recursive edges and early exits.
 
 ## Design goals
 

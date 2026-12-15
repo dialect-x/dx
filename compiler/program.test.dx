@@ -3188,3 +3188,23 @@
     (match (check input "")
       ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
       (_ false))))
+
+(test "host rows track named factory arguments and preserve unknown alternatives"
+  (let/* [
+    (dep "(fn (produce A) [(make (-> A))] A :effects [(call make)] (let create make (create)))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) (fn safe [] (-> i32/T) local) (fn host [] (-> i32/T) read) "
+      "(fn eager [] (-> i32/T) (do (read) local)) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") dep)))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run "(let _ (api/produce host) (apply (api/produce safe)))"))
+      (apply bad "(let _ (api/produce safe) (apply (api/produce host)))" "root -> read -> env.read")
+      (apply bad "(let _ (api/produce eager) 0)" "root -> api/produce -> eager -> read -> env.read")
+      (apply bad "(apply (api/produce (if flag safe (lambda [] read))))" "root -> indirect call")
+      (apply bad "(apply (api/produce (if flag (lambda [] read) safe)))" "root -> indirect call"))))

@@ -1712,6 +1712,32 @@ function* rowChoices() {
 }
 
 // The same arrow can have different host requirements at two sites in one proof.
+function* factoryInputs() {
+  for (const x of ['host', 'safe']) for (const y of ['safe', 'host']) {
+    for (const alias of [false, true]) for (const explicit of [false, true]) {
+      for (const mode of ['call', 'alias', 'discard']) {
+        const produce = explicit ? '(produce (-> i32/T))' : 'produce'
+        const make = `(${produce} (if (= flag 1) ${x} ${y}))`
+        const body = mode === 'discard' ? `(let _ ${make} 0)`
+          : mode === 'alias' ? `(let f ${make} (f))` : `(apply ${make})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn safe [] (-> i32/T) local)
+(fn host [] (-> i32/T) read)
+(fn/private (produce A) [(make (-> A))] A
+  ${alias ? '(let g make (g))' : '(make)'})
+(fn root [(flag i32/T)] i32/T :effects [] ${body})`
+        const runs = [y, x].map((name, input) => {
+          const calls = Number(mode !== 'discard' && name === 'host')
+          return {input, calls, result: mode === 'discard' ? 0 : calls ? 7 : 3}
+        })
+        const expected = runs.some(run => run.calls)
+        yield {text, expected, runs, input: runs[1].calls ? 1 : 0, path: expected ? ['root', 'read'] : null}
+      }
+    }
+  }
+}
+
 function* genericHelperRows() {
   const prefix = `(import/fn read "env" "read" [] i32/T)
 (fn/private (invoke A) [(f (-> A))] A (f))
@@ -1741,7 +1767,8 @@ function* genericHelperRows() {
 (fn make [] (-> i32/T) read)
 (fn root [] i32/T :effects [] (apply (${use} ${k} make)))`
       const replay = text.replace(' :effects []', '')
-      yield {text, expected: true, replay, unresolved: true, path: ['root'], calls: 1, result: 7}
+      const unresolved = k !== 'invoke'
+      yield {text, expected: true, replay, unresolved, path: unresolved ? ['root'] : ['root', 'read'], calls: 1, result: 7}
     }
   }
 }
@@ -1784,6 +1811,7 @@ function* genericRows() {
 }
 
 const models = [
+  [factoryInputs, 48, '(variant _ Producers rest args prior)', '(variant _ Producers (list/empty) args prior)'],
   [genericHelperRows, 20, '(invoke search work choices (list/empty))', '()'],
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
@@ -2086,7 +2114,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
