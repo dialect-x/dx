@@ -46,10 +46,36 @@
 (struct Resolver [(target module/Resolver) (file (-> text/T text/T))
   (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
-(struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit)) (units (vector/T Unit))])
+(struct/private Parsed [(text text/T) (doc reader/Document)])
 
-(fn/private create [(standard bool/T) (resolver (option/T Resolver))] State
-  (new State resolver standard (map/create) (vector/create)))
+; Retains parsed documents from one successfully loaded graph.
+; Namespace bindings and declaration indexes are rebuilt on every load.
+(struct/opaque Cache [(mut documents (map/T text/T Parsed))])
+
+; Starts a separate document cache for one source loader.
+(fn cache [] Cache (new Cache (map/create)))
+
+(struct/private Revision [(cache Cache) (next (map/T text/T Parsed))])
+
+(struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit))
+  (units (vector/T Unit)) (revision (option/T Revision))])
+
+(fn/private create [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
+  (new State resolver standard (map/create) (vector/create) revision))
+
+(fn/private document [(state State) (source Source)] (result/T reader/Document reader/Error)
+  (match (get state revision)
+    ((None) (reader/read (get source text)))
+    ((Some revision)
+      (let/* [
+        (path (get source path))
+        (input (get source text))
+        (parsed (match (map/get (get (get revision cache) documents) path)
+          ((Some old) :when (text/= (get old text) input) old)
+          (_ (new Parsed input (try/result (reader/read input))))))]
+        (do
+          (map/put (get revision next) path parsed)
+          (variant _ Ok (get parsed doc)))))))
 
 (fn/private add [(state State) (source Source) (body module/T)] Unit
   (let item (new Unit source body)
@@ -60,7 +86,7 @@
 ; Publish every namespace in a file before following its first import.
 (fn/private register [(state State) (source Source) (owner text/T)] (result/T Unit Error)
   (let/* [
-    (doc (try/result (reader/read (get source text))
+    (doc (try/result (document state source)
       :map-error (lambda [e] (variant Error Read source e))))
     (file (try/result (module/collect owner doc (option/map (get state resolver) (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
@@ -79,7 +105,7 @@
 ; Checks a standalone document.
 ; Parses one source and collects its inline namespaces.
 (fn single [(source Source)] (result/T Program Error)
-  (let state (create false (variant _ None))
+  (let state (create false (variant _ None) (variant _ None))
     (do (try/result (register state source ""))
       (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
 
@@ -150,8 +176,10 @@
   (result/T Program Error)
   (load-entry entry read standard block (variant _ Some resolver)))
 
-(fn/private load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
-  (resolver (option/T Resolver))]
+; Loads a source graph with optional syntax reuse across edits.
+; A failed load leaves the previous complete set of documents intact.
+(fn load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
+  (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))]
   (result/T Program Error)
   (if (! (and (module/valid-path entry) (match block
     ((None) (text/ends-with entry ".dx"))
@@ -168,7 +196,8 @@
       (file (match resolver ((Some _) (local-path entry)) (_ entry)))
       (parent (path/parent entry))
       (root (if (text/= parent ".") "" parent))
-      (state (create standard resolver))
+      (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
+      (state (create standard resolver revision))
       (seen ((set/create text/T)))
       (content (match block
         ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
@@ -177,4 +206,7 @@
       (do
         (set/insert seen owner)
         (try/result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))
+        (match revision
+          ((Some current) (set (get current cache) documents (get current next)))
+          (_ ()))
         (variant _ Ok (new Program owner (array/of-vector (get state units))))))))

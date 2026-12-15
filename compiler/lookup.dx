@@ -94,31 +94,26 @@
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T)])
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
-  (trace bool/T :default false)] (result/T source/Program text/T)
+  (edit (option/T Edit) :default (variant _ None))] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
       (let/* [
         (load (lambda [(file text/T)] (result/T text/T text/T)
-          (let data (try/result (read (get input separate) file))
-            (do
-              (match files
-                ((Some log) :when trace (vector/push log (new InputFile file (variant _ Some data))))
-                (_ ()))
-              (variant _ Ok data)))))
+          (match edit
+            ((Some revision) (read-source revision input file))
+            (_ (read (get input separate) file)))))
         (standard (get input standard))
         (block (if (get input block)
           (match (cli/read-stdin-text)
             ((Err _) (raise "cannot read documentation block"))
             ((Ok text) (variant option/T Some text)))
-          (variant _ None)))]
-        (result/map-error
-          (if (get input library)
-            (let libraries (try/result (libraries (path/parent path) files))
-              (source/load-library path load standard block (library/resolver libraries)))
-            (match block
-              ((Some text) (source/load-block path load standard text))
-              (_ (source/load path load standard))))
-          source/format-error)))
+          (variant _ None)))
+        (resolver (if (get input library)
+          (let libraries (try/result (libraries (path/parent path) files))
+            (variant option/T Some (library/resolver libraries)))
+          (variant _ None)))
+        (reuse (option/map edit (lambda [revision] (get (get revision session) documents))))]
+        (result/map-error (source/load-entry path load standard block resolver :reuse reuse) source/format-error)))
     ((None)
       (if (get input library) (raise "--library requires --entry")
         (if (get input standard) (raise "--std requires --entry")
@@ -293,33 +288,50 @@
 (struct/private Snapshot [(inputs (array/T Watched)) (prepared pipeline/Prepared)
   (mut answers (map/T text/T text/T))])
 
-(struct/private SessionCache [(mut current (option/T Snapshot))])
+(struct/private CachedFile [(content text/T) (watch Watched)])
+(struct/private SessionCache [(mut current (option/T Snapshot)) (documents source/Cache)
+  (mut sources (map/T text/T CachedFile))])
+(struct/private Edit [(session SessionCache) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
 ; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
-(fn/private unchanged [(snapshot Snapshot)] bool/T
-  (array/all (get snapshot inputs) (lambda [file]
-    (match (get file bytes)
-      ((Some bytes)
-        (match (cli/file-equals-at (get file directory) (get file path) bytes)
-          ((Ok same) same)
-          (_ false)))
-      (_ (match (cli/read-file-text (get file path))
-        ((Err (Io 44)) true)
-        (_ false)))))))
+(fn/private unchanged [(file Watched)] bool/T
+  (match (get file bytes)
+    ((Some bytes)
+      (match (cli/file-equals-at (get file directory) (get file path) bytes)
+        ((Ok same) same)
+        (_ false)))
+    (_ (match (cli/read-file-text (get file path))
+      ((Err (Io 44)) true)
+      (_ false)))))
+
+; Only direct source reads use this path.
+; Resolve manifests and locked snapshots independently on each edit.
+(fn/private read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
+  (let file (match (map/get (get (get edit session) sources) path)
+    ((Some old) :when (unchanged (get old watch)) old)
+    (_ (let data (try/result (read (get entry separate) path))
+      (new CachedFile data (watch entry (new InputFile path (variant _ Some data)))))))
+    (do
+      (map/put (get edit sources) path file)
+      (vector/push (get edit inputs) (get file watch))
+      (variant _ Ok (get file content)))))
 
 (fn/private snapshot [(cache SessionCache) (entry Input) (kind Query) (name text/T)]
   (result/T Snapshot text/T)
   (match (get cache current)
-    ((Some previous) :when (unchanged previous) (variant _ Ok previous))
+    ((Some previous) :when (array/all (get previous inputs) unchanged) (variant _ Ok previous))
     (_
       (let/* [
         (_ (set cache current (variant _ None)))
         (files ((vector/create InputFile)))
-        (original (try/result (program entry (variant _ Some files) true)))
+        (edit (new Edit cache (map/create) (vector/create)))
+        (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
+        (_ (set cache sources (get edit sources)))
         (prepared (try/result (pipeline/prepare original (label kind) name)))
-        (inputs (array/map (array/of-vector files) (lambda [file] (watch entry file))))
-        (next (new Snapshot inputs prepared (map/create)))]
+        (_ (array/for-each (array/of-vector files) (lambda [file]
+          (vector/push (get edit inputs) (watch entry file)))))
+        (next (new Snapshot (array/of-vector (get edit inputs)) prepared (map/create)))]
         (do (set cache current (variant _ Some next)) (variant _ Ok next))))))
 
 (fn/private inspect [(cache SessionCache) (entry Input) (line text/T) (kind Query) (name text/T)
@@ -368,7 +380,7 @@
 
 ; Keeps one validated graph per session and leaves builds independent.
 (fn/private session [(entry Input)] unit/T
-  (let cache (new SessionCache (variant _ None))
+  (let cache (new SessionCache (variant _ None) (source/cache) (map/create))
     (match (cli/fold-stdin-lines ()
       (lambda [(_ unit/T) (line text/T)] (result/T unit/T text/T)
         (variant _ Ok (cli/println (match (reply cache entry line)

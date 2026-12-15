@@ -41,6 +41,9 @@ Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.
 
 For resident inspections, record actual reads including manifests, pinned sources and the absence of an optional lockfile.
 An expanded namespace graph alone misses resolution inputs and can include synthetic sources.
+Keep only the last successfully loaded graph’s documents in `source/Cache`.
+Reuse a document by path and exact text before `module/collect` so changed manifests still resolve every import afresh.
+Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.
 Compare against fresh sessions with `node tests/check-session.mjs --compiler FILE.wasm --reuse` and run the `libraries` group for workspace and lockfile edits.
 

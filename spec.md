@@ -31,7 +31,10 @@ With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process o
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
 Checks and queries share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The session also checks whether a previously absent lockfile appeared.
-An edit or read failure discards the snapshot and builds always reload the graph.
+An edit or read failure discards prepared declarations and replies.
+On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
+It resolves imports and checks declarations again.
+Builds always reload the graph.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
 It keeps `std/option/T` when another namespace owns `option`.
@@ -1804,13 +1807,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reduce the cost of edits in the self-hosted checker.
-Measure `node bench/check-session.mjs --payments` and the default import chain against one-shot answers.
-Start by reusing parsed files whose source and identity are unchanged.
-Keep namespace resolution, trait expansion and checking fresh when dependencies change.
-Check valid edits, diagnostics and recovery against fresh sessions.
+Extend syntax reuse to the self-hosted `dx build --stdio` command and module paths.
+Measure dependency edits with `bench/build-session.mjs` and check that it exercises the standalone compiler.
+Compare every successful build with one-shot bytes and source paths.
+Verify that failed edits leave the destination untouched and a subsequent repair builds the right revision.
+Keep emission state local to each build.
 
 ### Recent progress
+
+The resident checker reuses decoded text and parsed documents for unchanged files across edits.
+The [source tests](compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.
+The [edit benchmark](bench/check-session.mjs) can compare two standalone sessions against fresh one-shot checks with `DX_BASELINE`.
 
 The self-hosted session now validates exact file bytes before reusing prepared declarations or replies.
 The [query benchmark](bench/query-session.mjs) measures first visits and repeated requests separately.

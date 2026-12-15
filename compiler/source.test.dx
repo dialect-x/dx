@@ -74,3 +74,54 @@
     (! (reader/has-test "; (test commented)\n(fn test [] bool/T true)"))
     (! (reader/has-test "(fn f [] bool/T (test nested))"))
     (! (reader/has-test "[test] (test-data true) \"(test quoted)\""))))
+
+(fn/private revision [(cache source/Cache) (target text/T) (body text/T)] (result/T source/Program source/Error)
+  (let/* [
+    (resolver (new source/Resolver
+      (lambda [_ _ _] (variant _ Ok target))
+      (lambda [name] (text/format name ".dx"))
+      (lambda [_ path load] (apply load path))))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (variant _ Ok (if (text/= path "main.dx") "(import dep)" body))))]
+    (source/load-entry "main.dx" load false (variant _ None) (variant _ Some resolver)
+      :reuse (variant _ Some cache))))
+
+(test "reused syntax follows the new resolver and forgets files dropped from the graph"
+  (let/* [
+    (cache (source/cache))
+    (body "(fn value [] i32/T 1)")
+    (first (revision cache "left" body))
+    (second (revision cache "right" body))
+    (third (revision cache "left" body))]
+    (match first
+      ((Ok {units (:array {body {imports (:array {target "left" form a})}} {body {declarations (:array x)}})})
+        (match second
+          ((Ok {units (:array {body {imports (:array {target "right" form b})}} {body {declarations (:array y)}})})
+            (match third
+              ((Ok {units (:array _ {body {declarations (:array z)}})})
+                (and (ref/same a b) (! (ref/same x y)) (! (ref/same x z))))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "failed loads preserve the last complete graph and same-length edits replace syntax"
+  (let/* [
+    (cache (source/cache))
+    (body "(fn value [] i32/T 1)")
+    (first (revision cache "dep" body))
+    (broken (revision cache "dep" "("))
+    (restored (revision cache "dep" body))
+    (changed (revision cache "dep" "(fn value [] i32/T 2)"))]
+    (match broken
+      ((Err (Read {path "dep.dx"} _))
+        (match first
+          ((Ok {units (:array _ {body {declarations (:array a)}})})
+            (match restored
+              ((Ok {units (:array _ {body {declarations (:array b)}})})
+                (match changed
+                  ((Ok {units (:array _ {body {declarations (:array c)}})})
+                    (and (ref/same a b) (! (ref/same a c))))
+                  (_ false)))
+              (_ false)))
+          (_ false)))
+      (_ false))))

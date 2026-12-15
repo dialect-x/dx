@@ -35,14 +35,20 @@ if (!workload) {
 }
 edit(0)
 const start = performance.now()
-const proc = spawn(dx, ['check', '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
-const closed = once(proc, 'close')
-const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
-async function check() {
-  proc.stdin.write('check\n')
-  const {value} = await replies.next()
-  return JSON.parse(value)
+function session(args) {
+  const proc = spawn(dx, ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const replies = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+  async function check() {
+    proc.stdin.write('check\n')
+    const {value, done} = await replies.next()
+    assert.equal(done, false, 'checker exited before replying')
+    return JSON.parse(value)
+  }
+  return {proc, closed, check}
 }
+const current = session([])
+const baseline = process.env.DX_BASELINE ? session(['--compiler', process.env.DX_BASELINE]) : null
 function single() {
   const result = spawnSync(dx, ['check', file], {encoding: 'utf8'})
   assert.equal(result.stdout, '')
@@ -57,16 +63,23 @@ function single() {
 }
 const samples = {session: [], single: [], unchanged: [], unchangedInvalid: []}
 const edits = {valid: {session: [], single: []}, invalid: {session: [], single: []}}
+if (baseline) {
+  samples.baseline = []
+  edits.valid.baseline = []
+  edits.invalid.baseline = []
+}
 try {
-  assert.deepEqual(await check(), {ok: true})
+  assert.deepEqual(await current.check(), {ok: true})
   const first = performance.now() - start
+  if (baseline) assert.deepEqual(await baseline.check(), {ok: true})
+  const modes = baseline ? ['session', 'baseline', 'single'] : ['session', 'single']
   for (let i = 0; i < 18; i++) {
     const invalid = i % 3 === 1
     edit(invalid ? 'false' : i + 1)
     const responses = {}
-    for (const mode of i % 2 ? ['session', 'single'] : ['single', 'session']) {
+    for (const mode of i % 2 ? modes : modes.toReversed()) {
       const begin = performance.now()
-      responses[mode] = mode === 'session' ? await check() : single()
+      responses[mode] = mode === 'single' ? single() : await (mode === 'session' ? current : baseline).check()
       const elapsed = performance.now() - begin
       assert.equal(responses[mode].ok, !invalid)
       if (i >= 3) {
@@ -75,17 +88,20 @@ try {
       }
     }
     assert.deepEqual(responses.session, responses.single)
+    if (baseline) assert.deepEqual(responses.baseline, responses.single)
     const begin = performance.now()
-    assert.deepEqual(await check(), responses.single)
+    assert.deepEqual(await current.check(), responses.single)
     if (i >= 3) samples[invalid ? 'unchangedInvalid' : 'unchanged'].push(performance.now() - begin)
   }
-  proc.stdin.end()
-  assert.deepEqual(await closed, [0, null])
+  for (const {proc, closed} of [current, baseline].filter(Boolean)) {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
   function median(values) {
     const sorted = values.toSorted((a, b) => a - b)
     return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
   }
-  const editMedians = group => ({session_ms: median(group.session), single_ms: median(group.single)})
+  const editMedians = group => Object.fromEntries(modes.map(mode => [mode + '_ms', median(group[mode])]))
   console.log(JSON.stringify({
     workload: workload ? basename(workload[0], '.dx') : 'import-chain',
     valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
@@ -93,6 +109,7 @@ try {
     single_ms: median(samples.single), unchanged_ms: median(samples.unchanged),
     unchanged_invalid_ms: median(samples.unchangedInvalid), samples}, null, 2))
 } finally {
-  proc.kill()
+  current.proc.kill()
+  baseline?.proc.kill()
   rmSync(work, {recursive: true, force: true})
 }

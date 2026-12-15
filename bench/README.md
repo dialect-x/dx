@@ -230,6 +230,14 @@ Every revisit verified file contents including standard library sources.
 
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
 It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.
+Set `DX_COMPILER` to the candidate command and optionally set `DX_BASELINE` to a previous command to measure both sessions on identical revisions.
+Both sessions must agree with the candidate’s one-shot diagnostics.
+For example, compare a leaf edit with the default workload and an entry edit with `--payments`.
+
+In one paired run against `2408857`, reusing unchanged syntax reduced median valid edit time from 176.4 to 24.6 ms on payments and from 48.9 to 9.6 ms on the import chain.
+Invalid edits took 13.1 and 14.3 ms respectively, down from 175.8 and 63.8 ms.
+These local timings exclude startup and vary with machine load.
+
 After three warmup edits, the initial medians across 15 edits were 11.7 ms for the session and 226.9 ms for the one-shot command.
 The first session check took 559 ms with a built checker artifact.
 Session timing includes sending the request and reading its complete reply.
