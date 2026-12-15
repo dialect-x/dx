@@ -10,8 +10,31 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const {values: {adapter}} = parseArgs({options: {adapter: {type: 'string'}}})
+const {values: {adapter, offsets}} = parseArgs({options: {adapter: {type: 'string'}, offsets: {type: 'boolean'}}})
 const entry = 'tools/find-files.dx'
+const source = readFileSync(resolve(root, entry), 'utf8')
+
+// Resolve each fixture outside the timing loop so edits above it cannot move the query.
+function locate(fragment, name, type) {
+  const start = source.indexOf(fragment)
+  assert.ok(start >= 0 && start === source.lastIndexOf(fragment), fragment)
+  assert.ok(fragment.includes(name), name)
+  const at = start + fragment.indexOf(name)
+  const lines = source.slice(0, at).split(/\r\n|\r|\n/)
+  const column = [...lines.at(-1)].length + 1
+  const hits = []
+  let offset = at
+  for (const scalar of name) {
+    const position = offsets ? '--offset ' + offset : lines.length + ' ' + (column + hits.length)
+    hits.push({position, type})
+    offset += scalar.length
+  }
+  return hits
+}
+const problem = locate('(Err problem)', 'problem', 'directory/WalkError')
+const suffixes = locate('(suffixes (array/T text/T))', 'suffixes', '(array/T text/T)')
+const visits = [problem[2], locate('list-files [(first bool/T)', 'first', 'bool/T')[0],
+  locate('(root text/T)', 'root', 'text/T')[0]]
 function session() {
   if (adapter) {
     const module = new WebAssembly.Module(readFileSync(resolve(adapter)))
@@ -19,6 +42,7 @@ function session() {
     const project = createCompiler(module, moduleSnapshot('std')).snapshot(moduleSnapshot('tools'))
     return {
       query(position) {
+        if (offsets) return project.typeAtOffset(entry, Number(position.split(' ')[1]))
         const [line, column] = position.split(' ').map(Number)
         return project.typeAt(entry, line, column)
       },
@@ -57,9 +81,7 @@ function median(samples) {
 try {
   const revisited = [], repeated = [], firstPass = []
   for (let round = 0; round < 7; round++) {
-    for (const [position, type] of [
-      ['9 13', 'directory/WalkError'], ['13 20', 'bool/T'], ['14 33', 'text/T'],
-    ]) {
+    for (const {position, type} of visits) {
       const first = await measure(position, type)
       const second = await measure(position, type)
       if (round === 0) firstPass.push(first)
@@ -72,14 +94,8 @@ try {
   // Walk unqueried columns in two identifiers so the position cache cannot satisfy these requests.
   // Keep the same source and dependencies.
   const fresh = []
-  for (const [line, start, name, type] of [
-    [9, 11, 'problem', 'directory/WalkError'],
-    [13, 34, 'suffixes', '(array/T text/T)'],
-  ]) {
-    for (let i = 0; i < name.length; i++) {
-      const position = line + ' ' + (start + i)
-      if (position !== '9 13') fresh.push(await measure(position, type))
-    }
+  for (const hit of [...problem, ...suffixes]) {
+    if (!visits.includes(hit)) fresh.push(await measure(hit.position, hit.type))
   }
   console.log('Uncached position median', median(fresh), 'ms')
   console.log('First visit including startup (ms)', firstPass.map(ms => ms.toFixed(2)))

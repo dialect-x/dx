@@ -2,6 +2,7 @@
 (import source)
 (import symbol)
 (import std/result)
+(import std/selector)
 (import std/text)
 
 (fn/private at [(code text/T) (line i32/T) (column i32/T) (expected text/T) (definition bool/T :default true)] bool/T
@@ -14,6 +15,23 @@
           (match (position/query input index line column definition)
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
+
+(test "selector offsets resolve the same binding across CRLF and supplementary characters"
+  (let/* [
+    (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (do \"🙂\" x))")
+    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (doc (match (selector/try-read "sample.dx" code) ((Ok tree) tree) (_ (trap))))
+    (query (match (selector/try-parse "(atom x)") ((Ok plan) plan) (_ (trap))))]
+    (match (selector/select query doc)
+      ((:array binder use)
+        (and
+          (match (position/query-offset input index (get binder start) false) ((Ok "i32/T") true) (_ false))
+          (match (position/query-offset input index (get use start) true) ((Ok "sample.dx:2:9") true) (_ false))
+          (match (position/query-offset input index (get use end) true) ((Ok "") true) (_ false))
+          (match (position/query-offset input index 3 false) ((Err "UTF-16 offset splits a surrogate pair") true) (_ false))
+          (match (position/query-offset input index -1 false) ((Err "UTF-16 offset outside source") true) (_ false))))
+      (_ false))))
 
 (test "entry expression queries resolve the written binding"
   (let code "(let n 40 (+ n 2))"

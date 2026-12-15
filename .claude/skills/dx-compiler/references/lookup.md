@@ -34,6 +34,8 @@ Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effect
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 The launcher validates coordinates in `tools/check-session.mjs` and maps definition paths through the same grants as one-shot queries.
+For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
+When invoking the compiler binary directly, pass `type-at -- --offset N` or `definition-at -- --offset N` so the option parser leaves the coordinate marker intact.
 A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
 Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of the inspection reply cache.
 When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
@@ -140,6 +142,8 @@ Use `project.check(entry)` for whole-program validation even when `project.typeA
 An invalid export can leave the requested symbol resolvable.
 Keep those operations separate in the snapshot cache and replay edits with a fresh snapshot.
 Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
+Pass a selector atom’s original start to `project.typeAtOffset(entry, start)` or `project.definitionAtOffset(entry, start)`.
+Both use the adapter’s `query-offset` export and share the same checked lookup with line and column requests.
 Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
 When sharing a prepared graph, use `symbol/for-pass` for a fresh inference table and cursor state.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.

@@ -192,11 +192,21 @@ Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands.md#
 Try `./dx effects app/serve.dx respond` to see how a request handler can stay independent of its network host.
 
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
-Try `10 69` to trace `problem` back to the match pattern on line 9.
-Compare `10 78` and `11 39` to see which record declares each `path` field.
+Try `12 69` to trace `problem` back to the match pattern on line 11.
+Compare `12 78` and `13 39` to see which record declares each `path` field.
 
 Run `./dx type tools/find-files.dx 9 14` for the signature of `show`, `11 13` for the type of the pattern variable `problem` or `13 39` for the field `path`.
 For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
+
+With the self-hosted compiler, pass the `start` of an atom from `dx select --json` directly to either command.
+For example, the following queries inspect `cli/println` in the same version of the file.
+
+```sh
+./dx select --json '(atom cli/println)' app/hello.dx
+./dx type app/hello.dx --offset 119
+# (-> text/T unit/T)
+./dx definition app/hello.dx --offset 119
+```
 
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
 
@@ -874,8 +884,11 @@ For the source above, column 5 is the start of `double`.
 | `project.check('math.dx')` | `{ok: true}` |
 | `project.typeAt('math.dx', 1, 5)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
 | `project.definitionAt('math.dx', 1, 5)` | `{ok: true, definition: 'math.dx:1:5'}` |
+| `project.typeAtOffset('math.dx', 4)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
+| `project.definitionAtOffset('math.dx', 4)` | `{ok: true, definition: 'math.dx:1:5'}` |
 
 Lines and columns start at one and columns count Unicode scalar values.
+Offsets start at zero and count UTF-16 code units in the original source, just like JavaScript string indices.
 A position with no answer returns `null` in the requested field.
 Failures return `{ok: false, diagnostic}`.
 Use `check` to validate the whole program since a symbol can resolve even with an invalid export.

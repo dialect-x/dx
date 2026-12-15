@@ -86,10 +86,13 @@ try {
       if (request === 'check') reply = await requestCheck()
       else if (session && parts.length === 2 && parts[0] === 'effects' && parts[1]) {
         reply = await session.effects(parts[1])
+      } else if (session && parts.length === 3 && ['type', 'definition'].includes(parts[0]) &&
+        parts[1] === '--offset' && coordinate(parts[2], 0)) {
+        reply = await requestCheck({kind: parts[0], offset: Number(parts[2])})
       } else if (parts.length === 3 && ['type', 'definition'].includes(parts[0]) && coordinate(parts[1]) && coordinate(parts[2])) {
         reply = await requestCheck({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
       } else reply = {ok: false, diagnostic: session
-        ? 'expected check, effects NAME, type LINE COLUMN or definition LINE COLUMN'
+        ? 'expected check, effects NAME or type/definition with LINE COLUMN or --offset N'
         : 'expected check, type LINE COLUMN or definition LINE COLUMN'}
     } catch (error) {
       if (!(error instanceof SourceError || error instanceof CompilerError)) throw error

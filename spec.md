@@ -1821,11 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Let compiler clients query a type or definition directly at a selector’s UTF-16 offset.
-Share the lookup implementation with line and column queries.
-Check agreement across CRLF and supplementary characters and reject positions inside surrogate pairs or outside the document.
+Measure the cost of inspecting many selector hits on one prepared graph.
+Share one checking pass across multiple type queries where possible.
+Compare each answer with an independent query, including shadowed locals, specialized generic calls and positions without a symbol.
 
 ### Recent progress
+
+The [position checker](compiler/position.dx) resolves selector offsets directly in the original source.
+Use `--offset N` with `type` or `definition` in the self-hosted launcher and checker session.
+The [in-memory compiler](tools/in-memory.mjs) exposes the same queries on immutable snapshots.
+The checker rejects offsets outside the source or inside a surrogate pair and accepts a cursor at the end.
 
 The [JSON-RPC handler](app/shared/rpc.dx) can reuse one document index across an array of selectors.
 It bounds query count, total selector length and total matches before returning results in request order.

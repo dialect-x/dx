@@ -744,6 +744,13 @@ Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
 
+With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
+Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.
+An enclosing form starts at a delimiter, so select its name when you need a symbol.
+CRLF counts as two units and supplementary characters count as two units.
+Splitting a surrogate pair or exceeding the source length is an error.
+The end of the source is a valid cursor with no answer.
+
 With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
@@ -890,6 +897,7 @@ Try `./dx definition std/fold.dx 14 COLUMN` on the [array implementation](../../
 | 57 | `array/fold` | [Implementation function](../../../../std/array.dx#L88) |
 
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`.
+The self-hosted checker also accepts `type --offset N` and `definition --offset N`.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.

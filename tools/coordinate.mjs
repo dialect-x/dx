@@ -1,6 +1,6 @@
 /**
- * Checks whether a decimal line or column fits in a positive signed 32-bit integer.
+ * Checks decimal positions before passing them to the compiler as signed 32-bit integers.
  */
-export function coordinate(value) {
-  return /^[0-9]+$/.test(value) && Number(value) > 0 && Number(value) <= 2147483647
+export function coordinate(value, minimum = 1) {
+  return /^[0-9]+$/.test(value) && Number(value) >= minimum && Number(value) <= 2147483647
 }

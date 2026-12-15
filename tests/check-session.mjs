@@ -4184,7 +4184,7 @@ async function checkAll() {
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: standalone
-    ? 'expected check, effects NAME, type LINE COLUMN or definition LINE COLUMN'
+    ? 'expected check, effects NAME or type/definition with LINE COLUMN or --offset N'
     : 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 // Compare mixed resident requests with an independent process for each revision.

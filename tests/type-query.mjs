@@ -95,6 +95,22 @@ try {
   ].join('\r\n'), {flag: 'wx'})
   const callColumn = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
   const imported = callColumn('h/value')
+  if (standalone) {
+    const args = ['--compiler', standalone]
+    const hit = JSON.parse(run(0, 'select', ...args, '--json', '(atom h/value)', calls).stdout)
+    assert.equal(hit.start, readFileSync(calls, 'utf8').indexOf('h/value'))
+    for (const mode of ['type', 'definition']) {
+      const expected = run(0, mode, ...args, calls, '3', String(imported)).stdout
+      assert.equal(run(0, mode, ...args, calls, '--offset', String(hit.start)).stdout, expected)
+    }
+    const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
+    assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
+    assert.match(run(1, 'definition', ...args, calls, '--offset', '0').stderr, /no definition/)
+    assert.match(run(1, 'type', ...args, calls, '--offset', '2147483647').stderr, /outside source/)
+    for (const value of ['-1', '1.5', '2147483648']) {
+      assert.match(run(2, 'type', ...args, calls, '--offset', value).stderr, /Usage: dx type/)
+    }
+  }
   assert.equal(run(0, 'definition', 'calls.dx', '3', String(imported)).stdout, helper + ':1:5\n')
   assert.equal(await position(calls, 'definition', 3, callColumn('value')), calls + ':2:13')
   assert.equal(await position(calls, 'definition', 3, imported), helper + ':1:5')

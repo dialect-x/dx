@@ -36,6 +36,7 @@ export function standaloneSession(compiler, entry, workspace) {
   return {
     close,
     check(position) {
+      if (position?.offset !== undefined) return request(`${position.kind} --offset ${position.offset}`)
       return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
     effects(name) { return request('effects ' + name) },

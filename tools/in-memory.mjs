@@ -53,8 +53,8 @@ export function createCompiler(module, standardLibrary) {
   }
 
   // Reject fractional and overflowing coordinates before Wasm can coerce them to valid positions.
-  function coordinate(value) {
-    return Number.isInteger(value) && value > 0 && value <= 0x7fffffff ? value : 0
+  function coordinate(value, minimum = 1) {
+    return Number.isInteger(value) && value >= minimum && value <= 0x7fffffff ? value : minimum - 1
   }
 
   // Retain a single copy of the source text for repeated requests against a fixed graph.
@@ -65,9 +65,9 @@ export function createCompiler(module, standardLibrary) {
     let answers
     // Keep only the active graph since each entry may bring its own import tree.
     let active
-    function query(field, path, standard, line, column) {
+    function query(field, path, standard, ...position) {
       if (typeof path !== 'string') throw new TypeError('Expected a string')
-      const key = JSON.stringify([field, path, Boolean(standard), line, column])
+      const key = JSON.stringify([field, path, Boolean(standard), ...position])
       let answer = answers?.get(key)
       if (answer) {
         answers.delete(key)
@@ -76,9 +76,10 @@ export function createCompiler(module, standardLibrary) {
         if (active?.path !== path || active.enabled !== enabled) {
           active = {path, enabled, input: host.open(pack(path), loader(standard), enabled)}
         }
-        const result = field === 'check'
-          ? host.check(active.input)
-          : host.query(active.input, line, column, Number(field === 'definition'))
+        const definition = Number(field === 'definition')
+        const result = field === 'check' ? host.check(active.input)
+          : position.length === 1 ? host['query-offset'](active.input, position[0], definition)
+            : host.query(active.input, position[0], position[1], definition)
         answer = Object.freeze(reply(result, field))
         answers ??= new Map()
         if (answers.size === 64) answers.delete(answers.keys().next().value)
@@ -95,6 +96,12 @@ export function createCompiler(module, standardLibrary) {
       },
       definitionAt(path, line, column, standard = standardLibrary !== undefined) {
         return query('definition', path, standard, coordinate(line), coordinate(column))
+      },
+      typeAtOffset(path, offset, standard = standardLibrary !== undefined) {
+        return query('type', path, standard, coordinate(offset, 0))
+      },
+      definitionAtOffset(path, offset, standard = standardLibrary !== undefined) {
+        return query('definition', path, standard, coordinate(offset, 0))
       },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
@@ -119,6 +126,12 @@ export function createCompiler(module, standardLibrary) {
     },
     definitionAt(sources, path, line, column, standard) {
       return snapshot(sources).definitionAt(path, line, column, standard)
+    },
+    typeAtOffset(sources, path, offset, standard) {
+      return snapshot(sources).typeAtOffset(path, offset, standard)
+    },
+    definitionAtOffset(sources, path, offset, standard) {
+      return snapshot(sources).definitionAtOffset(path, offset, standard)
     },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)

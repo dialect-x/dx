@@ -6,7 +6,7 @@ import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
 const effects = mode === 'effects'
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : 'LINE COLUMN'}`
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE ${effects ? 'NAME' : '{LINE COLUMN | --offset N}'}`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
@@ -17,6 +17,7 @@ const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1]
 const [file, value, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
+  if (!effects) console.log('Use --offset N for a zero-based UTF-16 offset from dx select --json.')
   console.log(effects
     ? 'Report host imports, callback dependencies and unresolved calls for a function as an S-expression.'
     : definition
@@ -24,7 +25,9 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
       : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
   process.exit(0)
 }
-const valid = effects ? args.length === 2 && value : args.length === 3 && coordinate(value) && coordinate(column)
+const offset = value === '--offset' && !effects
+const valid = effects ? args.length === 2 && value : args.length === 3 &&
+  (offset ? coordinate(column, 0) : coordinate(value) && coordinate(column))
 if (workspace === '' || !file || !valid) {
   console.error(usage)
   process.exit(2)
@@ -32,11 +35,13 @@ if (workspace === '' || !file || !valid) {
 function query() {
   const entry = resolve(file)
   if (effects && !standalone) throw new Error('dx effects requires the self-hosted compiler.')
+  if (offset && !standalone) throw new Error('--offset requires the self-hosted compiler.')
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
   const layout = sourceLayout(entry, workspace)
   try {
     if (effects) return compileStandalone(standalone, entry, mode, {names: ['--', value], layout}).toString().trimEnd()
-    const answer = compileStandalone(standalone, entry, mode + '-at', {names: [value, column], layout}).toString().trimEnd()
+    const names = offset ? ['--', value, column] : [value, column]
+    const answer = compileStandalone(standalone, entry, mode + '-at', {names, layout}).toString().trimEnd()
     if (!definition || !answer) return answer
     return definitionPath(answer, layout)
   } catch (error) {
@@ -48,7 +53,8 @@ try {
   const result = query()
   if (result) console.log(result)
   else {
-    console.error(effects ? `No effect report for ${value}` : `${file}:${value}:${column}: no ${mode} at this position`)
+    const location = offset ? `${file} at UTF-16 offset ${column}` : `${file}:${value}:${column}`
+    console.error(effects ? `No effect report for ${value}` : `${location}: no ${mode} at this position`)
     process.exitCode = 1
   }
 } catch (error) {

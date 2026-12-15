@@ -33,6 +33,7 @@ async function request(line = 'check') {
     previous = files
   }
   const query = snapshot => mode === 'check' ? snapshot.check(entry)
+    : row === '--offset' ? snapshot[mode + 'AtOffset'](entry, Number(col))
     : mode === 'type' ? snapshot.typeAt(entry, Number(row), Number(col))
       : snapshot.definitionAt(entry, Number(row), Number(col))
   const result = query(project)
@@ -66,18 +67,30 @@ try {
     writeFileSync(file, source)
     await compare(false)
   }
-  writeFileSync(file, '(import dep)\r\n(fn run [] i32/T (do "🙂" (dep/value)))')
+  const source = '(import dep)\r\n(fn run [] i32/T (do "🙂" (dep/value)))'
+  writeFileSync(file, source)
+  const offset = source.indexOf('dep/value')
   await compare(true)
-  await request('type 2 27')
-  await request('definition 2 27')
+  for (const mode of ['type', 'definition']) {
+    assert.deepEqual(await request(mode + ' --offset ' + offset), await request(mode + ' 2 27'))
+    assert.deepEqual(await request(mode + ' --offset ' + (source.indexOf('🙂') + 1)),
+      {ok: false, diagnostic: 'UTF-16 offset splits a surrogate pair'})
+    assert.deepEqual(await request(mode + ' --offset ' + source.length), {ok: true, [mode]: null})
+    assert.deepEqual(await request(mode + ' --offset ' + (source.length + 1)),
+      {ok: false, diagnostic: 'UTF-16 offset outside source'})
+  }
   await request('definition 1 1')
   rmSync(dep)
   await compare(false)
+  assert.equal((await request('type --offset ' + offset)).ok, false)
   await request('type 2 27')
   await request('definition 2 27')
   writeFileSync(dep, '\n(fn value [] i32/T 43)', {flag: 'wx'})
   await compare(true)
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
+  assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: 'dep.dx:2:5'})
+  writeFileSync(file, '; shifted\n' + source)
+  assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: null})
   writeFileSync(file, `(import dep :as d)
 (fn run [] i32/T (try 1 (catch d/bad [_] 0)))
 (export "request" (tag d/ask))`)

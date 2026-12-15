@@ -272,3 +272,7 @@
   (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
     (result/map-error (position/query (get prepared graph) (get prepared index) line column definition)
       signature/format-error)))
+
+; Looks up a type or definition at an original selector offset.
+(fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
+  (position/query-offset (get prepared graph) (get prepared index) at definition))

@@ -170,6 +170,13 @@
         (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
+(fn/private position-answer [(prepared pipeline/Prepared) (row text/T) (col text/T) (definition bool/T)]
+  (result/T text/T text/T)
+  (if (text/= row "--offset")
+    (pipeline/query-offset prepared (option/value-or (text/parse-i32 col) -1) definition)
+    (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
+      (option/value-or (text/parse-i32 col) 0) definition)))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
@@ -228,12 +235,9 @@
       ((:or (TypeAt) (DefinitionAt))
         (match names
           ((:array row col) :when (match owner ((None) true) (_ false))
-            (let/* [
-              (line (option/value-or (text/parse-i32 row) 0))
-              (column (option/value-or (text/parse-i32 col) 0))
-              (answer (try/result (pipeline/query prepared line column (match query ((DefinitionAt) true) (_ false)))))]
+            (let answer (try/result (position-answer prepared row col (match query ((DefinitionAt) true) (_ false))))
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
-          (_ (raise "position queries take a line and column without --from"))))
+          (_ (raise "position queries take LINE COLUMN or --offset N without --from"))))
       ((Effects)
         (match names
           ((:array name)
@@ -405,11 +409,10 @@
         (let definition (text/= mode "definition")
           (inspect cache entry line (if definition (variant _ DefinitionAt) (variant _ TypeAt)) row
             (lambda [prepared]
-              (let value (try/result (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
-                (option/value-or (text/parse-i32 col) 0) definition))
+              (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME, type LINE COLUMN or definition LINE COLUMN")))))
+      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN or --offset N")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T

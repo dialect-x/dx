@@ -213,6 +213,7 @@ The next two first visits run the checker in the open session.
 After two rounds, the benchmark reports medians for 15 revisits and 15 immediate repeats.
 It also queries 14 previously unseen columns in two identifiers to measure uncached positions in the warm checker.
 It checks every returned type.
+Add `--offsets` to address the same tokens by their zero-based UTF-16 offsets with the self-hosted compiler or adapter.
 
 Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
 The first request includes reading the adapter and packing the tool and standard library sources.

@@ -32,6 +32,16 @@ const column = [...line.slice(0, line.indexOf('helper/value'))].length + 1
 const edited = {...files, [entry]: '(import helper)\r\n' + line}
 assert.deepEqual(compiler.typeAt(edited, entry, 2, column), {ok: true, type: '(-> i32/T)'})
 assert.deepEqual(compiler.definitionAt(edited, entry, 2, column), {ok: true, definition: 'helper.dx:1:5'})
+const offset = edited[entry].indexOf('helper/value')
+assert.deepEqual(compiler.typeAtOffset(edited, entry, offset), compiler.typeAt(edited, entry, 2, column))
+assert.deepEqual(compiler.definitionAtOffset(edited, entry, offset), compiler.definitionAt(edited, entry, 2, column))
+assert.deepEqual(original.typeAtOffset(entry, 0), {ok: true, type: null})
+assert.deepEqual(original.definitionAtOffset(entry, files[entry].length), {ok: true, definition: null})
+for (const invalid of [-1, files[entry].length + 1, 4.5, 2 ** 32 + 4, NaN, '4', undefined]) {
+  const expected = {ok: false, diagnostic: 'UTF-16 offset outside source'}
+  assert.deepEqual(original.typeAtOffset(entry, invalid), expected)
+  assert.deepEqual(original.definitionAtOffset(entry, invalid), expected)
+}
 assert.deepEqual(original.typeAt(entry, 99, 1), {ok: true, type: null})
 assert.deepEqual(original.definitionAt(entry, 1, 1), {ok: true, definition: null})
 for (const invalid of [-1, 0, 1.5, 2 ** 32 + 1, NaN, '1']) {
