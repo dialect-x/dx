@@ -14,9 +14,10 @@ The launcher uses `tools/standalone.mjs` to supply the entry directory or explic
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
-When self-host time jumps while in-memory compilation stays fast, compare identical Wasmtime rebuilds with different initial GC heap sizes.
+When a compiler build or test module becomes slow, compare the same Wasmtime command with and without `-O gc-heap-initial-size=268435456`.
 Measure peak resident memory and compare the emitted bytes before changing `bootstrapHeap` in `tools/standalone.mjs`.
-Keep this setting scoped to compiler builds and verify the boundary with `tests/local-compiler.mjs`.
+Keep the larger heap scoped to bootstrap builds and test compilation under this checkout’s `compiler/` directory.
+Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
@@ -274,9 +275,6 @@ Record workspace paths starting with `std/` as `./std/...` so the host can disti
 Use `node tests/deps.mjs --compiler FILE.wasm` and `node tests/git-libraries.mjs --compiler FILE.wasm` for library cache checks.
 Hash the text used for compilation before view expansion so an edit during compilation cannot label old code with a new digest.
 Run `tests/commands.sh --compiler FILE.wasm dx-test doc-test` for cache reuse, edits and replay.
-When self-host time jumps while in-memory compilation stays fast, compare identical Wasmtime rebuilds with different initial GC heap sizes.
-Measure peak resident memory and compare the emitted bytes before changing `bootstrapHeap` in `tools/standalone.mjs`.
-Keep this setting scoped to compiler builds and verify the boundary with `tests/local-compiler.mjs`.
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` for a warm run without Wasmtime and changes to compiler selection, standard sources and workspace grants.
 Both queries report half-open UTF-16 ranges and accept `--test-block`.
