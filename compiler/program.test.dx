@@ -2712,3 +2712,35 @@
       (bad "[read]" "[]" "callback argument 'make' must be host-independent")
       (bad " :effects [read]" "" "skip -> read -> env.read")
       (bad "(do (make (lambda [] (read))) 0)" "(do (let copy make (array/literal _ copy)) 0)" "matching helper parameter"))))
+
+(test "host effects substitute by slot and merge only identical imports"
+  (let/* [
+    (input (load-program "(import/fn a \"env\" \"read\" [] i32/T) (import/fn b \"env\" \"read\" [] i32/T)" ""))
+    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (lookup (lambda [(name text/T)] symbol/Definition
+      (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap)))))
+    (a (apply lookup "a"))
+    (b (apply lookup "b"))
+    (row (new effect/Row (array/literal _ a) (array/literal _ 2)))
+    (known (new effect/Row (array/literal _ a b) (array/literal i32/T)))]
+    (and
+      (match (effect/instantiate row (lambda [slot] (if (= slot 2) (variant _ Some known) (variant _ None))))
+        ((Some {imports (:array x y) slots (:array)}) (and (ref/same x a) (ref/same y b)))
+        (_ false))
+      (match (effect/instantiate row (lambda [_] (variant _ Some row))) ((None) true) (_ false))
+      (match (effect/instantiate row (lambda [_] (variant _ None))) ((None) true) (_ false)))))
+
+(test "host effects keep substitutions local to each imported alias application"
+  (let/* [
+    (dep (text/format "(import/fn log \"env\" \"log\" [] i32/T) "
+      "(fn invoke [(f (-> i32/T))] i32/T (+ (log) (f))) "
+      "(fn pass [(f (-> i32/T))] i32/T (invoke f))"))
+    (source (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 1) (fn run [] i32/T :effects [api/log] "
+      "(let invoke api/pass (+ (invoke local) (invoke api/log))))"))
+    (reading (text/replace source "(invoke api/log)" "(invoke read)"))]
+    (and (result/is-ok (check source dep))
+      (result/is-ok (check (text/replace reading "[api/log]" "[api/log read]") dep))
+      (match (check reading dep)
+        ((Err {message message}) (text/contains message "run -> api/pass -> api/invoke -> read -> env.read"))
+        (_ false)))))

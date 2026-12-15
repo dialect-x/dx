@@ -1985,10 +1985,13 @@ The self-hosted `dx type` now shows [inferred host effect rows](#row-polymorphic
 The [position tests](compiler/position.test.dx) cover multiple slots, repeated calls and shadowed aliases.
 The annotation session checks imported signatures, caller diagnostics and incomplete rows.
 
-Next, instantiate an inferred row at a call with known callback arguments.
-Represent substitutions by slot and import identity and compare their result against the existing concrete traversal.
-Keep the traversal for diagnostics and unresolved operations.
-Test forwarding through another helper, two independent applications of the same alias and a callback that shares an import with the helper.
+The checker now substitutes closed callback rows into inferred helper rows during host-bound checks.
+The [substitutions model](verify/README.md#host-access-through-callbacks) compares checker replies and emitted modules with the concrete traversal and runs a counterexample when callback imports are dropped.
+
+Next, compose open rows when one helper forwards its own callback to another.
+Map each callee slot to the caller’s binder and distinguish an unknown argument from a known open row.
+Exercise two slots forwarded in reverse order, one slot forwarded twice and one fixed callback alongside a forwarded parameter.
+Keep explicit `(call f)` bounds and concrete diagnostic paths as independent checks.
 
 ## Design goals
 
@@ -2089,7 +2092,7 @@ Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
-Type queries infer a limited row for higher-order helpers.
+The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.
 
 Named functions can already declare a dependence on a callback’s effects with `(call f)`.
@@ -2113,7 +2116,16 @@ The [query notation](.claude/skills/dx/references/language.md#host-access-bounds
 Repeated invocations share a slot and each invoked closure parameter contributes its own slot.
 The compiler derives this information on demand from the checked body and renders imports in the querying namespace.
 Unknown operations leave the type unrestricted.
-The query does not change emitted code or replace the existing host-access proof.
+Type queries do not change emitted code.
+
+When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
+It substitutes each call independently and merges imports by declaration identity.
+Two declarations targeting the same host field still require distinct permissions.
+This proof currently covers non-generic helpers with required scalar or closure parameters and a scalar result.
+Each invoked callback must resolve to one named function with scalar inputs and a scalar result.
+Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
+The caller still accounts for effects incurred while evaluating its arguments.
 
 Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.

@@ -1286,7 +1286,35 @@ function* delegation() {
   }
 }
 
+// The two calls share a helper declaration but must receive fresh substitutions.
+function* substitutions() {
+  const names = ['local', 'read', 'tick', 'wrapped']
+  const imports = ['read', 'tick']
+  for (const left of names) for (const right of names) for (let mask = 0; mask < 4; mask++) {
+    const bound = imports.filter((_, i) => mask & (1 << i))
+    const clause = ` :effects [${bound.join(' ')}]`
+    const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn wrapped [] i32/T (read))
+(fn helper [(f (-> i32/T))] i32/T (+ (tick) (f)))
+(fn pass [(f (-> i32/T))] i32/T (helper f))
+(fn root [] i32/T${clause}
+  (let invoke pass (+ (invoke ${left}) (invoke ${right}))))`
+    const pair = [left, right]
+    const calls = pair.filter(name => name === 'read' || name === 'wrapped').length
+    const ticks = 2 + pair.filter(name => name === 'tick').length
+    const denied = imports.filter(name => !bound.includes(name) && (name === 'tick' || calls > 0))
+    const reasons = denied.filter(name => name === 'tick' || pair.includes('read'))
+      .map(name => `${name} -> env.${name}`)
+    if (!reasons.length && denied.includes('read')) reasons.push('wrapped -> read -> env.read')
+    yield {text, expected: denied.length > 0, denied, bound, replay: denied.length ? text.replace(clause, '') : text,
+      reasons, runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
+  }
+}
+
 const models = [
+  [substitutions, 64, '(apply include extra)', '()'],
   [optionalProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
     '(variant (result/T unit/T signature/Error) Ok ())'],
   [nativeProducers, 144, '(prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")',
@@ -1371,7 +1399,7 @@ const file = join(work, 'program.dx')
 delete process.env.DX_MOONBIT
 
 // Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayValues(args, source, count) {
+async function replayValues(args, source, count, evidence) {
   const output = join(work, source.name + '-replay.wasm')
   const proc = spawn('./dx', ['build', ...args, '--module', '--stdio', file, '-o', output],
     {stdio: ['pipe', 'pipe', 'inherit']})
@@ -1385,7 +1413,9 @@ async function replayValues(args, source, count) {
       const reply = JSON.parse((await lines.next()).value)
       assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
       let reads = 0, ticks = 0
-      const module = new WebAssembly.Module(readFileSync(output))
+      const bytes = readFileSync(output)
+      evidence?.modules.push(bytes)
+      const module = new WebAssembly.Module(bytes)
       const instance = new WebAssembly.Instance(module, {env: {read() {
         reads++
         return 7
@@ -1413,14 +1443,14 @@ async function replayValues(args, source, count) {
   }
 }
 
-async function verify(args, source, count, mutation = null) {
+async function verify(args, source, count, mutation = null, evidence) {
   const proc = spawn('./dx', ['check', ...args, '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
   let accepted = 0, denied = 0
   try {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, reports, unbounded, helperType, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
+    for (const {text, expected, path, unresolved, reports, unbounded, helperType, reasons, slot = 'f', input = 0, denied: forbidden = ['read'], bound} of cases) {
       if (path !== undefined && mutation !== 'bound') {
         writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
         proc.stdin.write('effects root\n')
@@ -1450,6 +1480,7 @@ async function verify(args, source, count, mutation = null) {
       proc.stdin.write('check\n')
       const reply = await lines.next()
       assert.ok(!reply.done, 'checker stopped before answering')
+      evidence?.replies.push(reply.value)
       const {ok, diagnostic} = JSON.parse(reply.value)
       if (ok) {
         if (mutation === 'bound' && expected) {
@@ -1488,6 +1519,9 @@ async function verify(args, source, count, mutation = null) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
+        } else if (source === substitutions) {
+          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
+          assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> helper -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
@@ -1527,14 +1561,16 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const replay = new Set([fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
+  const replay = new Set([substitutions, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
+  const substituted = {modules: [], replies: []}
   let programs = 0, modules = 0, executions = 0
   for (const [source, count] of chosen) {
-    await verify(selected, source, count)
+    const evidence = mutate && source === substitutions ? substituted : undefined
+    await verify(selected, source, count, null, evidence)
     programs += count
     if (replay.has(source)) {
-      executions += await replayValues(selected, source, count)
+      executions += await replayValues(selected, source, count, evidence)
       modules += count
     }
   }
@@ -1553,6 +1589,19 @@ try {
       const silent = join(work, 'silent.wasm')
       compile(missing, silent)
       await verify(['--compiler', silent], callbacks, 784, 'report')
+    }
+    if (substituted.replies.length) {
+      const site = '(discharged index cache search work resolve)'
+      assert.equal(original.split(site).length, 2)
+      const concrete = join(work, 'concrete.wasm')
+      compile(original.replace(site, 'false'), concrete)
+      const evidence = {modules: [], replies: []}
+      const count = substituted.replies.length
+      await verify(['--compiler', concrete], substitutions, count, null, evidence)
+      await replayValues(['--compiler', concrete], substitutions, count, evidence)
+      assert.deepEqual(evidence.replies, substituted.replies)
+      assert.deepEqual(evidence.modules, substituted.modules)
+      console.log(`Matched ${count} checker replies and Wasm modules with row substitution disabled`)
     }
     // Change only the checker and require a counterexample that executes the missed call.
     for (const [source, count, before, after] of chosen) {

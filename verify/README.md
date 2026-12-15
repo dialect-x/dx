@@ -56,6 +56,14 @@ To predict the first helper’s inferred row, the evaluator gives one parameter 
 Each parameter that can reach the import contributes a row variable at its original position.
 The verifier checks the entire `dx type` answer for every forwarding program, including those that never invoke a callback.
 
+Run `node verify/effect.mjs --model substitutions --mutate` to compare closed row substitution with concrete checking.
+Each root calls one alias twice through a forwarding helper that always calls `tick`.
+Each argument can be local, the same `tick` import, a separate `read` import or a wrapper around `read`.
+The sixteen pairs and four allowances give 64 programs.
+The model checks a shortest path to a forbidden import and executes every program, removing the root bound only for rejected cases.
+It compares complete checker replies and module bytes with substitution disabled.
+A separate mutation drops callback imports from substitution and must allow an actual forbidden call.
+
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
 Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.

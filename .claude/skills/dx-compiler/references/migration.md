@@ -73,6 +73,11 @@ Ordinary aliases survive in the typed body while declaration aliases can disappe
 Keep the latter’s selected arrow on `symbol/Cursor` and preserve stricter bounds on the alias itself.
 Run the [position tests](../../../../compiler/position.test.dx) and the annotation session after edits.
 Use `node verify/effect.mjs --compiler FILE.wasm --model forwarding` for recursive row dependencies.
+Use `node verify/effect.mjs --adapter ADAPTER.wasm --model substitutions --mutate` to compare the row proof with the concrete traversal.
+Cache only abstract rows and substitute arguments separately at every call.
+Fall back to traversal for unknown dependencies, unsupported signatures and any failed subset check.
+When multiple forbidden calls are equally close, accept any shortest path in the independent model and compare the exact diagnostic against the concrete checker.
+Use explicit `runs` entries for replay cases with more than one host counter.
 Run `tests/commands.sh --compare FILE.wasm type-query` before full integration when changing displayed types.
 For a deliberate difference, assert both complete answers at the affected position and keep exact comparisons elsewhere.
 
