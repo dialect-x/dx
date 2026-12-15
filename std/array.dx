@@ -50,22 +50,26 @@
 (fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
   (init (array/length items) (lambda [index] (transform (array/get items index)))))
 
-(fn/private (filter-from T) [(items (array/T T)) (keep (-> T bool/T)) (out (array/T T))
+(fn/private (filter-from T) [(items (array/T T)) (keep (-> i32/T T bool/T)) (out (array/T T))
   (index i32/T) (count i32/T)] (array/T T)
   (if (= index (array/length items))
     (if (= count (array/length out)) out (copy-range out 0 count))
     (let item (array/get items index)
-      (if (! (keep item)) (filter-from items keep out (+ index 1) count)
+      (if (! (keep index item)) (filter-from items keep out (+ index 1) count)
         ; The first retained item seeds space for the remaining suffix.
         (if (= count 0)
           (filter-from items keep (array/repeat item (- (array/length items) index)) (+ index 1) 1)
           (do (array/set out count item)
             (filter-from items keep out (+ index 1) (+ count 1))))))))
 
+; Selects elements by their original zero-based index and value in ascending order.
+(fn (filter-indexed T) [(items (array/T T)) (keep (-> i32/T T bool/T))] (array/T T)
+  (filter-from items keep (array/literal T) 0 0))
+
 ; Selects a subsequence of the array.
 ; Copies matching elements in their original order.
 (fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
-  (filter-from items keep (array/literal T) 0 0))
+  (filter-indexed items (lambda [_ item] (keep item))))
 
 (fn/private (try-init-rest B E) [(make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)

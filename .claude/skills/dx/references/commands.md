@@ -752,6 +752,12 @@ The JSON array contains `start`, `end` and either `type` or `definition` for eac
 Each range is half-open and counts UTF-16 code units from zero.
 No matches produce `[]` while a matched atom without a semantic answer keeps its span and a `null` field.
 
+Use `./dx references FILE LINE COLUMN`, `--offset N` or `--select QUERY` to inspect one binding with the self-hosted compiler.
+The position must fall on a resolved symbol and a selector must match exactly one atom.
+The result lists `start`, `end` and `definition` for each same-spelling symbol in the entry file that resolves to the same declaration.
+It includes the declaration when written there and excludes shadowed bindings.
+It does not follow alternate spellings or search other files.
+
 With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
 Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.
 An enclosing form starts at a delimiter, so select its name when you need a symbol.
@@ -913,6 +919,7 @@ For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines 
 The self-hosted checker also accepts `type --offset N` and `definition --offset N`.
 Use `type --offsets N ...` or `definition --offsets N ...` to receive a `types` or `definitions` array in one reply.
 Send `type --select (atom files)` or `definition --select (atom files)` without shell quotes to receive a `matches` array.
+Send `references --select (inside (form iter/filter) (atom files))` to restrict the matches to one binding.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.

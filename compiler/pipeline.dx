@@ -300,18 +300,44 @@
         (doc (selector/of-document (get file path) (get file text) (get input document)))]
         (do (set prepared document (variant _ Some doc)) doc)))))
 
+(fn/private atoms [(prepared Prepared) (expression text/T)] (result/T (array/T selector/Span) text/T)
+  (let/* [
+    (plan (try/result (selector/try-parse expression)))
+    (_ (if (selector/selects-atoms plan) () (raise "expected a selector that returns atoms")))]
+    (variant _ Ok (selector/select plan (entry-document prepared)))))
+
+(fn/private match-json [(start i32/T) (end i32/T) (field text/T) (value text/T)] text/T
+  (text/format "{\"start\":" start ",\"end\":" end ",\"" field "\":" value "}"))
+
 ; Resolves atom matches against the entry syntax and symbols of the same snapshot.
 ; @returns A JSON array of original UTF-16 spans with a type or definition for each match.
 (fn query-selector [(prepared Prepared) (expression text/T) (definition bool/T)] (result/T text/T text/T)
   (let/* [
-    (plan (try/result (selector/try-parse expression)))
-    (_ (if (selector/selects-atoms plan) () (raise "expected a selector that returns atoms")))
-    (spans (selector/select plan (entry-document prepared)))
+    (spans (try/result (atoms prepared expression)))
     (offsets (array/map spans (lambda [span] (get span start))))
     (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
     (field (if definition "definition" "type"))
     (rows (array/init (array/length spans) (lambda [i]
       (let span (array/get spans i)
-        (text/format "{\"start\":" (get span start) ",\"end\":" (get span end) ",\"" field "\":"
-          (encode-answer (array/get answers i)) "}")))))]
+        (match-json (get span start) (get span end) field (encode-answer (array/get answers i)))))))]
+    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+; Specifies the anchor for a reference search within one entry file.
+(enum Anchor (Coordinates i32/T i32/T) (Offset i32/T) (Selector text/T))
+
+; Finds the original occurrences that share a spelling and definition with the chosen symbol.
+(fn references [(prepared Prepared) (anchor Anchor)] (result/T text/T text/T)
+  (let/* [
+    (input (get prepared graph))
+    (index (get prepared index))
+    (hits (try/result (match anchor
+      ((Coordinates line column) (position/references input index line column))
+      ((Offset at) (position/references-at input index at))
+      ((Selector expression)
+        (match (try/result (atoms prepared expression))
+          ((:array span) (position/references-at input index (get span start)))
+          (_ (raise "expected exactly one reference anchor")))))))
+    (target (json/quote (get hits definition)))
+    (rows (array/map (get hits forms) (lambda [form]
+      (match-json (get form start) (get form end) "definition" target))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))

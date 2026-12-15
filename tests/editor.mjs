@@ -32,12 +32,16 @@ async function request(line = 'check') {
     project = compiler.snapshot(files)
     previous = files
   }
-  const query = snapshot => mode === 'check' ? snapshot.check(entry)
-    : row === '--select' ? snapshot[mode === 'type' ? 'selectTypes' : 'selectDefinitions'](entry, line.slice((mode + ' --select ').length))
-    : row === '--offsets' ? snapshot[mode + 'sAtOffsets'](entry, line.split(' ').slice(2).map(Number))
-    : row === '--offset' ? snapshot[mode + 'AtOffset'](entry, Number(col))
-    : mode === 'type' ? snapshot.typeAt(entry, Number(row), Number(col))
-      : snapshot.definitionAt(entry, Number(row), Number(col))
+  const query = snapshot => {
+    if (mode === 'check') return snapshot.check(entry)
+    if (row === '--select') {
+      const method = {type: 'selectTypes', definition: 'selectDefinitions', references: 'selectReferences'}[mode]
+      return snapshot[method](entry, line.slice((mode + ' --select ').length))
+    }
+    if (row === '--offsets') return snapshot[mode + 'sAtOffsets'](entry, line.split(' ').slice(2).map(Number))
+    if (row === '--offset') return snapshot[mode + 'AtOffset'](entry, Number(col))
+    return snapshot[mode + 'At'](entry, Number(row), Number(col))
+  }
   const result = query(project)
   child.stdin.write(line + '\n')
   const {value, done} = await lines.next()
@@ -91,6 +95,11 @@ try {
   assert.equal((await request('type --select (atom')).ok, false)
   assert.equal((await request('type --select (enclosing (form fn) (atom run))')).ok, false)
   assert.deepEqual(await request('type --select (atom absent)'), {ok: true, matches: []})
+  const refs = 'references --select (atom dep/value)'
+  assert.deepEqual(await request(refs), await request(select))
+  assert.deepEqual(await request('references 2 27'), await request('references --offset ' + offset))
+  assert.deepEqual(await request('references --offset ' + (source.indexOf('🙂') + 1)),
+    {ok: false, diagnostic: 'UTF-16 offset splits a surrogate pair'})
   await request(batch)
   for (const mode of ['type', 'definition']) {
     assert.deepEqual(await request(mode + ' --offsets ' + offset + ' ' + (source.indexOf('🙂') + 1)),
@@ -104,6 +113,7 @@ try {
   }
   await request('definition 1 1')
   rmSync(dep)
+  assert.equal((await request(refs)).ok, false)
   await compare(false)
   assert.equal((await request(select)).ok, false)
   assert.equal((await request(batch)).ok, false)
@@ -117,6 +127,7 @@ try {
   assert.deepEqual(await request('definition 2 27'), {ok: true, definition: 'dep.dx:2:5'})
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: 'dep.dx:2:5'})
   writeFileSync(file, '; shifted\n' + source)
+  assert.equal((await request(refs)).matches[0].definition, 'dep.dx:2:5')
   assert.equal((await request(select)).matches[0].start, offset + '; shifted\n'.length)
   await request(batch)
   assert.deepEqual(await request('definition --offset ' + offset), {ok: true, definition: null})

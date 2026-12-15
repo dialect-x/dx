@@ -23,7 +23,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -49,13 +49,14 @@
     ((CheckLock) "check-lock")
     ((TypeAt) "type-at")
     ((DefinitionAt) "definition-at")
+    ((References) "references")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -177,6 +178,12 @@
     (pipeline/query prepared (option/value-or (text/parse-i32 row) 0)
       (option/value-or (text/parse-i32 col) 0) definition)))
 
+(fn/private anchor [(row text/T) (col text/T)] pipeline/Anchor
+  (match row
+    ("--select" (variant _ Selector col))
+    ("--offset" (variant _ Offset (option/value-or (text/parse-i32 col) -1)))
+    (_ (variant _ Coordinates (option/value-or (text/parse-i32 row) 0) (option/value-or (text/parse-i32 col) 0)))))
+
 (fn/private positions [(prepared pipeline/Prepared) (parts (array/T text/T)) (start i32/T) (definition bool/T)]
   (result/T text/T text/T)
   (let offsets (array/init (- (array/length parts) start) (lambda [i]
@@ -238,6 +245,12 @@
     (index (get prepared index))
     (start (option/value-or owner (get input entry)))]
     (match query
+      ((References)
+        (match names
+          ((:array row col) :when (match owner ((None) true) (_ false))
+            (let answer (try/result (pipeline/references prepared (anchor row col)))
+              (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
+          (_ (raise "references takes LINE COLUMN, --offset N or --select QUERY without --from"))))
       ((:or (TypeAt) (DefinitionAt))
         (match names
           ((:array "--select" expression) :when (match owner ((None) true) (_ false))
@@ -406,6 +419,14 @@
             (match element ((Some item) (text/format ",\"element\":" (json/quote item))) ((None) ""))
             ",\"wasm\":\"" (base64/encode bytes) "\"}")))))
     (match (text/split line " ")
+      ((:as (:array "references" row col :rest) parts) :when (or (text/= row "--select")
+        (= (array/length parts) 3))
+        (let value (if (text/= row "--select")
+          (text/slice line (text/code-unit-length "references --select ") (text/code-unit-length line)) col)
+          (inspect cache entry line (variant _ References) row
+            (lambda [prepared]
+              (let rows (try/result (pipeline/references prepared (anchor row value)))
+                (variant _ Ok (text/format "{\"ok\":true,\"matches\":" rows "}")))))))
       ((:array mode "--select" _ :rest) :when (or (text/= mode "type") (text/= mode "definition"))
         (let/* [
           (definition (text/= mode "definition"))
@@ -438,7 +459,7 @@
               (let value (try/result (position-answer prepared row col definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote mode) ":"
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
-      (_ (raise "expected check, build, module, effects NAME or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
+      (_ (raise "expected check, build, module, effects NAME, references POSITION or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps one validated graph per session and emits fresh bytes for every build.
 (fn/private session [(entry Input)] unit/T
@@ -479,6 +500,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, build, build-inputs, module, tests, test-list or deps. Give one function for effects or public functions for emit.")
       run)))

@@ -148,6 +148,8 @@ Both use the adapter’s `query-offset` export and share the same checked lookup
 For multiple positions, pass a nonempty array to `project.typesAtOffsets(entry, offsets)` or `project.definitionsAtOffsets(entry, offsets)`.
 Compare each element with an individual query on the same snapshot and check invalidation after edits with `tests/editor.mjs`.
 Use `project.selectTypes(entry, selector)` or `project.selectDefinitions(entry, selector)` to resolve selected atoms without reading the source twice.
+Use `project.referencesAt(entry, line, column)`, `project.referencesAtOffset(entry, offset)` or `project.selectReferences(entry, selector)` for one binding.
+Compare hits with independent definition queries on same-spelling symbols in the entry and exclude unresolved locations.
 Keep the reader document from the entry before namespace and trait expansion.
 Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
 Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.

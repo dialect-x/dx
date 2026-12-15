@@ -51,7 +51,9 @@ export function createCompiler(module, standardLibrary) {
     if (diagnostic) return {ok: false, diagnostic}
     if (field === 'check') return {ok: true}
     const answer = unpack(host.answer(result))
-    if (field === 'matches') return {ok: true, matches: Object.freeze(JSON.parse(answer).map(Object.freeze))}
+    if (field === 'matches' || field === 'references') {
+      return {ok: true, matches: Object.freeze(JSON.parse(answer).map(Object.freeze))}
+    }
     if (field === 'types' || field === 'definitions') return {ok: true, [field]: Object.freeze(JSON.parse(answer))}
     return {ok: true, [field]: answer || null}
   }
@@ -68,6 +70,11 @@ export function createCompiler(module, standardLibrary) {
 
   function inspect(input, field, position) {
     if (field === 'check') return host.check(input)
+    if (field === 'references') {
+      if (typeof position[0] === 'string') return host['references-selector'](input, pack(position[0]))
+      if (position.length === 1) return host['references-offset'](input, position[0])
+      return host.references(input, position[0], position[1])
+    }
     if (field === 'matches') return host['query-selector'](input, pack(position[0]), Number(position[1]))
     if (field === 'types' || field === 'definitions') {
       const values = position[0]
@@ -136,6 +143,16 @@ export function createCompiler(module, standardLibrary) {
       selectDefinitions(path, selector, standard = standardLibrary !== undefined) {
         return query('matches', path, standard, selector, true)
       },
+      referencesAt(path, line, column, standard = standardLibrary !== undefined) {
+        return query('references', path, standard, coordinate(line), coordinate(column))
+      },
+      referencesAtOffset(path, offset, standard = standardLibrary !== undefined) {
+        return query('references', path, standard, coordinate(offset, 0))
+      },
+      selectReferences(path, selector, standard = standardLibrary !== undefined) {
+        if (typeof selector !== 'string') throw new TypeError('Expected a selector string')
+        return query('references', path, standard, selector)
+      },
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
           ? host['compile-module'](pack(path), loader(standard), Number(standard))
@@ -177,6 +194,15 @@ export function createCompiler(module, standardLibrary) {
     },
     selectDefinitions(sources, path, selector, standard) {
       return snapshot(sources).selectDefinitions(path, selector, standard)
+    },
+    referencesAt(sources, path, line, column, standard) {
+      return snapshot(sources).referencesAt(path, line, column, standard)
+    },
+    referencesAtOffset(sources, path, offset, standard) {
+      return snapshot(sources).referencesAtOffset(path, offset, standard)
+    },
+    selectReferences(sources, path, selector, standard) {
+      return snapshot(sources).selectReferences(path, selector, standard)
     },
     compile(sources, path, names, standard) {
       return snapshot(sources).compile(path, names, standard)

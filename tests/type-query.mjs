@@ -117,6 +117,18 @@ try {
     assert.equal(run(0, 'type', ...args, calls, '--select', '(atom missing)').stdout, '[]\n')
     assert.match(run(1, 'type', ...args, calls, '--select', '(form missing)').stderr, /returns atoms/)
     assert.match(run(2, 'definition', ...args, calls, '--select').stderr, /Usage: dx definition/)
+    const references = (...anchor) => JSON.parse(run(0, 'references', ...args, calls, ...anchor).stdout)
+    const definitions = spans.map(({start, end, line, column}) => ({
+      start, end, definition: run(0, 'definition', ...args, calls, String(line), String(column)).stdout.trimEnd(),
+    }))
+    assert.deepEqual(references('2', '13'), definitions.slice(0, 2))
+    assert.deepEqual(references('--offset', String(spans[3].start + 1)), definitions.slice(2))
+    assert.deepEqual(references('--select', '(inside (form fn use) (atom h/value))'),
+      [{start: hit.start, end: hit.end, definition: helper + ':1:5'}])
+    for (const name of ['missing', 'value']) {
+      assert.match(run(1, 'references', ...args, calls, '--select', '(atom ' + name + ')').stderr, /exactly one/)
+    }
+    assert.match(run(2, 'references', ...args, calls, '--offsets', '1', '2').stderr, /Usage: dx references/)
     const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
     assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
     assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)

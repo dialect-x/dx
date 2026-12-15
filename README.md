@@ -218,6 +218,15 @@ Each result includes the original UTF-16 span and the inferred type or definitio
 ./dx definition tools/find-files.dx --select '(inside (form fn/private show) (atom path))'
 ```
 
+To see which uses belong to one binding, select a single occurrence.
+Here the compiler finds three occurrences of the local `files` and skips the parameter with the same name in another function.
+
+```sh
+./dx references tools/find-files.dx --select '(inside (form iter/filter) (atom files))'
+```
+
+The search includes the declaration when present and covers only the same spelling in the current file.
+
 If you already have several starts, pass them with `--offsets` to share one checking pass.
 Both commands return a JSON array in request order with `null` for positions that have no answer.
 For example, the two `path` fields below have the same type but belong to different records.

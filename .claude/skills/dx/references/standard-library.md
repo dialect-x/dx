@@ -1444,6 +1444,7 @@ A clone has independent element slots and retains the original element reference
 It preserves order, duplicate elements and reference identity.
 The predicate runs once per slot from left to right.
 It sees changes to later slots.
+`(array/filter-indexed items keep)` also passes the original zero-based index before the element.
 Use `iter/filter` when consumption should be lazy.
 
 Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`.

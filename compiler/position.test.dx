@@ -66,6 +66,25 @@
       (array/literal text/T "(memory i32/T 1)" "(memory i32/T 1)" "(memory i32/T 1)"
         "(memory i32/T 1)" "(memory i32/T 1)" ""))))
 
+(test "references distinguish captures and the initializer of a shadowing local"
+  (let/* [
+    (code (text/format
+      "(fn f [(item i32/T)] i32/T\n"
+      "  (let use (lambda [(n i32/T)] i32/T (+ item n))\n"
+      "    (let item (use item)\n"
+      "      (let get-item (lambda [] i32/T item) (get-item)))))"))
+    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (and
+      (match (position/references-at input index 69)
+        ((Ok {definition "sample.dx:1:9" forms (:array {start 8} {start 67} {start 95})}) true)
+        (_ false))
+      (match (position/references input index 3 10)
+        ((Ok {definition "sample.dx:3:10" forms (:array {start 85} {start 138})}) true)
+        (_ false))
+      (match (position/references-at input index 0) ((Err _) true) (_ false))
+      (match (position/references-at input index 13) ((Err "no definition at this position") true) (_ false)))))
+
 (test "entry expression queries resolve the written binding"
   (let code "(let n 40 (+ n 2))"
     (and (at code 1 14 "sample.dx:1:6")

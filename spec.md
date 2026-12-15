@@ -8,7 +8,7 @@ Develop language features in dX and use the current self-built compiler for dail
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `type`, `definition` or `references` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
@@ -1821,11 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Find uses of a selected binding in the entry file before proposing edits.
-Start with local variables and parameters, preserving shadowing and captures across nested closures.
-Compare results with individual definition queries and keep unresolved tokens out of any edit plan.
+Preview a local rename without writing files.
+Start with parameters and local bindings whose references are explicit written symbols.
+Recheck the proposed source and compare definition locations after accounting for shifted spans.
+Reject changes that capture either the renamed uses or unrelated uses of the new name.
 
 ### Recent progress
+
+The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.
+The [position tests](compiler/position.test.dx) cover captures and the initializer of a shadowing local.
+The editor and in-memory APIs accept a position or a selector that identifies one symbol.
 
 The [type and definition commands](tools/type.mjs) accept `--select QUERY` to resolve atom matches in source order.
 The compiler indexes the entry’s original written forms on demand and checks all hits against the same graph.

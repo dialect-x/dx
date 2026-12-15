@@ -108,6 +108,17 @@
       (match (array/find-map (array/literal i32/T) (lambda [_] (option/T bool/T) (trap)))
         ((None) true) (_ false)))))
 
+(test "indexed filtering keeps original positions after discarding elements"
+  (let/* [
+    (items (array/literal _ 9 1 9 3 9))
+    (trace (array/literal _ 0))
+    (out (array/filter-indexed items (lambda [i item]
+      (do
+        (array/set trace 0 (+ (* 10 (array/get trace 0)) (+ i 1)))
+        (= i item)))))]
+    (and (= (array/get trace 0) 12345)
+      (match out ((:array 1 3) true) (_ false)))))
+
 (test "filter reads once in order and preserves duplicates and later mutations"
   (let/* [
     (items (array/literal _ 1 2 3 4))
