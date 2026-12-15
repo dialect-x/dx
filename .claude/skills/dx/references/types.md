@@ -1000,6 +1000,7 @@ It does not erase arbitrary dX values such as `i64/T` or native function referen
 `any/of-ref` widens an equality reference and preserves its identity and nullability.
 For example, `(any/of-ref (ref/null i31/T))` has type `(Nullable any/T)`.
 An alias such as `(import std/any :as internal)` also exposes `internal/T` and `internal/of-ref`.
+Use [explicit conversions](wasm-interop.md#converting-host-references) for external handles.
 
 To compare a value with `ref/same`, first check `(ref/test eq/T value)` and narrow with `(ref/cast eq/T value)`.
 A host object can be present and still fail this test.

@@ -41,6 +41,18 @@
       ((Err {message "cannot verify :effects []: f -> read -> host.read"}) true)
       (_ false))))
 
+(test "reference conversions keep internal and external heaps separate"
+  (let blocked (lambda [(source text/T)] (! (result/is-ok (check source ""))))
+    (and
+      (result/is-ok (check "(fn bridge [(x extern/T)] extern/T (extern/of-any (any/of-extern x)))" ""))
+      (blocked "(fn wrong [(x any/T)] any/T (any/of-extern x))")
+      (blocked "(fn wrong [(x extern/T)] extern/T (extern/of-any x))")
+      (blocked "(fn wrong [(x funcref)] extern/T (extern/of-any x))")
+      (blocked "(fn wrong [(x (Nullable extern/T))] any/T (any/of-extern x))")
+      (blocked "(fn wrong [(x (Nullable eq/T))] extern/T (extern/of-any x))")
+      (blocked "(fn wrong [(x extern/T)] bool/T (ref/same (any/of-extern x) (any/of-extern x)))")
+      (blocked "(global (mut x) extern/T (extern/of-any (i31/from-i32 0))) (global y any/T (any/of-extern (global/get x)))"))))
+
 (test "any requires narrowing before equality or a narrower copy"
   (let/* [
     (blocked (lambda [(source text/T)] (! (result/is-ok (check source "")))))]

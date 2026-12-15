@@ -1419,6 +1419,12 @@ When checking an inner signature, vary just one parameter width, result type or 
 Also test structurally equivalent signatures at different indices.
 Use an independent provider and check the returned function by identity before invoking it.
 
+The reader preserves [explicit reference conversions](wasm-interop.md#converting-host-references) in function bodies and constant expressions.
+Check the input heap before applying each conversion and the destination type after the last one.
+Global initializers can read earlier immutable globals.
+Table defaults can only read immutable imports while element segments can also read immutable local globals.
+For active segments, check conversions against the segment’s declared type before widening to the table slot.
+
 The reader maps Wasm `(ref extern)` to `extern/T` and `externref` to `(Nullable extern/T)`.
 It preserves nullability in function imports and exports, locals, globals, struct fields and array elements.
 A nullable external global initialized with `ref.null noextern` can use `(ref/null extern/T)` in dX.

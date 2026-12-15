@@ -2209,10 +2209,15 @@
         "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"
         "packed-array/get" "packed-array/get-signed" "packed-array/set" "packed-array/fill" "packed-array/copy") name) args)
         (array-operation state expr name args))
-      ((Primitive (:as (:or "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned") name) (:array arg))
+      ((Primitive (:as (:or "any/of-extern" "extern/of-any" "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned") name) (:array arg))
         (do (try/result (expression state arg false))
           (vector/push out 251)
-          (variant _ Ok (vector/push out (match name ("i31/from-i32" 28) ("i32/from-i31" 29) (_ 30))))))
+          (variant _ Ok (vector/push out (match name
+            ("any/of-extern" 26)
+            ("extern/of-any" 27)
+            ("i31/from-i32" 28)
+            ("i32/from-i31" 29)
+            (_ 30))))))
       ((Primitive "ref/null" _)
         (match (try/result (layout state (get expr type)))
           ((Nullable index)

@@ -1,4 +1,18 @@
 (import std/any :as internal)
+(import std/extern :as host)
+
+(table objects internal/T 1 :init (internal/of-extern (host/of-any (i31/from-i32 42))))
+
+(test "reference conversions preserve identity and nullability"
+  (let/* [
+    (xs (array/literal _ 1))
+    (handle (host/of-any xs))
+    (absent (host/of-any (ref/null eq/T)))]
+    (and
+      (= (i32/from-i31 (ref/cast i31/T (table/get objects 0))) 42)
+      (ref/same xs (ref/cast (array/T i32/T) (internal/of-extern handle)))
+      (ref/is-null absent)
+      (ref/is-null (internal/of-extern absent)))))
 
 (test "widening through any preserves nullability and reference identity"
   (let/* [

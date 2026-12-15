@@ -501,6 +501,20 @@ A host can pass an object through an `anyref` import or export without giving it
 The compiler keeps `extern/T` in a separate hierarchy and rejects direct casts between them.
 The [recovery tests](../../../../tests/cli-recovery.mjs) pass values through an imported function, a record and a table.
 
+### Converting host references
+
+The self-hosted compiler maps `any/of-extern` to `any.convert_extern` and `extern/of-any` to `extern.convert_any`.
+Each preserves the input’s nullability.
+For example, `(any/of-extern (ref/null extern/T))` has type `(Nullable any/T)`.
+A non-null input yields a non-null result.
+`extern/of-any` also accepts values that widen to `any/T`, including arrays and records.
+
+Use `(import std/extern :as host)` to write `host/T` and `host/of-any`.
+A round trip preserves the identity of a Wasm array or host object.
+To recover an array from a handle, convert the handle with `any/of-extern` and check the resulting reference with `ref/test` before casting.
+An external handle can denote an object outside the equality hierarchy.
+See the [round-trip tests](../../../../tests/standalone/any.test.dx).
+
 ### Opaque host references
 
 Use `extern/T` for a non-null host value, such as a handle supplied by JavaScript.

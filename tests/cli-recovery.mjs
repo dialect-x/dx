@@ -321,6 +321,58 @@ if (compiler) {
 }
 {
   const wat = `(module
+    (type $xs (array (mut i32)))
+    (import "host" "seed" (global $seed (ref extern)))
+    (global $inside (ref any) (any.convert_extern (global.get $seed)))
+    (global $outside externref (extern.convert_any (global.get $inside)))
+    (global $packed (ref extern) (extern.convert_any (ref.i31 (i32.const 42))))
+    (global $empty anyref (any.convert_extern (ref.null noextern)))
+    (table $slots 3 anyref (any.convert_extern (global.get $seed)))
+    (elem (table $slots) (i32.const 1) (ref any)
+      (any.convert_extern (global.get $packed)))
+    (elem (table $slots) (i32.const 2) anyref
+      (any.convert_extern (extern.convert_any (ref.null any))))
+    (func (export "slot") (param i32) (result anyref) local.get 0 table.get $slots)
+    (func (export "outside") (result externref) global.get $outside)
+    (func (export "empty") (result anyref) global.get $empty)
+    (func (export "internal") (param externref) (result anyref) local.get 0 any.convert_extern)
+    (func (export "external") (param anyref) (result externref) local.get 0 extern.convert_any)
+    (func (export "required") (param (ref extern)) (result (ref any)) local.get 0 any.convert_extern)
+    (func (export "make") (result (ref extern)) i32.const 42 array.new_fixed $xs 1 extern.convert_any)
+    (func (export "read") (param (ref extern)) (result i32)
+      local.get 0 any.convert_extern ref.cast (ref $xs) i32.const 0 array.get $xs))`
+  execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
+  const recovered = reverse()
+  assert.equal(recovered.status, 0, recovered.stderr)
+  assert.match(recovered.stdout, /any\/of-extern/)
+  assert.match(recovered.stdout, /extern\/of-any/)
+  const selected = reverse('outside')
+  assert.equal(selected.status, 0, selected.stderr)
+  if (compiler) {
+    const seed = {}
+    const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {seed}}).exports
+    assert.equal(load(compile(selected.stdout)).outside(), seed)
+    const instances = [readFileSync(binaryPath), compile(recovered.stdout)].map(load)
+    for (const [make, use] of [instances, instances.toReversed()]) {
+      assert.equal(use.slot(0), seed)
+      assert.equal(use.slot(1), 42)
+      assert.equal(use.slot(2), null)
+      assert.equal(use.outside(), seed)
+      assert.equal(use.empty(), null)
+      const xs = make.make()
+      assert.equal(use.read(xs), 42)
+      assert.throws(() => use.read(seed), WebAssembly.RuntimeError)
+      assert.throws(() => use.required(null), TypeError)
+      for (const x of [null, seed, xs, 42, true, 'abc', undefined, -0, NaN]) {
+        assert.equal(use.external(make.internal(x)), x)
+        assert.equal(use.internal(make.external(x)), x)
+        if (x !== null) assert.equal(use.required(x), x)
+      }
+    }
+  }
+}
+{
+  const wat = `(module
     (type $box (struct (field anyref)))
     (type $xs (array (mut anyref)))
     (import "host" "echo" (func $echo (param anyref) (result anyref)))
@@ -906,6 +958,10 @@ for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), refProbe
 }
 // An unsupported private cell must also fail when there is no export to select.
 for (const [field, error] of [
+  ['(global anyref (any.convert_extern (ref.null any)))', /unsupported global initializer/],
+  ['(global anyref (any.convert_extern (global.get 0)))', /unsupported global initializer/],
+  ['(global (ref any) (any.convert_extern (ref.null extern)))', /unsupported global initializer/],
+  ['(global externref (any.convert_extern (ref.null extern)))', /unsupported global initializer/],
   ['(global nullref (ref.null none))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {

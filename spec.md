@@ -1874,12 +1874,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Add explicit conversions between the WasmGC internal and external reference hierarchies.
-Lower and recover `any.convert_extern` and `extern.convert_any` while preserving nullability.
-Check round trips of host objects and Wasm arrays through independent modules.
-Keep implicit widening and direct equality across those hierarchies invalid.
+Support checked patterns on `any/T` and `(Nullable any/T)`.
+Start with the same concrete targets as `ref/test`, then allow an equality-reference arm for values that can use `ref/same`.
+Keep the fallback reachable for non-null host objects outside the equality hierarchy.
+Test guard failure, null, overlapping patterns and a scrutinee evaluated exactly once.
 
 ### Recent progress
+
+The self-hosted compiler and reader implement [explicit host reference conversions](.claude/skills/dx/references/wasm-interop.md#converting-host-references).
+The source type determines result nullability.
+Functions, global initializers, table defaults and element segments can cross the boundary.
 
 The self-hosted compiler and reader support [general internal references](.claude/skills/dx/references/types.md#general-internal-references).
 `any/of-ref` widens equality references without changing identity or nullability.

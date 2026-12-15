@@ -2092,13 +2092,22 @@
         (_ ()))
       (variant _ Ok arg))))
 
-(fn/private erase [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private convert-reference [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 name 1)))
-    (wide (text/= name "any/of-ref"))
-    (arg (try/result (reference-operand scope (array/get items 1) (variant _ None) :allow-any wide)))
-    (target (builtin scope form (if wide "any/T" "eq/T")))
+    (site (array/get items 1))
+    (arg (if (text/= name "any/of-extern")
+      (let value (try/result (infer scope site))
+        (if (signature/exits (get value type)) value
+          (match (reference/heap (get value type))
+            ({head (Builtin) name "extern/T"} value)
+            (_ (raise (error scope site "expected extern/T or (Nullable extern/T)"))))))
+      (try/result (reference-operand scope site (variant _ None) :allow-any (! (text/= name "eq/of-ref"))))))
+    (target (builtin scope form (match name
+      ("extern/of-any" "extern/T")
+      ("eq/of-ref" "eq/T")
+      (_ "any/T"))))
     (type (if (reference/nullable (get arg type))
       (try/result (signature/nullable (get scope source) form target)) target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
@@ -2241,20 +2250,24 @@
 (fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type) (segment bool/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (if (table-literal form) () (raise (error scope form "expected a constant table initializer"))))
+    (_ (if (table-literal scope form) () (raise (error scope form "expected a constant table initializer"))))
     (expr (try/result (infer scope form (variant _ Some type))))]
     (do (try/result (require-type scope type expr "table initializer"))
       (try/result (constant scope (variant _ TableEntry segment) expr (list/empty)))
       (variant _ Ok expr))))
 
 ; Check syntax before inference so a table initializer cannot recursively request the same table.
-(fn/private table-literal [(form reader/Form)] bool/T
+(fn/private table-literal [(scope Scope) (form reader/Form)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values" "ref/null" "global/get"))} _)) true)
     ((Group 40 (:array {value (Symbol "ref/null-func")})) true)
-    ((Group 40 (:array {value (Symbol "i31/from-i32")} operand)) (integer-literal operand (list/empty)))
-    ((Group 40 (:array {value (Symbol "as")} _ inner)) (table-literal inner))
-    ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref" "any/of-ref"))} inner)) (table-literal inner))
+    ((Group 40 (:array {value (Symbol "as")} _ inner)) (table-literal scope inner))
+    ((Group 40 (:array {value (Symbol op)} inner))
+      (match (symbol/scalar (get scope index) (get scope owner) op)
+        ((Some "i31/from-i32") (integer-literal inner (list/empty)))
+        ((Some (:or "ref/nullable" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any"))
+          (table-literal scope inner))
+        (_ false)))
     (_ false)))
 
 ; Reject table reads before inference and check the resolved operators again after lookup.
@@ -2513,7 +2526,7 @@
     (match (get expr op)
       ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
-      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref" "i31/from-i32") (:array inner))
+      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
         (return (constant scope site left (list/prepend right pending))))
@@ -4230,7 +4243,8 @@
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected guide))
-      ((:or "eq/of-ref" "any/of-ref") (erase scope form items name))
+      ((:or "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any")
+        (convert-reference scope form items name))
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ((:or "i64/literal" "f32/literal" "f64/literal" "v128/literal") (wide-literal scope form items name))

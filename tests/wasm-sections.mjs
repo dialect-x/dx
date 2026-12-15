@@ -1531,6 +1531,8 @@ export function checkFunctionSections(compile) {
       ((RefAsNonNull) (group 212 0))
       ((BrOnCast pos depth source target) (do (group 24 pos) (group 24 depth) (report-ref 20 source) (report-ref 22 target)))
       ((BrOnCastFail pos depth source target) (do (group 25 pos) (group 25 depth) (report-ref 20 source) (report-ref 22 target)))
+      ((AnyConvertExtern) (group 26 0))
+      ((ExternConvertAny) (group 27 0))
       ((RefI31) (group 28 0))
       ((I31GetS) (group 29 0))
       ((I31GetU) (group 30 0))
@@ -1853,6 +1855,7 @@ export function checkFunctionSections(compile) {
     instructions([0, 251, sub, 128, 128, 128, 128, 16], [], [3, 8])
   }
   instructions([0, 251, 143, 0, 11], [[15, 0], [11, 0]])
+  instructions([0, 251, 154, 0, 251, 27, 11], [[26, 0], [27, 0], [11, 0]])
   instructions([0, 251, 28, 251, 157, 0, 251, 30, 11], [[28, 0], [29, 0], [30, 0], [11, 0]])
   instructions([0, 251, 128], [], [2, 4])
   for (const op of [24, 25]) {
@@ -2463,8 +2466,15 @@ export function checkFunctionSections(compile) {
     if (expected === 0) emittedText()
   }
   assert.equal(expressionStatus([0, 251, 10, 3, 0, 11]), 20)
-  for (const op of [15, 28, 29, 30]) assert.equal(expressionStatus([0, 251, op, 11]), 4)
+  for (const op of [15, 26, 27, 28, 29, 30]) assert.equal(expressionStatus([0, 251, op, 11]), 4)
   assert.equal(expressionStatus([0, 66, 1, 251, 28, 11]), 7)
+  for (const [op, input, output] of [[26, 111, 110], [27, 110, 111]]) {
+    assert.equal(expressionStatus([0, 32, 0, 251, op, 11], [input], [output]), 0)
+    assert.ok(emittedText().includes(op === 26 ? '(any/of-extern p0)' : '(extern/of-any p0)'))
+    assert.equal(expressionStatus([0, 32, 0, 251, op, 11], [output], [input]), 7)
+    assert.equal(expressionStatus([0, 208, output, 251, op, 11], [], [output]), 7)
+    assert.equal(expressionStatus([0, 65, 0, 251, op, 11]), 7)
+  }
   for (const op of [15, 29, 30]) {
     assert.equal(expressionStatus([0, 65, 1, 251, op, 11]), 7)
     assert.equal(expressionStatus([0, 208, 109, 251, op, 11]), 7)
