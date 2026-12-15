@@ -948,7 +948,8 @@ Failures return `{ok: false, diagnostic}`.
 Use `check` to validate the whole program since a symbol can resolve even with an invalid export.
 Each snapshot keeps up to 64 recent replies including diagnostics and at most one full rename preview.
 When you move the cursor within an entry, the compiler reuses the loaded sources and resolved declarations.
-It checks function bodies once per uncached position query, including batches of positions.
+The first successful position pass retains checked bodies and source reports for the active graph.
+Further type, definition and reference requests reuse them even when the cursor moves to a new position.
 Rename previews also check the proposed source against the snapshot’s dependencies.
 Changing the entry or standard library setting on a cache miss replaces the prepared graph.
 For a single request, pass the sources first as in `compiler.check(files, 'math.dx')`.

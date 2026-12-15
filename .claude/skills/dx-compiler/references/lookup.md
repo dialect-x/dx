@@ -160,7 +160,12 @@ Keep the reader document from the entry before namespace and trait expansion.
 Cache its parent index on the prepared graph so edits invalidate it with the symbol table.
 Compare the resulting spans and answers with `dx select --json` and `--offsets` on a fixed revision.
 Use `node bench/type-query.mjs --adapter ADAPTER.wasm` to measure unseen positions separately from cached replies.
-When sharing a prepared graph, use `symbol/for-pass` for a fresh inference table and cursor state.
+Keep the position cache tied to the exact prepared program and symbol index.
+Editor lookups retain one successful checking pass and replay source reports onto fresh cursors.
+Preserve reports for aliases, inferred placeholders and other symbols that disappear from checked bodies.
+Compare mixed type and definition requests with independent one-shot checks on those cases.
+Use `symbol/focus` to resolve a cursor without appending reports to the saved pass.
+Use `symbol/for-pass` for unrelated checks that need fresh inference state.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
 
 Use `./dx test compiler/position.test.dx` for the focused checks.

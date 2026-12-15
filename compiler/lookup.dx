@@ -384,7 +384,7 @@
     (edit (new Edit cache changed (map/create) (vector/create)))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit))))
     (_ (set cache sources (get edit sources)))
-    (prepared (try/result (pipeline/prepare original (label kind) name)))
+    (prepared (try/result (pipeline/prepare original (label kind) name :editor true)))
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry file)))))
     (present (array/filter (source-files original files) (lambda [file]

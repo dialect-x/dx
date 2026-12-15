@@ -31,21 +31,34 @@
 (struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T)
   (mut helper (option/T (pair/T Definition signature/Type)))])
 
+; Preserve the order of overlapping reports from inference and specialization.
+; Delay formatting definition locations until the corresponding name is requested.
+(enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T))
+(struct/private Recording [(file source/Source) (events (vector/T Report))])
+
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
+  (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
   (results (map/T (pair/T text/T text/T) signature/Type))])
 
 ; Shares declarations while isolating inferred results for one checking pass.
 ; All cursors must address one source and request the same kind of answer.
 (fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
-  (with index {cursors (if (< (array/length cursors) 2) cursors
+  (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
     (array/sorted-by cursors (lambda [item] (get item at)))) results (map/create)}))
+
+; Starts an isolated checking pass that retains reports for one editor document.
+(fn recording [(index T) (file source/Source)] T
+  (with (for-pass index) {recording (variant _ Some (new Recording file (vector/create)))}))
+
+; Shares inferred results without recording more answers during export validation.
+(fn without-cursors [(index T)] T
+  (with index {recording (variant _ None) cursors (array/literal Cursor)}))
 
 ; Keeps the checked results and isolates any further resolution to one cursor.
 (fn focus [(index T) (cursor Cursor)] T
-  (with index {cursors (array/literal Cursor cursor)}))
+  (with index {recording (variant _ None) cursors (array/literal Cursor cursor)}))
 
 ; Identifies a private helper independently of import aliases and call sites.
 (fn result-key [(item Definition)] (pair/T text/T text/T)
@@ -62,24 +75,35 @@
 
 ; Checks whether the current pass needs inferred types for a cursor.
 (fn wants-type [(index T)] bool/T
-  (match (get index cursors)
-    ((:array first :rest) (! (get first definition)))
-    (_ false)))
+  (match (get index recording)
+    ((Some _) true)
+    (_ (match (get index cursors)
+      ((:array first :rest) (! (get first definition)))
+      (_ false)))))
 
 ; Finds all requested positions within the same written symbol, including duplicates.
 (fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T (array/T Cursor))
-  (let cursors (get index cursors)
-    (match cursors
-      ((:array first :rest) :when (and (equal/same (get first definition) definition) (ref/same (get first source) file)
-        (match (get use value) ((Symbol _) true) (_ false)))
-        (if (= (array/length cursors) 1)
-          (if (and (<= (get use start) (get first at)) (< (get first at) (get use end)))
-            (variant _ Some cursors) (variant _ None))
-          (let start (array/lower-bound-by cursors (get use start) (lambda [item] (get item at)))
-            (if (or (= start (array/length cursors)) (>= (get (array/get cursors start) at) (get use end)))
-              (variant _ None)
-              (array/slice cursors start (array/lower-bound-by cursors (get use end) (lambda [item] (get item at))))))))
-      (_ (variant _ None)))))
+  (match (get index recording)
+    ((Some log) :when (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
+      (let cursor (new Cursor file (get use start) definition "" (variant _ None))
+        (do
+          (vector/push (get log events) (variant _ Answer use cursor))
+          (variant _ Some (array/literal Cursor cursor)))))
+    (_ (matching (get index cursors) file use definition))))
+
+(fn/private matching [(cursors (array/T Cursor)) (file source/Source) (use reader/Form) (definition bool/T)]
+  (option/T (array/T Cursor))
+  (match cursors
+    ((:array first :rest) :when (and (equal/same (get first definition) definition) (ref/same (get first source) file)
+      (match (get use value) ((Symbol _) true) (_ false)))
+      (if (= (array/length cursors) 1)
+        (if (and (<= (get use start) (get first at)) (< (get first at) (get use end)))
+          (variant _ Some cursors) (variant _ None))
+        (let start (array/lower-bound-by cursors (get use start) (lambda [item] (get item at)))
+          (if (or (= start (array/length cursors)) (>= (get (array/get cursors start) at) (get use end)))
+            (variant _ None)
+            (array/slice cursors start (array/lower-bound-by cursors (get use end) (lambda [item] (get item at))))))))
+    (_ (variant _ None))))
 
 ; Records the resolved answer for every cursor on a symbol.
 (fn report [(cursors (array/T Cursor)) (value text/T)] unit/T
@@ -87,8 +111,34 @@
 
 ; Records the original destination of a written name at the selected positions.
 (fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)] unit/T
-  (match (cursors-at index file use true)
-    ((Some cursors) (report cursors (source/location source (get target start))))
+  (match (get index recording)
+    ((Some log)
+      (if (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
+        (vector/push (get log events) (variant _ Destination use source (get target start))) ()))
+    (_ (match (cursors-at index file use true)
+      ((Some cursors) (report cursors (source/location source (get target start))))
+      (_ ())))))
+
+; Replays checker reports onto fresh cursors without changing the saved pass.
+(fn replay [(index T) (requests (array/T Cursor))] unit/T
+  (match (get index recording)
+    ((Some log)
+      (let cursors (array/sorted-by requests (lambda [item] (get item at)))
+        (vector/fold (get log events) () (lambda [_ event]
+          (match event
+            ((Destination use source at)
+              (match (matching cursors (get log file) use true)
+                ((Some hits) (report hits (source/location source at)))
+                (_ ())))
+            ((Answer use saved)
+              (match (matching cursors (get log file) use (get saved definition))
+                ((Some hits)
+                  (do
+                    (if (text/= (get saved answer) "") () (report hits (get saved answer)))
+                    (match (get saved helper)
+                      ((Some _) (array/for-each hits (lambda [hit] (set hit helper (get saved helper)))))
+                      (_ ()))))
+                (_ ()))))))))
     (_ ())))
 
 ; Follows a projection through implementation signatures.
@@ -178,7 +228,7 @@
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (array/literal Cursor) false (map/create))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (array/literal Cursor) false (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.

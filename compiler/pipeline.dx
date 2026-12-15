@@ -32,17 +32,19 @@
     ((Private _) (text/format "private " label " " name))))
 
 ; Pairs an expanded source graph with its resolved symbols.
-(struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))])
+(struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
+  (positions (option/T position/Cache))])
 
 ; Collects headers and rebuilds the index when trait views expand the graph.
-(fn prepare [(input source/Program) (label text/T) (name text/T)] (result/T Prepared text/T)
+(fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
   (let/* [
     (report (lambda [(error symbol/Error)] text/T (explain label name error)))
     (index (try/result (symbol/collect (view/headers input)) :map-error report))
     (expanded (try/result (view/expand index input) :map-error signature/format-error))
     (resolved (if (ref/same expanded input) index
       (try/result (symbol/collect expanded) :map-error report)))]
-    (variant _ Ok (new Prepared expanded resolved (variant _ None)))))
+    (variant _ Ok (new Prepared expanded resolved (variant _ None)
+      (if editor (variant _ Some (position/cache expanded resolved)) (variant _ None))))))
 
 ; Resolves a public function that a host can request by name.
 (fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
@@ -248,14 +250,12 @@
       (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
         signature/format-error))))
 
-(struct/private Checked [(functions (array/T body/Function)) (tests (array/T body/Function))])
-
-(fn/private check-in [(input source/Program) (index symbol/T)] (result/T Checked text/T)
+(fn/private check-in [(input source/Program) (index symbol/T)] (result/T (array/T body/Function) text/T)
   (let/* [
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (explicit-exports input index false)))
-    (tests (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (new Checked (get checked functions) tests))))
+    (_ (try/result (test-case/check input index) :map-error signature/format-error))]
+    (variant _ Ok (get checked functions))))
 
 ; Checks the entire program and resolves local bindings in the same pass.
 (fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)
@@ -263,22 +263,22 @@
     (input (get prepared graph))
     (file (get (array/get (get input units) 0) source))
     (requests (position/cursors file offsets true))
-    (index (symbol/for-pass (get prepared index) requests))
-    (checked (try/result (check-in input index)))]
-    (result/map-error (position/local-binders input index (get checked functions) (get checked tests) requests)
+    (checked (try/result (position/checked input (get prepared index) requests (get prepared positions))
+      :map-error signature/format-error))
+    (_ (try/result (explicit-exports input (symbol/without-cursors (get checked index)) false)))]
+    (result/map-error (position/local-binders input (get checked index) (get checked functions) (get checked tests) requests)
       signature/format-error)))
 
 ; Checks declarations, exports and test bodies without emitting code.
 ; @returns The checked functions for the CLI signature listing.
 (fn check [(prepared Prepared)] (result/T (array/T body/Function) text/T)
-  (let checked (try/result (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
-    (variant _ Ok (get checked functions))))
+  (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
 
 ; Inspects the host dependencies of one visible function without emitting code.
 (fn effects [(prepared Prepared) (owner text/T) (name text/T)] (result/T text/T text/T)
   (let/* [
     (index (symbol/for-pass (get prepared index)))
-    (items (get (try/result (check-in (get prepared graph) index)) functions))
+    (items (try/result (check-in (get prepared graph) index)))
     (root (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))]
     (result/map-error (effect/report index items owner root graph/check-definition) signature/format-error)))
@@ -286,12 +286,12 @@
 ; Looks up a type or definition using one-based Unicode scalar coordinates.
 (fn query [(prepared Prepared) (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)
   (if (or (< line 1) (< column 1)) (raise "expected a positive line and column")
-    (result/map-error (position/query (get prepared graph) (get prepared index) line column definition)
+    (result/map-error (position/query (get prepared graph) (get prepared index) line column definition :cache (get prepared positions))
       signature/format-error)))
 
 ; Looks up a type or definition at an original selector offset.
 (fn query-offset [(prepared Prepared) (at i32/T) (definition bool/T)] (result/T text/T text/T)
-  (position/query-offset (get prepared graph) (get prepared index) at definition))
+  (position/query-offset (get prepared graph) (get prepared index) at definition :cache (get prepared positions)))
 
 (fn/private encode-answer [(answer text/T)] text/T
   (if (text/= answer "") "null" (json/quote answer)))
@@ -299,7 +299,7 @@
 ; Encodes one answer per requested position, preserving misses as JSON nulls.
 (fn query-offsets [(prepared Prepared) (offsets (array/T i32/T)) (definition bool/T)] (result/T text/T text/T)
   (let/* [
-    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
+    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition :cache (get prepared positions))))
     (values (array/map answers encode-answer))]
     (variant _ Ok (text/format "[" (text/join values ",") "]"))))
 
@@ -329,7 +329,7 @@
   (let/* [
     (spans (try/result (atoms prepared expression)))
     (offsets (array/map spans (lambda [span] (get span start))))
-    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition)))
+    (answers (try/result (position/query-offsets (get prepared graph) (get prepared index) offsets definition :cache (get prepared positions))))
     (field (if definition "definition" "type"))
     (rows (array/init (array/length spans) (lambda [i]
       (let span (array/get spans i)
@@ -353,7 +353,7 @@
 (fn references [(prepared Prepared) (anchor Anchor)] (result/T text/T text/T)
   (let/* [
     (at (try/result (anchor-offset prepared anchor)))
-    (hits (try/result (position/references-at (get prepared graph) (get prepared index) at)))
+    (hits (try/result (position/references-at (get prepared graph) (get prepared index) at :cache (get prepared positions))))
     (target (json/quote (get hits definition)))
     (rows (array/map (get hits forms) (lambda [form]
       (match-json (get form start) (get form end) "definition" target))))]

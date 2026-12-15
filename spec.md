@@ -1821,11 +1821,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Reuse checked bodies across position queries on an unchanged editor snapshot.
-Start with local binding lookups and measure repeated queries on a compiler module.
-Compare answers with fresh snapshots and invalidate on entry, dependency and standard library changes.
+Share successful whole-program checks with subsequent editor queries on the same snapshot.
+Keep export validation separate so invalid exports can still have resolvable symbols.
+Measure check followed by a cursor move and verify that a failed check cannot populate a stale result.
 
 ### Recent progress
+
+The resident checker and in-memory compiler reuse checked function and test bodies across cursor moves.
+The [symbol index](compiler/symbol.dx) records type and definition reports for the entry before specialization can erase written names.
+The [position tests](compiler/position.test.dx) compare both query kinds at every offset of a generic alias fixture and check isolation across programs.
+Use [the large position benchmark](bench/README.md) to separate initial checking from new and repeated cursor positions.
 
 The [in-memory compiler](tools/in-memory.mjs) previews local renames on unsaved snapshots by position, offset or selector.
 The same dX implementation serves the command and editor with dependencies from the original graph.

@@ -431,16 +431,16 @@
 ; Queries a checked function at a one-based line and Unicode scalar column.
 ; @returns The definition location or inferred type, or empty text outside a supported token.
 (fn query [(input source/Program) (index symbol/T)
-  (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T signature/Error)
+  (line i32/T) (column i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))] (result/T text/T signature/Error)
   (let file (get (array/get (get input units) 0) source)
     (let at (offset (get file text) 0 line column)
-      (variant _ Ok (array/get (try/result (lookup input index file (array/literal i32/T at) definition)) 0)))))
+      (variant _ Ok (array/get (try/result (lookup input index file (array/literal i32/T at) definition cache)) 0)))))
 
 ; Resolves a zero-based UTF-16 position in the entry source.
 ; The end of the document is a valid cursor with no token.
-(fn query-offset [(input source/Program) (index symbol/T) (at i32/T) (definition bool/T)]
+(fn query-offset [(input source/Program) (index symbol/T) (at i32/T) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
   (result/T text/T text/T)
-  (variant _ Ok (array/get (try/result (query-offsets input index (array/literal i32/T at) definition)) 0)))
+  (variant _ Ok (array/get (try/result (query-offsets input index (array/literal i32/T at) definition :cache cache)) 0)))
 
 (fn/private validate-offset [(s text/T) (at i32/T)] (result/T unit/T text/T)
   (let size (text/code-unit-length s)
@@ -450,13 +450,13 @@
         (variant _ Ok ())))))
 
 ; Resolves positions in request order after validating the entire batch.
-(fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T)]
+(fn query-offsets [(input source/Program) (index symbol/T) (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache) :default (variant _ None))]
   (result/T (array/T text/T) text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (s (get file text))
     (_ (try/result (array/try-for-each offsets (lambda [at] (validate-offset s at)))))]
-    (result/map-error (lookup input index file offsets definition) signature/format-error)))
+    (result/map-error (lookup input index file offsets definition cache) signature/format-error)))
 
 ; Identifies a resolved definition and the written symbols that refer to it.
 (struct References [(definition text/T) (forms (array/T reader/Form))])
@@ -481,14 +481,14 @@
 
 ; Finds same-spelling symbols that resolve to the selected definition in one checking pass.
 ; Written symbols are leaves so their closing order is also their source order.
-(fn references-at [(input source/Program) (index symbol/T) (at i32/T)] (result/T References text/T)
+(fn references-at [(input source/Program) (index symbol/T) (at i32/T) (cache (option/T Cache) :default (variant _ None))] (result/T References text/T)
   (let/* [
     (name (try/result (spelling-at input at)))
     (written (get (get input document) written))
     (forms (array/filter written (lambda [form]
       (match (get form value) ((Symbol token) (text/= token name)) (_ false)))))
     (starts (array/map forms (lambda [form] (get form start))))
-    (answers (try/result (query-offsets input index starts true)))
+    (answers (try/result (query-offsets input index starts true :cache cache)))
     (target (array/get answers (- (array/upper-bound starts at) 1)))
     (_ (if (text/= target "") (raise "no definition at this position") ()))
     (hits (array/filter-indexed forms (lambda [i _] (text/= target (array/get answers i)))))]
@@ -507,15 +507,44 @@
     (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
       (variant _ Ok (get hit binder))))))
 
-(fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
-  (offsets (array/T i32/T)) (definition bool/T)] (result/T (array/T text/T) signature/Error)
+; Retains the original inference results alongside the bodies checked with them.
+(struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))])
+
+; Holds at most one completed checking pass for an immutable program.
+(struct/opaque Cache [(input source/Program) (index symbol/T) (mut saved (option/T Checked))])
+
+; Creates an empty position cache for one prepared editor snapshot.
+(fn cache [(input source/Program) (index symbol/T)] Cache (new Cache input index (variant _ None)))
+
+(fn/private check-bodies [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
-    (requests (cursors file offsets definition))
-    (index (symbol/for-pass index requests))
     (items (get (try/result (program/check input index)) functions))
     (tests (try/result (test-case/check input index)))]
+    (variant _ Ok (new Checked index items tests))))
+
+; Reuses completed bodies only in their original snapshot.
+; A failed recording falls back to the requested positions for precise diagnostics.
+(fn checked [(input source/Program) (index symbol/T) (requests (array/T symbol/Cursor)) (cache (option/T Cache))]
+  (result/T Checked signature/Error)
+  (match cache
+    ((Some state) :when (and (ref/same input (get state input)) (ref/same index (get state index)))
+      (let/* [
+        (file (get (array/get (get input units) 0) source))
+        (pass (match (get state saved)
+          ((Some previous) previous)
+          (_ (match (check-bodies input (symbol/recording index file))
+            ((Ok pass) (do (set state saved (variant _ Some pass)) pass))
+            (_ (return (check-bodies input (symbol/for-pass index requests))))))))]
+        (do (symbol/replay (get pass index) requests) (variant _ Ok pass))))
+    (_ (check-bodies input (symbol/for-pass index requests)))))
+
+(fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
+  (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
+  (let/* [
+    (requests (cursors file offsets definition))
+    (pass (try/result (checked input index requests cache)))]
     (array/try-map requests (lambda [cursor]
-      (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
+      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) (get pass functions) (get pass tests) cursor))
         (variant _ Ok (get hit answer)))))))
 
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))

@@ -10,8 +10,10 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const {values: {adapter, offsets}} = parseArgs({options: {adapter: {type: 'string'}, offsets: {type: 'boolean'}}})
-const entry = 'tools/find-files.dx'
+const {values: {adapter, offsets, large}} = parseArgs({options: {
+  adapter: {type: 'string'}, offsets: {type: 'boolean'}, large: {type: 'boolean'},
+}})
+const entry = large ? 'compiler/position.dx' : 'tools/find-files.dx'
 const source = readFileSync(resolve(root, entry), 'utf8')
 
 // Resolve each fixture outside the timing loop so edits above it cannot move the query.
@@ -31,15 +33,23 @@ function locate(fragment, name, type) {
   }
   return hits
 }
-const problem = locate('(Err problem)', 'problem', 'directory/WalkError')
-const suffixes = locate('(suffixes (array/T text/T))', 'suffixes', '(array/T text/T)')
-const visits = [problem[2], locate('list-files [(first bool/T)', 'first', 'bool/T')[0],
-  locate('(root text/T)', 'root', 'text/T')[0]]
+const [firstName, secondName, ...others] = large ? [
+  locate('(written (get (get input document)', 'written', '(array/T reader/Form)'),
+  locate('(starts (array/map forms', 'starts', '(array/T i32/T)'),
+  locate('(target (array/get answers', 'target', 'text/T'),
+  locate('(name (try/result (spelling-at', 'name', 'text/T'),
+] : [
+  locate('(Err problem)', 'problem', 'directory/WalkError'),
+  locate('(suffixes (array/T text/T))', 'suffixes', '(array/T text/T)'),
+  locate('list-files [(first bool/T)', 'first', 'bool/T'),
+  locate('(root text/T)', 'root', 'text/T'),
+]
+const visits = [firstName[2], ...others.map(hits => hits[0])]
 function session() {
   if (adapter) {
     const module = new WebAssembly.Module(readFileSync(resolve(adapter)))
     process.chdir(root)
-    const project = createCompiler(module, moduleSnapshot('std')).snapshot(moduleSnapshot('tools'))
+    const project = createCompiler(module, moduleSnapshot('std')).snapshot(moduleSnapshot(entry.split('/')[0]))
     return {
       query(position) {
         if (Array.isArray(position)) return project.typesAtOffsets(entry, position)
@@ -96,7 +106,7 @@ try {
   // Walk unqueried columns in two identifiers so the position cache cannot satisfy these requests.
   // Keep the same source and dependencies.
   const fresh = []
-  const hits = [...problem, ...suffixes].filter(hit => !visits.includes(hit))
+  const hits = [...firstName, ...secondName].filter(hit => !visits.includes(hit))
   for (const hit of hits) fresh.push(await measure(hit.position, hit.type))
   if (offsets) {
     // Rotate the input order to keep every batch out of the whole-request cache.
@@ -114,7 +124,7 @@ try {
   }
   console.log('Uncached position median', median(fresh), 'ms')
   console.log('First visit including startup (ms)', firstPass.map(ms => ms.toFixed(2)))
-  console.log('Median of 15 warm queries in tools/find-files.dx')
+  console.log('Median of 15 warm queries in', entry)
   console.log('Revisited position', median(revisited), 'ms')
   console.log('Same position', median(repeated), 'ms')
 } finally {

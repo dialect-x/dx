@@ -4,6 +4,7 @@
 (import std/array)
 (import std/equal)
 (import std/result)
+(import std/option)
 (import std/selector)
 (import std/text)
 
@@ -40,11 +41,43 @@
   (let/* [
     (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (cache (variant option/T Some (position/cache input index)))
     (individual (array/try-map offsets (lambda [at] (position/query-offset input index at definition))))]
-    (match (position/query-offsets input index offsets definition)
-      ((Ok answers) (and (equal/same answers expected)
-        (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
-      (_ false))))
+    (match (position/query-offsets input index offsets (! definition) :cache cache)
+      ((Err _) false)
+      (_ (match (position/query-offsets input index offsets definition :cache cache)
+        ((Ok answers) (and (equal/same answers expected)
+          (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
+        (_ false))))))
+
+(test "editor queries share checked bodies across type and definition requests but never across graphs"
+  (let/* [
+    (load (lambda [(code text/T)]
+      (match (source/single (new source/Source "sample.dx" code)) ((Ok input) input) (_ (trap)))))
+    (input (load "(fn (id A) [(x A)] A x) (fn f [] i32/T (let alias id (alias 42)))"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (cache (variant option/T Some (position/cache input index)))
+    (ask (lambda [(graph source/Program) (table symbol/T) (definition bool/T)]
+      (let requests (position/cursors (get (array/get (get graph units) 0) source)
+        (array/literal i32/T 4) definition)
+        (match (position/checked graph table requests cache) ((Ok pass) pass) (_ (trap))))))
+    (first (ask input index true))
+    (changed (load "(fn other [] bool/T true)"))
+    (other (match (symbol/collect changed) ((Ok table) table) (_ (trap))))
+    (offsets (array/init (text/code-unit-length (get (get (array/get (get input units) 0) source) text)) (lambda [i] i)))
+    (same (lambda [(definition bool/T)]
+      (match (position/query-offsets input index offsets definition)
+        ((Ok expected)
+          (match (position/query-offsets input index offsets definition :cache cache)
+            ((Ok actual) (equal/same actual expected))
+            (_ false)))
+        (_ false))))]
+    (and (ref/same first (ask input index false))
+      (! (ref/same first (ask changed other true)))
+      (same false) (same true) (same false)
+      (match (position/query-offset changed other 4 false :cache cache)
+        ((Ok "(-> bool/T)") true)
+        (_ false)))))
 
 (test "batched positions isolate generic specializations, test bodies and shadowed locals"
   (let/* [

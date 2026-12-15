@@ -5,14 +5,14 @@
 (import std/map)
 (import std/result)
 
-(fn/private prepare [(entry text/T) (loader source/Loader) (standard bool/T) (name text/T)]
+(fn/private prepare [(entry text/T) (loader source/Loader) (standard bool/T) (name text/T) (editor bool/T :default false)]
   (result/T pipeline/Prepared text/T)
   (let input (try/result (source/load entry loader standard) :map-error source/format-error)
-    (pipeline/prepare input "function" name)))
+    (pipeline/prepare input "function" name :editor editor)))
 
 ; Loads an entry and resolves declarations once for a sequence of editor requests.
 (fn open [(entry text/T) (loader source/Loader) (standard bool/T)] (result/T pipeline/Prepared text/T)
-  (prepare entry loader standard ""))
+  (prepare entry loader standard "" :editor true))
 
 ; Checks the entry and its dependencies without generating Wasm.
 (fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)

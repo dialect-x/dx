@@ -213,6 +213,12 @@ It reports the first request and the median of six further requests in milliseco
 Each request uses a fresh replacement name on the same snapshot to avoid answer cache hits.
 Passing two adapters alternates their order between requests.
 
+Add `--large` to `node bench/type-query.mjs --adapter ADAPTER.wasm` to query `compiler/position.dx` and its dependencies.
+Compare the initial visit separately from previously unseen positions in the same snapshot.
+The initial visit includes module startup, source transfer and checking.
+The unseen positions bypass the reply cache while reusing the checked graph.
+Repeated visits measure the reply cache itself.
+
 Run `node bench/type-query.mjs` to measure three distinct local type queries in `tools/find-files.dx`.
 The first request includes startup.
 The next two first visits run the checker in the open session.
