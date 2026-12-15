@@ -1313,6 +1313,37 @@ function* substitutions() {
   }
 }
 
+// Slot one is a scalar. The declared dependency and the actual invocation are independent.
+function* slotRows() {
+  const arrow = '(-> (-> i32/T) i32/T (-> i32/T) i32/T'
+  for (const allowed of [3, 1, 2]) for (const used of [3, 1, 2, 0]) {
+    const rows = [0, 2].filter((_, i) => allowed & (1 << i)).map(slot => `(row ${slot})`)
+    const contract = ` :effects [${rows.slice().reverse().join(' ')}]`
+    const type = `${arrow} :effects [${rows.join(' ')}])`
+    const invalid = (used & ~allowed) !== 0
+    const body = `(+ n (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))`
+    for (const left of ['read', 'tick']) for (const right of ['tick', 'read']) {
+      const args = [left, right]
+      const required = [...new Set(args.filter((_, i) => allowed & (1 << i)))]
+      const invoked = args.filter((_, i) => used & (1 << i))
+      const calls = invoked.filter(name => name === 'read').length
+      const ticks = invoked.length - calls
+      for (const inline of [false, true]) for (const omit of invalid ? [false] : [false, true]) {
+        const bound = ` :effects [${(omit ? required.slice(0, -1) : required).join(' ')}]`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn helper [(f (-> i32/T)) (n i32/T) (g (-> i32/T))] i32/T ${body})
+(fn/private use [(k ${arrow}${contract}))] i32/T${bound} (k ${left} 3 ${right}))
+(fn root [] i32/T (use ${inline ? `(lambda [f n g] ${body})` : 'helper'}))`
+        const expected = invalid || omit
+        const replay = invalid ? text.replace(contract, '').replace(bound, '') : omit ? text.replace(bound, '') : text
+        yield {text, expected, replay, denied: omit ? required.slice(-1) : [],
+          queries: invalid ? undefined : [['4 19', type]], runs: [{calls, ticks, result: 3 + 7 * calls + 11 * ticks}]}
+      }
+    }
+  }
+}
+
 // A direct call uses the lambda body, while an abstract receiver budgets for its whole row.
 function* mixedRows() {
   for (const direct of [false, true]) for (const receiver of [false, true]) {
@@ -1539,12 +1570,13 @@ function* genericRows() {
 const models = [
   [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
   [rowChoices, 192, '(join out part)', '()'],
+  [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [localRows, 96, '(list/any items delayed-helper)',
     '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
   [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
   [helperRows, 66, '(invoke search work (targets bindings scope value)',
-    '(invoke search work (if row (list/empty) (targets bindings scope value))'],
+    '(invoke search work (if (> (array/length slots) 0) (list/empty) (targets bindings scope value))'],
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
@@ -1745,7 +1777,15 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (source === lambdaRows) {
+        if (source === slotRows) {
+          if (forbidden.length) {
+            const [name] = forbidden
+            assert.ok(diagnostic.endsWith(`use -> ${name} -> env.${name}`), text + '\n' + diagnostic)
+          } else {
+            assert.ok(diagnostic.includes("callback argument 'k' exceeds its permitted effects"), text + '\n' + diagnostic)
+            assert.ok(diagnostic.endsWith(' -> indirect call'), text + '\n' + diagnostic)
+          }
+        } else if (source === lambdaRows) {
           assert.ok(diagnostic.includes("callback argument 'k' exceeds its permitted effects"), text + '\n' + diagnostic)
           assert.ok(diagnostic.endsWith('root -> tick -> env.tick'), text + '\n' + diagnostic)
         } else if (source === helperRows) {
@@ -1814,7 +1854,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([slotRows, mixedRows, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

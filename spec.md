@@ -2012,11 +2012,15 @@ The [localRows model](verify/README.md#host-access-through-callbacks) compares e
 Direct calls of a local unary helper now bind their callbacks independently, including when the same helper is passed as a checked argument.
 The [mixedRows model](verify/README.md#host-access-through-callbacks) checks both call orders and requires the shortest path when both calls reach the same import.
 
-Next, let a helper parameter declare dependencies on more than one callback.
-Support scalar arguments between callback positions and number every position from zero.
-Check each listed slot against the helper signature and reject repeated slots, scalar slots and unknown positions.
-Verify that an unlisted callback cannot be invoked under the declared bound.
-Test swapped callback order, a repeated argument and separate imports across a library boundary.
+Written helper types now support multiple callback rows with scalar arguments between them.
+The [slotRows model](verify/README.md#host-access-through-callbacks) varies both the allowed positions and the callbacks actually invoked.
+Imported receivers check the relationship independently of the supplying namespace.
+
+Next, preserve checked row relationships on explicit local aliases of named receivers.
+Allow an alias to accept a stricter helper than the declaration requires.
+Reject any alias that adds a callback position or host import beyond the original allowance.
+Check both the declaration and alias types, including a receiver imported under a different name.
+Keep the inferred signature of the original declaration unchanged.
 
 ## Design goals
 
@@ -2165,7 +2169,13 @@ The caller still accounts for effects incurred while evaluating its arguments.
 A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
-The checked parameter supports a single closure with scalar inputs and result and a scalar helper result.
+The checked helper can take several closures mixed with scalar inputs and must return a scalar.
+Each closure must have scalar inputs and a scalar result.
+Write one `(row i)` per permitted callback, counting all inputs from zero.
+The checker rejects duplicate positions, scalar positions and positions outside the input list.
+Type queries and diagnostics show the fixed imports followed by the positions in ascending order.
+At a call the receiver accounts for every listed callback even when a particular helper omits one.
+A supplied helper cannot invoke an unlisted callback.
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
 For a local lambda, inspect every read through aliases and nested closures before deferring the body.

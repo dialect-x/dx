@@ -136,7 +136,7 @@
 ; Recognizes an argument whose helper can invoke its callback under a checked row.
 (fn row-argument [(arg body/Argument)] bool/T
   (match (get arg contract)
-    ((Some {type {callback-row true}}) true)
+    ((Some {type {permissions (Some {slots slots})}}) (> (array/length slots) 0))
     (_ false)))
 
 (fn/private inline-helper [(arg body/Argument)] bool/T
@@ -190,7 +190,7 @@
             (let stack (array/fold args rest (lambda [stack arg]
               (if (row-argument arg) (local-use uses (get arg value) stack)
                 (need (get arg value) stack))))
-              (if (function/unary-helper (signature/underlying (get target type)))
+              (if (function/row-helper (signature/underlying (get target type)))
                 (local-use uses target stack) (need target stack))))
           (_ (children uses expr true (lambda [_] false) rest true))) capture))))
 

@@ -276,3 +276,11 @@
     (code (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn use [(k " type ")] i32/T\n  (let h k (h read)))"))]
     (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))
+
+(test "host rows canonicalize written callback positions after fixed imports"
+  (let/* [
+    (type "(-> (-> i32/T) bool/T (-> i32/T) i32/T :effects [read (row 0) (row 2)])")
+    (written (text/replace type "read (row 0) (row 2)" "(row 2) read (row 0)"))
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn use [(k " written ")] i32/T\n  (let h k (h read true read)))"))]
+    (and (at code 2 11 type false) (at code 3 10 type false) (at code 3 13 type false))))

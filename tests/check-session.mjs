@@ -2415,6 +2415,27 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Changing only an imported row must invalidate the argument proof in the caller.
+    writeFileSync(file, `(import dep :as api)
+(fn both [(x (-> i32/T)) (n i32/T) (y (-> i32/T))] i32/T (+ n (+ (x) (y))))
+(fn root [] i32/T (api/use both))`)
+    const arrow = '(-> (-> i32/T) i32/T (-> i32/T) i32/T'
+    for (const slots of [[2, 0], [0], [2], [0, 2]]) {
+      const rows = slots.map(i => `(row ${i})`).join(' ')
+      writeFileSync(dep, `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn use [(k ${arrow} :effects [${rows}]))] i32/T :effects [read tick] (k read 3 tick))`)
+      if (slots.length === 2) {
+        assert.deepEqual(await request(), {ok: true})
+        assert.deepEqual(await request('type 3 20'), {
+          ok: true, type: `(-> ${arrow} :effects [(row 0) (row 2)]) i32/T)`,
+        })
+      } else {
+        const {diagnostic} = await request()
+        assert.ok(diagnostic.endsWith(`cannot verify :effects [${rows}]: root -> both -> indirect call`), diagnostic)
+      }
+    }
+
     // Reuse one imported helper without carrying a previous callback's imports into a later call.
     for (const bound of ['', ' :effects [log (call f)]']) {
       writeFileSync(dep, `(import/fn log "env" "log" [] i32/T)

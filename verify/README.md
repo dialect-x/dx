@@ -73,6 +73,15 @@ The model checks both the inferred type and the explicit bound and replays the p
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
 
+Run `node verify/effect.mjs --model slotRows --mutate` for 160 programs with callbacks in positions zero and two.
+The intervening scalar contributes to the result and occupies a position without contributing an effect.
+Choose any nonempty subset of permitted callbacks and any subset of actual invocations.
+Supply the same import twice or two different imports in either order.
+Check named helpers and inline lambdas against each contract.
+For valid helpers also check the receiver with one required import omitted and query the normalized type.
+For invalid helpers remove the bounds before replaying the actual calls.
+Replacing every row position with zero must allow a forbidden call through the third input.
+
 Run `node verify/effect.mjs --model mixedRows --mutate` for 96 programs mixing a local call with a checked argument.
 Vary each callback independently, call through an alias and exchange the order of the calls.
 The direct call only incurs the callback’s imports if the lambda invokes it.

@@ -16,15 +16,18 @@
 ; Distinguishes builtins, binders, declarations, expansions and early exits.
 (enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
+; Records the fixed host imports and callback positions of a written effect bound.
+(struct Effects [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
+
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
-  (permissions (option/T (array/T symbol/Definition))) (callback-row bool/T)])
+  (permissions (option/T Effects))])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
-  (new Type file token name head args (variant _ None) false))
+  (new Type file token name head args (variant _ None)))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
@@ -723,7 +726,7 @@
   (make-type ctx token name (array/literal Type item)))
 
 ; Reads the guarantee on a direct callback or the payload of one standard option.
-(fn permissions [(type Type)] (option/T (array/T symbol/Definition))
+(fn permissions [(type Type)] (option/T Effects)
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (get item permissions))
@@ -737,9 +740,10 @@
 (fn accepts-bound [(required Type) (offered Type)] bool/T
   (match (permissions required)
     ((None) true)
-    ((Some allowed)
+    ((Some {imports allowed slots required-slots})
       (match (permissions offered)
-        ((Some actual) :when (or (get required callback-row) (! (get offered callback-row)))
+        ((Some {imports actual slots offered-slots}) :when (array/all offered-slots (lambda [slot]
+          (array/any required-slots (lambda [allowed] (= slot allowed)))))
           (array/all actual (lambda [item]
             (array/any allowed (lambda [other] (ref/same item other))))))
         (_ false)))))
@@ -749,16 +753,21 @@
   (array/map imports (lambda [item]
     (with (get item token) {value (variant _ Symbol (symbol/spelling index owner item))}))))
 
+; Renders fixed imports followed by the callback positions shared by a helper and its inputs.
+(fn effect-labels [(names (array/T text/T)) (slots (array/T i32/T))] text/T
+  (let count (array/length names)
+    (text/join (array/init (+ count (array/length slots)) (lambda [i]
+      (if (< i count) (array/get names i) (text/format "(row " (array/get slots (- i count)) ")")))) " ")))
+
 (fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
   (match (get type permissions)
     ((None) ")")
-    ((Some imports)
+    ((Some {:imports :slots})
       (let names (array/map imports (lambda [item]
         (match display
           ((Some show) (apply show item))
           (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
-        (text/format " :effects [" (text/join names " ")
-          (if (get type callback-row) (if (= (array/length names) 0) "(row 0)" " (row 0)") "") "])")))))
+        (text/format " :effects [" (effect-labels names slots) "])")))))
 
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.

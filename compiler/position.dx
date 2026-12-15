@@ -174,10 +174,9 @@
                 (let parts (array/map (get (signature/underlying input) args) (lambda [arg] (render q arg)))
                   (text/format "(-> " (text/join parts " ") " :effects [(row " i ")])"))
                 (render q input))))))
-          (fixed (array/map (set/values labels) (lambda [label] (text/format label " "))))
-          (rows (array/map (get row slots) (lambda [i] (text/format "(row " i ")"))))]
+          (effects (signature/effect-labels (set/values labels) (get row slots)))]
           (text/format "(-> " (text/join params " ") " " (render q result)
-            " :effects [" (text/join fixed "") (text/join rows " ") "])")))
+            " :effects [" effects "])")))
       (_ (arrow q inputs result)))))
 
 (fn/private origin [(q Query) (token reader/Form)] (option/T Target)

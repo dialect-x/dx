@@ -95,15 +95,48 @@
     ((Group 40 (:array {value (Symbol "row")} :rest)) true)
     (_ false)))
 
-; Recognizes a scalar helper whose only input is a closure over scalars.
-(fn unary-helper [(type signature/Type)] bool/T
-  (match type
-    ({head (Builtin) name "->" args (:array input output)}
-      (match (signature/underlying input)
-        ({head (Builtin) name "->" :args}
-          (and (array/all args signature/scalar) (signature/scalar output)))
-        (_ false)))
+(fn/private scalar-callback [(type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "->" :args} (array/all args signature/scalar))
     (_ false)))
+
+; Recognizes helpers with scalar results and any mix of scalar and closure inputs.
+(fn row-helper [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" :args}
+      (and (> (array/length args) 1)
+        (signature/scalar (array/get args (- (array/length args) 1)))
+        (array/any args scalar-callback)
+        (array/all args (lambda [arg] (or (signature/scalar arg) (scalar-callback arg))))))
+    (_ false)))
+
+(fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)
+  (match (get entry value)
+    ((Group 40 (:array _ {value (Number raw n)}))
+      (match (reader/maybe-i32 n)
+        ((Some slot) :when (and (>= slot 0) (text/= raw (text/of-i32 slot))) (variant _ Ok slot))
+        (_ (raise (signature/error ctx entry "expected a nonnegative decimal callback row position")))))
+    (_ (raise (signature/error ctx entry "expected (row position) for a callback row")))))
+
+(fn/private row-slots [(ctx signature/Context) (type signature/Type) (direct bool/T) (rows (array/T reader/Form))]
+  (result/T (array/T i32/T) signature/Error)
+  (if (= (array/length rows) 0) (variant _ Ok (array/literal _))
+    (let/* [
+      (_ (if (and direct (row-helper type)) ()
+        (raise (signature/error ctx (array/get rows 0)
+          "a callback row requires a helper parameter with scalar or closure inputs and a scalar result"))))
+      (args (get type args))
+      (seen ((set/create i32/T)))
+      (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)
+        (let slot (try/result (row-slot ctx entry))
+          (do
+            (if (>= slot (- (array/length args) 1))
+              (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
+            (if (scalar-callback (array/get args slot)) ()
+              (raise (signature/error ctx entry (text/format "callback row position " slot " is not a closure"))))
+            (if (set/insert seen slot) (variant _ Ok slot)
+              (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]
+      (do (array/sort slots) (variant _ Ok slots)))))
 
 ; Resolves a callback and its host permissions while preserving native result slots.
 (fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)] (result/T signature/Type signature/Error)
@@ -117,15 +150,11 @@
                 (plain (with written {value (variant _ Group 40 (array/init end (lambda [i] (array/get parts i))))}))
                 (type (try/result (signature/annotation ctx plain)))
                 (rows (array/filter entries row-entry))
-                (fixed (match rows
-                  ((:array) entries)
-                  ((:array {value (Group 40 (:array _ {value (Number "0" _)}))})
-                    :when (and direct (unary-helper type))
-                    (array/filter entries (lambda [entry] (! (row-entry entry)))))
-                  (_ (raise (signature/error ctx (array/get rows 0)
-                    "expected one (row 0) on a unary helper parameter with a scalar callback and scalar result")))))
+                (slots (try/result (row-slots ctx type direct rows)))
+                (fixed (if (= (array/length slots) 0) entries
+                  (array/filter entries (lambda [entry] (! (row-entry entry))))))
                 (allowed (try/result (permissions index ctx fixed)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some allowed) callback-row (> (array/length rows) 0)}))))
+                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 

@@ -661,8 +661,8 @@ It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
-This syntax covers a required helper parameter taking one closure and returning a scalar.
-The closure’s inputs and result must also be scalar.
+A required helper parameter can take scalar inputs and closures in any order and must return a scalar.
+Each closure’s inputs and result must also be scalar.
 Pass a named function, an inline lambda or a locally bound lambda.
 Only the lambda’s own parameter `f` receives the callback permission.
 A call to a captured function still needs to fit the fixed imports on the helper.
@@ -677,7 +677,29 @@ The call through `offline` still uses the declared row and needs no host imports
 The order of the two calls does not matter.
 If the helper escapes through a choice or another unsupported use, the checker can still report an unresolved indirect call.
 
-Write the row only on the helper’s outer arrow.
+List each callback the helper may invoke on its outer arrow.
+Count every input from zero, including scalars.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+
+(fn/private sample [(combine (-> (-> i32/T) i32/T (-> i32/T) i32/T :effects [(row 0) (row 2)]))] i32/T
+  :effects [read tick]
+  (combine read 3 tick))
+
+(fn total [] i32/T
+  :effects [read tick]
+  (sample (lambda [left n right] (+ n (+ (left) (right))))))
+```
+
+Here `(row 0)` covers `left` and `(row 2)` covers `right`.
+Position one is the integer `n`, so `(row 1)` would be an error.
+Removing `(row 2)` would forbid invoking `right` even though `sample` allows `tick`.
+Write each position once in any order.
+Type queries list fixed imports first and sort positions numerically.
+
+Write the rows only on the helper’s outer arrow.
 The repeated row inside the callback in query output shows the inferred relationship.
 Use `(call f)` for a named function’s own callback parameter and `dx effects` to inspect concrete callers.
 

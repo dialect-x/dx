@@ -65,9 +65,17 @@ When following calls, pass the actual argument targets through the ordinary slot
 Compare delegated targets by binder identity and never reuse their proof for a concrete or unknown target.
 Keep annotation references available to type and definition queries without adding edges to the emitter.
 
-For a parameter with `signature/Type.callback-row`, keep the two checks separate.
-At the argument site prove the helper against its fixed imports with a trusted callback in slot zero.
-In the receiver dispatch `RowInput` to the actual callback at each invocation and treat a missing callback as unknown.
+Keep fixed imports and callback slots together in the optional `signature/Effects` record.
+Avoid allocating an empty array on every ordinary type.
+When changing a frequently allocated compiler record, compare old and new commands rebuilding identical sources under the same runtime and check output bytes.
+
+For a parameter with nonempty `signature/Effects.slots`, keep the two checks separate.
+At the argument site prove the helper against its fixed imports with a trusted callback in each listed slot.
+Leave unlisted callback inputs unknown, even if a concrete caller happens to pass a host-independent function.
+In the receiver dispatch each `RowInput` using the original parameter position, including scalar inputs in the numbering.
+Preserve the slot when deduplicating targets and treat a missing callback as unknown.
+Use `signature/effect-labels` for diagnostics and type queries.
+Run the `slotRows` mutation to verify that confusing two input positions enables a forbidden host call.
 A bound with no fixed imports can still depend on its callback.
 Run the `helperRows` model with `--mutate` to check that skipping the argument proof lets a forbidden import execute.
 Use a private receiver and a public scalar entry point for Wasm replays because a raw Wasm caller cannot supply proof of a helper contract.
