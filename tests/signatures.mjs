@@ -1700,6 +1700,20 @@ function checkBindings() {
 }
 
 function checkExceptionHandlers() {
+  const tagged = query(`(tag local [])
+(import/tag received "provider" "event" [i32/T])
+(export "own" (tag local))
+(fn send [] bool/T (throw received 5))
+(fn propagate [(e (Nullable exception))] i32/T (rethrow e))`, 0, {kind: 'module', name: []})
+  const wat = execFileSync('wasm-tools', ['print', '-'], {input: tagged, encoding: 'utf8'})
+  assert.match(wat, /\(export "own" \(tag 1\)\)/)
+  assert.match(wat, /\bthrow 0\b/)
+  assert.match(wat, /\(param exnref\)\s+\(result i32\)\s+local\.get 0\s+throw_ref/)
+  const event = new WebAssembly.Tag({parameters: ['i32']})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(tagged), {provider: {event}}).exports
+  assert.throws(() => api.send(), e =>
+    e instanceof WebAssembly.Exception && e.is(event) && !e.is(api.own) && e.getArg(event, 0) === 5)
+
   const source = `
 (import/fn read "host" "read" [] i32/T)
 (import/fn close "host" "close" [] unit/T)

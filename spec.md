@@ -2,6 +2,10 @@
 
 ## Current bootstrap
 
+[Handler diagnostics](.claude/skills/dx/references/wasm-interop.md#handler-patterns) report expected and actual binding counts at the written list.
+They distinguish missing exception and continuation slots from duplicate names and invalid patterns.
+An operand that exits before `rethrow` bypasses the throw.
+
 [Overlapping trait implementations](.claude/skills/dx/references/types.md#trait-declarations-and-implementations) report both receiver types and both locations.
 An explicit conflict across namespaces highlights the entry implementation when possible.
 The checker locates a derived implementation at the trait name in the `:derive` list.
@@ -2150,16 +2154,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with exception tags, throws, nullable exception references and tagged catches.
-Check imported tag ordering, signature errors, handler binding scope and result inference.
-Report the expected and actual binding counts for `catch`, `catch/ref` and suspension handlers, including the extra exception or continuation binding.
-Then verify SIMD lane bounds and instruction selection across vector shapes.
+Continue with generic native references, nested nullability, bound checks and callback adapter reuse.
+Verify that aliases preserve nominal identity and visibility across imports and recursive declarations.
+Then check inherited traits, map key bounds and module loading across cycles.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [exception tests](tests/standalone/exception.test.dx) exercise rethrow identity, early exits, handler patterns and shared result inference.
+[Binary checks](tests/signatures.mjs) inspect imported tag ordering and direct `throw_ref` emission.
+The [SIMD tests](tests/standalone/simd.test.dx) combine masks, shifts, saturation and shuffling.
+The [diagnostic tests](compiler/diagnostic.test.dx) check the first invalid extraction and replacement lane for each vector shape.
 
 The [memory tests](tests/standalone/memory.test.dx) check truncation and extension at each packed i64 width on 32-bit and 64-bit memories.
 The [emission checks](tests/signatures.mjs) compare signed and unsigned reads with independent integer conversions and inspect the selected instructions.

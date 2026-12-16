@@ -1642,6 +1642,7 @@ List additional catch arms in priority order.
 Use a final `(catch/all handler)` as the fallback for unmatched exceptions.
 Use `(catch/all [caught] handler)` when the handler needs the original reference of type `exception`.
 Calling `(rethrow caught)` preserves its identity.
+If the operand returns from the function, execution exits before the rethrow and the surrounding handlers do not run.
 The self-hosted compiler accepts [null-only exception references](types.md#null-only-exception-references) as operands of `rethrow`.
 Evaluating `(rethrow (ref/null noexn/T))` traps before a handler can catch an exception.
 Wasm traps still propagate.
@@ -1653,6 +1654,9 @@ Use `raise` for a function returning the standard result type.
 
 In the self-hosted compiler, use a record or pair pattern for a payload in `catch`, `catch/ref` or `:on`.
 Each pattern occupies one position in the tag signature.
+A binding count error points to the bracketed list and includes the final exception in `catch/ref` or the suspended continuation in `:on`.
+For a tag with two payload values, `catch` takes two bindings while `catch/ref` and `:on` take three.
+Omit the entire list in `catch/all` to discard the exception.
 The pattern must match every value of that type.
 Use `:as` to keep the original value alongside the fields read on entry.
 

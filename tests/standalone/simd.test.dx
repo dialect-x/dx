@@ -1,0 +1,28 @@
+(test "comparison masks select complete lanes and preserve the other input"
+  (let/* [
+    (a (i32x4/replace-lane (i32x4/splat -1) 3 7))
+    (b (i32x4/splat 3))
+    (mask (i32x4/< a b))
+    (smaller (v128/| (v128/& mask a) (v128/& (v128/~ mask) b)))]
+    (and
+      (= (i32x4/bitmask mask) 7)
+      (= (i32x4/extract-lane smaller 0) -1)
+      (= (i32x4/extract-lane smaller 3) 3))))
+
+(test "logical shift counts wrap at each integer lane width"
+  (let v (i8x16/splat -1)
+    (and
+      (= (i8x16/extract-lane (i8x16/>>> v 15) 15) 1)
+      (= (i16x8/extract-lane (i16x8/>>> v 31) 7) 1)
+      (= (i32x4/extract-lane (i32x4/>>> v 63) 3) 1)
+      (i64/= (i64x2/extract-lane (i64x2/>>> v 127) 1) (i64/literal "1")))))
+
+(test "a shuffle can combine signed and unsigned saturation results"
+  (let/* [
+    (a (i8x16/add-saturating (i8x16/splat 120) (i8x16/splat 30)))
+    (b (i8x16/sub-saturating-unsigned (i8x16/splat 5) (i8x16/splat 10)))
+    (mixed (i8x16/shuffle a b [0 17 2 19 4 21 6 23 8 25 10 27 12 29 14 31]))]
+    (and
+      (= (i8x16/extract-lane mixed 0) 127)
+      (= (i8x16/extract-lane mixed 15) 0)
+      (= (i16x8/extract-lane mixed 7) 127))))

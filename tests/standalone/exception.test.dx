@@ -1,0 +1,54 @@
+(import std/result)
+
+; Carries the failure code and retry decision across handlers.
+(struct Detail [(code i32/T) (retry bool/T)])
+
+(tag issue [Detail i64/T])
+(tag other [Detail i64/T])
+(tag stop [])
+
+(fn/private forward [(n i32/T)] i32/T
+  (try
+    (throw issue (new Detail n true) (i64/literal "2"))
+    (catch/ref issue [{:retry} _ caught]
+      (if retry (rethrow caught) 0))
+    (catch/all -1)))
+
+(test "rethrow preserves tag identity and payloads past sibling handlers"
+  (= (try (forward 40)
+    (catch other [_ _] 0)
+    (catch issue [{:code} offset] (+ code (i64/low-bits offset)))) 42))
+
+(fn/private classify [(fail bool/T)] i32/T
+  (let outcome (try
+    (if fail (throw stop) (variant result/T Ok 42))
+    (catch stop [] (variant result/T Err false)))
+    (match outcome
+      ((Ok n) n)
+      ((Err retry) (if retry -1 0)))))
+
+(test "the protected body and handler can infer complementary result types"
+  (and (= (classify false) 42) (= (classify true) 0)))
+
+(fn/private early [] i32/T
+  (try (rethrow (return 42)) (catch/all 0)))
+
+(test "an early return bypasses rethrow and the enclosing handler"
+  (= (early) 42))
+
+(fn/private from-payload [] i32/T
+  (try
+    (throw issue (return 42) (trap))
+    (catch issue [_ _] 0)))
+
+(test "an exit in a payload skips later arguments and the throw"
+  (= (from-payload) 42))
+
+(fn/private recover [] i32/T
+  (try
+    (try (throw stop)
+      (catch/all [e] (rethrow (ref/nullable e))))
+    (catch stop [] 42)))
+
+(test "a nullable exception reference can reach a tagged handler"
+  (= (recover) 42))

@@ -4346,7 +4346,8 @@
   (let type (try/result (signature/annotation ctx token))
     (match (reference/heap type)
       (_ :when (reference/guarded ctx type) (raise (signature/error ctx token "tag cannot contain checked callback fields or payloads")))
-      ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token "invalid tag value type")))
+      ({head (Builtin) name (:or "bool/T" "unit/T" "->")} (raise (signature/error ctx token
+        (text/format "invalid tag value type " (signature/render-type type)))))
       (_ (variant _ Ok type)))))
 
 ; Render only the selected tag and qualify its types from the caller’s namespace.
@@ -4460,13 +4461,27 @@
       (value (new Expr token (get pattern type) (variant Op Local token)))]
       (projected (get body form) value binding inner)))))
 
-(fn/private handler-scope [(scope Scope) (form reader/Form) (names (array/T reader/Form))
+; Count written payload patterns before expanding their bindings.
+(fn/private handler-names [(scope Scope) (site reader/Form) (params (array/T reader/Form))
+  (mode text/T) (payload i32/T)] (result/T (array/T reader/Form) signature/Error)
+  (let/* [
+    (actual (- (array/length params) 1))
+    (expected (if (text/= mode "catch") payload (+ payload 1)))]
+    (if (= actual expected)
+      (variant _ Ok (array/init actual (lambda [i] (array/get params (+ i 1)))))
+      (raise (error scope site (text/format "'" mode "' expects " expected
+        (if (= expected 1) " binding" " bindings")
+        (match mode
+          ("catch/ref" " including the exception")
+          (":on" " including the continuation")
+          (_ ""))
+        ", got " actual))))))
+
+(fn/private handler-scope [(scope Scope) (names (array/T reader/Form))
   (payload (array/T signature/Type)) (extra (option/T signature/Type))] (result/T (HandlerPlan Scope) signature/Error)
   (let/* [
     (count (array/length payload))
-    (seen ((set/create text/T)))
-    (_ (if (= (array/length names) (+ count (match extra ((Some _) 1) (_ 0)))) ()
-      (raise (error scope form "handler bindings must match the tag payload"))))]
+    (seen ((set/create text/T)))]
     (iter/try-fold (iter/range 0 (array/length names)) (new (HandlerPlan Scope) scope (list/empty))
       (lambda [(plan (HandlerPlan Scope)) (i i32/T)] (result/T (HandlerPlan Scope) signature/Error)
         (let/* [
@@ -4482,7 +4497,9 @@
                 (binding (try/result (pattern/binding (get scope context) (get scope source) type token seen)))]
                 (variant _ Ok (new HandlerPlan (enter local (get binding parameters))
                   (list/prepend binding (get plan bindings))))))
-            (_ (raise (error scope token "expected a distinct handler binding")))))))))
+            ((Symbol name) (raise (error scope token (text/format "duplicate binding '" name "'"))))
+            (_ (raise (error scope token (if (= i count) "expected a name or '_' for the final handler binding"
+              "expected a name, '_' or a payload pattern"))))))))))
 
 (fn/private suspension [(scope Scope) (clause reader/Form) (output signature/Type) (result signature/Type)]
   (result/T Clause signature/Error)
@@ -4493,19 +4510,26 @@
         (reply (try/result (switch-result scope label tag)))]
         (if (signature/same output reply) (variant _ Ok (variant _ Switch tag))
           (raise (error scope label "switch tag replies must match the continuation results")))))
-    ((Group 40 (:array {value (Keyword "on")} label {value (Group 91 params)} body))
+    ((Group 40 (:array {value (Keyword "on")} label (:as {value (Group 91 params)} site) body))
       (let/* [
         (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) label)))
         (replies (get tag replies))
         (count (array/length replies))
         (parts (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get replies i)))))
         (rest (with (builtin scope clause "cont/T") {args parts}))
-        (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
-        (plan (try/result (handler-scope scope clause names (get tag payload) (variant _ Some rest))))
+        (names (try/result (handler-names scope site params ":on" (array/length (get tag payload)))))
+        (plan (try/result (handler-scope scope names (get tag payload) (variant _ Some rest))))
         (value (try/result (infer (get plan value) body (variant _ Some result))))]
         (do (try/result (require-type scope result value "suspension handler"))
           (variant _ Ok (variant _ Handle (new Suspension tag names rest (project-handler (get plan bindings) value)))))))
     (_ (raise (error scope clause "expected (:on tag [payload ... rest] body)")))))
+
+(fn/private exception-operand [(scope Scope) (site reader/Form)] (result/T Expr signature/Error)
+  (let arg (try/result (infer scope site))
+    (match (reference/heap (get arg type))
+      ((:or {head (Builtin) name (:or "exception" "noexn/T")} {head (Exit _)}) (variant _ Ok arg))
+      (_ (raise (error scope site (text/format "expected an exception reference, got "
+        (signature/render-type (get arg type)))))))))
 
 (fn/private resume-throw [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -4525,10 +4549,8 @@
       ((None)
         (let/* [
           (_ (try/result (check-count scope items 1 (operation-label items) 2)))
-          (arg (try/result (infer scope (array/get items 2))))]
-          (match (reference/heap (get arg type))
-            ((:or {head (Builtin) name (:or "exception" "noexn/T")} {head (Exit _)}) (array/literal Expr arg))
-            (_ (raise (error scope (get arg form) "expected an exception reference"))))))))
+          (arg (try/result (exception-operand scope (array/get items 2))))]
+          (array/literal Expr arg)))))
     (args (array/init (+ (array/length payload) 1) (lambda [i] (if (= i 0) target (array/get payload (- i 1))))))]
     (variant _ Ok (strict-operation form result (variant Op ResumeThrow tag args) args))))
 
@@ -4560,14 +4582,14 @@
       (raise (error scope form "catch/all must be the last handler")))
     ((Group 40 (:array {value (Symbol "catch/all")} handler))
       (variant _ Ok (new Handler (variant _ None) (array/literal reader/Form) false handler)))
-    ((Group 40 (:array {value (Symbol "catch/all")}
-      {value (Group 91 (:array _ (:as {value (Symbol _)} binder)))} handler))
-      (variant _ Ok (new Handler (variant _ None) (array/literal _ binder) true handler)))
+    ((Group 40 (:array {value (Symbol "catch/all")} (:as {value (Group 91 params)} site) handler))
+      (let names (try/result (handler-names scope site params "catch/all" 0))
+        (variant _ Ok (new Handler (variant _ None) names true handler))))
     ((Group 40 (:array {value (Symbol (:as (:or "catch" "catch/ref") mode))}
-      label {value (Group 91 params)} handler))
+      label (:as {value (Group 91 params)} site) handler))
       (let/* [
         (tag (try/result (exception-tag scope label)))
-        (names (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))]
+        (names (try/result (handler-names scope site params mode (array/length (get tag payload)))))]
         (variant _ Ok (new Handler (variant _ Some tag) names (text/= mode "catch/ref") handler))))
     (_ (raise (error scope form "expected catch, catch/ref or catch/all")))))
 
@@ -4584,7 +4606,7 @@
         (arm (try/result (catch-arm scope clause (= (+ i 1) count))))
         (payload (match (get arm tag) ((Some item) (get item payload)) (_ (array/literal signature/Type))))
         (capture (if (get arm capture) (variant option/T Some (builtin scope clause "exception")) (variant _ None)))
-        (plan (try/result (handler-scope scope clause (get arm binders) payload capture)))
+        (plan (try/result (handler-scope scope (get arm binders) payload capture)))
         (part (try/result (branch (get plan value) (get arm body) expected guide)))]
         (variant _ Ok (new Handler (get arm tag) (get arm binders) (get arm capture) (new HandlerPlan part (get plan bindings)))))))))
     (parts (array/init (+ count 1) (lambda [i] (if (= i 0) normal (get (get (array/get arms (- i 1)) body) value)))))
@@ -5096,10 +5118,9 @@
       ("rethrow"
         (let/* [
           (_ (try/result (check-count scope items 1 name 1)))
-          (arg (try/result (infer scope (array/get items 1))))]
-          (match (reference/heap (get arg type))
-            ({head (Builtin) name (:or "exception" "noexn/T")} (variant _ Ok (new Expr form (exit-type scope form) (variant Op Rethrow arg))))
-            (_ (raise (error scope (get arg form) "expected an exception reference"))))))
+          (arg (try/result (exception-operand scope (array/get items 1))))]
+          (variant _ Ok (if (signature/exits (get arg type)) arg
+            (new Expr form (exit-type scope form) (variant Op Rethrow arg))))))
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))

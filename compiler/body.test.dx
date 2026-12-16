@@ -1072,9 +1072,9 @@
     (reports "(struct R [(n i32/T)]) (tag a [i32/T R]) (fn f [] i32/T (try 0 (catch a [x {n\n  x}] x)))"
       "input.dx:2:3: duplicate binding 'x'" true)
     (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch/ref a [{:n} n] n)))"
-      "expected a distinct handler binding")
+      "duplicate binding 'n'")
     (reports "(tag a []) (fn f [] i32/T (try 0 (catch/ref a [{:n}] n)))"
-      "expected a distinct handler binding")
+      "expected a name or '_' for the final handler binding")
     (reports "(struct R [(n i32/T)]) (tag a [R]) (fn f [] i32/T (try 0 (catch a [{:n}] n) (catch/all n)))"
       "unbound name 'n'")
     (reports "(tag a [i32/T]) (fn f [] i32/T (try 0 (catch a [[x y]] x)))"
@@ -1087,7 +1087,7 @@
     (reports "(tag a []) (fn f [] i32/T (try 1 (catch/all [e] 2) (catch a [] 3)))"
       "catch/all must be the last handler")
     (reports "(tag a [i32/T]) (fn f [] i32/T (try 1 (catch a [x] x) (catch/ref a [x x] x)))"
-      "expected a distinct handler binding")
+      "duplicate binding 'x'")
     (reports "(tag a []) (fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
       "catch/all handler expects i32/T, got bool/T")))
 

@@ -2032,7 +2032,7 @@
     (and
       (reject "21 true" "5:40: argument 2 of 'c/resume' expects i32/T, got bool/T")
       (reject "21 (:on ask [n rest] n)" "5:4: 'c/resume' expects 2 arguments, got 1")
-      (reject "21 21 (:on ask [rest] 42)" "5:43: handler bindings must match the tag payload")
+      (reject "21 21 (:on ask [rest] 42)" "5:52: ':on' expects 2 bindings including the continuation, got 1")
       (reject "21 21 (:on ask [n rest] false)" "5:61: suspension handler expects i32/T, got bool/T")
       (program-error "(import std/cont :as c)\n(fn f [(k (c/T bool/T i32/T))] i32/T (c/resume k 1))"
         "2:50: argument 1 of 'c/resume' expects bool/T, got i32/T")

@@ -2029,3 +2029,79 @@
       181 "'Child' requires Item to implement Bound\n  required by Parent for array/T")
     (rejects "(trait Show (value [Self] i32/T)) (struct (Box A) [(item A)]) (fn (wrong A) [(x (Box i32/T))] i32/T 0) (impl Show Box (value wrong))"
       126 "'wrong' cannot implement 'value' of trait 'Show': expected receiver (Box A), got (Box i32/T)")))
+
+(test "handler arity counts payload patterns and the captured exception at the binding list"
+  (let prefix "(tag fail [i32/T i64/T]) (fn f [] i32/T (try 0 "
+    (and
+      (rejects (text/format prefix "(catch fail [x] x)))")
+        60 "'catch' expects 2 bindings, got 1")
+      (rejects (text/format prefix "(catch/ref fail [a b] a)))")
+        64 "'catch/ref' expects 3 bindings including the exception, got 2")
+      (rejects (text/format prefix "(catch fail [a b] 1) (catch fail [] 0)))")
+        81 "'catch' expects 2 bindings, got 0")
+      (rejects (text/format prefix "(catch/all [] 0)))")
+        59 "'catch/all' expects 1 binding, got 0")
+      (rejects (text/format prefix "(catch/all [a b] 0)))")
+        59 "'catch/all' expects 1 binding, got 2"))))
+
+(test "handler errors distinguish duplicate names, invalid binders and out-of-scope names"
+  (let prefix "(tag fail [i32/T i64/T]) (fn f [] i32/T (try 0 "
+    (and
+      (rejects (text/format prefix "(catch fail [x x] x)))")
+        63 "duplicate binding 'x'")
+      (rejects (text/format prefix "(catch/ref fail [x y x] x)))")
+        69 "duplicate binding 'x'")
+      (rejects (text/format prefix "(catch fail [1 x] x)))")
+        61 "expected a name, '_' or a payload pattern")
+      (rejects (text/format prefix "(catch/all [1] 0)))")
+        60 "expected a name or '_' for the final handler binding")
+      (rejects (text/format prefix "(catch fail [a b] 1) (catch fail [_ _] a)))")
+        87 "unbound name 'a'")
+      (rejects (text/format prefix "(catch/ref fail [x y e] (rethrow y))))")
+        81 "expected an exception reference, got i64/T"))))
+
+(test "local and imported tags enforce payload signatures even after an exit"
+  (and
+    (rejects "(tag x [bool/T])" 9 "invalid tag value type bool/T")
+    (rejects "(import/tag x \"p\" \"f\" [unit/T])" 24 "invalid tag value type unit/T")
+    (rejects "(tag x [i32/T i64/T]) (fn f [] i32/T (throw x (return 1) 3))"
+      58 "argument 2 of 'throw' expects i64/T, got i32/T")
+    (rejects "(import/tag x \"p\" \"f\" [i64/T]) (fn f [] bool/T (throw x 42))"
+      57 "argument 1 of 'throw' expects i64/T, got i32/T")
+    (rejects "(tag x [i32/T]) (fn f [] bool/T (throw x))"
+      34 "'throw' expects 1 argument, got 0")))
+
+(fn/private vector-error [(expression text/T) (column i32/T) (message text/T)] bool/T
+  (rejects (text/format "(fn f [(v v128/T) (n i32/T)] i32/T " expression ")") column message))
+
+(test "each SIMD shape rejects the first lane beyond its width for extraction and replacement"
+  (let check (lambda [(shape text/T) (count i32/T)]
+    (let error (text/format "expected a lane index from 0 to " (- count 1))
+      (and
+        (vector-error (text/format "(" shape "/extract-lane v " count ")") 58 error)
+        (vector-error (text/format "(" shape "/replace-lane v " count " 0)") 58 error))))
+    (and
+      (check "i8x16" 16)
+      (check "i16x8" 8)
+      (check "i32x4" 4)
+      (check "i64x2" 2)
+      (check "f32x4" 4)
+      (check "f64x2" 2))))
+
+(test "SIMD immediates and operand types remain distinct after early exits"
+  (and
+    (vector-error "(i32x4/extract-lane v n)" 58 "expected a literal lane index")
+    (vector-error "(i32x4/extract-lane v 18446744073709551616)" 58 "expected a lane index from 0 to 3")
+    (vector-error "(i32x4/replace-lane v 1.5 0)" 58 "expected a lane index from 0 to 3")
+    (vector-error "(i32x4/replace-lane (return 42) 0 false)" 70 "argument 3 of 'i32x4/replace-lane' expects i32/T, got bool/T")
+    (vector-error "(i32x4/+ (return 42) 3)" 57 "argument 2 of 'i32x4/+' expects v128/T, got i32/T")
+    (vector-error "(i64x2/<< v (i64/from-i32 1))" 48 "argument 2 of 'i64x2/<<' expects i32/T, got i64/T")
+    (vector-error "(i32x4/= v v)" 36 "function result expects i32/T, got v128/T")))
+
+(test "narrow SIMD operations check arity, operand types and mask length"
+  (and
+    (vector-error "(i8x16/relaxed-swizzle v)" 37 "'i8x16/relaxed-swizzle' expects 2 arguments, got 1")
+    (vector-error "(i8x16/relaxed-swizzle v 1)" 61 "argument 2 of 'i8x16/relaxed-swizzle' expects v128/T, got i32/T")
+    (vector-error "(i8x16/shuffle v v [1 2 3])" 55 "expected a list of 16 literal lanes")
+    (vector-error "(i8x16/add-saturating v 0)" 60 "argument 2 of 'i8x16/add-saturating' expects v128/T, got i32/T")
+    (vector-error "(i32x4/add-saturating v v)" 37 "unbound name 'i32x4/add-saturating'")))
