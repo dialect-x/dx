@@ -450,10 +450,30 @@
 ; Its operands still run left to right and can trap or exit.
 (fn/private total [(name text/T)] bool/T
   (match name
-    ((:or "array/literal" "packed-array/literal") true)
+    ((:or "array/literal" "packed-array/literal" "array/length" "packed-array/length" "text/code-unit-length") true)
     (_ (match (opcode name)
       ((Some code) (! (can-trap code)))
       (_ false)))))
+
+; Share a call budget across the whole proof so a branching call graph cannot expand exponentially.
+(fn/private discard-call [(state State) (target body/Expr)] bool/T
+  (let plan (get state plan)
+    (match (get target op)
+      ((Function item (:array)) :when (get plan command)
+        (match (checked plan item 0)
+          ((Ok {body (Some value)})
+            (let budget (array/literal i32/T 16)
+              (demand/harmless-body value total (lambda [callee]
+                (match (get callee op)
+                  ((Function next (:array)) :when (> (array/get budget 0) 0)
+                    (do (array/set budget 0 (- (array/get budget 0) 1))
+                      (match (checked plan next 0) ((Ok f) (get f body)) (_ (variant _ None)))))
+                  (_ (variant _ None)))))))
+          (_ false)))
+      ((Local _) (match (get state live)
+        ((Some live) (demand/unused-lambda-call live target total))
+        (_ false)))
+      (_ false))))
 
 (enum/private LocalStep
   (Evaluate body/Expr bool/T)
@@ -485,13 +505,14 @@
         (local-steps state results rest)))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
       (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
-    ((Link (Evaluate (:as {op (Call {op (Function target (:array))} args)} expr) _) (Link (Drop) rest))
-      :when (get (get state plan) command)
-      (match (get (try/result (checked (get state plan) target 0)) body)
-        ((Some body) :when (demand/harmless body total)
-          (local-steps state results (list/prepend (variant _ Operands (array/map args (lambda [arg] (get arg value))) 0 -1) rest)))
-        (_ (if (try/result (strict state expr false)) (variant _ Ok true)
-          (local-steps state results (list/prepend (variant _ Drop) rest))))))
+    ((Link (Evaluate {op (Variant _ _ args)} _) (Link (Drop) rest))
+      (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
+    ((Link (Evaluate {op (New items)} _) (Link (Drop) rest))
+      (local-steps state results (list/prepend
+        (variant _ Operands (array/map items (lambda [item] (get item value))) 0 -1) rest)))
+    ((Link (Evaluate {op (Call target args)} _) (Link (Drop) rest)) :when (discard-call state target)
+      (local-steps state results (list/prepend
+        (variant _ Operands (array/map args (lambda [arg] (get arg value))) 0 -1) rest)))
     ; Keep one operand on the stack across later initializers or discard all of them.
     ((Link (Operands args i keep) rest)
       (if (= i (array/length args)) (local-steps state results rest)
@@ -506,7 +527,8 @@
           (local-steps state results (list/prepend (variant _ Sequence steps 0 tail) rest)))
         (_ :when (and (match rest ((Empty) true) (_ false)) (> (array/length results) 1))
           (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
-        (_ (if (try/result (strict state expr tail)) (variant _ Ok true) (local-steps state results rest)))))
+        (_ (if (or (try/result (strict state expr tail)) (signature/exits (get expr type)))
+          (variant _ Ok true) (local-steps state results rest)))))
     ((Link (Bind bindings i body tail) rest)
       (if (= i (array/length bindings))
         (local-steps state results (list/prepend (variant _ Evaluate body tail) rest))
@@ -1993,7 +2015,7 @@
     (do
       ; Wasm resumes validation after the end of a nested block.
       ; Reassert that an expression with no normal continuation leaves no typed value.
-      (if (signature/exits (get expr type))
+      (if (and (! stopped) (signature/exits (get expr type)))
         (match (get expr op)
           ((Trap)
             (do (mark state (get state out) (get expr form))

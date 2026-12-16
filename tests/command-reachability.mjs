@@ -291,9 +291,9 @@ async function checkOptimizations() {
 
   await checkLiterals(build)
   await checkTraitReachability(build)
-  await checkDiscardedCalls(build, {compareElision: true})
+  await checkDiscardedCalls(build)
 
-  await checkLiteralArrays(build, {compareElision: true})
+  await checkLiteralArrays(build)
   await checkDerivations(build)
 }
 

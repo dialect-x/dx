@@ -49,6 +49,10 @@ Larger payloads share passive data across reachable functions while every evalua
 Global and table initializers use only constant instructions.
 The [runtime checks](tests/literal-array.mjs) exercise large literals, mutation, dropped user data and evaluation order.
 
+The [pipeline tests](compiler/pipeline.test.dx) compare an empty command with one containing unused local globals, host callbacks and a recursive function reference.
+The checker validates their initializers and signatures before pruning.
+The [discard checks](tests/discard.mjs) compare commands with and without unused constructors, local lambda calls and nested helper calls.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -1362,7 +1366,9 @@ Wasmtime needs it even when the only call is `cli/exit`.
 Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
-Command builds can also remove discarded calls to monomorphic helpers whose bodies contain only simple, nontrapping operations.
+Command builds can also remove discarded calls to monomorphic helpers whose bodies contain only nontrapping operations without observable effects.
+The self-hosted compiler bounds the search through nested calls and keeps calls when it cannot prove they are safe to skip.
+Discarding a record, enum or array length still evaluates any observable operands in source order.
 Arguments still run in source order.
 Integer division, checked float truncation and non-null assertions can still trap even when no one reads the result.
 
@@ -2042,9 +2048,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [command reachability](src/command-reachability_test.mbt) against the standalone compiler.
-Check that unreachable globals and callback cycles leave no startup work or host imports.
-Verify that the checker still diagnoses invalid initializers before pruning.
+Check [closure inlining](tests/closure.mjs) against the self-hosted compiler.
+Preserve effects in the callee expression before evaluating arguments and keep escaping callbacks distinct.
+Compare the resulting bytes with direct calls before enabling the shared inlining assertions.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

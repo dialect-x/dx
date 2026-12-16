@@ -379,6 +379,55 @@
       (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
     (and (same-size false) (same-size true))))
 
+(test "unused globals and recursive callbacks leave no host functions or startup code in a command"
+  (let/* [
+    (main "(fn main [] unit/T ())")
+    (empty (output (editor main) true))
+    (program (editor (text/format
+      "(import/fn lost \"missing\" \"lost\" [bool/T] i32/T)\n"
+      "(global foreign funcref (ref/func lost))\n"
+      "(global loopback (FnRef i32/T) (ref/func again))\n"
+      "(fn again [] i32/T (apply (global/get loopback)))\n"
+      "(global native funcref (ref/values report))\n"
+      "(global title text/T \"unused\")\n"
+      "(global alias text/T (global/get title))\n"
+      "(fn report [(flag bool/T)] unit/T (do (lost flag) ()))\n"
+      "(fn size [] i32/T (text/code-unit-length (global/get alias)))\n" main)))]
+    (and
+      (equal/same empty (output program true))
+      (> (byte-array/length (data-payload (output program false))) 0))))
+
+(test "unused global initializers and host signatures fail before command pruning"
+  (let rejects (lambda [(code text/T) (error text/T)]
+    (let/* [
+      (prepared (editor (text/format code "\n(fn main [] unit/T ())")))
+      (expected (text/format "sample.dx:" error))]
+      (and
+        (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
+        (match (pipeline/command (get prepared graph) (get prepared index))
+          ((Err message) (text/= message expected)) (_ false)))))
+    (and
+      (rejects "(global dead i32/T (global/get missing))" "1:32: unknown global missing")
+      (rejects "(global dead funcref (ref/func missing))" "1:32: unbound name 'missing'")
+      (rejects "(import/fn bad \"host\" \"bad\" [unit/T] i32/T)" "1:30: invalid host function type")
+      (rejects "(import/fn observe \"host\" \"observe\" [] i32/T)\n(global unused i32/T (observe))"
+        "2:22: expected a constant global initializer"))))
+
+(test "discarded helper calls release local constructors but keep cycles, writes and traps"
+  (let/* [
+    (empty (output (editor "(fn main [] unit/T ())") true))
+    (removed (lambda [(prefix text/T)]
+      (equal/same empty (output (editor (text/format prefix "\n(fn main [] unit/T (do (run 42) ()))")) true))))]
+    (and
+      (removed (text/format
+        "(struct Box [(n i32/T)])\n"
+        "(fn pack [(n i32/T)] Box (new Box n))\n"
+        "(fn run [(n i32/T)] Box (let x (+ n 1) (if (> n 0) (return (pack x)) (pack n))))"))
+      (! (removed "(fn run [(n i32/T)] i32/T (run n))"))
+      (! (removed "(fn run [(n i32/T)] i32/T (other n)) (fn other [(n i32/T)] i32/T (run n))"))
+      (! (removed "(global (mut sink) i32/T 0) (fn run [(n i32/T)] unit/T (global/set sink n))"))
+      (! (removed "(fn ratio [(n i32/T)] i32/T (i32/div 1 n)) (fn run [(n i32/T)] i32/T (ratio n))")))))
+
 (test "unused callable implementations and inherited bounds add no module or command layouts"
   (let/* [
     (main "(fn main [] unit/T ())")

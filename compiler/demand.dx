@@ -44,7 +44,7 @@
   (match (get expr op)
     ((Local token)
       (match (lookup live token)
-        ((Some {target (Some target)}) target)
+        ((Some {target (Some (:as {op (Function _ _)} target))}) target)
         (_ expr)))
     (_ expr)))
 
@@ -52,7 +52,7 @@
 (fn/private define [(live T) (binding body/Binding)] unit/T
   (let target (callee live (get binding value))
     (match (get target op)
-      ((Function _ _) (insert live (get binding token) (variant _ Some target) false))
+      ((:or (Function _ _) (Lambda _ _)) (insert live (get binding token) (variant _ Some target) false))
       (_ ()))))
 
 (enum/private Step (Visit body/Expr bool/T) (Define body/Binding))
@@ -67,18 +67,51 @@
       (list/prepend (variant _ Visit (array/get steps i) (and needed (= (+ i 1) (array/length steps)))) rest))))
 
 ; Checks whether skipping this expression preserves effects, traps and control flow.
-; Stop at calls and at the depth limit so recursive functions remain observable.
-(fn harmless [(expr body/Expr) (total (-> text/T bool/T)) (depth i32/T :default 16)] bool/T
+(fn harmless [(expr body/Expr) (total (-> text/T bool/T))] bool/T
+  (safe expr total 16 (variant _ None)))
+
+; Checks a complete function body where a return exits only the discarded call.
+; The resolver bounds the total number of calls followed across sibling expressions.
+(fn harmless-body [(expr body/Expr) (total (-> text/T bool/T)) (resolve (-> body/Expr (option/T body/Expr)))] bool/T
+  (safe expr total 16 (variant _ Some resolve)))
+
+(fn/private safe [(expr body/Expr) (total (-> text/T bool/T)) (depth i32/T)
+  (resolver (option/T (-> body/Expr (option/T body/Expr))))] bool/T
   (and (> depth 0)
     (match (get expr op)
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
         (Vector128 _) (Local _) (GlobalGet _)) true)
+      ((:or (Do steps) (Variant _ _ steps))
+        (array/all steps (lambda [step] (safe step total (- depth 1) resolver))))
+      ((New items) (array/all items (lambda [item] (safe (get item value) total (- depth 1) resolver))))
       ((Primitive name args)
-        (and (apply total name) (array/all args (lambda [arg] (harmless arg total (- depth 1))))))
-      ((Do steps) (array/all steps (lambda [step] (harmless step total (- depth 1)))))
+        (and (apply total name) (array/all args (lambda [arg] (safe arg total (- depth 1) resolver)))))
+      ((Let bindings value)
+        (and (array/all bindings (lambda [item] (safe (get item value) total (- depth 1) resolver)))
+          (safe value total (- depth 1) resolver)))
       ((If test yes no)
-        (and (harmless test total (- depth 1)) (harmless yes total (- depth 1)) (harmless no total (- depth 1))))
+        (and (safe test total (- depth 1) resolver)
+          (safe yes total (- depth 1) resolver) (safe no total (- depth 1) resolver)))
+      ((Return value) (match resolver ((Some _) (safe value total (- depth 1) resolver)) (_ false)))
+      ((Call target args)
+        (match resolver
+          ((Some resolve)
+            (match (apply resolve target)
+              ((Some body)
+                (and (array/all args (lambda [arg] (safe (get arg value) total (- depth 1) resolver)))
+                  (safe body total (- depth 1) resolver)))
+              (_ false)))
+          (_ false)))
       (_ false))))
+
+; Recognizes a discarded call through a local lambda without replacing escaping closure values.
+(fn unused-lambda-call [(live T) (target body/Expr) (total (-> text/T bool/T))] bool/T
+  (match (get target op)
+    ((Local token)
+      (match (lookup live token)
+        ((Some {target (Some {op (Lambda _ body)})}) (harmless body total))
+        (_ false)))
+    (_ false)))
 
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
@@ -102,6 +135,8 @@
         (list/prepend (variant _ Visit test false) rest)
         (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest)))))
     ((If test yes no) (need test (need yes (need no rest))))
+    ((Call target args) :when (and (! needed) (unused-lambda-call live target total))
+      (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit (get arg value) false) stack))))
     ((Call target args)
       (let site (match (get target op)
         ((Function _ (:array _ :rest)) :when all (with target {form (get expr form)}))
@@ -116,12 +151,15 @@
     ((Resume value arms)
       (need value (array/fold arms rest (lambda [stack arm]
         (match arm ((Handle item) (need (get item body) stack)) ((Switch _) stack))))))
-    ((New items) (array/fold items rest (lambda [stack item] (need (get item value) stack))))
+    ((New items) (array/fold items rest (lambda [stack item]
+      (list/prepend (variant _ Visit (get item value) needed) stack))))
+    ((Variant _ _ args) (array/fold args rest (lambda [stack arg]
+      (list/prepend (variant _ Visit arg needed) stack))))
     ((With base items) (need base (array/fold items rest (lambda [stack item] (need (get item value) stack)))))
     ((:or (Set a _ _ b) (While a b)) (need a (need b rest)))
     ((:or (Get value _ _) (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value)
       (Block _ value) (Leave _ value) (Return value) (GlobalSet _ value)) (need value rest))
-    ((:or (Primitive _ args) (Project _ args) (Variant _ _ args) (Method _ _ _ _ _ args)
+    ((:or (Primitive _ args) (Project _ args) (Method _ _ _ _ _ args)
       (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
       (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args)
       (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args) (Indirect _ _ args))

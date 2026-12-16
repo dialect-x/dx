@@ -287,12 +287,12 @@ export async function checkTraitReachability(build) {
 }
 
 /** Checks the effects and traps that survive discarded calls and constructors. */
-export async function checkDiscardedCalls(build, {compareElision = false} = {}) {
+export async function checkDiscardedCalls(build) {
   const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
   const empty = await build('(fn main [] unit/T ())')
   async function checkPure(source) {
     const bytes = await build(source)
-    if (compareElision) assert.deepEqual(bytes, empty)
+    assert.deepEqual(bytes, empty)
     const {instance} = await WebAssembly.instantiate(bytes)
     instance.exports._start()
   }
@@ -308,10 +308,8 @@ export async function checkDiscardedCalls(build, {compareElision = false} = {}) 
 (export "run" run)
 (fn main [] unit/T ())`
     const actual = await build(observe + helpers + body)
-    if (compareElision) {
-      const expected = await build(observe + body.replace('(sum (inc (observe 1))', '(do (observe 1)'))
-      assert.deepEqual(actual, expected)
-    }
+    const expected = await build(observe + body.replace('(sum (inc (observe 1))', '(do (observe 1)'))
+    assert.deepEqual(actual, expected)
     const seen = []
     const host = {observe: n => { seen.push(n); return n }}
     const {instance} = await WebAssembly.instantiate(actual, {host})
@@ -350,7 +348,7 @@ export async function checkDiscardedCalls(build, {compareElision = false} = {}) 
     const withEffects = captured.replace('offset 2', 'offset (observe 2)')
       .replace('(add 40)', '(add (observe 40))')
     const traced = await build(observe + withEffects)
-    if (compareElision) assert.deepEqual(traced,
+    assert.deepEqual(traced,
       await build(observe + '(fn main [] unit/T (do (observe 2) (observe 40) ()))'))
     const events = []
     const command = await WebAssembly.instantiate(traced, {host: {observe: n => { events.push(n); return n }}})
@@ -398,13 +396,11 @@ export async function checkDiscardedCalls(build, {compareElision = false} = {}) 
     (new Point (observe 4) (return 42))
     (observe 5)))
 ` + entry)
-    if (compareElision) {
-      const expected = await build(observe + `(fn run [(n i32/T)] i32/T
+    const expected = await build(observe + `(fn run [(n i32/T)] i32/T
   (do (observe 1) (observe 2) (i32/div (observe 3) n)
     (observe 4) (return 42)))
 ` + entry)
-      assert.deepEqual(effects, expected)
-    }
+    assert.deepEqual(effects, expected)
     const seen = []
     const {instance} = await WebAssembly.instantiate(effects, {
       host: {observe: n => { seen.push(n); return n }}

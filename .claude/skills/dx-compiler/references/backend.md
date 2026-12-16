@@ -180,9 +180,11 @@ The source-map fixtures always use the launcher.
 
 When changing which expressions a command can discard, keep reachability and emission on the same rule.
 Compare assembled bytes with a hand-simplified command (WAT identifiers and spacing can differ) and run a case with a nested host call followed by a possible trap.
-Run `node tests/command-exports.mjs --compiler FILE.wasm discard` for the [shared discard checks](../../../../tests/discard.mjs).
+Run `node tests/command-exports.mjs --compiler FILE.wasm discard discarded-calls literal-arrays` for the [shared discard checks](../../../../tests/discard.mjs).
 Check the observed calls before and after a trap and verify both outcomes of the surrounding branch.
 Use `demand/harmless` for the same bounded decision in local demand analysis and branch emission.
+Only use `demand/harmless-body` at a function boundary where skipping a return cannot change the caller’s control flow.
+Share a call budget across branches to bound work on recursive and branching call graphs.
 When constant folding removes the only runtime use in a fixture, pair the folded case with a dynamic operand and assert that the runtime feature survives.
 For source mappings, make the result observable and check that discarding the same call removes its mapping when no other use remains.
 

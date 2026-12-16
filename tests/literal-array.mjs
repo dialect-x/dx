@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
 
 /** Checks generated segments, chunk boundaries and reads from fresh arrays. */
-export async function checkLiteralArrays(build, {compareElision = false} = {}) {
-  await checkReads(build, compareElision)
+export async function checkLiteralArrays(build) {
+  await checkReads(build)
   await checkLargeLiterals(build)
 }
 
@@ -100,7 +100,7 @@ async function checkLargeLiterals(build) {
   }
 }
 
-async function checkReads(build, compareElision) {
+async function checkReads(build) {
   {
     const empty = await build('(fn main [] unit/T ())')
     const size = expr => `(fn size [] i32/T ${expr})
@@ -208,7 +208,7 @@ async function checkReads(build, compareElision) {
 (export "probe" probe)
 (fn main [] unit/T ())`
       const program = probe('(do (size xs) ())')
-      if (compareElision) assert.deepEqual(await build(program), await build(probe('()')))
+      assert.deepEqual(await build(program), await build(probe('()')))
       const result = ty === 'arrayref' ? '(array/T i32/T)' : ty
       const bytes = await build(program + `
 (fn sample [] ${result} ${value})
