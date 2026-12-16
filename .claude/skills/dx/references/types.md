@@ -1787,6 +1787,8 @@ A [native reference](wasm-interop.md#typed-callbacks) can use a later argument t
 In the example below, `42` determines `A`.
 The identity function then determines `B`.
 Constructor fields can supply the same context.
+If a type argument remains unknown in `(ref/func identity)` or `(ref/values identity)`, the diagnostic points to `identity`.
+If the enclosing operation rejects the resulting reference type, the diagnostic points to the entire reference expression.
 Arguments still execute in written order.
 
 ```dx

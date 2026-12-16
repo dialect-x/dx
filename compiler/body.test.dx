@@ -1235,3 +1235,32 @@
         "\n  (if 0 missing other)" (repeat suffix) ")")
         "input.dx:2:7: argument 1 of 'if' expects bool/T, got i32/T" true)))]
     (and (check "(if flag " " 0)") (check "(if flag 0 " ")") (check "(if " " 1 0)"))))
+
+(fn/private choice-error [(expr text/T) (expected text/T)] bool/T
+  (reports (text/format
+    "(enum (R A E) (Ok A) (Err E))\n"
+    "(type/alias (Outcome E A) (R A E))\n"
+    "(fn (bad A E) [(e E)] (Outcome E A) (variant R Err e))\n"
+    "(fn (good T E) [(x T)] (R T E) (variant R Ok x))\n"
+    "(struct (Tagged V Tag) [(value V)])\n"
+    "(fn f [(b bool/T)] i32/T\n"
+    "  (let x " expr " 0))")
+    (text/format "input.dx:7:" expected) true))
+
+(test "factory inference preserves explicit arguments and checks match coverage first"
+  (and
+    (choice-error "(if b (bad false) (variant (R i32/T text/T) Ok 42))"
+      "28: argument 3 of 'if' expects (R i32/T bool/T), got (R i32/T text/T)")
+    (choice-error "(select (bad false) (bad true) b)"
+      "19: cannot infer type argument 'A' for 'bad'")
+    (choice-error "(match b (true :when b (bad false)) (false (good 42)))"
+      "11: match on bool/T is missing case true")))
+
+(test "record siblings distinguish unresolved phantom arguments from incompatible fields"
+  (and
+    (choice-error "(if b (new Tagged 1) (new Tagged 2))"
+      "21: cannot infer type argument 'Tag' for 'Tagged'")
+    (choice-error "(select (new Tagged true) (new (Tagged i32/T bool/T) 1) b)"
+      "30: field 'value' of record '(Tagged i32/T bool/T)' expects i32/T, got bool/T")
+    (choice-error "(if b (new (Tagged i32/T bool/T) 1) (new (Tagged i32/T text/T) 2))"
+      "46: argument 3 of 'if' expects (Tagged i32/T bool/T), got (Tagged i32/T text/T)")))

@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+[Native reference inference](.claude/skills/dx/references/types.md) uses later operands and constructor fields to specialize generic callbacks.
+Missing type arguments point to the referenced function name even when it appears inside `ref/func` or `ref/values`.
+
 [Named blocks](.claude/skills/dx/references/language.md) infer their result from matching leaves and fallthrough, including complementary enum payloads.
 Definition and type queries on a `leave` label report its enclosing block and result type.
 
@@ -2139,15 +2142,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with sibling inference for `select`, nested conditionals and guarded matches.
-Check complementary enum payloads in both orders, then cover generic factories and phantom record arguments.
-Verify that ambiguous calls still name the missing type argument at its source.
+Continue with GC reference widening, casts and identity.
+Check heap hierarchies and nullability across imported aliases, generic containers and patterns.
+Verify that exiting operands do not suppress checks on other operands.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [inference suite](tests/standalone/inference.test.dx) executes complementary enum payloads, guarded matches, phantom record arguments and generic callbacks specialized by other branches or fields.
+The [diagnostic suite](compiler/diagnostic.test.dx) checks callback ambiguity and invalid `select` operands after early returns.
 
 The [block tests](tests/standalone/block.test.dx) exercise local bindings in deferred exits, same-named loops and eager evaluation of `select`.
 The [session checks](tests/check-session.mjs) nest blocks with ambiguous exits in both orders to catch repeated checking of unrelated prefixes.

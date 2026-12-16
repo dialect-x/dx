@@ -2763,7 +2763,9 @@
       (let native (match (get form value)
         ((Symbol _) (match expected ((Some table) (void-entry sig table)) (_ false)))
         (_ values))
-        (reference scope form id sig expected guide true native)))
+        ; Specialize at the written name but keep the whole expression for operand checks.
+        (let value (try/result (reference scope token id sig expected guide true native))
+          (variant _ Ok (with value {:form})))))
     (_ (raise (unbound scope token id)))))
 
 (fn/private table-entry [(scope Scope) (form reader/Form) (type signature/Type)]

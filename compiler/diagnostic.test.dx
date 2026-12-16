@@ -1244,7 +1244,7 @@
   (and
     (rejects "(table t funcref 0 :init (ref/func missing))" 36 "unbound name 'missing'")
     (rejects "(table t funcref 1 :init (ref/func id)) (fn (id T) [(v T)] T v)"
-      26 "cannot infer type argument 'T' for 'id'")
+      36 "cannot infer type argument 'T' for 'id'")
     (rejects "(import/table t \"env\" \"t\" funcref 1 :init (ref/func f))" 1 "invalid table declaration")
     (rejects "(table t funcref 2 1 :init (ref/func f))" 20 "table maximum below minimum")
     (rejects "(table t funcref 1 :init 42)" 26 "expected a constant table initializer")))
@@ -1319,7 +1319,7 @@
     (rejects "(global g funcref (ref/null-func 0))" 20 "'ref/null-func' expects 0 arguments, got 1")
     (rejects "(global g funcref (ref/func missing))" 29 "unbound name 'missing'")
     (rejects "(global g funcref (ref/func id)) (fn/private (id T) [(x T)] T x)"
-      19 "cannot infer type argument 'T' for 'id'")
+      29 "cannot infer type argument 'T' for 'id'")
     (rejects "(global g funcref (ref/null-func)) (fn f [] unit/T (global/set g (ref/null-func)))"
       64 "cannot write an immutable global")
     (rejects "(global (mut g) funcref (ref/null-func)) (fn f [] unit/T (global/set g 0))"
@@ -1332,7 +1332,7 @@
     (rejects "(ref/values f g)" 2 "'ref/values' expects 1 argument, got 2")
     (rejects "(ref/func missing)" 11 "unbound name 'missing'")
     (rejects "(fn/private (id T) [(x T)] T x) (fn take [] funcref (ref/func id))"
-      53 "cannot infer type argument 'T' for 'id'")
+      63 "cannot infer type argument 'T' for 'id'")
     (rejects "(fn (unused T) [(x T)] funcref (ref/func missing))" 42 "unbound name 'missing'")
     (rejects "(ref/null-func 1)" 2 "'ref/null-func' expects 0 arguments, got 1")))
 
@@ -1945,3 +1945,29 @@
       84 "cannot infer type argument 'A' for 'Opt'")
     (rejects "(fn f [] unit/T (let x (block :b (if true (leave :b 1) (leave :b false))) ()))"
       66 "leave :b expects i32/T, got bool/T")))
+
+(test "select checks all written operands even when evaluation exits early"
+  (and
+    (rejects "(fn select [] i32/T 0)" 5 "invalid declaration name 'select'")
+    (rejects "(fn f [] i32/T (select 1 2))" 17 "'select' expects 3 arguments, got 2")
+    (rejects "(fn f [] i32/T (select 1 true false))" 26 "argument 2 of 'select' expects i32/T, got bool/T")
+    (rejects "(fn f [] i32/T (select true false 1))" 35 "argument 3 of 'select' expects bool/T, got i32/T")
+    (rejects "(fn f [] i32/T (select (return 42) missing true))" 36 "unbound name 'missing'")
+    (rejects "(fn f [] i32/T (select (return 42) (trap) 0))" 43 "argument 3 of 'select' expects bool/T, got i32/T")
+    (rejects "(fn f [] i32/T (select 1 false (return 42)))" 26 "argument 2 of 'select' expects i32/T, got bool/T")))
+
+(test "callback inference points at the function whose type argument is missing"
+  (and
+    (rejects "(fn (id V) [(x V)] V x) (fn (ignore-f T) [(f (FnRef T T))] unit/T ()) (fn f [] unit/T (ignore-f (ref/func id)))"
+      107 "cannot infer type argument 'V' for 'id'")
+    (rejects "(fn (id V) [(x V)] V x) (fn (ignore-f T) [(f (-> T T))] unit/T ()) (fn f [] unit/T (ignore-f id))"
+      94 "cannot infer type argument 'V' for 'id'")
+    (rejects "(fn (invoke T U) [(step (-> T U)) (value T)] U (step value)) (fn f [(b bool/T)] unit/T (let x (invoke (if b (lambda [x] x) (lambda [x] false)) 42) ()))"
+      124 "argument 3 of 'if' expects (-> i32/T i32/T), got (-> i32/T bool/T)")))
+
+(test "native reference specialization blames the name while operand errors cover the expression"
+  (and
+    (rejects "(fn (id V) [(x V)] V x) (fn f [] funcref (ref/values id))"
+      54 "cannot infer type argument 'V' for 'id'")
+    (rejects "(fn id [(x bool/T)] bool/T x) (fn f [] i32/T (+ 1 (ref/func id)))"
+      51 "argument 2 of '+' expects i32/T, got (FnRef bool/T bool/T)")))

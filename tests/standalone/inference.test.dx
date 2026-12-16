@@ -1,0 +1,105 @@
+(import std/option)
+(import std/result)
+(import std/pair)
+
+(type/alias (Outcome E A) (result/T A E))
+
+(fn/private (bad A E) [(e E)] (Outcome E A) (variant result/T Err e))
+
+(fn/private (good T E) [(n T)] (result/T T E) (variant result/T Ok n))
+
+(fn/private (absent T) [] (option/T T) (variant option/T None))
+
+(fn/private (first T) [(a T) (b T)] T a)
+
+(test "select infers complementary payloads without an expected type"
+  (let/* [
+    (a (select (variant result/T Ok 42) (variant result/T Err false) true))
+    (b (select (variant result/T Err false) (variant result/T Ok 42) true))
+    (c (select (bad true) (good 7) false))
+    (d (select (good 3) (bad true) false))]
+    (and
+      (match a ((Ok n) (= n 42)) (_ false))
+      (match b ((Err e) (! e)) (_ false))
+      (match c ((Ok n) (= n 7)) (_ false))
+      (match d ((Err e) e) (_ false)))))
+
+(fn/private guarded [(item (option/T i32/T)) (flag bool/T)] i32/T
+  (match
+    (match item
+      ((Some n) :when (> n 0) (let k (+ n 1) (good k)))
+      ((Some n) (if/likely flag (bad flag) (good n)))
+      ((None) (bad false)))
+    ((Ok n) n)
+    ((Err b) (if b 1 2))))
+
+(test "guarded arms preserve local evidence through a reordered alias"
+  (and
+    (= (guarded (variant _ Some 41) true) 42)
+    (= (guarded (variant _ Some -1) false) -1)
+    (= (guarded (variant _ Some -1) true) 1)
+    (= (guarded (variant _ None) true) 2)))
+
+(fn/private nested [(a bool/T) (b bool/T)] i32/T
+  (match
+    (if/unlikely a
+      (match b
+        (true (do 0 (absent)))
+        (false (let n 1 (variant option/T None))))
+      (variant option/T Some 42))
+    ((Some n) n)
+    ((None) 0)))
+
+(test "an outer sibling resolves nested empty alternatives"
+  (and (= (nested true true) 0) (= (nested true false) 0) (= (nested false true) 42)))
+
+(struct/private (Tagged V Tag) [(value V)])
+
+(struct/private (Named V Tag) [(wrapped (Tagged V Tag)) (v V) (tag Tag)])
+
+(test "sibling records and later fields supply phantom arguments"
+  (let/* [
+    (seed (new (Tagged i32/T bool/T) 9))
+    (a (if true (new Tagged 1) seed))
+    (b (if false seed (new Tagged 2)))
+    (c (select (new Tagged 3) seed true))
+    (d (match true (true (new Tagged 4)) (false seed)))
+    (e (new Named (new Tagged 5) 6 true))]
+    (and (= (get a value) 1) (= (get b value) 2) (= (get c value) 3)
+      (= (get d value) 4) (= (get (get e wrapped) value) 5) (get e tag))))
+
+(type/alias (Mapper A B) (-> A B))
+
+(fn/private (invoke A B) [(f (Mapper A B)) (x A)] B (f x))
+
+(fn/private (id T) [(item T)] T item)
+
+(fn/private (compose A B C) [(g (FnRef B C)) (f (FnRef A B)) (x A)] C (g (f x)))
+
+(struct/private (Example A B) [(callback (FnRef A B)) (item A)])
+
+(test "later arguments resolve nested calls and destructured callbacks"
+  (let/* [
+    (missing (first (first (absent) (variant option/T None)) (variant option/T Some 7)))
+    (bias 3)
+    (total (invoke (lambda [[a b]] (+ bias (+ a b))) (pair/make 19 20)))
+    (chosen (invoke (if true id (lambda [x] x)) 42))]
+    (and (match missing ((None) true) (_ false)) (= total 42) (= chosen 42))))
+
+(test "native references specialize from a later operand or field"
+  (let/* [
+    (flag (compose (ref/func id) (ref/func id) true))
+    (e (new Example (ref/func id) 42))]
+    (and flag (= (apply (get e callback) (get e item)) 42))))
+
+(enum/private (Part A B) (Empty) (Callback (-> A B)) (Seed A))
+
+(fn/private evaluate [(a bool/T) (b bool/T)] i32/T
+  (match (if a (variant Part Empty)
+    (if b (variant Part Callback id) (variant Part Seed 42)))
+    ((Empty) 0)
+    ((Callback f) (f 41))
+    ((Seed n) n)))
+
+(test "a seed in another branch specializes a generic callback payload"
+  (and (= (evaluate true false) 0) (= (evaluate false true) 41) (= (evaluate false false) 42)))
