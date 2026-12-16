@@ -65,6 +65,22 @@
           (match individual ((Ok singles) (equal/same answers singles)) (_ false))))
         (_ false))))))
 
+(test "start and host export targets share the private function binding and ignore string labels"
+  (let/* [
+    (code (text/format "(fn/private boot [] unit/T ())\n(start boot)\n"
+      "(export \"boot\" boot)\n(export/values \"raw\" boot)"))
+    (input (match (source/single (new source/Source "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (sites (array/literal i32/T 86 38 53 59 12))
+    (location "sample.dx:1:13")
+    (type "(-> unit/T)")]
+    (and
+      (compare-positions code sites true (array/literal text/T location location "" location location))
+      (compare-positions code sites false (array/literal text/T type type "" type type))
+      (match (position/references-at input index 86)
+        ((Ok {definition "sample.dx:1:13" forms (:array {start 12} {start 38} {start 59} {start 86})}) true)
+        (_ false)))))
+
 (test "editor queries share checked bodies across type and definition requests but never across graphs"
   (let/* [
     (load (lambda [(code text/T)]

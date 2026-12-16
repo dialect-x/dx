@@ -96,10 +96,11 @@
     (and (fails "(fn f [] i32/T false)")
       (fails "(fn f [] i32/T 1) (test \"broken\" (f))"))))
 
-(fn/private source-graph [(code text/T)] source/Program
+(fn/private source-graph [(code text/T) (dependency text/T :default "")] source/Program
   (let input (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok code))
+      ("dep.dx" :when (! (text/= dependency "")) (variant _ Ok dependency))
       ("dep.dx" (variant _ Ok (text/format
         "(trait Source (type Item) (read [Self] Item))\n"
         "(trait/view (T E) :of (Source (Item E)) :pack of)\n"
@@ -107,6 +108,49 @@
         "(impl Source array/T :params [A] (type Item A) (read head))")))
       (_ (variant _ Err path)))))
     (match input ((Ok value) value) (_ (trap)))))
+
+(fn/private client [(code text/T) (dependency text/T)] pipeline/Prepared
+  (match (pipeline/prepare (source-graph code dependency) "function" "" :editor true)
+    ((Ok prepared) prepared)
+    (_ (trap))))
+
+(test "dependency exports are checked in their own namespace after a cached query and in both builds"
+  (let reject (lambda [(dependency text/T) (detail text/T)] bool/T
+    (let/* [
+      (prepared (client "(import dep)\n(fn main [] unit/T ())" dependency))
+      (input (get prepared graph))
+      (index (get prepared index))
+      (expected (text/format "dep.dx:1:" detail))]
+      (and
+        (match (pipeline/query prepared 2 5 false) ((Ok "(-> unit/T)") true) (_ false))
+        (match (pipeline/check prepared) ((Err msg) (text/= msg expected)) (_ false))
+        (match (pipeline/plain-module input index) ((Err msg) (text/= msg expected)) (_ false))
+        (match (pipeline/command input index) ((Err msg) (text/= msg expected)) (_ false)))))
+    (and
+      (reject "(export \"gone\" missing)" "16: unknown function missing")
+      (reject "(export \"oops\")" "1: invalid export")
+      (reject "(export \"x\" (memory gone))" "21: unknown memory gone")
+      (reject "(export \"x\" (table gone))" "20: unknown table gone")
+      (reject "(export \"x\" (tag gone))" "18: unknown tag gone")
+      (reject "(export \"x\" (global gone))" "21: unknown global gone")
+      (reject "(fn/private f [] i32/T 1) (export/values \"raw\" f)" "18: export/values requires unit/T or a result pair")
+      (reject "(fn/private f [] i32/T 1) (export \"x\" f) (export \"x\" f)" "50: duplicate export x")
+      (reject "(fn/private f [] _ 1) (export \"x\" f)" "18: exported function 'f' requires an explicit result type")
+      (reject "(fn (id A) [(x A)] A x) (export \"x\" id)" "37: cannot export generic function id"))))
+
+(test "an export sees a dependency through the local alias and respects private targets"
+  (let/* [
+    (dep (text/format
+      "(struct/opaque T [(value i32/T)])\n"
+      "(fn identity [(x T)] T x)\n"
+      "(fn/private hidden [] i32/T 42)"))
+    (exported (client "(import dep :as m)\n(export \"identity\" m/identity)" dep))
+    (hidden (client "(import dep :as m)\n(export \"outside\" m/hidden)" dep))]
+    (and
+      (match (pipeline/query exported 2 20 false) ((Ok "(-> m/T m/T)") true) (_ false))
+      (match (pipeline/query exported 2 20 true) ((Ok "dep.dx:2:5") true) (_ false))
+      (match (pipeline/query hidden 2 19 true) ((Ok "") true) (_ false))
+      (match (pipeline/check hidden) ((Err "app.dx:2:19: private function m/hidden") true) (_ false)))))
 
 (fn/private view-error [(code text/T) (expected text/T)] bool/T
   (let graph (source-graph code)
@@ -184,6 +228,19 @@
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
+
+(test "a dependency's private export neither retains its body nor collides with an entry label"
+  (let/* [
+    (root (text/format "(module/exports explicit) (import dep) (fn main [] unit/T ()) "
+      "(fn/private answer [] i32/T (dep/value)) (export \"名\" answer)"))
+    (dep "(fn value [] i32/T 42) (fn/private hidden [] i32/T 99)")
+    (plain (client root dep))
+    (labeled (client root (text/format dep " (export \"名\" hidden)")))]
+    (and
+      (same-output plain labeled)
+      (match (wasm/exports (output labeled false))
+        ((Ok (Link {name "名" kind (Function)} (Empty))) true)
+        (_ false)))))
 
 (fn/private instructions [(bytes byte-array/T) (item wasm/DefinedFunction)] (array/T wasm/Instruction)
   (match (wasm/body-instructions bytes (get item body))

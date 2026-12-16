@@ -102,7 +102,7 @@ Number events carry the hexadecimal binary64 bit pattern so signed zero and over
 
 ## Functions and expressions
 
-[compile_wat](../../../../src/compile.mbt) emits WAT for WasmGC.
+Use `dx build --module FILE.dx` to compile a WasmGC library.
 A single expression is shorthand for an exported zero-argument `main` returning i32.
 Alternatively, supply a module of `fn`, `struct` and `enum` declarations:
 
@@ -118,7 +118,11 @@ Imports still resolve by path.
 An entry file can declare `(module/exports explicit)` once to choose the Wasm library interface.
 For example, `(fn answer [] i32/T 42) (export "answer" answer)` exposes one function in that mode.
 Public source-module functions remain available to dX callers.
-Explicit export labels in the linked sources remain visible.
+Only the entry file supplies host function labels.
+It can export a private helper or name a public function through an import alias.
+The compiler checks each dependency’s explicit exports in its own namespace.
+A dependency’s function label neither reserves the same name in the entry file nor keeps an unused function alive.
+Linked memories can still expose labels required by the host.
 The entry file selects the policy for the build.
 Command builds also provide their WASI entry point.
 
@@ -144,8 +148,7 @@ For an explicit `return`, it points to the returned operand.
 Named functions use the same locations, including private functions and generic functions in imported files.
 
 A function declaration has a name, a bracketed list of `(parameter type)` pairs, a result type and one body expression.
-In a library build, a public monomorphic function from an imported module exports its qualified name by default.
-A root function exports its local name.
+By default, a library exports each public monomorphic function declared in the entry file under its local name.
 Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper.
 The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.

@@ -383,9 +383,20 @@
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)
         (Default) (Absent) (Trap)) ()))))
 
+(fn/private function-site [(q Query) (sig function/T)] unit/T
+  (let item (get sig definition)
+    (set q answer (if (get q definition) (source/location (get item source) (get (get item token) start))
+      (helper q item (array/map (get sig parameters) (lambda [param] (get param type))) (get sig result))))))
+
 (fn/private declaration [(q Query) (form reader/Form)] (result/T unit/T signature/Error)
   (match (get form value)
     ; Export targets are normally resolved after the editor's program check.
+    ((Group 40 (:or
+      (:array {value (Symbol (:or "export" "export/values"))} {value (Text _)} (:as {value (Symbol name)} token))
+      (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))) :when (hit q token)
+      (match (symbol/lookup (get q index) (get q owner) (variant _ Function) name)
+        ((Ok item) (variant _ Ok (function-site q (try/result (body/resolve (get q index) item)))))
+        (_ (variant _ Ok ()))))
     ((Group 40 (:array {value (Symbol "export")} {value (Text _)}
       {value (Group 40 (:array {value (Symbol kind)} token))})) :when (hit q token)
       (let/* [
@@ -599,8 +610,7 @@
             (do
               (set q owner (get decl owner))
               (if (hit q token)
-                (set q answer (if definition (source/location file (get token start))
-                  (helper q decl (array/map (get sig parameters) (lambda [param] (get param type))) (get sig result))))
+                (function-site q sig)
                 (do (parameters q (get sig parameters))
                   (match (get item body) ((Some expr) (visit q expr)) (_ ()))))) ()))))
       (match (get cursor helper)

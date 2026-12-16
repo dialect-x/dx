@@ -150,6 +150,8 @@ An invalid export can leave the requested symbol resolvable.
 Keep their replies separate while sharing checked bodies through `position/record`.
 Validate explicit exports on every whole-program check even if a position query has already populated the cache.
 Run `./dx test compiler/pipeline.test.dx` to check both request orders and failed checks.
+For declarations that bind a host label to a source name, test cursor queries on both tokens in `compiler/position.test.dx`.
+Check an invalid dependency after a successful query and compare emitted bytes with and without an unused dependency export.
 Run `node tests/in-memory.mjs ADAPTER.wasm` to check eviction, library settings and recovery.
 Pass a selector atom’s original start to `project.typeAtOffset(entry, start)` or `project.definitionAtOffset(entry, start)`.
 Both use the adapter’s `query-offset` export and share the same checked lookup with line and column requests.

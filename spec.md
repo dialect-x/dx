@@ -3,6 +3,9 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Checks and builds validate explicit exports in each declaring namespace.
+Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).
+
 An import alias for `std/array`, `std/byte-array` or `std/text` qualifies the type, built-in operations and library functions together.
 Argument and arity errors use the operation name written in the call.
 Text indexing, slicing and conversion respect early exits while checking the types of later operands.
@@ -2099,13 +2102,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with private and opaque imports, explicit exports, start functions and host adapters.
+Continue with generic record layouts, opaque generic storage, globals and constant initializers.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) check invalid dependency exports after cursor queries and compare output bytes when a dependency exports an unused helper.
+The [position tests](compiler/position.test.dx) follow function names in `start`, `export` and `export/values`.
+The [host tests](tests/command-exports.mjs) exercise imported startup code, opaque state and independent function labels in command and library builds.
 
 The [import tests](tests/standalone/import.test.dx) run aliased operations, repeated imports, recursive arrays and early exits.
 The [pipeline tests](compiler/pipeline.test.dx) inspect nested captures, direct and indirect tail calls and shared UTF-16 literal data.

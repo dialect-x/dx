@@ -694,6 +694,29 @@ function checkErrors() {
 }
 
 function checkStartup() {
+  // A dependency can initialize private storage without adding its standalone exports to the entry interface.
+  writeFileSync(join(cwd, 'counter.dx'), `(struct/private Cell [(value i32/T)])
+(struct/opaque Counter [(cell Cell)])
+(global (mut initial) i32/T 0)
+(fn/private initialize [] unit/T (global/set initial (text/code-unit-length "🙂")))
+(start initialize)
+(fn/private hidden [] i32/T 99)
+(export "名" hidden)
+(fn make [] Counter (new Counter (new Cell (global/get initial))))
+(fn value [(counter Counter)] i32/T (get (get counter cell) value))`, {flag: 'wx'})
+  writeFileSync(entry, `(module/exports explicit)
+(import counter :as c)
+(fn/private answer [] i32/T (twice (c/value (c/make))))
+(import/fn twice "host" "倍" [i32/T] i32/T)
+(export "名" answer)
+(fn main [] unit/T ())`)
+  for (const library of [true, false]) {
+    const args = library ? [...selected, '--module'] : selected
+    const module = new WebAssembly.Module(build(args, library ? 'counter-library.wasm' : 'counter-command.wasm'))
+    const api = new WebAssembly.Instance(module, {host: {倍: n => n * 2}}).exports
+    assert.deepEqual(Object.keys(api).sort(), library ? ['名'] : ['_start', '名'])
+    assert.equal(api.名(), 4)
+  }
   const main = '(import/fn record "host" "record" [i32/T] unit/T) (fn main [] unit/T (record 42))'
   writeFileSync(join(cwd, 'boot.dx'), `(import/fn record "host" "record" [i32/T] unit/T)
 (global title text/T "abc")

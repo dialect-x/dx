@@ -882,6 +882,39 @@
     (rejects "(type/alias N i32/T) (table t funcref 1) (fn (f N) [] unit/T (table/call t 0 [N] unit/T 7))"
       79 "invalid table call parameter")))
 
+(test "private types stay out of nested public signatures and opaque fields stay hidden"
+  (and
+    (rejects "(struct/private S []) (fn f [(a (-> S i32/T))] unit/T ())"
+      37 "private type in public signature: S")
+    (rejects "(enum/private (Tree T) (Empty) (Link T (Tree T))) (struct Public [(f (-> (Tree bool/T) i32/T))])"
+      75 "private type in public signature: Tree")
+    (rejects "(namespace dep (struct/private S [])) (fn f [] unit/T (do (new dep/S) ()))"
+      64 "unknown type 'dep/S'")
+    (rejects "(namespace dep (struct/private Cell [(v i32/T)]) (struct/opaque Counter [(cell Cell)]) (fn make [] Counter (new Counter (new Cell 42)))) (fn bad [] unit/T (do (get (dep/make) cell) ()))"
+      176 "opaque record 'dep/Counter'")))
+
+(test "startup and explicit exports respect the declaring namespace"
+  (and
+    (rejects "(namespace dep (fn/private hidden [] i32/T 42)) (export \"outside\" dep/hidden)"
+      67 "private function dep/hidden")
+    (rejects "(namespace dep (fn/private hidden [] unit/T ())) (start dep/hidden)"
+      57 "unknown start function dep/hidden")
+    (rejects "(namespace dep (fn/private hidden [] unit/T ())) (export/values \"outside\" dep/hidden)"
+      75 "private function dep/hidden")
+    (rejects "(namespace dep (fn/private hidden [] i32/T 42) (export \"ok\" hidden) (export \"ok\" hidden))"
+      77 "duplicate export ok")))
+
+(test "packed bytes and imported boolean results retain their static types"
+  (and
+    (rejects "(byte-array/literal 1 true 3)"
+      23 "argument 2 of 'byte-array/literal' expects i32/T, got bool/T")
+    (rejects "(byte-array/get (array/repeat 255 1) 0)"
+      17 "argument 1 of 'byte-array/get' expects byte-array/T, got (array/T i32/T)")
+    (rejects "(import/fn pred \"m\" \"f\" [bool/T] bool/T) (fn bad [] i32/T (pred false))"
+      59 "function result expects i32/T, got bool/T")
+    (rejects "(import std/pair) (import/values split \"p\" \"split\" [bool/T] (pair/T i32/T i32/T)) (fn bad [] (pair/T i32/T i32/T) (split 1))"
+      122 "argument 1 of 'split' expects bool/T, got i32/T")))
+
 (test "host functions check names, arity and argument types"
   (and
     (rejects "(import/fn)" 1 "expected a function name")

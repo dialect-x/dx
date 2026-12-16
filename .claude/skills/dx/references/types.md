@@ -279,7 +279,7 @@ Other files can declare their own `State`.
 Public function parameters and results, record fields, enum payloads and trait methods cannot expose the private type, even inside a type argument.
 A generic type parameter named `State` shadows the record in annotations.
 The operand of `new` names a nominal record constructor.
-See [MoonBit type visibility](../../../../src/private-types.mbt).
+See the [visibility checks](../../../../compiler/diagnostic.test.dx).
 
 Public, private and opaque records can declare type parameters.
 A private generic record has a distinct identity in each declaring module.

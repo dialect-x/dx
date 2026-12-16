@@ -118,13 +118,12 @@
             (_ ())))))
       seen)))
 
-; A plain module can export _start or an empty label without a generated command wrapper.
-(fn/private explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
+; Resolve each target where the label is declared, including private helpers.
+(fn/private namespace-exports [(unit source/Unit) (index symbol/T) (command bool/T) (seen (set/T text/T))]
+  (result/T Exports text/T)
   (let/* [
-    (start (get input entry))
-    (unit (array/get (get input units) 0))
+    (start (get (get unit body) owner))
     (file (get unit source))
-    (seen (reserved-exports unit command))
     (exports ((vector/create emit/Export)))
     (externals ((vector/create emit/External)))
     (_ (try/result (array/try-for-each (get (get unit body) declarations)
@@ -151,6 +150,24 @@
           (_ (variant _ Ok ())))))
       :map-error signature/format-error))]
     (variant _ Ok (new Exports exports (array/of-vector externals)))))
+
+; Check dependency declarations without making their labels entry points or reserving their names.
+; Only the entry namespace has implicit exports or a command wrapper.
+(fn/private explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
+  (let/* [
+    (units (get input units))
+    (entry (array/get units 0))
+    (exports (try/result (namespace-exports entry index command (reserved-exports entry command))))]
+    (do
+      (try/result (array/try-for-each units (lambda [(unit source/Unit)] (result/T unit/T text/T)
+        (if (and (! (ref/same entry unit))
+          (array/any (get (get unit body) declarations) (lambda [form]
+            (match (get form value)
+              ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) true)
+              (_ false)))))
+          (do (try/result (namespace-exports unit index false (set/create))) (variant _ Ok ()))
+          (variant _ Ok ())))))
+      (variant _ Ok exports))))
 
 ; Emits a plain module with implicit functions and explicit exports.
 (fn plain-module [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)

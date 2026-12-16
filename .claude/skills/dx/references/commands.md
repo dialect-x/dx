@@ -892,6 +892,11 @@ A source error or a position with no type exits with status 1.
 Invalid arguments exit with status 2.
 Literals and arbitrary expressions are outside this query.
 
+Use `dx type`, `dx definition` or `dx references` on the function name in `start`, `export` or `export/values`.
+For example, in `(export "identity" m/identity)`, select `m/identity`.
+The quoted host label has no dX binding.
+For `export/values`, the type query shows the dX function signature before host adaptation.
+
 Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field, enum case, named type, trait or trait member.
 It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`.
 For example, `./dx definition tools/find-files.dx 19 20` follows `repository/files` to `tools/repository.dx:20:5`.
