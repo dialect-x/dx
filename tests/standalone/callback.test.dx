@@ -1,5 +1,9 @@
 (fn/private (through A B) [(action (-> A B)) (value A)] B (action value))
 
+(test "nested calls infer a shared input from the innermost argument"
+  (let (step (-> _ i32/T)) (lambda [x] (+ x 1))
+    (= (step (step 40)) 42)))
+
 (test "a later value guides an earlier callback alias"
   (let/* [
     (choose (lambda [ok] (if ok 42 0)))

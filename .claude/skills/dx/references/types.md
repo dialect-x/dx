@@ -469,6 +469,10 @@ A pair argument can supply the types for a destructured lambda parameter.
 In `(compose g f x)` where the body computes `(g (f x))`, the type of `x` can determine the input of a lambda passed as `f`, and its result can determine the input of a lambda passed as `g`.
 If a bare parameter’s type remains unknown, annotate it, for example `(lambda [(x i32/T)] (+ x 1))`.
 
+In `(let (step (-> _ i32/T)) (lambda [x] (+ x 1)) (step (step 40)))`, the innermost call supplies the missing input type.
+Both calls use the same signature and the expression evaluates to 42.
+An argument that always exits, such as `(trap)`, supplies no input type.
+
 A named generic function can use this context too.
 If `h/id` is an imported identity function, `(let n (invoke h/id 42) n)` specializes it to `(-> i32/T i32/T)`.
 A captured or local binding named `id` remains the value of an unqualified `id`.

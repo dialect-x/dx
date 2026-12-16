@@ -1055,7 +1055,8 @@
       ((Symbol _) (try/result (signature/constructor ctx head)))
       (_ (try/result (display-plan scope head)))))
     (pattern (signature/underlying (get plan type)))
-    (label (get pattern name))
+    (state (inference/of-binders (get plan variables)))
+    (label (constructor-label state pattern))
     (record (match (get (array/get items 0) value) ((Symbol "new") true) (_ false)))
     (inputs (if record
       (let fields (try/result (construction-plan scope pattern head label items))
@@ -1070,7 +1071,6 @@
         (array/init (array/length payload) (lambda [i]
           (let type (array/get payload i)
             (new DisplayInput (array/get items (+ 3 i)) (variant _ None) type type)))))))
-    (state (inference/of-binders (get plan variables)))
     (args (array/init (array/length inputs) (lambda [i]
       (let/* [
         (item (array/get inputs i))
@@ -3633,7 +3633,7 @@
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
   (items (array/T reader/Form))] (result/T record/Plan signature/Error)
   (let/* [
-    (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head)))]
+    (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head :label label)))]
     (match items
       ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
         (record/named fields label (get scope source) group entries (variant _ Construct)))
@@ -3699,7 +3699,7 @@
 
 (fn/private case-at [(scope Scope) (head reader/Form) (token reader/Form)
   (name text/T) (pattern signature/Type) (label text/T)] (result/T variant/Case signature/Error)
-  (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head))
+  (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head :label label))
     (variant/lookup cases (get scope source) token name (text/format "for " label))))
 
 ; A conflict with a written result annotation points at that annotation first.
@@ -3940,7 +3940,8 @@
       (let/* [
         (ctor (try/result (signature/constructor (get scope context) head)))
         (pattern (signature/underlying (get ctor type)))
-        (item (try/result (case-at scope head token name pattern (get pattern name))))
+        (label (constructor-label (inference/of-binders (get ctor variables)) pattern))
+        (item (try/result (case-at scope head token name pattern label)))
         (count (array/length (get item payload)))
         (tokens (array/init (+ 1 count) (lambda [i]
           (with token {value (variant _ Symbol (if (= i 0) "list" (text/format "$payload" i)))}))))
@@ -5462,7 +5463,7 @@
       (reads scope form (list/empty)))
     ((Group 40 (:array {value (Symbol "set")} input (:as {value (Symbol name)} label) value))
       (assignment scope form input label name value (list/empty)))
-    ((Group 40 (:array {value (Symbol "lambda")} :rest))
+    ((Group 40 (:as (:array {value (Symbol "lambda")} :rest) items))
       (match (lambda-type/parse form)
         ((Some input)
           (match expected
@@ -5471,7 +5472,12 @@
                 (generic-argument scope form (inference/of-binders (get ctor variables)) (get ctor type)))
               (_ (callback scope input (callback-hints expected context) guide))))
             (_ (callback scope input (callback-hints expected context) guide))))
-        (_ (raise (error scope form "unsupported lambda form")))))
+        (_ (match items
+          ((:array _ {value (Group 91 _)} :rest)
+            (raise (error scope form "expected a lambda body with an optional result type")))
+          ((:array _ header :rest)
+            (raise (error scope header "expected lambda parameters in square brackets")))
+          (_ (raise (error scope form "expected lambda parameters in square brackets")))))))
     ((Group 40 (:or
       (:array {value (Symbol "call/targets")} {value (Group 91 rows)} input)
       (:array {value (Symbol "call/targets")} {value (Group 91 rows)} {value (Keyword "frequency")} _ input)))

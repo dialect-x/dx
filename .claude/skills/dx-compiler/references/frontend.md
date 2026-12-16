@@ -52,6 +52,8 @@ Check the full diagnostic with an emoji before the error to catch confusion betw
 For self-contained negative examples, use `rejects` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) and check the original column and message.
 Use `node tests/check-session.mjs --compiler FILE.wasm --names` for examples that depend on the real standard library.
 When migrating a rejection, compare the reason and token even when both compilers reject the source.
+Reconstruct the full input from the test loop, including shared declarations, wrappers and imported modules.
+An isolated fragment can compile on its own or fail for an unrelated missing name.
 For fixed-arity operations with a named resource, test an incomplete call with an unknown name and a complete call with the same name.
 
 For diagnostic tests that assert a source location, use `@dx.compile_source_with_loader` with the original source.

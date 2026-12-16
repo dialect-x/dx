@@ -99,15 +99,18 @@
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
 ; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
+; @param label Names the constructor as seen by the caller when its type arguments are still being inferred.
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
-  (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)] (result/T (array/T Field) signature/Error)
+  (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)
+  (label (option/T text/T) :optional)] (result/T (array/T Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
         ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest))
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
-            (raise (signature/problem source use (text/format "opaque record '" (signature/render-type type) "'")))
+            (raise (signature/problem source use (text/format "opaque record '"
+              (option/value-or-else label (lambda [] (signature/render-type type))) "'")))
             (let/* [
               (child (try/result (signature/member-context ctx item head (get type args) (text/= tag "struct"))))
               (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))

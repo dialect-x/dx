@@ -6,6 +6,8 @@ The self-hosted compiler emits WasmGC directly and reads the dX standard library
 The checker validates argument counts before resolving names for table operations, `memory/size`, `memory/grow` and named function references.
 Indirect calls count the arguments after the signature against its parameter list.
 Parenthesized declaration names require type parameters.
+Lambda parameters use square brackets and a malformed parameter list is diagnosed at its opening token.
+Opaque constructor errors show the caller’s known type arguments and omit unresolved declaration parameters.
 
 Named calls to compatible `import/fn` declarations use the host slot directly, including calls nested inside other operands.
 The emitter keeps adapters for boolean normalization, unit conversion and packing native results into pairs.
@@ -2082,13 +2084,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the source-location tests after the first table of [reference diagnostics](src/diagnostics_test.mbt).
-Start with imported aliases, record fields and lambda annotations across [session edits](tests/session-edits.mjs).
+Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
+Start with nominal types, generic methods and continuation binding.
+Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [program tests](compiler/program.test.dx) check imported alias arity, field binders, lambda annotations and Unicode columns.
+The [editor checks](tests/editor.mjs) revisit constructor references when the defining module changes visibility.
+The [callback tests](tests/standalone/callback.test.dx) exercise nested calls that infer an input from the innermost argument.
 
 The [diagnostic suite](compiler/diagnostic.test.dx) checks exact columns and messages through the self-hosted pipeline.
 The [checker session](tests/check-session.mjs) exercises cases that need the installed standard library as imports change.

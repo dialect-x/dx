@@ -46,14 +46,17 @@
 ; Enumerates the constructors of a specialized enum.
 ; Resolves payload types in the defining namespace.
 ; Data proofs use plain annotations to avoid re-entering the contract being checked through an alias.
-(fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form) (data-only bool/T :default false)]
+; @param label Names the constructor as seen by the caller when its type arguments are still being inferred.
+(fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form) (data-only bool/T :default false)
+  (label (option/T text/T) :optional)]
   (result/T (array/T Case) signature/Error)
   (let base (signature/underlying type)
     (match (get base head)
       ((Named (:as {form {value (Group 40 (:as (:array
         {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque") tag))} head :rest) forms))}} item))
         (if (and (text/= tag "enum/opaque") (! (text/= (signature/owner ctx) (get item owner))))
-          (raise (signature/problem source use (text/format "opaque enum '" (signature/render-type base) "'")))
+          (raise (signature/problem source use (text/format "opaque enum '"
+            (option/value-or-else label (lambda [] (signature/render-type base))) "'")))
           (let/* [
             (child (try/result (signature/member-context ctx item head (get base args) (text/= tag "enum"))))
             (seen ((set/create text/T)))

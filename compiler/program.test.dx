@@ -1307,7 +1307,7 @@
 
 (test "field suggestions exclude immutable writes and labels already supplied"
   (let/* [
-    (row "(struct (Box A) [(mut count A) (court A)])")
+    (row "(struct (Box A) [(mut count A) (court A) (name A)])")
     (prefix "(import dep :as d)\n(fn f [(box (d/Box i32/T))] unit/T (do ")
     (missing "3:3: record '(d/Box i32/T)' has no field 'coust'")]
     (and
@@ -1316,8 +1316,48 @@
         (text/format missing ". Did you mean 'count'?") row)
       (program-error (text/format prefix "(with box {\n  coust 1 count 2}) ()))")
         (text/format missing ". Did you mean 'court'?") row)
+      (program-error (text/format prefix "(new (d/Box i32/T) {\n  coust 1 court 2 name 3}) ()))")
+        (text/format missing ". Did you mean 'count'?") row)
+      (program-error (text/format prefix "(let {:court\n  coust n} box n) ()))")
+        (text/format missing ". Did you mean 'count'?") row)
+      (program-error (text/format prefix "(let {\n  :cort} box 0) ()))")
+        "3:3: record '(d/Box i32/T)' has no field 'cort'. Did you mean 'court'?" row)
+      (program-error (text/format prefix "(with box {\n  :cort court 1}) ()))")
+        "3:3: record '(d/Box i32/T)' has no field 'cort'" row)
+      (program-error (text/format prefix "(get box\n  na🙂e) ()))")
+        "3:3: record '(d/Box i32/T)' has no field 'na🙂e'. Did you mean 'name'?" row)
       (program-error "(import dep :as d)\n(fn f [(box (d/Box i32/T))] i32/T (get box coust))"
         "2:44: opaque record '(d/Box i32/T)'" "(struct/opaque (Box A) [(mut count A) (court A)])"))))
+
+(test "opaque constructors report the expected type without exposing declaration binders"
+  (let/* [
+    (dep (text/format
+      "(struct/opaque (Box Secret) [(value Secret)])\n"
+      "(enum/opaque (Choice Hidden) (Put Hidden))"))
+    (reject (lambda [(output text/T) (body text/T) (error text/T)]
+      (program-error (text/format "(import dep :as d)\n(fn bad [] " output "\n  " body ")")
+        (text/format "3:" error) dep)))]
+    (and
+      (reject "(d/Box i32/T)" "(new d/Box {value 1})" "8: opaque record '(d/Box i32/T)'")
+      (reject "(d/Box i32/T)" "(new {value 1})" "8: opaque record '(d/Box i32/T)'")
+      (reject "(d/Choice i32/T)" "(variant d/Choice Put 1)" "12: opaque enum '(d/Choice i32/T)'")
+      (reject "(-> i32/T (d/Choice i32/T))" "(variant/fn d/Choice Put)" "15: opaque enum '(d/Choice i32/T)'")
+      (reject "unit/T" "(do (new d/Box 1) ())" "12: opaque record 'd/Box'")
+      (reject "unit/T" "(do (variant d/Choice Put 1) ())" "16: opaque enum 'd/Choice'")
+      (reject "unit/T" "(let c (variant/fn (d/Choice i32/T) Put) ())" "22: opaque enum '(d/Choice i32/T)'")
+      (reject "unit/T" "(let c (variant/fn d/Choice Put) ())" "22: opaque enum 'd/Choice'"))))
+
+(test "unknown record fields point to the written binder across destructuring forms"
+  (let reject (lambda [(decl text/T) (column i32/T)]
+    (program-error (text/format "(import dep :as s)\n(enum E (Some s/Row))\n" decl)
+      (text/format "3:" column ": record 's/Row' has no field 'nope'") "(struct Row [(x i32/T)])"))
+    (and
+      (reject "(fn bad [({nope n} s/Row)] i32/T n)" 12)
+      (reject "(fn bad [(e E)] i32/T (match e ((Some {nope n}) n)))" 40)
+      (reject "(fn bad [(r s/Row)] i32/T (let {nope n} r n))" 33)
+      (reject "(fn bad [(r s/Row)] i32/T (let/* [({nope n} r)] n))" 37)
+      (reject "(fn bad [] (-> s/Row i32/T) (lambda [{nope n}] n))" 39)
+      (reject "(fn bad [] (-> s/Row i32/T) (lambda [({nope n} s/Row)] n))" 40))))
 
 (test "constructor references keep known type arguments without exposing opaque cases"
   (let/* [
@@ -1344,6 +1384,15 @@
       "5:22: cannot infer '_' in the type of local 'run'")
     (program-error "(fn run [] unit/T (apply (lambda [(_ (array/T _))] ()) (array/literal _)))"
       "1:47: cannot infer '_' in lambda parameter type. Replace it with an explicit type")))
+
+(test "nested local calls require a normal input that agrees with the lambda result"
+  (let example (lambda [(value text/T)]
+    (text/format "(fn run [] i32/T (let (f (-> _ i32/T)) (lambda [x] x) (f (f " value "))))"))
+    (and
+      (result/is-ok (check (example "42") ""))
+      (program-error (example "false") "1:52: lambda result expects i32/T, got bool/T")
+      (program-error (example "(trap)") "1:30: cannot infer '_' in the type of local 'f'")
+      (program-error (example "(return 1)") "1:30: cannot infer '_' in the type of local 'f'"))))
 
 (test "an intervening alias preserves the argument location at a repeated call"
   (let prefix "(fn answer [] i32/T\n  (let/* [\n    (step (lambda [x] (do x)))\n    (next step)]\n"
@@ -1539,6 +1588,10 @@
 (test "discarded positions have no local name or argument label"
   (let prefix "(fn keep [(_ i32/T) (x i32/T)] i32/T x)\n"
     (and
+      (program-error (text/format prefix "(fn run [(_ i32/T)] i32/T _)")
+        "2:27: unbound name '_'")
+      (program-error (text/format prefix "(fn run [] i32/T (let f (lambda [(_ i32/T)] _) (f 42)))")
+        "2:45: unbound name '_'")
       (program-error (text/format prefix "(fn run [(_ i32/T)] (-> i32/T) (lambda [] _))")
         "2:43: unbound name '_'")
       (program-error (text/format prefix "(fn run [] i32/T (let _ 42 _))")
@@ -1547,8 +1600,16 @@
         "2:24: 'keep': unknown argument label :_")
       (program-error (text/format prefix "(fn run [] i32/T (keep :x 2))")
         "2:24: 'keep': missing required argument 1")
+      (program-error (text/format prefix "(fn run [] i32/T (keep 42))")
+        "2:19: 'keep' expects 2 arguments, got 1")
       (program-error (text/format prefix "(fn run [] i32/T (keep false :x 2))")
         "2:24: argument 1 of 'keep' expects i32/T, got bool/T"))))
+
+(test "ordinary parameters point to the second binding in functions and lambdas"
+  (and
+    (program-error "(fn run [(x i32/T) (x bool/T)] i32/T x)" "1:21: duplicate binding 'x'")
+    (program-error "(fn run [] unit/T (let f (lambda [(x i32/T) (x bool/T)] x) ()))"
+      "1:46: duplicate binding 'x'")))
 
 (test "lambda diagnostics count Unicode columns and locate the innermost missing result"
   (and
@@ -1557,8 +1618,22 @@
     (program-error "(fn run [] unit/T\n  (let f (lambda [(x i32/T)]\n    (lambda []\n      (trap))) ()))"
       "4:7: cannot infer the lambda result type. Write the result type between the parameter list and the body")))
 
+(test "malformed lambdas distinguish an invalid parameter list from a missing body"
+  (let reject (lambda [(body text/T) (expected text/T)]
+    (program-error (text/format "(fn run [] unit/T\n  (do \"🌱\" " body " ()))") expected))
+    (and
+      (reject "(lambda)" "2:11: expected lambda parameters in square brackets")
+      (reject "(lambda (x) x)" "2:19: expected lambda parameters in square brackets")
+      (reject "(lambda x x)" "2:19: expected lambda parameters in square brackets")
+      (reject "(lambda [])" "2:11: expected a lambda body with an optional result type")
+      (reject "(lambda [x] i32/T 42 2)" "2:11: expected a lambda body with an optional result type"))))
+
 (test "lambda signature errors locate the list or annotation before checking the body"
   (and
+    (program-error "(fn make [] (-> i32/T i32/T)\n  (lambda\n    [] i32/T 42))"
+      "3:5: expected 1 lambda parameter, got 0")
+    (program-error "(fn run [] unit/T\n  (let (f (-> i32/T i32/T))\n    (lambda [(_ bool/T)] 42)\n    ()))"
+      "3:17: expected i32/T for lambda parameter 1, got bool/T")
     (program-error "(fn make [] (-> i32/T i32/T)\n  (lambda\n    [(x i32/T) (_ bool/T)] i32/T 42))"
       "3:5: expected 1 lambda parameter, got 2")
     (program-error "(fn make [] (-> i32/T i32/T)\n  (lambda [n]\n    bool/T true))"
@@ -1596,8 +1671,12 @@
     "(trait Read (read [Self] (array/T\n  (Items i32/T bool/T))))"
     "(fn make [] unit/T (do (lambda [(x\n  (Items i32/T bool/T))] unit/T ()) ()))")
     (lambda [declaration]
-      (program-error (text/format "(type/alias (Items T) (array/T T))\n" declaration)
-        "3:4: type alias 'Items' expects 1 type argument, got 2"))))
+      (and
+        (program-error (text/format "(type/alias (Items T) (array/T T))\n" declaration)
+          "3:4: type alias 'Items' expects 1 type argument, got 2")
+        (program-error (text/format "(import dep :as s)\n" (text/replace declaration "Items" "s/Items"))
+          "3:4: type alias 's/Items' expects 1 type argument, got 2"
+          "(type/alias (Items T) (array/T T))")))))
 
 (test "a fixed constructor conflict points at the supplied field or payload before an open slot"
   (let/* [
@@ -1635,6 +1714,17 @@
 (test "generic parameters cannot capture reserved binders even when unused"
   (array/all (array/literal _ "Self" "_" "->" "array/T" "funcref" "exception") (lambda [name]
     (program-error (text/format "(fn (fake " name ") [] bool/T true)") (bad-parameter "11" name)))))
+
+(test "an unknown type in an imported declaration keeps the written name and source"
+  (let reject (lambda [(decl text/T) (column i32/T) (name text/T)]
+    (match (check "(import dep)" (text/format "(import std/pair :as p)\n" decl))
+      ((Err problem) (text/= (signature/format-error problem)
+        (text/format "dep.dx:2:" column ": unknown type '" name "'")))
+      (_ false)))
+    (and
+      (reject "(fn run [(x Missing)] i32/T 0)" 13 "Missing")
+      (reject "(fn run [] p/Missing 0)" 12 "p/Missing")
+      (reject "(fn (unused T) [(x (array/T (p/Absent T)))] T x)" 30 "p/Absent"))))
 
 (test "a bad alias parameter points to its declaration in the imported file"
   (match (check "(import dep) (fn use [(x (dep/Hide bool/T))] unit/T ())"
