@@ -41,6 +41,7 @@ jobs:
           node tests/self-host.mjs
 
   apple-silicon:
+    needs: verify
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -66,6 +67,12 @@ jobs:
           ./dx test
           tests/run-wasm.sh cli-imports cli-diagnostics
           tests/commands.sh launcher
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiler
+          path: release
+      - name: Install and upgrade the Linux-built archive on macOS
+        run: /bin/bash tests/release.sh release
 
   verify:
     runs-on: ubuntu-24.04
