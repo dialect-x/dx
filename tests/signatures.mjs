@@ -186,7 +186,8 @@ function query(input, status = 0, options = {}) {
     result = rebuilt.compile(sources, file, name, standard)
   }
   if (status) {
-    const diagnostic = file ? result.error : result.error?.replace(/^main\.dx:/, '<stdin>:')
+    // Only the adapter needs a file for stdin, including secondary locations in overlap diagnostics.
+    const diagnostic = file ? result.error : result.error?.replace(/(^| at )main\.dx(?=:\d+:\d+\b)/gm, '$1<stdin>')
     assert.equal(diagnostic, reference, input)
     return diagnostic
   }
@@ -2444,7 +2445,7 @@ function checkReferenceTables() {
     (apply (table/get slots 2) n)))`, [[1], [41]], {results: [2, 42]})
   for (const [input, error] of [
     ['(tag fail [i32/T]) (fn f [] i32/T (throw fail false))', /expects i32/],
-    ['(tag fail [i32/T]) (fn f [] i32/T (try 1 (catch fail [] 2)))', /handler bindings/],
+    ['(tag fail [i32/T]) (fn f [] i32/T (try 1 (catch fail [] 2)))', /^<stdin>:1:54: 'catch' expects 1 binding, got 0$/],
     ['(table slots i31/T 1) (fn f [] i32/T 0)', /needs an initializer/],
     ['(table t (Nullable i31/T) 1) (elements t 0 [1]) (fn f [] i32/T 0)', /constant table initializer/]
   ]) {

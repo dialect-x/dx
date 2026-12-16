@@ -960,7 +960,10 @@ Keep Wasmtime in the parent process so the fresh compiler process still runs wit
 
 Run `node tests/signatures.mjs --exports` first for export order, shared helpers, argument normalization and the reader fixture.
 Run `node tests/signatures.mjs --emit` to compare every emission request with the dX command built from the checkout.
-Normalize only the input filename when comparing stdin diagnostics with file diagnostics.
+The in-memory compiler requires a relative `.dx` entry path.
+When comparing it with stdin, normalize the entry filename in both primary and secondary locations and preserve imported paths, coordinates and messages.
+Use `node tests/signatures.mjs --compiler FILE.wasm --implementations --adapter ADAPTER.wasm` for the overlap cases.
+A focused run with only `--compiler` skips the adapter comparison.
 Run `tests/commands.sh type-query` when changing lookup errors.
 Name the declaration kind in a diagnostic even when several query verbs select that kind.
 
