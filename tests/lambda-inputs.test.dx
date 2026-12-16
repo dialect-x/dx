@@ -22,6 +22,31 @@
 
 (fn/private (invoke A B) [(f (-> A B)) (x A)] B (f x))
 
+(fn/private guarded-input [(input (option/T i32/T)) (enabled bool/T)] i32/T
+  (let step (lambda [n] (if enabled (+ n 1) 0))
+    (invoke :x (match input
+      ((Some enabled) :when (> enabled 0) enabled)
+      ((Some step) :when (< step 0) (- 0 step))
+      (_ (return 7))) :f step)))
+
+(test "a guarded match shadows the callback and its capture only inside each arm"
+  (and
+    (= (guarded-input (variant _ Some 41) true) 42)
+    (= (guarded-input (variant _ Some 41) false) 0)
+    (= (guarded-input (variant _ Some (- 0 41)) true) 42)
+    (= (guarded-input (variant _ Some 0) true) 7)
+    (= (guarded-input (variant _ None) false) 7)))
+
+(fn/private (run-result A) [(f (-> i32/T (result/T A text/T))) (n i32/T)] (result/T A text/T)
+  (f n))
+
+(test "two calls through a callback alias share a partially inferred result"
+  (let/* [
+    (wrap (lambda [x] (variant _ Ok x)))
+    (next wrap)]
+    (= (+ (result/value-or (run-result wrap 19) 0)
+      (result/value-or (run-result :n 23 :f next) 0)) 42)))
+
 (test "a direct local call infers its input from a conditional"
   (let keep (lambda [n] n)
     (= (keep (if false 41 42)) 42)))

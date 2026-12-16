@@ -1908,9 +1908,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Continue the [lambda input audit](src/lambda-inputs_test.mbt) with inferred callback arguments from matches, guarded patterns and repeated aliases.
-Check that a pattern binding cannot leak into a sibling callback and that a guard or coverage error still points to the match.
-Preserve the useful generated cases for array, record and enum siblings in standalone tests where coverage is missing.
+Audit [lambda results](src/lambda-results_test.mbt) through early returns and generic callback arguments.
+Check both written element holes when an empty array shares its element type with another exit or a fallback.
+Two diagnostics differ from the reference.
+The current checker points to the conflicting array element after an early return and to the later fallback when a callback already supplies the element type.
+Compare both argument orders and explicit annotations before choosing which location best explains the conflict.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1919,6 +1921,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Guarded matches](tests/lambda-inputs.test.dx) can shadow a sibling callback or its captured variable within an arm.
+[Position queries](compiler/position.test.dx) distinguish these bindings and follow callback inputs through array, record and enum constructors, repeated aliases and 1,024 nested initializers.
+[Diagnostic tests](compiler/body.test.dx) preserve match errors and reject unreachable values as evidence for callback inputs.
 
 [Body checks](compiler/body.test.dx) cover delayed projections in positional fields, shorthand, updates and aliases.
 [Editor revisions](tests/editor.mjs) alternate scalar fields with compatible and incompatible stored callbacks.

@@ -1003,6 +1003,51 @@
     (reports "(tag a []) (fn f [] i32/T (try (throw a) (catch a [] 1) (catch/all false)))"
       "catch/all handler expects i32/T, got bool/T")))
 
+(fn/private sibling-error [(value text/T) (expected text/T)] bool/T
+  (reports (text/format
+    "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+    "(fn f [(flag bool/T)] i32/T\n"
+    "  (let step (lambda [n] (+ n 1))\n"
+    "    (through " value " step)))")
+    (text/format "input.dx:" expected) true))
+
+(test "a deferred callback preserves match coverage, arm and guard diagnostics"
+  (and
+    (sibling-error "(match flag (true 41))" "4:15: match on bool/T is missing case false")
+    (sibling-error "(match flag (true 41) (false false))" "4:43: match arm 2 expects i32/T, got bool/T")
+    (sibling-error "(match flag (true :when 0 41) (_ 0))" "4:38: :when guard expects bool/T, got i32/T")))
+
+(test "unreachable values cannot supply an input for a sibling callback"
+  (array/all (array/literal _
+    "(match flag (true (return 42)) (false (trap)))"
+    "(do (return 7) 41)"
+    "(let n (trap) 41)"
+    "(let x (let y (do (trap) 41) y) 41)")
+    (lambda [value]
+      (sibling-error value "3:22: cannot infer the type of lambda parameter 'n'. Add an annotation such as '(n i32/T)'"))))
+
+(test "repeated calls through aliases report the written argument or label"
+  (let conflict (lambda [(calls text/T) (expected text/T)]
+    (reports (text/format
+      "(fn f [] i32/T\n"
+      "  (let/* [\n"
+      "    (step (lambda [x] (do x)))\n"
+      "    (next step)]\n"
+      "    (do " calls ")))")
+      (text/format "input.dx:6:" expected) true))
+    (and
+      (conflict "(step 1)\n      (next false)" "13: argument 1 of 'next' expects i32/T, got bool/T")
+      (conflict "(next 1)\n      (apply step false)" "19: argument 1 of 'apply' expects i32/T, got bool/T")
+      (reports (text/format
+        "(fn count [(step (-> i32/T i32/T))] i32/T (step 42))\n"
+        "(fn flag [(step (-> bool/T i32/T))] i32/T (step true))\n"
+        "(fn f [] i32/T\n"
+        "  (let/* [\n"
+        "    (act (lambda [x] 21))\n"
+        "    (g act)]\n"
+        "    (+ (count act) (flag :step g))))")
+        "input.dx:7:32: argument :step of 'flag' expects (-> bool/T i32/T), got (-> i32/T i32/T)" true))))
+
 (test "repeated callbacks check the innermost argument at its written call"
   (and
     (reports "(fn f [(g (-> i32/T i32/T))] i32/T (g (apply g true)))"

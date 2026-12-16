@@ -169,6 +169,117 @@
       (at code 4 8 "sample.dx:3:6")
       (at code 5 6 "sample.dx:4:6"))))
 
+(test "a guarded pattern leaves the sibling callback and its capture in their original scopes"
+  (array/all (array/literal _ "x" "step") (lambda [name]
+    (let code (text/format
+      "(enum Input (Some i32/T) (None))\n"
+      "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+      "(fn answer [(input Input) (x bool/T)] i32/T\n"
+      "  (let step (lambda [n] (if x (+ n 1) 0))\n"
+      "    (through (match input\n"
+      "      ((Some " name ") :when\n"
+      "        (> " name " 0)\n"
+      "        " name ")\n"
+      "      (_ (return 7))) step)))")
+      (and
+        (at code 4 22 "i32/T" false)
+        (at code 4 29 "bool/T" false)
+        (at code 4 29 "sample.dx:3:28")
+        (at code 6 14 "i32/T" false)
+        (at code 7 12 "sample.dx:6:14")
+        (at code 8 9 "sample.dx:6:14")
+        (at code 9 23 "sample.dx:4:8"))))))
+
+(test "a repeated direct call and apply share a signature across the alias chain"
+  (let/* [
+    (code (text/format
+      "(fn answer [] i32/T\n"
+      "  (let/* [\n"
+      "    (step (lambda [x] (+ x 1)))\n"
+      "    (next step)\n"
+      "    (advance next)]\n"
+      "    (+ (step 19) (apply advance 21))))"))
+    (check (lambda [(line i32/T) (column i32/T)]
+      (at code line column "(-> i32/T i32/T)" false)))]
+    (and (check 3 6) (check 4 6) (check 4 11) (check 5 6) (check 5 14)
+      (check 6 9) (check 6 25))))
+
+(test "a callback input follows long alias chains and nested initializers"
+  (let/* [
+    (check (lambda [(input text/T)]
+      (at (text/format
+        "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+        "(fn answer [(x i32/T)] i32/T\n"
+        "  (let step (lambda [n] (+ n 1))\n"
+        "    (through " input " step)))")
+        3 22 "i32/T" false)))
+    (aliases (array/init 1023 (lambda [i] (text/format "(v" (+ i 1) " v" i ")"))))
+    (nest (lambda [(prefix text/T) (suffix text/T)]
+      (check (text/format (text/join (array/repeat prefix 1024) "") "x"
+        (text/join (array/repeat suffix 1024) "")))))]
+    (and
+      (check (text/format "(let/* [(v0 41) " (text/join aliases " ") "] v1023)"))
+      (nest "(let x " " x)")
+      (nest "(let/* [(x " ")] x)")
+      (nest "(let (x i32/T) " " x)")
+      (nest "(let (x i32/T) (do () " ") x)"))))
+
+(test "array constructors guide a callback even when the callback ignores its input"
+  (let check (lambda [(items text/T) (type text/T)]
+    (at (text/format
+      "(passive-data seed [1 2 3 4])\n"
+      "(passive-elements hooks [(ref/null-func)])\n"
+      "(fn (visit A B) [(items (array/T A)) (f (-> A B))] B (f (array/get items 0)))\n"
+      "(fn answer [] i32/T\n"
+      "  (let step (lambda [x] 42)\n"
+      "    (visit :f step :items " items ")))")
+      5 22 type false))
+    (and
+      (check "(array/literal i32/T 41)" "i32/T")
+      (check "(array/literal bool/T)" "bool/T")
+      (check "(array/literal _ true false)" "bool/T")
+      (check "(array/repeat 42 2)" "i32/T")
+      (check "(array/new-default i64/T 1)" "i64/T")
+      (check "(array/from-data i32/T seed 0 1)" "i32/T")
+      (check "(array/from-elements funcref hooks 0 1)" "funcref")
+      (check "(array/literal (array/T bool/T) (array/literal _ true))" "(array/T bool/T)"))))
+
+(test "record fields supply the input of a sibling callback across defaults and owner holes"
+  (let check (lambda [(value text/T) (item i32/T)]
+    (let code (text/format
+      "(struct (Box A) [(flag bool/T :default true) (item A)])\n"
+      "(fn (visit A B) [(box (Box A)) (step (-> A B))] B (step (get box item)))\n"
+      "(fn answer [] i32/T\n"
+      "  (let step (lambda [x] 42)\n"
+      "    (visit " value " step)))")
+      (and (at code 4 22 "i32/T" false)
+        (or (= item 0) (at code 5 item "i32/T" false)))))
+    (and
+      (check "(new Box true 41)" 0)
+      (check "(new Box {item 41 flag true})" 22)
+      (check "(new Box {item 41})" 22)
+      (check "(new {item 41})" 18)
+      (check "(new (Box _) {item 41})" 26))))
+
+(test "a sibling callback can learn an enum payload from its owner or its constructor"
+  (array/all (array/literal _
+    "(variant Choice Some 41)"
+    "(variant _ Some 41)"
+    "(variant (Choice _) Some 41)"
+    "(variant (Choice i32/T) None)"
+    "(variant Maybe Some 41)"
+    "(apply (variant/fn Choice Some) 41)")
+    (lambda [value]
+      (at (text/format
+        "(enum (Choice A) (Some A) (None))\n"
+        "(type/alias (Maybe A) (Choice A))\n"
+        "(fn (visit A) [(choice (Choice A)) (step (-> A i32/T))] i32/T\n"
+        "  (match choice ((Some x) (step x)) ((None) 0)))\n"
+        "(fn answer [] i32/T\n"
+        "  (let step (lambda [x] 42)\n"
+        "    (visit " value " step)))")
+        6 22 "i32/T" false))))
+
 (test "an operator result supplies the local callback input in all three call forms"
   (let check (lambda [(type text/T) (operand text/T)]
     (array/all (array/literal _ "keep" "apply keep" "through keep") (lambda [call]
