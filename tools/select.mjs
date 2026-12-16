@@ -1,4 +1,4 @@
-import {takeCompiler} from './standalone.mjs'
+import {referenceCompiler, takeCompiler} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {rangesOf, standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
@@ -8,7 +8,6 @@ import {fileURLToPath} from 'node:url'
 import {basename, join} from 'node:path'
 import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
-import {createCompilerSession} from './compiler-session.mjs'
 
 /**
  * Reads strict UTF-8 and preserves a leading byte order mark.
@@ -409,7 +408,7 @@ if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
-    const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
+    const session = compiler ? standaloneReader(compiler) : referenceCompiler().createCompilerSession(sourceText)
     if (args[0] === '--stdio') await serve(session, args.slice(1))
     else if (!run(args, session)) process.exitCode = 1
   } catch (error) {

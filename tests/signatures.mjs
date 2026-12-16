@@ -6,10 +6,9 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
 import {declarations} from '../tools/documentation.mjs'
-import {bootstrapHeap, takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
+import {bootstrapHeap, takeCompiler, validateWithWasmtime, referenceCompiler} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
@@ -137,7 +136,7 @@ assert.deepEqual([...emissionGroups].sort(), individual.map(name => name.slice(2
 delete process.env.DX_MOONBIT
 const wasm = selected ?? localCompiler()
 if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
-const compiler = cross ? createCompilerSession(readFile) : null
+const compiler = cross ? referenceCompiler().createCompilerSession(readFile) : null
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
 const compiled = join(work, 'lookup.cwasm')

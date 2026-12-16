@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const [, , flag, seed] = process.argv
@@ -74,7 +74,7 @@ try {
   command(0, 'fetch', '--locked')
   assert.equal(readFileSync(lock, 'utf8'), original)
   renameSync(repos, repos + '.offline')
-  const session = compiler ? null : createCompilerSession(readFile)
+  const session = compiler ? null : referenceCompiler().createCompilerSession(readFile)
   if (session) assert.equal(session.check(entry), '')
   assert.equal(command(0, 'run', entry), 'shared\n')
   const report = JSON.parse(command(0, 'deps', '--json'))

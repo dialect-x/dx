@@ -1073,7 +1073,9 @@ Pass a Markdown path explicitly to run its named examples, as in `./dx test --co
 The [quick installer](#quick-install) requires curl, tar, gzip, sha256sum and flock in addition to the runtime prerequisites.
 It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
-Unset `DX_COMPILER` and `DX_MOONBIT` to use the bundled compiler.
+Unset `DX_COMPILER` to use the bundled compiler.
+The reference compiler and its adapters stay in the source checkout.
+The installed launcher ignores `DX_MOONBIT`.
 
 ```sh
 dx help run

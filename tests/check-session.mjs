@@ -12,7 +12,7 @@ import {parseArgs} from 'node:util'
 
 import {codeBlocks} from '../tools/markdown.mjs'
 import {readFile, SourceError} from '../tools/check-source.mjs'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'}, cross: {type: 'boolean'}, 'verify-cli': {type: 'boolean'},
@@ -26,7 +26,7 @@ if (options['diagnostic-diff'] && !peer) throw new Error('--diagnostic-diff requ
 if (peer !== undefined && (!peer || standalone)) throw new Error('Use --compare-acceptance FILE.wasm with the bootstrap checker')
 if (options.cross && !standalone) throw new Error('--cross requires --compiler FILE.wasm')
 const selected = standalone ? ['--compiler', options.compiler] : []
-const reference = !standalone || options.cross ? createCompilerSession(readFile) : null
+const reference = !standalone || options.cross ? referenceCompiler().createCompilerSession(readFile) : null
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx check '))
 const file = join(dir, 'main.dx')

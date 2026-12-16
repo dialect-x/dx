@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {buildReader, runRecovery} from '../tools/wasm-to-dx.mjs'
 
 export function recoveryFixtures(root, selectedCompiler, compileModule) {
   const binaryPath = join(root, 'out.wasm')
   const selected = join(root, 'selected.dx')
   const reader = buildReader(selectedCompiler)
-  const compiler = selectedCompiler ? null : createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
+  const compiler = selectedCompiler ? null : referenceCompiler().createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
   let comparedFile = false
   const reverse = (...names) => runRecovery([binaryPath, ...names], () => reader)
   function recoveredModules(wat, names = []) {

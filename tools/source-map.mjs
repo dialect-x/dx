@@ -1,46 +1,16 @@
-import {createHash, randomUUID} from 'node:crypto'
-import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cacheDir} from './cache-dir.mjs'
-import {toolModule} from './standalone.mjs'
-import {trapProbe} from './trap-markers.mjs'
-import {assembleWat, compileMoonBit} from './moonbit.mjs'
+import {referenceCompiler, toolModule} from './standalone.mjs'
 
 const [work, output, frames] = process.argv.slice(2)
 const binary = readFileSync(join(work, 'command.wasm'))
 const {mapping, compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
 
-// Resolve the body ordinal after assembly using dX's Wasm section and local readers.
-function loadReader() {
-  if (positions) {
-    const path = fileURLToPath(new URL('./source-map.dx', import.meta.url))
-    return toolModule(compiler, path)
-  }
-  const client = readFileSync(new URL('./source-map.dx', import.meta.url), 'utf8')
-  const cache = join(cacheDir, 'dx-map-reader.wasm')
-  const key = createHash('sha256').update(compiler).update(client).digest()
-  try {
-    const record = readFileSync(cache)
-    const wasm = record.subarray(64)
-    if (record.subarray(0, 32).equals(key) &&
-        record.subarray(32, 64).equals(createHash('sha256').update(wasm).digest())) {
-      return new WebAssembly.Module(wasm)
-    }
-  } catch { /* Missing or unusable cached reader. */ }
-  const wasm = compileMoonBit(work, client)
-  const module = new WebAssembly.Module(wasm)
-  const temp = cache + '.' + randomUUID()
-  try {
-    mkdirSync(cacheDir, {recursive: true})
-    writeFileSync(temp, Buffer.concat([key, createHash('sha256').update(wasm).digest(), wasm]))
-    renameSync(temp, cache)
-  } catch {
-    rmSync(temp, {force: true})
-  }
-  return module
-}
-const api = new WebAssembly.Instance(loadReader()).exports
+const reader = positions
+  ? toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
+  : referenceCompiler().mapReader(work, compiler)
+const api = new WebAssembly.Instance(reader).exports
 function input(data) {
   const bytes = api.buffer(data.length)
   data.forEach((value, index) => api.put(bytes, index, value))
@@ -58,27 +28,6 @@ const directory = frames ? process.cwd() : dirname(resolve(output))
 const sources = []
 const sourceIndices = new Map()
 const segments = api.segments()
-const {wat: probeWat, traps} = positions ? {traps: []} : trapProbe(readFileSync(join(work, 'command.wat'), 'utf8'))
-if (traps.length) {
-  const probe = assembleWat(work, probeWat)
-  let count = 0
-  if (probe.length !== binary.length) throw new Error('Trap probe changed module size')
-  for (let offset = 0; offset < binary.length; offset++) {
-    if (probe[offset] === binary[offset]) continue
-    const trap = traps[count]
-    if (!trap || binary[offset] !== trap.original || probe[offset] !== trap.changed) {
-      throw new Error('Invalid trap probe at byte ' + offset)
-    }
-    trap.offset = offset
-    trap.end = offset + 1
-    // Include both the type and table indexes of an indirect call.
-    for (let i = 0; i < trap.indexes; i++) {
-      while (binary[trap.end++] & 0x80) {}
-    }
-    count++
-  }
-  if (count !== traps.length) throw new Error('Missing trap instruction')
-}
 function mapped(offset, index, line, column) {
   if (!api.mapped(segments, offset, index, line, column)) {
     throw new Error('Invalid source position at byte ' + offset)
@@ -115,22 +64,8 @@ function mapInstructions() {
   }
 }
 
-let cursor = 0
 if (positions) mapInstructions()
-else for (const [ordinal, path, line, column] of mapping) {
-  const index = sourceIndex(path)
-  const [start, end] = api.locate(bytes, bodies, ordinal)
-  while (cursor < traps.length && traps[cursor].offset < start) cursor++
-  if (traps[cursor]?.offset !== start) mapped(start, index, line, column)
-  while (cursor < traps.length && traps[cursor].offset < end) {
-    const trap = traps[cursor++]
-    mapped(trap.offset, index, trap.line, trap.column)
-    if (trap.end < end && traps[cursor]?.offset !== trap.end) {
-      mapped(trap.end, index, line, column)
-    }
-  }
-  if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)
-}
+else referenceCompiler().mapTraps({work, binary, mapping, sourceIndex, api, bytes, bodies, mapped, segments})
 if (frames) {
   const index = api.index(segments)
   const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)

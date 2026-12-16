@@ -16,7 +16,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 import {readFile} from '../tools/check-source.mjs'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'dx compact '))
@@ -269,7 +269,7 @@ async function checkOptimizations() {
   // These fixtures change one command repeatedly.
   // Keep the compiler warm and compare against the launcher on demand.
   // Source maps use the CLI above.
-  const compiler = createCompilerSession(readFile)
+  const compiler = referenceCompiler().createCompilerSession(readFile)
   const verifyCLI = process.argv.includes('--verify-cli')
   function build(program) {
     const input = compiler.compile_command(source, program)

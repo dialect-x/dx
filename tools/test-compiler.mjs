@@ -1,14 +1,12 @@
 // Cache the compiled suite and source locations together.
 // Never cache results.
-import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
+import {referenceCompiler, compileStandalone, definitionPath, sourceLayout} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
 import {readFile} from './check-source.mjs'
-import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
 
 const cacheDir = join(root, 'dx-tests-v1')
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -101,29 +99,7 @@ function standaloneSuite({compiler, digest}, {file, block, entry, list, path, la
  * Creates a test compiler that tracks input hashes for cache validation.
  */
 export function suiteCompiler({binary, compiler, standalone}) {
-  let session, inputs
-  function read(file) {
-    const bytes = readFileSync(file)
-    inputs[resolve(file)] = hash(bytes)
-    try { return decoder.decode(bytes) }
-    catch { throw new Error(file + ': invalid UTF-8') }
-  }
-  function compile({entry, path, file, list, block}) {
-    inputs = Object.create(null)
-    session ??= createCompilerSession(read, binary, (path, present) => {
-      if (!present) inputs[resolve(path)] = null
-    })
-    if (block) inputs[entry] = hash(block.source)
-    const [wat, tests] = JSON.parse(block
-      ? session.test_block(file, block.source, list)
-      : session.tests(file, list))
-    if (block && !tests.length) return {tests, module: null}
-    const bytes = list || !tests.length ? null :
-      execFileSync('wasm-tools', ['parse', '-'], {input: wat, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
-    const module = bytes ? new WebAssembly.Module(bytes) : null
-    save(path, {compiler, inputs, tests, wasm: bytes?.toString('base64') ?? null})
-    return {tests, module}
-  }
+  const compile = standalone ? null : referenceCompiler().suiteCompiler(binary, compiler, save)
   return job => {
     try { return standalone ? standaloneSuite(standalone, job) : compile(job) }
     catch (error) { return {error: error.message} }
@@ -181,7 +157,7 @@ function startWorker(data) {
  * @yields Individual results in input order.
  */
 export async function* compileTests(entries, list, jobs, standalone) {
-  const binary = standalone ? null : compilerBinary()
+  const binary = standalone ? null : referenceCompiler().compilerBinary()
   const compiler = hash(standalone ? readFileSync(standalone.compiler) : binary)
   if (standalone) standalone = {...standalone, digest: compiler}
   const workers = []
@@ -210,7 +186,7 @@ export async function* compileTests(entries, list, jobs, standalone) {
         serial ??= suiteCompiler({binary, compiler, standalone})
         queue[0].result = serial(queue[0])
       } else if (queue.length) {
-        shared ??= standalone ? {standalone} : {binary: compilerModule(binary), compiler}
+        shared ??= standalone ? {standalone} : {binary: referenceCompiler().compilerModule(binary), compiler}
         while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(shared))
         const tasks = []
         for (const item of queue) {

@@ -2076,16 +2076,21 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Separate the remaining reference-only compiler helpers from the distributed toolchain.
-Start with the host tools that import the MoonBit assembler or compiler session unconditionally.
-Exercise a clean packaged installation with no reference files and keep the independent checks available in the checkout.
-
-Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
+Audit the reference checker sessions and diagnostics for behavior missing from the standalone tests.
+Start with [session edits](tests/session-edits.mjs) and [diagnostic cases](src/diagnostics_test.mbt).
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The release bundle and clean bootstrap omit the MoonBit compiler, assembler and session adapters.
+The [release checks](tests/release.sh) recover a module with the installed launcher and rebuild it byte for byte.
+The source checkout loads [shell](tools/reference.sh) and [JavaScript](tools/reference.mjs) adapters on demand for independent comparisons.
+
+Every reference Wasm group has a standalone counterpart.
+The standalone command runner splits the reference reachability checks between `command-references` and `command-exports`.
+The latter runs the shared optimization cases through the resident dX compiler.
 
 The [command runner](tests/commands.mjs) and [Wasm runner](tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
 Both reuse the compiled command across runs and isolate each suite’s test artifacts in a private temporary directory.

@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
-import {sourceLayout} from './standalone.mjs'
+import {referenceCompiler, sourceLayout} from './standalone.mjs'
 
 const args = process.argv.slice(2)
 const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
@@ -44,13 +44,6 @@ function standaloneDriver(mode, directory, value) {
   const input = mode === '--fetch-plan' ? value : readFileSync(value)
   return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
     '--dir', root + '::.', standalone, '--entry', dirname(file), mode.slice(2)], {...options, input})
-}
-
-function compiler() {
-  if (standalone) return standaloneDriver
-  const build = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet'], options)
-  const binary = JSON.parse(build).artifacts_path[0]
-  return (...args) => execFileSync('moonrun', [binary, '--', ...args], options)
 }
 
 function readGit(pin, work) {
@@ -133,7 +126,7 @@ function chain(node) {
 }
 
 function fetchAll() {
-  const driver = compiler()
+  const driver = standalone ? standaloneDriver : referenceCompiler().fetchDriver(options)
   const root = JSON.parse(driver('--fetch-plan', project, '.'))
   const permitted = new Set([...root.allowed, ...Object.values(root.git).map(pin => pin.repository)])
   if (!Object.keys(root.git).length) throw new Error('No direct Git dependencies in dx.lib')

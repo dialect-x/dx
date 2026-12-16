@@ -1,7 +1,6 @@
 import {coordinate} from './coordinate.mjs'
 import {resolve} from 'node:path'
-import {compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
-import {createCompilerSession, queryPosition} from './compiler-session.mjs'
+import {referenceCompiler, compileStandalone, definitionMatches, definitionPath, sourceDiagnostic, sourceLayout, takeCompiler} from './standalone.mjs'
 import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
@@ -65,7 +64,10 @@ function query() {
   const entry = resolve(file)
   if ((snapshot || effects || references) && !standalone) throw new Error('dx ' + mode + ' requires the self-hosted compiler.')
   if ((offset || batch || select) && !standalone) throw new Error(value + ' requires the self-hosted compiler.')
-  if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
+  if (!standalone) {
+    const {queryPosition, createCompilerSession} = referenceCompiler()
+    return queryPosition(createCompilerSession(readFile), entry, mode, Number(value), Number(column))
+  }
   const layout = sourceLayout(entry, workspace)
   try {
     if (snapshot) return compileStandalone(standalone, entry, withBindings ? 'calls-with-bindings' : mode, {layout}).toString().trimEnd()

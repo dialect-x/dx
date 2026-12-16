@@ -1,9 +1,6 @@
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-import {compileMoonBit} from './moonbit.mjs'
-import {toolModule, takeCompiler} from './standalone.mjs'
+import {referenceCompiler, toolModule, takeCompiler} from './standalone.mjs'
 
 /**
  * Builds a reusable Wasm reader and removes the temporary build directory.
@@ -11,13 +8,7 @@ import {toolModule, takeCompiler} from './standalone.mjs'
 export function buildReader(compiler) {
   const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
   if (compiler) return toolModule(compiler, source)
-  const work = mkdtempSync(join(tmpdir(), 'dx-wasm-reader-'))
-  try {
-    const client = readFileSync(source, 'utf8')
-    return new WebAssembly.Module(compileMoonBit(work, client))
-  } finally {
-    rmSync(work, {recursive: true, force: true})
-  }
+  return referenceCompiler().recoveryReader(source)
 }
 
 function recover(module, binary, names) {

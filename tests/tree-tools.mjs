@@ -5,9 +5,8 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {standaloneReader} from '../tools/reader.mjs'
-import {compileStandalone} from '../tools/standalone.mjs'
+import {compileStandalone, referenceCompiler} from '../tools/standalone.mjs'
 import {run, sourceText} from '../tools/select.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))
@@ -15,7 +14,7 @@ const dir = mkdtempSync(join(tmpdir(), 'dx trees '))
 const compiler = process.env.DX_COMPILER || localCompiler()
 const cmd = (args, input) => execFileSync('./dx', args, {cwd, encoding: 'utf8', input})
 try {
-  const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
+  const session = compiler ? standaloneReader(compiler) : referenceCompiler().createCompilerSession(sourceText)
   const fixture = join(dir, 'fixture.dx')
   function compile(source) {
     if (!compiler) return session.compile(source, '{}')

@@ -7,7 +7,7 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'nod
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {run, sourceText} from '../tools/select.mjs'
 import {repair} from '../tools/indent-dx.mjs'
 
@@ -15,7 +15,7 @@ const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
 const flags = process.argv.slice(2)
-const session = flags.length ? standaloneReader(flags[1]) : createCompilerSession(sourceText)
+const session = flags.length ? standaloneReader(flags[1]) : referenceCompiler().createCompilerSession(sourceText)
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
   if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)

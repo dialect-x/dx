@@ -1,8 +1,7 @@
 import {execFileSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {compileStandalone, compilerArgs, compilerFeatures, sourceLayout} from '../tools/standalone.mjs'
-import {fixtureCompiler} from '../tools/moonbit.mjs'
+import {compileStandalone, compilerArgs, compilerFeatures, sourceLayout, referenceCompiler} from '../tools/standalone.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 
@@ -53,7 +52,7 @@ function prepareModules(work, compiler) {
 
 /** Compiles independent module graphs with the selected compiler. */
 export function moduleCompiler(work, compiler, {precompile = false} = {}) {
-  if (!compiler) return fixtureCompiler(work)
+  if (!compiler) return referenceCompiler().fixtureCompiler(work)
   const compile = precompile ? prepareModules(work, compiler) : entry => compileStandalone(compiler, entry, 'module')
   return (source, modules = new Map(), assembler) => {
     if (assembler) throw new Error('An assembler comparison requires the bootstrap compiler')

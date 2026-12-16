@@ -4,11 +4,11 @@ import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {rangesOf, standaloneReader} from '../tools/reader.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
-const compiler = seed ? standaloneReader(seed) : createCompilerSession(() => { throw new Error('unexpected import') })
+const compiler = seed ? standaloneReader(seed) : referenceCompiler().createCompilerSession(() => { throw new Error('unexpected import') })
 const driver = seed ? null : JSON.parse(execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
   '--release', '--build-only', '--quiet'], {encoding: 'utf8'})).artifacts_path[0]
 

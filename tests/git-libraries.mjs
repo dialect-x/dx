@@ -4,7 +4,7 @@ import {mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, u
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const [, , flag, seed] = process.argv
@@ -17,7 +17,7 @@ const work = mkdtempSync(join(tmpdir(), 'dx pinned libraries '))
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Tests',
   '-c', 'user.email=tests@example.invalid', '-c', 'commit.gpgsign=false',
   '-c', 'core.hooksPath=/dev/null', ...args], {cwd, encoding: 'utf8'}).trim()
-const session = compiler ? null : createCompilerSession(readFile)
+const session = compiler ? null : referenceCompiler().createCompilerSession(readFile)
 function exercise(format) {
   const app = join(work, 'app-' + format)
   const name = 'provider ' + format

@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
+import {referenceCompiler} from '../tools/standalone.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -69,12 +69,12 @@ try {
   ].join('\n')
   writeFileSync(join(cwd, file), source)
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
-  const compiler = standalone && !cross ? null : createCompilerSession(readFile)
+  const compiler = standalone && !cross ? null : referenceCompiler().createCompilerSession(readFile)
   // Reuse the same edited files, expected answers and coordinate assertions for both compilers.
   async function position(path, mode, line, column) {
-    if (!standalone) return queryPosition(compiler, path, mode, line, column)
+    if (!standalone) return referenceCompiler().queryPosition(compiler, path, mode, line, column)
     const answer = await request(path, mode, line, column)
-    if (cross) assert.equal(answer, queryPosition(compiler, path, mode, line, column), path + ':' + line + ':' + column)
+    if (cross) assert.equal(answer, referenceCompiler().queryPosition(compiler, path, mode, line, column), path + ':' + line + ':' + column)
     compared++
     return answer
   }
@@ -391,7 +391,7 @@ try {
   ]) assert.equal(await typeAt(line, column), type, line + ':' + column)
   // The self-hosted checker infers a row for the invoked parameter shadowing inc.
   if (compiler) {
-    assert.equal(queryPosition(compiler, join(cwd, file), 'type', 12, 5), '(-> (-> bool/T bool/T) bool/T)')
+    assert.equal(referenceCompiler().queryPosition(compiler, join(cwd, file), 'type', 12, 5), '(-> (-> bool/T bool/T) bool/T)')
   }
   if (standalone) {
     assert.equal(run(0, 'type', '--compiler', standalone, file, '12', '5').stdout,

@@ -1,37 +1,7 @@
-import {createHash} from 'node:crypto'
-import {existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, renameSync, rmSync} from 'node:fs'
-import {join, normalize} from 'node:path'
+import {existsSync, lstatSync, readdirSync, readFileSync} from 'node:fs'
+import {normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cacheDir} from './cache-dir.mjs'
-import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
-import {takeCompiler, toolModule} from './standalone.mjs'
-import {assembleWat} from './moonbit.mjs'
-
-function matcher(binary) {
-  const source = readFileSync(new URL('./search.dx', import.meta.url), 'utf8')
-  const dependencies = JSON.stringify({
-    repository: readFileSync(new URL('./repository.dx', import.meta.url), 'utf8'),
-  })
-  const key = createHash('sha256').update(binary).update(source).update('\0').update(dependencies).digest('hex')
-  const dir = join(cacheDir, 'dx-search')
-  const target = join(dir, key + '.wasm')
-  try {
-    return new WebAssembly.Module(readFileSync(target))
-  } catch (error) {
-    if (error.code !== 'ENOENT' && !(error instanceof WebAssembly.CompileError)) throw error
-  }
-  const session = createCompilerSession(() => { throw new Error('Unexpected search dependency') }, binary)
-  const wat = session.compile(source, dependencies)
-  mkdirSync(dir, {recursive: true})
-  const work = mkdtempSync(join(dir, 'build-'))
-  try {
-    const mod = new WebAssembly.Module(assembleWat(work, wat))
-    renameSync(join(work, 'client.wasm'), target)
-    return mod
-  } finally {
-    rmSync(work, {recursive: true, force: true})
-  }
-}
+import {referenceCompiler, takeCompiler, toolModule} from './standalone.mjs'
 
 /**
  * Finds a literal term across repository files.
@@ -50,12 +20,12 @@ export function search(args, print = console.log) {
   }
   const profile = process.env.DX_SEARCH_PROFILE === '1'
   const ready = performance.now()
-  const binary = compiler ? null : compilerBinary()
+  const binary = compiler ? null : referenceCompiler().compilerBinary()
   const checked = performance.now()
   const module = compiler
     ? toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
       ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
-    : matcher(binary)
+    : referenceCompiler().matcher(binary)
   const loaded = performance.now()
   let root, current, count = 0
   const api = new WebAssembly.Instance(module, {search: {

@@ -150,6 +150,11 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 
 ## Command integration tests
 
+Keep reference-only shell functions in `tools/reference.sh` and load the JavaScript adapters through `referenceCompiler()` only on the reference path.
+After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
+Both checks omit the reference adapters so static imports fail even when the host has MoonBit installed.
+Run the matching `tests/commands.sh --reference` groups separately in the full checkout.
+
 Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites" --standalone` from the checkout with a fresh directory name inside your temporary workspace.
 The [suite checks](../../../../tests/self-host-suite.mjs) inspect the generated module, match discovered names against execution and exercise failing tests.
 They also pass absolute test roots in reverse order and verify that the listing keeps the supplied paths, argument order and source locations.

@@ -39,6 +39,10 @@ function verify() {
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
+  // Exclude the adapters as well as the executables to catch static dependencies.
+  const referenceTools = new Set([
+    'reference.mjs', 'moonbit.mjs', 'compiler-session.mjs', 'trap-markers.mjs', 'compile-command.mjs',
+  ])
   const hostChecks = new Set([
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
@@ -55,7 +59,8 @@ function verify() {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
         (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
-        file.endsWith('.md') || hostChecks.has(file) || (path === 'tools' && file.endsWith('.mjs')) ||
+        file.endsWith('.md') || hostChecks.has(file) ||
+        (path === 'tools' && file.endsWith('.mjs') && !referenceTools.has(basename(file))) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||

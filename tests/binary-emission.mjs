@@ -2,12 +2,11 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {compileStandalone} from '../tools/standalone.mjs'
+import {compileStandalone, referenceCompiler} from '../tools/standalone.mjs'
 
 export function checkBinaryEmission(compile, commandPath, work, buildCommand) {
   const selected = commandPath || buildCommand
-  const compiler = selected ? null : createCompilerSession(path => assert.fail(path))
+  const compiler = selected ? null : referenceCompiler().createCompilerSession(path => assert.fail(path))
   function check(source, expected, args = []) {
     const bytes = compile(source)
     if (compiler) {
