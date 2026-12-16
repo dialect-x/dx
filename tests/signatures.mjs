@@ -3549,6 +3549,14 @@ function checkContinuations() {
     (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))`)
   run(`(fn/private (id A) [(x A)] A x)
 (fn f [] i32/T (cont/resume (cont/new (ref/func id)) 42))`)
+  run(`(import std/cont :as c)
+(tag ask [i32/T] i32/T)
+(fn/private (choose A) [(first A) (second A)] A
+  (if (= (c/suspend ask 40) 42) second first))
+(fn f [] i32/T
+  (let pending (c/bind (c/new (ref/func choose)) 0)
+    (c/resume pending 42
+      (:on ask [n rest] (c/resume rest (+ n 2))))))`)
   run(`(import std/pair)
 (fn/private (both A B) [(x A) (y B)] (pair/T A B)
   (pair/make x y))

@@ -578,6 +578,10 @@ Put any export group names after `--cross`.
 
 ## Reproducing the reference checks
 
+Reconstruct each table entry with its shared declarations, imports and enclosing expression before comparing diagnostics.
+A duplicate declaration can compile in isolation and a generic target can pass until an implementation selects it.
+Check the complete message and location because a rejection alone can hide a misleading type name or a lost import alias.
+
 Use a separate checkout of `5b85825` on `bootstrap/moonbit`.
 Keep the entire tree together because the reference embeds library sources and its tests also use the launcher, tools, examples and documentation from that revision.
 The verified Linux environment used MoonBit CLI `454d7df`, moonc `ca74ebe6d`, Node.js 26, Wasmtime 48.0.11 and wasm-tools 1.264.0.

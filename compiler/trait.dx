@@ -337,6 +337,40 @@
 (fn/private count-message [(kind text/T) (expected i32/T) (actual i32/T)] text/T
   (text/format "expected " expected " " kind (if (= expected 1) "" "s") ", got " actual))
 
+(fn/private fresh-name [(used (set/T text/T)) (name text/T)] text/T
+  (let next (text/format name "'")
+    (if (set/insert used next) next (fresh-name used next))))
+
+; A receiver and a method can bind the same spelling in independent scopes.
+; Rename only occurrences of the method binder in the displayed signature.
+(fn/private display-method-type [(type signature/Type) (variables (array/T reader/Form)) (names (array/T text/T))] signature/Type
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((Variable token _)
+        (match (array/find-index variables (lambda [binder] (ref/same binder token)))
+          ((Some i) (with base {name (array/get names i)}))
+          (_ base)))
+      (_ (with base {args (array/map (get base args) (lambda [arg] (display-method-type arg variables names)))})))))
+
+; Separates receiver and method binders for both type queries and diagnostics.
+(fn method-display [(prefix (array/T text/T)) (variables (array/T reader/Form))] (-> signature/Type signature/Type)
+  (let/* [
+    (identity (lambda [(arg signature/Type)] arg))
+    (_ (if (or (= (array/length prefix) 0) (= (array/length variables) 0))
+      (return identity) ()))
+    (used ((set/create text/T)))
+    (_ (array/for-each prefix (lambda [arg] (do (set/insert used arg) ()))))
+    ; Reserve all written names before choosing suffixes, including a later A'.
+    (written (array/map variables (lambda [binder]
+      (match (get binder value) ((Symbol name) name) (_ (trap))))))
+    (conflicts (array/map written (lambda [name] (! (set/insert used name)))))
+    (_ (if (array/any conflicts (lambda [conflict] conflict)) ()
+      (return identity)))
+    (names (array/init (array/length written) (lambda [i]
+      (let name (array/get written i)
+        (if (array/get conflicts i) (fresh-name used name) name)))))]
+    (lambda [arg] (display-method-type arg variables names))))
+
 (fn/private compare-method [(index symbol/T) (owner text/T) (sig function/T) (args (array/T signature/Type))
   (method Method) (failure (-> text/T signature/Error)) (fallback bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
@@ -346,17 +380,21 @@
     (count (array/length inputs))
     (_ (if (= count (array/length params)) ()
       (raise (apply failure (count-message "parameter" count (array/length params))))))
-    ; In a default implementation the first type variable supplies the spelling for Self.
     (render (lambda [(type signature/Type)] text/T
-      (if fallback
-        (let/* [
-          (token (array/get (get sig variables) 0))
-          (name (match (get token value) ((Symbol name) name) (_ (trap))))
-          (self (with (array/get args 0) {name name}))
-          (display (inference/of-arguments (array/literal reader/Form (get (get method trait) token))
-            (array/literal signature/Type self)))]
-          (signature/render-in index owner (inference/substitute display type)))
-        (signature/render-in index owner type))))
+      (let/* [
+        (variables (get method variables))
+        (count (- (array/length args) (array/length variables)))
+        ; A default implementation names Self with its first type parameter.
+        (self (if fallback
+          (match (get (array/get (get sig variables) 0) value) ((Symbol name) name) (_ (trap))) ""))
+        (prefix (array/init count (lambda [i] (if fallback self (get (array/get args i) name)))))
+        (display (method-display prefix variables))
+        (type (if fallback
+          (let state (inference/of-arguments (array/literal reader/Form (get (get method trait) token))
+            (array/literal signature/Type (with (array/get args 0) {name self})))
+            (inference/substitute state type))
+          type))]
+        (signature/render-in index owner (apply display type)))))
     (compare (lambda [(label text/T) (expected signature/Type) (written signature/Type)] (result/T unit/T signature/Error)
       (let actual (inference/substitute bindings written)
         (if (signature/same expected actual) (variant _ Ok ())

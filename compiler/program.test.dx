@@ -1951,11 +1951,63 @@
       (text/format "2:41: 'target' cannot implement 'use' of trait 'Use': "
         "implementation requires 'A' to implement 'Mark' but the method does not require that bound"))))
 
+(test "unused method targets must support every method type argument"
+  (let reject (lambda [(target text/T) (reason text/T)]
+    (program-error (text/format
+      "(trait Check (ok [Self] bool/T))\n"
+      "(trait Keep ((keep A) [Self A] A))\n"
+      target "\n(impl Keep i32/T (keep bad))")
+      (text/format "4:24: 'bad' cannot implement 'keep' of trait 'Keep': " reason)))
+    (and
+      (reject "(fn bad [(n i32/T) (x i32/T)] i32/T x)"
+        "expected 1 type parameter, got 0")
+      (reject "(fn (bad B) [(n i32/T) (x B)] i32/T n)"
+        "expected result A, got i32/T")
+      (reject "(fn (bad (B Check)) [(n i32/T) (x B)] B x)"
+        "implementation requires 'A' to implement 'Check' but the method does not require that bound"))))
+
+(test "an unconstrained target preserves the bound at the method call"
+  (program-error (text/format
+    "(trait Check (ok [Self] bool/T))\n"
+    "(trait Keep ((keep (A Check)) [Self A] A))\n"
+    "(fn (pick B) [(n i32/T) (b B)] B b)\n"
+    "(impl Keep i32/T (keep pick))\n"
+    "(fn run [] bool/T (method Keep keep 1 true))")
+    "5:32: 'keep' requires bool/T to implement Check"))
+
+(test "generic resume excludes handlers from operand counts and preserves imported names"
+  (let reject (lambda [(args text/T) (message text/T)]
+    (program-error (text/format
+      "(import std/cont :as c)\n"
+      "(tag ask [i32/T] i32/T)\n"
+      "(fn (same A) [(x A) (y A)] A x)\n"
+      "(fn run [] i32/T\n  (c/resume (c/new (ref/func same)) " args "))") message))
+    (and
+      (reject "21 true" "5:40: argument 2 of 'c/resume' expects i32/T, got bool/T")
+      (reject "21 (:on ask [n rest] n)" "5:4: 'c/resume' expects 2 arguments, got 1")
+      (reject "21 21 (:on ask [rest] 42)" "5:43: handler bindings must match the tag payload")
+      (reject "21 21 (:on ask [n rest] false)" "5:61: suspension handler expects i32/T, got bool/T")
+      (program-error "(import std/cont :as c)\n(fn f [(k (c/T bool/T i32/T))] i32/T (c/resume k 1))"
+        "2:50: argument 1 of 'c/resume' expects bool/T, got i32/T")
+      (program-error "(import std/cont :as c)\n(tag ask [i32/T] i32/T)\n(fn f [] i32/T (c/suspend ask true))"
+        "3:31: argument 1 of 'c/suspend' expects i32/T, got bool/T"))))
+
+(test "generic binding checks both the supplied prefix and remaining signature"
+  (let reject (lambda [(args text/T) (message text/T)]
+    (program-error (text/format
+      "(fn (same A) [(x A) (y A)] A x)\n"
+      "(fn make [] (cont/T bool/T bool/T)\n  (cont/bind (cont/new (ref/func same)) " args "))") message))
+    (and
+      (reject "1" "3:3: function result expects (cont/T bool/T bool/T), got (cont/T i32/T i32/T)")
+      (reject "true 1" "3:46: argument 2 of 'cont/bind' expects bool/T, got i32/T")
+      (reject "true false true" "3:4: 'cont/bind' expects 2 arguments, got 3"))))
+
 (test "implementation checking keeps receiver and method variables distinct"
   (let base (text/format "(struct (Box A) [(item A)]) (trait Pick ((pick A) [Self A] A)) "
     "(impl Pick Box (pick target)) ")
     (and (result/is-ok (check (text/format base "(fn (target X Y) [(b (Box X)) (y Y)] Y y)") ""))
-      (rejects-declaration (text/format base "(fn (target X Y) [(b (Box X)) (y X)] X y)") "target" "expected parameter 2"))))
+      (program-error (text/format base "\n(fn (target X Y) [(b (Box X)) (y X)] X y)")
+        "1:85: 'target' cannot implement 'pick' of trait 'Pick': expected parameter 2 of type A', got A"))))
 
 (test "an unused child implementation requires a parent even across imports"
   (let child "(trait Read (read [Self] i32/T)) (trait Access :extends Read) (impl Access i32/T) "

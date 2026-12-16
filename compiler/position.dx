@@ -156,39 +156,8 @@
   (let parts (array/map inputs (lambda [arg] (text/format (render q arg) " ")))
     (text/format "(-> " (text/join parts "") (render q result) ")")))
 
-(fn/private fresh-name [(used (set/T text/T)) (name text/T)] text/T
-  (let next (text/format name "'")
-    (if (set/insert used next) next (fresh-name used next))))
-
-; A receiver and a method can bind the same spelling in independent scopes.
-; Rename only occurrences of the method binder in the displayed signature.
-(fn/private display-method-type [(type signature/Type) (variables (array/T reader/Form)) (names (array/T text/T))] signature/Type
-  (let base (signature/underlying type)
-    (match (get base head)
-      ((Variable token _)
-        (match (array/find-index variables (lambda [binder] (ref/same binder token)))
-          ((Some i) (with base {name (array/get names i)}))
-          (_ base)))
-      (_ (with base {args (array/map (get base args) (lambda [arg] (display-method-type arg variables names)))})))))
-
 (fn/private method-arrow [(q Query) (members trait/Members) (sig trait/Method)] text/T
-  (let/* [
-    (prefix (get members prefix))
-    (variables (get sig variables))
-    (_ (if (or (= (array/length prefix) 0) (= (array/length variables) 0))
-      (return (arrow q (get sig parameters) (get sig result))) ()))
-    (used ((set/create text/T)))
-    (_ (array/for-each prefix (lambda [arg] (do (set/insert used (get arg name)) ()))))
-    ; Reserve all written names before choosing suffixes, including a later A'.
-    (written (array/map variables (lambda [binder]
-      (match (get binder value) ((Symbol name) name) (_ (trap))))))
-    (conflicts (array/map written (lambda [name] (! (set/insert used name)))))
-    (_ (if (array/any conflicts (lambda [conflict] conflict)) ()
-      (return (arrow q (get sig parameters) (get sig result)))))
-    (names (array/init (array/length written) (lambda [i]
-      (let name (array/get written i)
-        (if (array/get conflicts i) (fresh-name used name) name)))))
-    (display (lambda [(arg signature/Type)] (display-method-type arg variables names)))]
+  (let display (trait/method-display (array/map (get members prefix) (lambda [arg] (get arg name))) (get sig variables))
     (arrow q (array/map (get sig parameters) display) (display (get sig result)))))
 
 (fn/private direct [(type signature/Type)] bool/T

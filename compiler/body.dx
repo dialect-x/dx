@@ -2416,10 +2416,14 @@
               (with (invocation scope form target args) {type result}))))))
       (_ (raise (error scope (get target form) (text/format "expected a function, got " (signature/render-type type))))))))
 
+; Keeps the imported spelling for diagnostics while emission uses the resolved operation.
+(fn/private continuation-label [(items (array/T reader/Form))] text/T
+  (match (get (array/get items 0) value) ((Symbol label) label) (_ (trap))))
+
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 "cont/new" 1)))
+    (_ (try/result (check-count scope items 1 (continuation-label items) 1)))
     (token (array/get items 1))
     (hint (match (option/or-else expected (lambda [] (option/map guide (lambda [ctor] (get ctor type)))))
       ((Some type) (match (reference/heap type)
@@ -2453,7 +2457,7 @@
   (result/T unit/T signature/Error)
   (let count (- (array/length items) 2)
     (if (and (text/= name "cont/bind") (<= count size)) (variant _ Ok ())
-      (arity scope (array/get items 0) name size count))))
+      (arity scope (array/get items 0) (continuation-label items) size count))))
 
 ; A fresh generic callback learns from both the supplied arguments and the remaining signature.
 (fn/private fresh-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
@@ -2495,7 +2499,7 @@
               (callee (try/result (specialize scope token id sig types state)))
               (native (try/result (native-reference callee values)))
               (type (with (get native type) {name "cont/T"}))
-              (_ (try/result (validate scope name (get type args) args 0)))
+              (_ (try/result (validate scope (continuation-label items) (get type args) args 0)))
               (job (new Expr site type (variant Op Primitive "cont/new" (array/literal Expr native))))
               (operands (array/init (+ count 1) (lambda [i] (if (= i 0) job (array/get args (- i 1))))))
               (result (try/result (continuation-result scope type count bind)))]
@@ -2507,7 +2511,7 @@
 (fn/private continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (_ (if (< (array/length items) 2) (try/result (check-count scope items 1 name 1)) ()))
+    (_ (if (< (array/length items) 2) (try/result (check-count scope items 1 (continuation-label items) 1)) ()))
     (_ (match (try/result (fresh-continuation scope form items name expected guide))
       ((Some expr) (return (variant _ Ok expr)))
       (_ ())))
@@ -2524,7 +2528,7 @@
         (let/* [
           (type (array/get parts (- i 1)))
           (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some type))))]
-          (do (try/result (check-argument scope name (- i 1) type arg))
+          (do (try/result (check-argument scope (continuation-label items) (- i 1) type arg))
             (variant _ Ok arg))))))))
     (result (try/result (continuation-result scope type count (text/= name "cont/bind"))))]
     (variant _ Ok (strict form result name args))))
@@ -4289,7 +4293,7 @@
     (_ (if (and (signature/accepts result (array/get parts (+ count 1)))
       (signature/accepts (array/get back size) result)) ()
       (raise (error scope label "switch results must match the tag and both continuations"))))
-    (args (try/result (arguments scope items 3 "cont/switch" count (lambda [i] (array/get parts i)))))
+    (args (try/result (arguments scope items 3 (continuation-label items) count (lambda [i] (array/get parts i)))))
     (operands (array/init (+ count 1) (lambda [i] (if (= i 0) target (array/get args (- i 1))))))
     (reply (native-reply scope form (array/init size (lambda [i] (array/get back i)))))
     (type (try/result (signature/packed (get scope index) reply)))]
@@ -4300,7 +4304,7 @@
     (_ (if (< (array/length items) 2) (raise (error scope form "expected a tag name")) ()))
     (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) (array/get items 1))))
     (types (get tag payload))
-    (args (try/result (arguments scope items 2 "cont/suspend" (array/length types) (lambda [i] (array/get types i)))))
+    (args (try/result (arguments scope items 2 (continuation-label items) (array/length types) (lambda [i] (array/get types i)))))
     (result (try/result (signature/packed (get scope index) (native-reply scope form (get tag replies)))))]
     (variant _ Ok (strict-operation form result (variant Op Suspend tag args) args))))
 
@@ -4377,10 +4381,10 @@
       (variant option/T None)))
     (payload (match tag
       ((Some item) (let types (get item payload)
-        (try/result (arguments scope items 3 name (array/length types) (lambda [i] (array/get types i))))))
+        (try/result (arguments scope items 3 (continuation-label items) (array/length types) (lambda [i] (array/get types i))))))
       ((None)
         (let/* [
-          (_ (try/result (check-count scope items 1 name 2)))
+          (_ (try/result (check-count scope items 1 (continuation-label items) 2)))
           (arg (try/result (infer scope (array/get items 2))))]
           (match (reference/heap (get arg type))
             ((:or {head (Builtin) name (:or "exception" "noexn/T")} {head (Exit _)}) (array/literal Expr arg))

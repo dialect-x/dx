@@ -3,6 +3,10 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Continuation argument errors retain the imported operation name, such as `c/resume`.
+Implementation diagnostics and type queries distinguish a method parameter from a receiver parameter with the same name by adding a prime to the method parameter.
+They reserve all written parameter names before choosing a suffix.
+
 The checker validates argument counts before resolving names for table operations, `memory/size`, `memory/grow` and named function references.
 Indirect calls count the arguments after the signature against its parameter list.
 Parenthesized declaration names require type parameters.
@@ -2085,13 +2089,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Start with nominal types, generic methods and continuation binding.
+Continue with generic enum specialization, recursive calls and trait bound propagation.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic suite](compiler/diagnostic.test.dx) checks 37 cases for record identity, lexical scope, writes, sequences and enum coverage with their enclosing declarations.
+The [program tests](compiler/program.test.dx) check unused generic implementations, method bounds and the distinction between continuation operands and handlers.
+The [emission tests](tests/signatures.mjs) bind a generic continuation through an imported namespace and resume it after suspension.
 
 The [program tests](compiler/program.test.dx) check imported alias arity, field binders, lambda annotations and Unicode columns.
 The [editor checks](tests/editor.mjs) revisit constructor references when the defining module changes visibility.
