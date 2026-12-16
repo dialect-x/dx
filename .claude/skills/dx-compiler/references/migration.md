@@ -179,6 +179,8 @@ For a returned forwarding lambda, compare the checked argument slots and paramet
 For a deferred match, preserve each pattern around its target and check the subject against the lambda parameters by token identity.
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
+Use `enumParameters` to check repeated invocations of one returned lambda.
+When testing a cache that might incorrectly merge visits, put a harmless call on both sides of the effectful call so either traversal order exposes the error.
 Follow only result positions when rewriting the effect view.
 When all paths return explicitly, check both the displayed row and invocation through a local alias.
 The outer expression can have the exit type even though the factory returns a callback.

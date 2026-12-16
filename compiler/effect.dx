@@ -31,7 +31,7 @@
 (struct/private Exit [(operand body/Expr) (mapper (option/T body/Expr))])
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
+  (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
@@ -504,6 +504,9 @@
     ((Some (:as {checked {signature sig body (Some expr)}} view))
       (match (signature/permissions (get sig result))
         ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
+        ; A closed dispatcher has one environment per specialization regardless of the discarded inputs.
+        (_ :when (get view dispatch)
+          (arguments bindings scope (new Invocation sig expr view types (array/literal body/Argument)) 0 (list/empty) stack))
         (_ (arguments bindings scope (new Invocation sig expr view types args) 0 supplied stack))))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
@@ -571,8 +574,9 @@
         (_ :when (set/insert (get factory active) key)
           (let/* [
             (inner (substitutions sig types))
+            (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
             (next (list/prepend (variant Parent Restore bindings scope key expr types args) stack))]
-            (descend inner (environment (get sig body-context) factory (get sig parameters) args) expr
+            (descend inner (environment (get sig body-context) active (get sig parameters) args) expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -2147,6 +2151,20 @@
         (_ checked)))
     (_ checked)))
 
+; Resolve a closed dispatcher against each invocation’s arguments.
+; Exclude outer reads so recursion cannot wrap a previous argument in a fresh closure.
+(fn/private dispatcher [(checked body/Function) (output signature/Type)] bool/T
+  (match output
+    ({head (Builtin) name "->" permissions (None)}
+      (match (get checked body)
+        ((Some {op (Lambda params {op (Match {op (Local token) type type} arms) type result})})
+          (and (signature/row-value result) (variant/is-enum type) (array/all arms by-tag)
+            (array/any params (lambda [param] (ref/same token (get param token))))
+            (iter/all (iter/range 0 (array/length (get (get checked signature) parameters))) (lambda [slot]
+              (match (classify-input checked slot) ((Unread) true) (_ false))))))
+        (_ false)))
+    (_ false)))
+
 ; Only the error shape of a result carrying a callback depends on the specialization.
 ; Keep the original body available when a later call needs conservative traversal.
 (fn/private body-view [(entry Body) (actual (array/T signature/Type))] View
@@ -2162,7 +2180,8 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (view (new View types (effect-body original output) output (variant _ None) (list/empty) (map/create)))]
+          (checked (effect-body original output))
+          (view (new View types checked output (dispatcher checked output) (variant _ None) (list/empty) (map/create)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -2247,10 +2266,12 @@
       (_
         (let/* [
           (types (get (get work origin) types))
-          (checked (get (try/result (checked-body index cache item resolve types)) checked))
+          (view (try/result (checked-body index cache item resolve types)))
+          (checked (get view checked))
           (sig (get checked signature))
           (bindings (substitutions sig types))]
           (match (get checked body)
+            (_ :when (get view dispatch) (variant _ Ok ()))
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)

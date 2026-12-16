@@ -440,7 +440,28 @@ For a user-defined enum, arms such as `((Left f _) (f))` and `((Right _ f) (f))`
 The checker tracks those slots at calls while `dx type` keeps the ordinary enum signature.
 An unknown callback still prevents verification of a pure invocation.
 
-The subject must be a captured local and the arms must select by tag without guards or further tests on the payload.
+The arms must select by tag without guards or further tests on the payload.
+The subject may also be the returned lambda’s own parameter when a factory directly returns the lambda, the lambda reads no factory parameters and the match returns a supported built-in value.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(enum Task (Ready (-> i32/T)) (Stopped i32/T))
+
+(fn/private make [] (-> Task i32/T)
+  (lambda [(task Task)]
+    (match task
+      ((Ready f) (f))
+      ((Stopped code) code))))
+
+(fn run [] i32/T :effects [read]
+  (let use (make)
+    (do
+      (use (variant _ Stopped 0))
+      (use (variant _ Ready read)))))
+```
+
+Only the second call to `use` needs `read`.
+Replacing it with another stopped task permits `:effects []`.
 An import called while constructing the argument or before returning the lambda still needs permission even when the caller discards the closure.
 
 For `(lambda [] (do (f) (g)))` with [supported built-in results](#values-in-callback-rows), the returned closure requires both callback rows.

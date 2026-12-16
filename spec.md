@@ -1656,6 +1656,9 @@ A returned lambda over [supported built-in values](.claude/skills/dx/references/
 Calls in initializers, match subjects and guards contribute to invocation.
 A match on a captured enum can defer each arm’s calls when the subject is a local outside the lambda parameters and the arms select by tag alone.
 The effect pass preserves pattern binding identities and leaves setup outside the lambda in the construction row.
+A directly returned lambda matching its own enum parameter by tag can use each invocation’s arguments when it reads no factory parameters and produces a supported built-in value.
+The factory argument expressions still run during construction.
+A previous invocation on a different task cannot discharge a callback obligation.
 Only invoked aliases contribute their targets, including every alternative in an `if`, `select` or scalar `match`.
 Calls that take higher-order arguments can also form a sequence when every step returns a scalar and forwards every parameter unchanged in order.
 The checker combines the targets for host access only.
@@ -1877,12 +1880,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check a returned lambda that matches its own enum parameter at each invocation.
-A stopped task and a task carrying a pure callback should both satisfy `:effects []`.
-Reject an undeclared host callback and keep unknown arguments conservative.
-Distinguish a parameter from a captured local with the same name and test repeated calls with different tags.
+Recover Wasm `if` blocks with reference parameters.
+Start with nullable `externref`, `funcref` and `anyref` inputs and an omitted else that passes the input through.
+Preserve reference identity and evaluation order across both branches.
+Check explicit else arms and reject incompatible input and result signatures.
 
 ### Recent progress
+
+A [returned lambda](.claude/skills/dx/references/language.md#host-access-bounds) can now match its own enum parameter with different callback payloads at each invocation.
+The [enumParameters model](verify/README.md#host-access-through-callbacks) checks shadowed names, discarded closures and repeated calls with different tags.
 
 A [returned closure](.claude/skills/dx/references/language.md#host-access-bounds) can now match a captured user-defined enum and defer calls through the selected payload.
 The [capturedEnums model](verify/README.md#host-access-through-callbacks) checks distinct callback slots with identical types in concrete and generic enums.

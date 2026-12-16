@@ -334,6 +334,11 @@ Compare concrete and generic enums carrying closures or native function referenc
 Select different slots of the same type in each arm and check that setup runs even when the closure is discarded.
 The mutation must expose a forbidden call through the selected slot.
 
+Run `node verify/effect.mjs --model enumParameters --mutate` for 256 programs and 512 executions.
+The lambda parameter shadows a factory parameter of the same enum type.
+Pass a stopped task before and after the selected task.
+The mutation ignores invocation arguments when reusing a previous visit and must miss a reachable host call.
+
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
 Compare a directly returned sequence with a closure saved and returned through an alias.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.

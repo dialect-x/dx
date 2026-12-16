@@ -4737,8 +4737,42 @@
     "(fn run [] i32/T :effects [] "
     "  (let use (save (variant _ Stopped 0)) (use (variant _ Ready read))))")
     (match (check input "")
-      ((Err {message message}) (text/contains message "run -> save -> indirect call"))
+      ((Err {message message}) (text/contains message "run -> read -> env.read"))
       (_ false))))
+
+(test "a returned enum dispatcher checks every invocation against its own arguments"
+  (let/* [
+    (dep (text/format
+      "(enum Task (Ready (-> i32/T)) (Stopped i32/T)) "
+      "(fn save [(task Task)] (-> i32/T Task i32/T) "
+      "  (lambda [(fallback i32/T) (task Task)] "
+      "    (match task ((Ready f) (f)) ((Stopped code) (+ fallback code)))))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(fn run [(unknown dep/Task)] i32/T :effects [] "
+      "  (let use (dep/save (variant _ Ready read)) "
+      "    (do (use 0 (variant _ Stopped 0)) (use 1 (variant _ Ready local)))))"))
+    (reject (lambda [(value text/T) (path text/T)]
+      (match (check (text/replace code "(variant _ Ready local)" value) dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and (result/is-ok (check code dep))
+      (reject "(variant _ Ready read)" "run -> read -> env.read")
+      (reject "unknown" "run -> indirect call"))))
+
+(test "discarding an enum dispatcher still evaluates the factory argument"
+  (let code (text/format
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(enum Task (Ready (-> i32/T)) (Stopped i32/T)) "
+    "(fn save [(task Task)] (-> Task i32/T) "
+    "  (lambda [(task Task)] (match task ((Ready f) (f)) ((Stopped code) code)))) "
+    "(fn run [] unit/T :effects [] (do (save (variant _ Stopped (tick))) ()))")
+    (and
+      (result/is-ok (check (text/replace code "(tick)" "0") ""))
+      (match (check code "")
+        ((Err {message message}) (text/contains message "run -> tick -> env.tick"))
+        (_ false)))))
 
 (test "captured result matches delay payload calls and keep eager setup across independent factories"
   (let input (text/format
