@@ -738,6 +738,8 @@ The `recursive-array` namespace provides mutable slots and `immutable-recursive-
 In each namespace `T` permits null elements and `Required` requires every element to refer to an array of the same type.
 An empty `literal/required` creates a leaf while `repeat/required` builds a parent from one child.
 Only nullable slots support default allocation.
+Both namespaces provide `from-elements` and `from-elements/required` to allocate from a passive segment.
+Use `array/init-elements` to overwrite a range in a mutable array.
 All four heap types differ from ordinary arrays containing those references.
 The [reader](.claude/skills/dx/references/wasm-reader.md#mutually-recursive-records-and-arrays) preserves this distinction when recovering an entire module or selected exports.
 Ordinary type aliases still reject cycles.
@@ -2213,23 +2215,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support passive element segments for recursive arrays in [Wasm recovery](std/wasm.dx).
-The compiler already accepts `array/init-elements` with mutable recursive destinations.
-Recover `array.init_elem` into that operation and give `array.new_elem` a constructor that preserves the destination heap type.
-Check the segment type even for zero-length operations and verify bounds and dropped segments at runtime.
-Use this validated module for both whole-module and selected-export recovery.
-
-```wat
-(module
-  (type $tree (array (mut (ref null $tree))))
-  (elem $seed (ref null $tree) (ref.null $tree))
-  (func (export "make") (result (ref $tree))
-    i32.const 0 i32.const 1 array.new_elem $tree $seed)
-  (func (export "reset") (param (ref $tree))
-    local.get 0 i32.const 0 i32.const 0 i32.const 1 array.init_elem $tree $seed))
-```
+Share reader boundary cases between [the dX reader](tests/reader.test.dx) and [Tree-sitter](tree-sitter-dx/test/corpus/forms.txt).
+Start with shebangs, comments, escaped strings and symbols that resemble numbers.
+Compare the token kinds and source ranges for valid inputs including Unicode and CRLF.
+Keep editor recovery checks separate because incomplete source has no complete reader tree.
 
 ### Recent progress
+
+[Passive element segments](tests/reference-array-recovery.mjs) initialize all four recursive array layouts in whole-module and selected-export recovery.
+The checker validates segment types even for empty ranges and runtime checks cover bounds, dropped segments and shared references.
+Each instance allocates inline segment elements once and repeated reads create fresh parents sharing the same child.
 
 [Recursive arrays](tests/recursive-array.test.dx) support immutable slots and required self references.
 [Independent consumers](tests/reference-array-recovery.mjs) link to original and rebuilt producers for each of the four layouts and reject every mismatched pairing.

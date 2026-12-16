@@ -705,7 +705,10 @@ The reader preserves its self-reference across imports, exports and repeated equ
 An outer array with the same element type retains its own heap identity.
 Immutable slots use the `immutable-recursive-array` namespace.
 A non-null slot selects `Required` in either namespace and rejects `array.new_default`.
-Recovery does not yet support initialization of recursive arrays from element segments.
+For `array.new_elem`, the destination heap selects `from-elements` or `from-elements/required` in the mutable or immutable namespace.
+An ordinary outer array can read the same segment and keeps its ordinary array constructor.
+For `array.init_elem`, the reader checks the mutable destination and emits `array/init-elements`.
+Both operations preserve the segment’s declared reference type, including non-null entries supplied by imported globals.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
 A callback stored in a field or element can refer to an earlier standalone record or array.

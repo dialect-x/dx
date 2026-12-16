@@ -1365,6 +1365,26 @@ Immutable arrays reject writes, fills, copies into their slots and named suffix 
       (ref/same (array/get branch 0) (array/get branch 1)))))
 ```
 
+Use `from-elements` or `from-elements/required` in the corresponding namespace to allocate from a passive element segment.
+Both take the segment name, source offset and element count.
+The constructor fixes the destination heap type, so it takes no element annotation.
+The segment’s declared type must fit the slots even when copying zero elements.
+Use `array/init-elements` to replace existing mutable slots.
+
+```dx
+(passive-elements blanks (Nullable recursive-array/T) [(ref/null recursive-array/T)])
+
+(test "a passive segment can clear a self-reference"
+  (let root (recursive-array/from-elements blanks 0 1)
+    (do
+      (array/set root 0 (ref/nullable root))
+      (array/init-elements blanks root 0 0 1)
+      (ref/is-null (array/get root 0)))))
+```
+
+Dropping a segment with `elements/drop` leaves existing arrays intact and makes the segment behave as an empty source.
+An out-of-bounds range traps.
+
 An outer `(array/T (Nullable recursive-array/T))` has the same slot type and a different heap type.
 You can copy elements between the two arrays but cannot pass one in place of the other.
 

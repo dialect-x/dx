@@ -5668,7 +5668,6 @@
       ((:or (ArraySet _) (ArrayFill _) (ArrayCopy _ _) (ArrayInitData _ _) (ArrayInitElem _ _))
         :when (! writable) (return (variant _ Err invalid)))
       ((ArrayNewDefault _) :when (needs-initializer element) (return (variant _ Err invalid)))
-      ((:or (ArrayNewElem _ _) (ArrayInitElem _ _)) :when recursive (return (variant _ Err fail)))
       ((:or (ArrayNewData _ _) (ArrayInitData _ _)) :when (match element ((:or (Erased _) (Callback _) (Gc _ _)) true) (_ false))
         (return (variant _ Err invalid)))
       ((:or (ArrayNewElem _ segment) (ArrayInitElem _ segment))
@@ -5703,6 +5702,8 @@
     (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
+      ((ArrayNewElem _ segment) :when recursive
+        (text/format "(" (self-array-member layout "from-elements") " " (element-label ctx segment)))
       ((ArrayNew _) :when recursive (text/format "(" (self-array-member layout "repeat")))
       ((ArrayNewDefault _) :when recursive (text/format "(" (self-array-member layout "new-default")))
       ((ArrayNewFixed _ _) :when recursive (text/format "(" (self-array-member layout "literal")))

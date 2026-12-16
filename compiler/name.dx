@@ -83,11 +83,15 @@
 ; Returns the recursive array type allocated by a constructor or an empty string for other operations.
 (fn recursive-constructor [(op text/T)] text/T
   (match op
-    ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat") "recursive-array/T")
-    ((:or "recursive-array/literal/required" "recursive-array/repeat/required") "recursive-array/Required")
-    ((:or "immutable-recursive-array/literal" "immutable-recursive-array/new-default" "immutable-recursive-array/repeat")
+    ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat" "recursive-array/from-elements")
+      "recursive-array/T")
+    ((:or "recursive-array/literal/required" "recursive-array/repeat/required" "recursive-array/from-elements/required")
+      "recursive-array/Required")
+    ((:or "immutable-recursive-array/literal" "immutable-recursive-array/new-default" "immutable-recursive-array/repeat"
+      "immutable-recursive-array/from-elements")
       "immutable-recursive-array/T")
-    ((:or "immutable-recursive-array/literal/required" "immutable-recursive-array/repeat/required")
+    ((:or "immutable-recursive-array/literal/required" "immutable-recursive-array/repeat/required"
+      "immutable-recursive-array/from-elements/required")
       "immutable-recursive-array/Required")
     (_ "")))
 

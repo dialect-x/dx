@@ -295,6 +295,7 @@ function checkRecursiveArrayKinds(compile, assemble, recover, recoverAll) {
   const original = instance(producer)
   const rebuilt = instance(compile(source))
   for (const [name, writable, nullable] of kinds) {
+    checkRecursiveElements(compile, assemble, recover, recoverAll, writable, nullable)
     const label = `${writable ? '' : 'immutable-'}recursive-array/${nullable ? 'T' : 'Required'}`
     const selected = recover(producer, name)
     assert.ok(selected.includes(` ${label})`), selected)
@@ -324,6 +325,97 @@ function checkRecursiveArrayKinds(compile, assemble, recover, recoverAll) {
     for (const [other] of kinds) {
       if (name === other) continue
       assert.throws(() => new WebAssembly.Instance(consumer, {p: {make: rebuilt[other]}}), WebAssembly.LinkError)
+    }
+  }
+}
+
+function checkRecursiveElements(compile, assemble, recover, recoverAll, writable, nullable) {
+  const slot = nullable ? '(ref null $tree)' : '(ref $tree)'
+  const type = `(type $tree (array ${writable ? `(mut ${slot})` : slot}))`
+  const lib = instance(assemble(`(module ${type}
+    (global (export "seed") (ref $tree) array.new_fixed $tree 0)
+    (func (export "fresh") (result (ref $tree))
+      array.new_fixed $tree 0 array.new_fixed $tree 1)
+    (func (export "head") (param (ref $tree)) (result ${slot})
+      local.get 0 i32.const 0 array.get $tree)
+    (func (export "size") (param (ref $tree)) (result i32)
+      local.get 0 array.len))`))
+  const module = assemble(`(module ${type}
+    (type $outer (array (mut ${slot})))
+    (import "lib" "seed" (global $seed (ref $tree)))
+    (elem $entries ${slot} (global.get $seed) ${nullable ? '(ref.null $tree)' : ''} (item (array.new_fixed $tree 0)))
+    (func (export "make") (param i32 i32) (result (ref $tree))
+      local.get 0 local.get 1 array.new_elem $tree $entries)
+    (func (export "outer") (result (ref $outer))
+      i32.const 0 i32.const 1 array.new_elem $outer $entries)
+    ${writable ? `(func (export "init") (param (ref $tree) i32 i32 i32)
+      local.get 0 local.get 1 local.get 2 local.get 3 array.init_elem $tree $entries)` : ''}
+    (func (export "discard") elem.drop $entries))`)
+  const source = recoverAll(module)
+  const constructor = `${writable ? '' : 'immutable-'}recursive-array/from-elements${nullable ? '' : '/required'}`
+  assert.ok(source.includes('(' + constructor + ' '), source)
+  if (writable) assert.ok(source.includes('(array/init-elements '), source)
+  const original = instance(module, {lib})
+  const wholeBytes = compile(source)
+  const selectedBytes = compile(recover(module, 'make'))
+  const rebuilt = instance(wholeBytes, {lib})
+  const selected = instance(selectedBytes, {lib})
+  if (writable) {
+    const {init} = instance(compile(recover(module, 'init')), {lib})
+    const target = lib.fresh()
+    assert.notEqual(lib.head(target), lib.seed.value)
+    init(target, 0, 0, 1)
+    assert.equal(lib.head(target), lib.seed.value)
+    assert.throws(() => init(target, 0, 0, 2), WebAssembly.RuntimeError)
+  }
+  const inline = nullable ? 2 : 1
+  const end = inline + 1
+  for (const [api, bytes] of [[original, module], [rebuilt, wholeBytes], [selected, selectedBytes]]) {
+    const first = api.make(inline, 1)
+    const next = api.make(inline, 1)
+    const child = lib.head(first)
+    assert.equal(lib.size(child), 0)
+    assert.notEqual(child, lib.seed.value)
+    assert.notEqual(first, next)
+    assert.equal(lib.head(next), child)
+    assert.notEqual(lib.head(instance(bytes, {lib}).make(inline, 1)), child)
+    const root = api.make(0, 1)
+    assert.equal(lib.head(root), lib.seed.value)
+    if (nullable) assert.equal(lib.head(api.make(1, 1)), null)
+    assert.equal(lib.size(api.make(end, 0)), 0)
+    assert.throws(() => api.make(end, 1), WebAssembly.RuntimeError)
+    assert.throws(() => api.make(-1, 0), WebAssembly.RuntimeError)
+    if (api === selected) continue
+    assert.throws(() => lib.size(api.outer()), TypeError)
+    if (writable) {
+      const target = lib.fresh()
+      if (nullable) {
+        api.init(target, 0, 1, 1)
+        assert.equal(lib.head(target), null)
+      }
+      api.init(target, 0, 0, 1)
+      assert.equal(lib.head(target), lib.seed.value)
+      api.init(target, 1, end, 0)
+      assert.throws(() => api.init(target, 1, 0, 1), WebAssembly.RuntimeError)
+      assert.throws(() => api.init(target, 0, end, 1), WebAssembly.RuntimeError)
+    }
+    api.discard()
+    assert.equal(lib.size(api.make(0, 0)), 0)
+    assert.throws(() => api.make(0, 1), WebAssembly.RuntimeError)
+    if (writable) assert.throws(() => api.init(root, 0, 0, 1), WebAssembly.RuntimeError)
+    assert.equal(lib.head(root), lib.seed.value)
+  }
+  // Zero counts cannot hide an unrelated heap, a nullable source or an immutable destination.
+  for (const entry of ['(ref $outer)', '(ref null $tree)', '(ref $tree)']) {
+    const incompatible = entry === '(ref $outer)' || (!nullable && entry === '(ref null $tree)')
+    const bodies = []
+    if (incompatible) bodies.push('i32.const 0 i32.const 0 array.new_elem $tree 0 drop')
+    if (incompatible || !writable) bodies.push('local.get 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem $tree 0')
+    for (const body of bodies) {
+      const bad = assemble(`(module ${type} (type $outer (array (mut ${slot})))
+        (elem ${entry}) (func (export "bad") (param (ref $tree)) ${body}))`)
+      assert.equal(WebAssembly.validate(bad), false, body)
+      assert.equal(recover(bad, 'bad'), 'invalid', body)
     }
   }
 }

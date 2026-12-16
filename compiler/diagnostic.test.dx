@@ -1946,6 +1946,15 @@
     (rejects "(passive-elements seed funcref []) (fn f [] (immutable-array/T non-null-funcref) (immutable-array/from-elements non-null-funcref seed 0 0))"
       130 "destination of 'immutable-array/from-elements' expects non-null-funcref, got funcref")))
 
+(test "recursive segment constructors check the declared element even for an empty range"
+  (and
+    (marked "(passive-elements seed (Nullable recursive-array/Required) []) "
+      "(fn f [] recursive-array/Required (recursive-array/from-elements/required |seed 0 0))"
+      "destination of 'recursive-array/from-elements/required' expects recursive-array/Required, got (Nullable recursive-array/Required)")
+    (marked "(passive-elements seed (Nullable recursive-array/T) []) "
+      "(fn f [] immutable-recursive-array/T (immutable-recursive-array/from-elements |seed 0 0))"
+      "destination of 'immutable-recursive-array/from-elements' expects (Nullable immutable-recursive-array/T), got (Nullable recursive-array/T)")))
+
 (test "table writes and reads distinguish missing tables from invalid indices"
   (and
     (rejects "(table/set t 0)" 2 "'table/set' expects 3 arguments, got 2")

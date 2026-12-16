@@ -2,6 +2,25 @@
 (type/alias Branch recursive-array/Required)
 (type/alias Frozen immutable-recursive-array/Required)
 
+(passive-elements clear (Nullable Node) [(ref/null Node)])
+(passive-elements frozen (Nullable immutable-recursive-array/T) [(ref/null immutable-recursive-array/T)])
+(passive-elements leaves Branch [])
+(passive-elements frozen-leaves Frozen [])
+
+(test "recursive segment constructors retain the destination heap and accept empty ranges after drop"
+  (let/* [
+    (root (recursive-array/from-elements clear 0 1))
+    (blank (ref/is-null (array/get root 0)))
+    (_ (array/set root 0 (ref/nullable root)))
+    (_ (array/init-elements clear root 0 0 1))
+    (_ (elements/drop clear))
+    (_ (array/init-elements clear root 1 0 0))]
+    (and blank (ref/is-null (array/get root 0))
+      (= (array/length (recursive-array/from-elements clear 0 0)) 0)
+      (ref/is-null (array/get (immutable-recursive-array/from-elements frozen 0 1) 0))
+      (ref/test Branch (eq/of-ref (recursive-array/from-elements/required leaves 0 0)))
+      (ref/test Frozen (eq/of-ref (immutable-recursive-array/from-elements/required frozen-leaves 0 0))))))
+
 (test "required slots can start with empty children and later point to their parent"
   (let/* [
     (leaf (recursive-array/literal/required))

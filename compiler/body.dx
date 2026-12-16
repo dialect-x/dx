@@ -3336,13 +3336,21 @@
   (result/T Expr signature/Error)
   (let/* [
     (written (operation-label items))
-    (slot (if (= (array/length items) 5) 2 1))
+    ; A recursive destination fixes both the heap and slot type before reading the segment.
+    (label (name/recursive-constructor name))
+    (recursive (if (text/= label "") (variant option/T None) (variant _ Some (builtin scope form label))))
+    (slot (match recursive ((Some _) 1) (_ (if (= (array/length items) 5) 2 1))))
     (_ (try/result (check-count scope items 1 written (+ slot 2))))
-    (segment (try/result (element-source scope (array/get items slot))))
-    (element (if (= slot 1) (get segment type)
-      (let type (try/result (allocation-element scope items expected guide))
-        (do (try/result (check-transfer scope (array/get items slot) written type (get segment type))) type))))
-    (type (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))
+    (token (array/get items slot))
+    (segment (try/result (element-source scope token)))
+    (element (match recursive
+      ((Some type) (array-type/recursive-element type))
+      (_ :when (= slot 1) (get segment type))
+      (_ (try/result (allocation-element scope items expected guide)))))
+    (_ (try/result (check-transfer scope token written element (get segment type))))
+    (type (match recursive
+      ((Some type) type)
+      (_ (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))))
     (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")) :offset slot)))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
 
@@ -5320,7 +5328,10 @@
       ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
       ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") (from-data scope form items name expected guide))
-      ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name expected guide))
+      ((:or "array/from-elements" "immutable-array/from-elements"
+        "recursive-array/from-elements" "recursive-array/from-elements/required"
+        "immutable-recursive-array/from-elements" "immutable-recursive-array/from-elements/required")
+        (from-elements scope form items name expected guide))
       ((:or "array/init-elements" "array/init-data" "byte-array/init-data" "u16-array/init-data") (init-array scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
