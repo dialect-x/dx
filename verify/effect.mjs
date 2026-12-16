@@ -1789,29 +1789,35 @@ function* arrayRows() {
   })
 }
 
+function* resultHelperRows() {
+  yield* callbackHelperRows('result')
+}
+
 function* optionalHelperRows() {
-  yield* callbackHelperRows(true)
+  yield* callbackHelperRows('option')
 }
 
 function* directHelperRows() {
-  yield* callbackHelperRows(false)
+  yield* callbackHelperRows('direct')
 }
 
-function* callbackHelperRows(optional) {
-  yield* helperShape(optional, 'FnRef', '[i32/T i32/T]')
-  yield* helperShape(optional, 'FnRef', '[]')
-  yield* helperShape(optional, 'FnRef', 'i32/T')
-  yield* helperShape(optional, '->', 'i32/T')
+function* callbackHelperRows(wrapper) {
+  yield* helperShape(wrapper, 'FnRef', '[i32/T i32/T]')
+  yield* helperShape(wrapper, 'FnRef', '[]')
+  yield* helperShape(wrapper, 'FnRef', 'i32/T')
+  yield* helperShape(wrapper, '->', 'i32/T')
 }
 
-function* helperShape(optional, kind, output) {
-  const wrap = type => optional ? `(option/T ${type})` : type
+function* helperShape(wrapper, kind, output) {
+  const optional = wrapper !== 'direct'
+  const success = wrapper === 'result'
+  const wrap = type => success ? `(result/T ${type} i32/T)` : optional ? `(option/T ${type})` : type
   const callback = wrap(`(${kind} ${output})`)
   const packed = output !== 'i32/T'
   const empty = output === '[]'
   const apply = optional ? '(apply g)' : '(apply f)'
   const result = empty ? `(do ${apply} 4)` : packed ? `(get ${apply} second)` : apply
-  const body = optional ? `(match f ((Some g) ${result}) ((None) 3))` : result
+  const body = success ? `(match f ((Ok g) ${result}) ((Err n) n))` : optional ? `(match f ((Some g) ${result}) ((None) 3))` : result
   const functions = empty ? `(fn/private local [] unit/T ())
 (fn/private fetch [] unit/T (do (read) ()))` : packed ? `(fn/private local [] (pair/T i32/T i32/T) (pair/make 1 5))
 (fn/private fetch [] (pair/T i32/T i32/T) (pair/make 2 (read)))` : '(fn/private local [] i32/T 5)'
@@ -1823,13 +1829,13 @@ function* helperShape(optional, kind, output) {
     for (const mode of optional ? ['some', 'none', 'choice'] : ['direct']) for (const host of [true, false]) {
       const name = host ? (packed ? 'fetch' : 'read') : 'local'
       const ref = packed ? `(ref/values ${name})` : kind === 'FnRef' ? `(ref/func ${name})` : name
-      const some = `(variant _ Some ${ref})`
-      const none = '(variant _ None)'
+      const some = `(variant _ ${success ? 'Ok' : 'Some'} ${ref})`
+      const none = success ? '(variant _ Err 3)' : '(variant _ None)'
       const value = !optional ? ref : mode === 'some' ? some : mode === 'none' ? none : `(if flag ${some} ${none})`
       for (const setup of [false, true]) for (const allow of [false, true]) {
         const bound = allow ? ' :effects [read]' : ' :effects []'
         const arg = setup ? `(do (read) ${value})` : value
-        const text = `(import std/option)
+        const text = `(import std/${success ? 'result' : 'option'})
 (import std/pair)
 (import/fn read "env" "read" [] i32/T)
 ${functions}
@@ -3364,6 +3370,7 @@ const models = [
   [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
+  [resultHelperRows, 384, '(invoke search work (success-targets (variant _ Some result)) (list/empty))', '()'],
   [optionalHelperRows, 384, '(optional-callback (get expr type)) (targets bindings scope value)',
     '(optional-callback (get expr type)) (list/empty)'],
   [aggregateRows, 96, '(join out extra)', '()'],
@@ -3699,7 +3706,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

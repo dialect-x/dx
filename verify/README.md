@@ -138,6 +138,11 @@ Pass both a named helper and an inline lambda with reordered arguments.
 Exercise present, absent and conditional callbacks with independent host calls during setup.
 Losing the target of a present callback must permit an executable forbidden read.
 
+Run `node verify/effect.mjs --model resultHelperRows --mutate` for 384 programs and 768 executions.
+Compare the same closure and native signatures for successful, failed and conditional tasks.
+Check that a known error skips invocation while setup calls remain visible in every case.
+Discarding the successful target during row substitution must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
 Pass an imported generic record or an enum containing that record through a helper with a written callback row.
 Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.

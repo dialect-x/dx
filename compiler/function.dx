@@ -1,5 +1,6 @@
 (import default)
 (import pattern)
+(import propagation)
 (import record)
 (import variant)
 (import std/reader)
@@ -153,8 +154,14 @@
       ({head (Builtin) name "[values]" args slots} (array/all slots accept))
       (_ (apply accept arg))))))
 
-(fn/private row-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
-  (match (signature/underlying (callback-value type))
+; A result delegates only its success payload and its error must be known data.
+(fn row-input [(ctx signature/Context) (type signature/Type)] signature/Type
+  (match (propagation/parts type)
+    ((Some {success success failure failure}) :when (row-data ctx failure) success)
+    (_ (callback-value type))))
+
+(fn/private row-callback [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+  (match (signature/underlying (row-input ctx type))
     ({head (Builtin) name (:or "->" "FnRef") :args} (callback-data args accept))
     (_ false)))
 
@@ -179,12 +186,12 @@
 
 ; Checks a candidate against the data visible where the helper is used.
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
-  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)))))
+  (and (helper-candidate type) (helper-shape ctx type (lambda [arg] (row-data ctx arg)))))
 
-(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+(fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (let callback (lambda [(arg signature/Type)] (row-callback arg accept))
+      (let callback (lambda [(arg signature/Type)] (row-callback ctx arg accept))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)
@@ -204,7 +211,7 @@
   (if (= (array/length rows) 0) (variant _ Ok (array/literal _))
     (let/* [
       (accept (lambda [(arg signature/Type)] (contract-value ctx arg)))
-      (_ (if (and direct (helper-shape type accept)) ()
+      (_ (if (and direct (helper-shape ctx type accept)) ()
         (raise (signature/error ctx (array/get rows 0)
           "a callback row requires a helper parameter with a callback input and supported value types or type variables"))))
       (args (get type args))
@@ -214,7 +221,7 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (if (row-callback (array/get args slot) accept) ()
+            (if (row-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
             (if (set/insert seen slot) (variant _ Ok slot)
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]
@@ -327,11 +334,14 @@
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
-; Resolve row names on a helper input without stripping its option from the signature.
+; Resolve row names on a helper input without stripping its wrapper from the signature.
 (fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
   (match (get input value)
     ((Group 40 (:array {value (Symbol kind)} child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
+      child)
+    ((Group 40 (:array {value (Symbol kind)} child _))
+      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       child)
     (_ input)))
 
@@ -366,7 +376,10 @@
             (let stripped (unbound-arrow arrow)
               (variant _ Ok (array/set plain i (if (ref/same arrow input) stripped
                 (match (get input value)
-                  ((Group 40 (:array head _)) (with input {value (variant _ Group 40 (array/literal _ head stripped))}))
+                  ((Group 40 children)
+                    (let updated (array/clone children)
+                      (do (array/set updated 1 stripped)
+                        (with input {value (variant _ Group 40 updated)}))))
                   (_ (trap))))))))
           (_ (variant _ Ok ()))))))))
     (out ((vector/create reader/Form)))

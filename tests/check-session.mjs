@@ -2471,6 +2471,21 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
     }
 
+    // An edit to the supplied case changes whether the helper can invoke the host callback.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn root [] i32/T :effects []
+  (dep/use (lambda [arg] (match arg ((Ok f) (f)) ((Err n) n))) read))`)
+    for (const value of ['Err 3', 'Ok read', 'Err 3']) {
+      writeFileSync(dep, `(import std/result)
+(fn use [(k (-> (result/T (-> i32/T) i32/T) i32/T :effects [(row 0)])) (read (-> i32/T))]
+  i32/T :effects [(call read)]
+  (k (variant _ ${value})))`)
+      const reply = await request()
+      if (value === 'Err 3') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> dep\/use -> read -> env.read/)
+    }
+
     // A shared row on the second input must not authorize an unlisted option payload.
     writeFileSync(file, `(import dep)
 (import std/option)

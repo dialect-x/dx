@@ -145,6 +145,8 @@ For an optional callback row, keep the named token on the payload and resolve th
 When a contract walk visits a lambda before invocation, recompute its pattern bindings in the invocation scope.
 Check the current scope for an existing pattern binding since an outer walk can have the same token with an unknown value.
 Use `optionalHelperRows` to compare inline and named helpers with and without a payload.
+For `resultHelperRows`, keep concrete result cases intact until the row is invoked and check the error type with `function/row-data` before delegating an abstract success callback.
+Run `tests/commands.sh --compiler FILE.wasm check-edits` for standalone session checks or `tests/commands.sh check-session` for the default compiler.
 For native callbacks, use `function/callback-data` for written and inferred rows so every native result slot is checked.
 Compare `dx type` with valid source for empty and multiple results because the internal result marker has no children in the empty case.
 Use `callback-input` in `function.dx` for both named and individual result dependencies.

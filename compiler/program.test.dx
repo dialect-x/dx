@@ -3672,6 +3672,35 @@
       (! (valid "[(FnRef i32/T) i64/T]"))
       (! (valid "[i32/T (FnRef i64/T)]")))))
 
+(test "host effects delegate only the success callback through an imported result helper"
+  (let/* [
+    (dep (text/format "(import std/result :as r) "
+      "(fn use [(k (-> (r/T (-> i32/T :effects [(row E)]) i32/T) i32/T :effects [(row E)])) "
+      "(arg (r/T (-> i32/T) i32/T))] i32/T :effects [(call arg)] (k arg))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] "
+      "(dep/use (lambda [arg] (match arg ((Ok f) (f)) ((Err n) n))) (variant _ Err 3)))"))
+    (reject (lambda [(replacement text/T) (reason text/T)]
+      (match (check (text/replace code "Err 3" replacement) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject "Ok read" "root -> dep/use -> read")
+      (reject "Err (read)" "root -> read"))))
+
+(test "host effects reject callback errors, nested success wrappers and unrelated result declarations"
+  (let valid (lambda [(type text/T)] (result/is-ok (check (text/format
+    "(import std/result) (enum (Either A B) (Ok A) (Err B)) "
+    "(type/alias Wrapped (result/T (-> i32/T) i32/T)) "
+    "(fn use [(k (-> " type " i32/T :effects [(row 0)]))] i32/T 0)") "")))
+    (and
+      (valid "Wrapped")
+      (! (valid "(result/T (-> i32/T) (-> i32/T))"))
+      (! (valid "(result/T (-> i32/T) (result/T i32/T (-> i32/T)))"))
+      (! (valid "(result/T Wrapped i32/T)"))
+      (! (valid "(Either (-> i32/T) i32/T)")))))
+
 (test "host effects bind optional and direct helper inputs to a shared local row"
   (let/* [
     (cb "(-> i32/T :effects [(row E)])")

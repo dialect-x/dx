@@ -161,15 +161,19 @@
     ({head (Builtin) name "->" permissions (None)} true)
     (_ false)))
 
-; Mark the callback inside one standard option while keeping the outer type visible.
+; Keep the outer wrapper visible when marking an inferred callback slot.
 (fn/private row-type [(type signature/Type)] signature/Type
-  (option/value-or (default/payload type) type))
+  (match (propagation/parts type)
+    ((Some {success success}) success)
+    (_ (option/value-or (default/payload type) type))))
 
 (fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
   (let marked (with (signature/underlying (row-type type)) {permissions (variant _ Some row)})
     (match (default/payload type)
       ((Some _) (with (signature/underlying type) {args (array/literal _ marked)}))
-      (_ marked))))
+      (_ (match (propagation/parts type)
+        ((Some {type base failure failure}) (with base {args (array/literal _ marked failure)}))
+        (_ marked))))))
 
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.

@@ -877,9 +877,42 @@ A host call made by the helper itself still needs a fixed permission even if the
 A shared row name can cover direct closures and option payloads in the same helper.
 The checker uses the standard option declaration, so an unrelated enum with a `Some` case cannot supply this row.
 
+#### Passing a callback through a result
+
+A helper can invoke the callback inside a standard `Ok` and use a data value from `Err` as a fallback.
+Put the row name on the success callback in the helper type.
+Use `(call task)` in the enclosing function to allow the effects of that parameter’s success callback.
+
+```dx
+(import std/result)
+
+(type/alias Handler
+  (-> (result/T (-> i32/T :effects [(row E)]) i32/T) i32/T :effects [(row E)]))
+
+(fn/private invoke [(task (result/T (-> i32/T) i32/T))] i32/T
+  (match task
+    ((Ok run) (run))
+    ((Err code) code)))
+
+(fn/private dispatch [(handler Handler) (task (result/T (-> i32/T) i32/T))] i32/T
+  :effects [(call task)]
+  (handler task))
+
+(test "a result helper invokes a successful task and preserves an error code"
+  (and
+    (= (dispatch invoke (variant _ Ok (lambda [] 42))) 42)
+    (= (dispatch invoke (variant _ Err 7)) 7)))
+```
+
+The callback in slot zero of `invoke` contributes `(row 0)` to the inferred host effects.
+A known `Err` contributes no callback calls.
+When either case is possible, the bound must cover the callback and any imports needed to construct either case.
+The error type must be known to contain no callbacks.
+Aliases of the standard result work and a different enum with the same case names cannot supply this row.
+
 #### Native callbacks in helper rows
 
-A helper can receive a typed native reference directly or inside one standard option.
+A helper can receive a typed native reference directly, inside one standard option or in the success case of a standard result.
 Use `apply` to invoke it.
 For a single result pass `(ref/func name)`.
 For zero or multiple results pass `(ref/values name)` and write the result slots in brackets.

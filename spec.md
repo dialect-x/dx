@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [helper effect rows](.claude/skills/dx/references/language.md#generic-helper-contracts) to a callback carried by the success case of `(result/T (-> i32/T) i32/T)`.
-Verify that a known `Err` contributes no invocation effects while a possible `Ok` accounts for the callback and both cases account for setup.
-Check written bounds, inferred rows, type queries and a negative case with an unlisted host import.
-Keep the error payload callback-free and resolve the standard result by declaration identity.
+Allow a named host row on a callback in the success case of a required function parameter.
+For example, a parameter `(task (result/T (-> i32/T :effects [(row E)]) i32/T))` should bind `E` for the enclosing function.
+Share that name with a direct callback and check that each call accounts for exactly the possible imports.
+Test duplicate permissions, aliases, an error carrying a callback and a lookalike enum.
 
 ### Recent progress
+
+[Helper effects](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result) can now depend on the success callback in a standard result.
+The [resultHelperRows model](verify/README.md#host-access-through-callbacks) compares named helpers with inline lambdas and checks host calls during argument setup separately from invocation.
 
 [Return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
 A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
@@ -2894,7 +2897,7 @@ It substitutes each call independently and merges imports by declaration identit
 Two declarations targeting the same host field still require distinct permissions.
 This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
 These values cannot carry a callback across a call.
-A required closure or native function reference can supply a row, as can a standard option containing one unbounded callback.
+A required closure or native function reference can supply a row, as can one standard option or the success case of one standard result containing an unbounded callback.
 The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 The same data check applies to generic arguments after substitution.
@@ -2944,7 +2947,9 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closures, native function references and value inputs.
-A closure or native reference input may be wrapped in one standard option.
+A closure or native reference input may be wrapped in one standard option or in the success case of one standard result.
+For a result, the error must pass the data check in the declaring namespace.
+A known `Err` contributes no callback imports and a possible `Ok` contributes the success callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire option.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.
 The helper’s own imports and the effects of evaluating the argument still apply.
