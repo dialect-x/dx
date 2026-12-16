@@ -155,7 +155,7 @@
       (_ (apply accept arg))))))
 
 ; Resolves the representative callback for a parameter's row.
-; Both callback payloads occupy the same slot and must agree on any written name.
+; The success callback represents the slot when both payloads are callable.
 (fn row-input [(ctx signature/Context) (type signature/Type)] signature/Type
   (match (propagation/parts type)
     ((Some {success success}) :when (propagation/callback-pair type) success)
@@ -270,17 +270,41 @@
       (raise (signature/error ctx site (text/format "unknown callback row " name)))
       (variant _ Ok matching))))
 
-; Resolves a named effect row to every input slot that contributes to it.
+; Identifies a whole callback parameter or one case of a result parameter.
+(struct RowBinding [(slot i32/T) (tag text/T)])
+
+(fn/private binds-row [(type signature/Type) (name text/T)] bool/T
+  (match (row-binder (get type token))
+    ((Some {value (Symbol label)}) (text/= name label))
+    (_ false)))
+
+; Resolves a named effect row without granting access to a differently named payload.
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
-  (result/T (array/T i32/T) signature/Error)
-  (matching-slots ctx (array/init (array/length params) (lambda [i] i))
-    (lambda [slot] (get (row-input ctx (get (array/get params slot) type)) token)) site name))
+  (result/T (array/T RowBinding) signature/Error)
+  (let matches ((vector/create RowBinding))
+    (do
+      (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
+        (let type (get (array/get params slot) type)
+          (match (propagation/parts type)
+            ((Some {success success failure failure}) :when (propagation/callback-pair type)
+              (let error (binds-row failure name)
+                (if (binds-row success name)
+                  (vector/push matches (new RowBinding slot (if error "" "Ok")))
+                  (if error (vector/push matches (new RowBinding slot "Err")) ()))))
+            (_ (if (binds-row (row-input ctx type) name)
+              (vector/push matches (new RowBinding slot "")) ()))))))
+      (if (= (vector/length matches) 0)
+        (raise (signature/error ctx site (text/format "unknown callback row " name)))
+        (variant _ Ok (array/of-vector matches))))))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T i32/T) signature/Error)
   (match (get entry value)
     ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
-      (named-slots ctx params token name))
+      (let bindings (try/result (named-slots ctx params token name))
+        (if (array/any bindings (lambda [binding] (! (text/= (get binding tag) ""))))
+          (raise (signature/error ctx token "a returned callback cannot depend on a single result case"))
+          (variant _ Ok (array/map bindings (lambda [binding] (get binding slot)))))))
     ((Group 40 (:array {value (Symbol "call")} (:as {value (Symbol name)} token)))
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
@@ -568,7 +592,8 @@
     (_ 0)))
 
 ; Resolve a named wrapper once and retain the plain form for higher-order contracts.
-(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form) (name reader/Form)]
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form) (name reader/Form)
+  (direct bool/T :default false)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
   (let/* [
     (children (match (get input value) ((Group 40 children) children) (_ (trap))))
@@ -576,22 +601,23 @@
     (updated (array/clone children))
     (_ (array/set updated (+ slot 1) (unbound-arrow arrow)))
     ; The success binder is selected first when both cases bind a row.
-    (shared (match children
+    (paired (match children
       ((:array _ _ err) :when (= slot 0)
         (match (row-binder err)
           ((Some (:as {value (Symbol label)} second))
             (match (get name value)
-              ((Symbol first) :when (text/= first label)
+              (_ :when (text/= label "_") (raise (signature/error ctx second "expected a callback row name")))
+              ((Symbol first) :when (or direct (text/= first label))
                 (do (array/set updated 2 (unbound-arrow err)) true))
               (_ (raise (signature/error ctx second "both result callbacks must bind the same row")))))
           (_ false)))
       (_ false)))
     (plain (with input {value (variant _ Group 40 updated)}))
     (type (try/result (signature/annotation ctx plain)))]
-    (if (and (! shared) (propagation/callback-pair type))
+    (if (and (! paired) (propagation/callback-pair type))
       (raise (signature/error ctx input (if (= slot 1)
-        "a result callback row requires a callback-free success type or the same row on both callbacks"
-        "a result callback row requires a callback-free error type or the same row on both callbacks")))
+        "a result callback row requires a callback-free success type or rows on both callbacks"
+        "a result callback row requires a callback-free error type or rows on both callbacks")))
       (variant _ Ok (pair/make plain type)))))
 
 ; Preserve the binder on the callback itself, including inside a standard wrapper.
@@ -610,7 +636,7 @@
     (match (row-binder arrow)
       ((Some name) :when (! (ref/same arrow written))
         (let/* [
-          ([_ type] (try/result (unbound-wrapper ctx written arrow name)))
+          ([_ type] (try/result (unbound-wrapper ctx written arrow name :direct true)))
           (_ (if (and (! required) (propagation/is-result type))
             (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
           (slot (payload-index written arrow))

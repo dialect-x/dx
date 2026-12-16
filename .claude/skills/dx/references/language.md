@@ -1025,7 +1025,7 @@ If computing its value calls a host function, the caller still needs permission 
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
 
 A required result can also carry a callback in both cases.
-Bind the same row name on both arrows.
+Bind the same row name on both arrows to grant both cases together.
 The helper can call whichever callback it receives.
 
 ```dx
@@ -1048,6 +1048,34 @@ A known case contributes only its own callback’s permissions.
 If either case can reach the call, the bound must cover both possibilities.
 You can mix closures and native function references, including callbacks with different signatures.
 For positional permissions, omit both names and use `(call task)` on the function or `(row 0)` in a helper contract.
+
+#### Separate permissions for result cases
+
+Give each callback a different row name when a direct function should invoke only one of them.
+The following function can call `run` and must leave `recover` uncalled.
+
+```dx
+(import std/result)
+
+(fn success [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
+  i32/T :effects [(row E)]
+  (match task
+    ((Ok run) (run))
+    ((Err recover) 0)))
+
+(test "only the success callback runs"
+  (and
+    (= (success (variant _ Ok (lambda [] 7))) 7)
+    (= (success (variant _ Err (lambda [] (trap)))) 0)))
+```
+
+Calling `recover` here requires `(row F)`.
+Grant both with `:effects [(row E) (row F)]` or use `:effects [(call task)]` for the whole parameter.
+A pure caller may pass a host function in a discarded case.
+Computing the argument must still respect the caller’s bound.
+
+Higher-order helper types and returned callback contracts currently require whole-parameter dependencies.
+Type queries also summarize both payloads with one positional slot.
 
 #### Sharing a host row with a result parameter
 

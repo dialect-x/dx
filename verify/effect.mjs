@@ -1447,6 +1447,43 @@ function* delegation() {
   }
 }
 
+// Check the helper's grant independently of the caller's import bound.
+function* distinctRows() {
+  const kinds = ['->', 'FnRef']
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
+    const input = Number(ok)
+    const active = ok ? 'E' : 'F'
+    const arms = ok ? '((Ok f) (apply f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (apply g))'
+    const runs = [0, 1].map(flag => ({
+      input: flag, calls: Number(ok && flag === 1), ticks: Number(!ok && flag === 0),
+      result: flag === input ? (ok ? 7 : 11) : 0,
+    }))
+    for (const rows of ['E', 'F', 'E F', 'F E']) {
+      const permission = rows.split(' ').map(name => `(row ${name})`).join(' ')
+      const text = `(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn helper [(task (r/T (${yes} i32/T :effects [(row E)]) (${no} i32/T :effects [(row F)])))]
+  i32/T :effects [${permission}]
+  (match task ${arms}))
+(fn root [(flag bool/T)] i32/T
+  (helper (if flag (variant _ Ok ${ref(yes, 'read')}) (variant _ Err ${ref(no, 'tick')}))))`
+      const denied = [ok ? 'read' : 'tick']
+      if (!rows.includes(active)) {
+        const replay = text.replace(`[${permission}]\n`, `[(row ${active})]\n`)
+        yield {text, replay, runs, input, expected: true, denied, slot: permission}
+        continue
+      }
+      for (const expected of [false, true]) {
+        const bound = expected ? [] : denied
+        const checked = text.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
+        yield {text: checked, replay: text, runs, input, expected, bound, denied}
+      }
+    }
+  }
+}
+
 // Both callbacks bind the same row, including when only one is a native reference.
 function* pairedRows() {
   const imports = ['read', 'tick']
@@ -3889,6 +3926,7 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
+  [distinctRows, 56, '(text/= (get item name) tag) allowed', 'true allowed'],
   [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
   [namedResultRows, 384, '(union items (list/map (result-input-targets shape) dependency))',
     '(if (propagation/error-callback (get shape type)) items (union items (list/map (result-input-targets shape) dependency)))'],
@@ -4049,7 +4087,9 @@ async function verify(args, source, count, mutation = null, evidence) {
       } else {
         const producer = source === producers || source === nativeProducers || source === optionalProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites
-        if (source === relayRows && slot === 'forwarder') {
+        if (source === distinctRows && !bound) {
+          assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
+        } else if (source === relayRows && slot === 'forwarder') {
           assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
         } else if (source === forwardRows && slot === 'alias') {
           assert.ok(diagnostic.includes('alias receiver input 0 must accept'), text + '\n' + diagnostic)
@@ -4150,7 +4190,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, distinctRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

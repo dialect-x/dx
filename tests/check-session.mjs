@@ -2513,15 +2513,13 @@ async function checkGrowth() {
 }
 async function checkAnnotations() {
   {
-    // These examples use self-hosted syntax and have no named tests for dx test to discover.
+    // Check every host bound, including examples without named documentation tests.
     const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
     const source = readFileSync(guide, 'utf8')
     let checked = 0
     for (const block of codeBlocks(source)) {
       const example = source.slice(block.start, block.end)
       if (block.language !== 'dx' || !example.includes(':effects [')) continue
-      assert.doesNotMatch(example, /^\s*\(test\s/m,
-        `language.md:${block.line}: the shared documentation runner cannot parse host bounds`)
       writeFileSync(file, example)
       const reply = await request()
       assert.equal(reply.ok, true, `language.md:${block.line}: ${reply.diagnostic}`)
@@ -2644,7 +2642,18 @@ async function checkAnnotations() {
   (match task ((Ok f) (f)) ((Err f) (f))))`)
       const reply = await request()
       if (name === 'E') assert.deepEqual(reply, {ok: true})
-      else assert.match(reply.diagnostic, /both result callbacks must bind the same row/)
+      else assert.match(reply.diagnostic, /use -> indirect call/)
+    }
+
+    // Swapping only the two row names must revoke the old case and restore it on undo.
+    for (const [ok, err] of [['E', 'F'], ['F', 'E'], ['E', 'F']]) {
+      writeFileSync(dep, `(import std/result)
+(fn use [(task (result/T (-> i32/T :effects [(row ${ok})]) (-> i32/T :effects [(row ${err})])))]
+  i32/T :effects [(row E)]
+  (match task ((Ok f) (f)) ((Err _) 0)))`)
+      const reply = await request()
+      if (ok === 'E') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /use -> indirect call/)
     }
 
     // An edit to the supplied case changes whether the helper can invoke the host callback.

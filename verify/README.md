@@ -693,6 +693,11 @@ Two callback positions share a row name and receive arguments in reverse label o
 Each pair must agree on the displayed type, caller permissions, Wasm bytes, result and host calls.
 The mutation checks that an abstract callback permission cannot authorize an unrelated concrete host call.
 
+Run `node verify/effect.mjs --model distinctRows --mutate` for 56 programs with independently named result callbacks.
+Vary the selected case, closure or native reference, grant order and caller bound.
+Replay both inputs after correcting invalid grants and compare the two host counters with the selected branch.
+Granting the opposite case must expose an executable forbidden call.
+
 Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of named and positional permissions.
 Check closures and native references in both cases of a result input.
 Compare type queries, host bounds and Wasm bytes for immediate and delayed invocation.

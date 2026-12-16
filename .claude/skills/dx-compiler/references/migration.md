@@ -148,6 +148,9 @@ Check the current scope for an existing pattern binding since an outer walk can 
 Use `optionalHelperRows` to compare inline and named helpers with and without a payload.
 For `resultHelperRows`, keep concrete cases intact until invocation and check the opposite payload with `function/row-data` when only one case is callable.
 For `pairedRows`, check both callback signatures with `function/row-callback` and display the same slot on each payload.
+For `distinctRows`, keep both cases reachable in `effect/case-grant` and give the unpermitted callback an unknown target.
+Omitting that case would make a forbidden call appear unreachable.
+Test a helper’s own bound with an unrestricted caller so the caller’s diagnostic cannot mask the failing obligation.
 Use `effect/result-input-targets` for input rows and keep `try/result` on `success-targets`.
 Check the marked payload in `dx type` after moving a binder between `Ok` and `Err` in the same session.
 Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks.

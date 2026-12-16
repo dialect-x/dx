@@ -1752,6 +1752,7 @@ The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/referenc
 A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls to the listed `import/fn` or `import/values` declarations.
 Entries resolve in the declaring namespace and must be unique by declaration identity.
 An ordinary helper, an imported resource or an unknown name cannot stand for an imported function.
+A named row on one callback payload of a required `result/T` grants only that case when the other payload binds a different name.
 
 A required parameter such as `(f (-> A B :effects []))` on a named function requires a host-independent callback.
 The guarantee belongs to invocation of the supplied callback.
@@ -2216,28 +2217,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Distinguish the two callback rows of a required `result/T` parameter in [host effect checks](compiler/effect.dx).
-Start with a direct helper that can invoke the success callback and must discard the error callback.
-
-```dx
-(import std/result)
-(import/fn read "env" "read" [] i32/T)
-
-(fn success [(task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
-  i32/T :effects [(row E)]
-  (match task ((Ok f) (f)) ((Err _) 0)))
-
-(fn root [] i32/T :effects []
-  (success (variant _ Err read)))
-```
-
-The checker currently rejects the second binder because both cases share one parameter slot.
-Preserve the case in each dependency before accepting distinct names.
-Require the example to return zero without a host call, reject `Ok read` in the pure caller and reject invoking the error callback in the helper without permission for `F`.
-Repeat with the cases reversed and keep [shared row checks](verify/README.md) passing.
-Keep higher-order contracts conservative until they carry the same distinction.
+Preserve distinct result callback rows in [type queries](compiler/position.dx).
+For a direct helper whose `Ok` and `Err` arrows bind `E` and `F`, `dx type` currently prints `(row 0)` on both arrows even when the helper invokes only one.
+Keep those dependencies distinct on declarations and references and show the selected case in the enclosing effect row.
+Check both cases, a helper invoking both callbacks and an edit that swaps the row names without changing any parameter types.
+Retain the compact single-slot display for shared rows and avoid claiming precision for unsupported forwarding paths.
 
 ### Recent progress
+
+Direct functions can grant [separate callback rows](.claude/skills/dx/references/language.md#separate-permissions-for-result-cases) for `Ok` and `Err`.
+The [distinctRows verifier](verify/README.md#host-access-through-callbacks) checks 56 programs and replays both outcomes of each.
+Granting both cases on a single permission produces an executable counterexample.
 
 [Passive element segments](tests/reference-array-recovery.mjs) initialize all four recursive array layouts in whole-module and selected-export recovery.
 The checker validates segment types even for empty ranges and runtime checks cover bounds, dropped segments and shared references.
@@ -2292,7 +2282,7 @@ Keep the standalone replay and self-hosting checks as integration gates.
 
 Both callback payloads of a required `result/T` can now [share a row](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result).
 The [paired row checks](verify/README.md) compare named and positional permissions for closures and native references across 576 programs.
-Distinct names for the two cases remain unsupported.
+Higher-order helper contracts still require a shared row when both payloads bind names.
 
 Nested propagation can return an error callback independently of the enclosing operand’s success and failure callbacks.
 The [nested propagation checks](verify/README.md) cover all three paths in 256 programs with and without an outer error mapper.
@@ -3809,8 +3799,9 @@ dX supports row polymorphism for host imports tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the payload of one standard option or either payload of a required standard result.
 If just one case binds a row, the opposite payload must contain only data.
-Two callback payloads can bind the same row on both arrows.
-The parameter contributes one position, instantiated with the union of the callbacks that can reach the call.
+A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
+A shared name or `(call task)` covers both payloads.
+Returned callback contracts and higher-order helper types still express dependencies on whole positions.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.

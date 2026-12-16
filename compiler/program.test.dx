@@ -3311,10 +3311,47 @@
       (result/is-ok (check code dep))
       (reject "Ok local" "Ok read")
       (reject "ref/func local" "ref/func read")
-      (invalid "FnRef i32/T :effects [(row E)]" "FnRef i32/T :effects [(row F)]" "must bind the same row")
+      (invalid "FnRef i32/T :effects [(row E)]" "FnRef i32/T :effects [(row F)]" "indirect call")
       (invalid "i32/T :effects [(row E)] (match" "i32/T :effects [] (match" "indirect call")
       (invalid "[(row E)] (match" "[(row E) (call task)] (match" "duplicate callback effect task")
       (invalid ")))] " ")) :optional)] " "default or optional marker"))))
+
+(test "distinct result rows authorize only the selected callback through an import"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) "
+      "(fn use [(task (r/T (-> i32/T :effects [(row E)]) (FnRef i32/T :effects [(row F)])))] "
+      "i32/T :effects [(row E)] (let copy task (match copy ((Ok f) (f)) ((Err _) 0))))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (dep/use (variant _ Err (ref/func read))))"))
+    (invalid (lambda [(before text/T) (after text/T) (reason text/T)] bool/T
+      (match (check (text/replace code " :effects []" "") (text/replace dep before after))
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check code (text/replace dep "[(row E)] (let" "[(row F) (row E)] (let")))
+      (match (check (text/replace code "Err (ref/func read)" "Ok read") dep)
+        ((Err {message message}) (text/contains message "root -> dep/use -> read -> env.read"))
+        (_ false))
+      (invalid "[(row E)] (let" "[(row F)] (let" "indirect call")
+      (invalid "((Err _) 0)" "((Err g) (apply g))" "indirect call")
+      (invalid "[(row E)] (let" "[(row E) (row E)] (let" "duplicate callback row E")
+      (invalid "[(row E)] (let" "[(row F) (call task)] (let" "duplicate callback effect task")
+      (invalid "[(row E)] (let" "[(call task) (row E)] (let" "duplicate callback row E")
+      (invalid "[(row F)]" "[(row _)]" "expected a callback row name"))))
+
+(test "distinct result rows cannot widen a higher-order or returned callback contract"
+  (let input "(result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)]))"
+    (and
+      (match (check (text/format "(import std/result) (fn use [(k (-> " input " i32/T :effects [(row E)]))] i32/T 0)") "")
+        ((Err {message message}) (text/contains message "must bind the same row"))
+        (_ false))
+      (match (check (text/format "(import std/result) (fn save [(task " input ")] "
+        "(-> i32/T :effects [(row F)]) :effects [] (lambda [] 0))") "")
+        ((Err {message message}) (text/contains message "cannot depend on a single result case"))
+        (_ false)))))
 
 (test "shared result rows bind both cases in a higher-order helper"
   (let/* [
