@@ -18,7 +18,15 @@
   (#match? @type "(^|/)[A-Z]"))
 
 ((symbol) @type.builtin
-  (#match? @type.builtin "^(i32|i64|f32|f64|v128|bool|text|array)/T$"))
+  (#any-of? @type.builtin
+    "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T"
+    "array/T" "immutable-array/T" "byte-array/T" "u16-array/T"
+    "immutable-byte-array/T" "immutable-u16-array/T"
+    "recursive-array/T" "recursive-array/Required"
+    "immutable-recursive-array/T" "immutable-recursive-array/Required"
+    "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T"
+    "noexn/T" "nocont/T" "contref/T" "cont/T" "funcref" "non-null-funcref"
+    "arrayref" "structref" "exception" "FnRef" "Nullable" "->"))
 
 ((list head: (symbol) @keyword)
   (#any-of? @keyword "if" "if/likely" "if/unlikely" "match" "do" "let" "let/*"

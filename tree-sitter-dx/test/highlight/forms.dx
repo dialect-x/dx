@@ -3,6 +3,14 @@
 ;^ keyword.import
 ;       ^ module
 
+(fn discard [(bytes byte-array/T) (tree immutable-recursive-array/Required)] unit/T ())
+;                   ^ type.builtin
+;                                       ^ type.builtin
+;                                                                            ^ type.builtin
+
+(fn apply-one [(f (-> i32/T i32/T))] i32/T (f 1))
+;                  ^ type.builtin
+
 (fn double [(x i32/T)] i32/T (* x 2))
 ;^ keyword.function
 ;   ^ function
