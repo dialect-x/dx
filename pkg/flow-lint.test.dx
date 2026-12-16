@@ -528,3 +528,106 @@
           ((Err "out of order diagnostic step") true)
           (_ false))))
     (_ false)))
+
+; Captured with dx calls --bindings on a helper that shadows its first parameter.
+(fn/private returned-aliases [(include bool/T)] (result/T flow/Report text/T)
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "(fn now [] i32/T 1000)\n"
+      "; @returns-unit s\n"
+      "(fn sec [] i32/T 1)\n"
+      "(fn pick [(x i32/T) (y i32/T)] i32/T :effects []\n"
+      "  (let/* [\n"
+      "    (z y)\n"
+      "    (x z)]\n"
+      "    (let copy x copy)))\n"
+      "; @returns-unit s\n"
+      "(fn marked [(x i32/T)] i32/T (let a x a))\n"
+      "(fn changed [(x i32/T)] i32/T (let a (+ x 1) a))\n"
+      "; @param-unit delay s\n"
+      "(fn wait [(delay i32/T)] i32/T delay)\n"
+      "(fn demo [] i32/T\n"
+      "  (do\n"
+      "    (wait (pick :y (sec) :x (now)))\n"
+      "    (wait (pick :y (now) :x (sec)))\n"
+      "    (wait (marked (now)))\n"
+      "    (wait (changed (now)))\n"
+      "    (wait (early (now) (sec)))))\n"
+      "(fn early [(x i32/T) (y i32/T)] i32/T :effects []\n"
+      "  (let z (if (= x 0) (return y) y) x))\n"))
+    (calls (text/format
+      "(calls 1 (file 0 \"alias.dx\" \"sha256:e00e7b5354c50b282ff1c09b80c3c9b81a5b7d20518052da1d7b32018b66a1af\")"
+      " (decl 0 0 316 353 320 324)"
+      " (decl 1 0 536 624 540 545)"
+      " (decl 2 0 60 79 64 67)"
+      " (decl 3 0 19 41 23 26)"
+      " (decl 4 0 245 293 249 256)"
+      " (decl 5 0 203 244 207 213)"
+      " (decl 6 0 80 184 84 88)"
+      " (call 0 507 533 (direct 0) (arg 0 513 532))"
+      " (call 1 513 532 (direct 1) (arg 0 520 525) (arg 1 526 531))"
+      " (call 2 526 531 (direct 2))"
+      " (call 3 520 525 (direct 3))"
+      " (call 4 480 502 (direct 0) (arg 0 486 501))"
+      " (call 5 486 501 (direct 4) (arg 0 495 500))"
+      " (call 6 495 500 (direct 3))"
+      " (call 7 454 475 (direct 0) (arg 0 460 474))"
+      " (call 8 460 474 (direct 5) (arg 0 468 473))"
+      " (call 9 468 473 (direct 3))"
+      " (call 10 418 449 (direct 0) (arg 0 424 448))"
+      " (call 11 424 448 (direct 6) (arg 1 433 438) (arg 0 442 447))"
+      " (call 12 442 447 (direct 2))"
+      " (call 13 433 438 (direct 3))"
+      " (call 14 382 413 (direct 0) (arg 0 388 412))"
+      " (call 15 388 412 (direct 6) (arg 1 397 402) (arg 0 406 411))"
+      " (call 16 406 411 (direct 3))"
+      " (call 17 397 402 (direct 2))"))
+    (bindings (text/format
+      " (bindings 1 (file \"alias.dx\" \"sha256:e00e7b5354c50b282ff1c09b80c3c9b81a5b7d20518052da1d7b32018b66a1af\")"
+      " (bind 0 \"x\" 91 92)"
+      " (bind 1 \"y\" 101 102)"
+      " (bind 2 \"z\" 145 146)"
+      " (bind 3 \"x\" 155 156)"
+      " (bind 4 \"copy\" 170 174)"
+      " (read 4 177 181)"
+      " (read 3 175 176)"
+      " (read 2 157 158)"
+      " (read 1 147 148)"
+      " (bind 5 \"x\" 216 217)"
+      " (bind 6 \"a\" 237 238)"
+      " (read 6 241 242)"
+      " (read 5 239 240)"
+      " (bind 7 \"x\" 259 260)"
+      " (bind 8 \"a\" 280 281)"
+      " (read 8 290 291)"
+      " (read 7 285 286)"
+      " (bind 9 \"delay\" 327 332)"
+      " (read 9 347 352)"
+      " (bind 10 \"x\" 548 549)"
+      " (bind 11 \"y\" 558 559)"
+      " (bind 12 \"z\" 593 594)"
+      " (read 10 621 622)"
+      " (read 10 602 603)"
+      " (read 11 615 616)"
+      " (read 11 618 619)))"))]
+    (analyze "alias.dx" source (text/format calls (if include bindings ")")))))
+
+(test "returned aliases use the shadowing binding and the named slot of each invocation"
+  (match (returned-aliases true)
+    ((Ok {checked 3 unknown 2 warnings (:array
+      {actual "ms" expected "s" flow {producer {form {start 433}} consumer {form {start 418}}
+        steps (Link (Returned {start 424 end 448} 1) (Empty))}})}) true)
+    (_ false)))
+
+(test "arithmetic and an early return inside an unused initializer prevent alias summaries"
+  (match (returned-aliases true)
+    ((Ok {details (:array
+      {reason (Unlabeled {producer {form {start 486}}})}
+      {reason (Unlabeled {producer {form {start 513}}})})}) true)
+    (_ false)))
+
+(test "without binding rows only the explicitly labeled helper has a known unit"
+  (match (returned-aliases false)
+    ((Ok {checked 1 unknown 4 warnings (:array)}) true)
+    (_ false)))

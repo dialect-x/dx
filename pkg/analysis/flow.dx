@@ -68,26 +68,23 @@
           (raise (text/format "duplicate @param-unit for " name))
           (variant _ Ok (map/put (get units parameters) slot label)))))))
 
-; Follow only a bare parameter returned by a checked function with no explicit result for this rule.
-(fn/private summarize [(policy Policy) (item call/Declaration) (model Model)] unit/T
+; Explicit labels override inference only for their own rule.
+(fn/private summarize [(policy Policy) (id i32/T) (model Model) (returned (option/T i32/T))] unit/T
   (do
-    (map/put (get policy models) (get item id) model)
-    (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Symbol name)}))
-        :when (match (get model result) ((None) true) (_ false))
-        (match (parameter (get item form) name)
-          ((Ok slot) (map/put (get policy returns) (get item id) slot))
-          (_ ())))
+    (map/put (get policy models) id model)
+    (match returned
+      ((Some slot) :when (match (get model result) ((None) true) (_ false)) (map/put (get policy returns) id slot))
       (_ ()))))
 
 (fn/private collect [(state T) (item call/Declaration) (hints (array/T Annotation))] (result/T unit/T text/T)
   (let/* [
     (units (new Model (map/create) (variant _ None)))
     (codec (new Model (map/create) (variant _ None)))
+    (returned (call/returned-slot (get state index) item))
     (_ (try/result (array/try-for-each hints (lambda [hint] (annotate units codec (get item form) hint)))))]
     (variant _ Ok (do
-      (summarize (get state units) item units)
-      (summarize (get state encoding) item codec)))))
+      (summarize (get state units) (get item id) units returned)
+      (summarize (get state encoding) (get item id) codec returned)))))
 
 ; Validates annotations once per referenced declaration and indexes the calls for both rules.
 (fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)

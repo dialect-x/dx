@@ -104,6 +104,11 @@ An edge describes a checked expression and makes no claim about runtime reachabi
 To follow results through direct helpers, pass `:returns (variant _ Some summaries)` to `call/origins`.
 The map associates a declaration ID with the zero-based parameter slot returned unchanged.
 Build it from the same checked snapshot as the calls.
+Use `(call/returned-slot index declaration)` for a helper returning a bare parameter or a chain of immutable aliases.
+Both forms work with a written host effect bound.
+Alias summaries require entry-file bindings and follow each read back to the exact parameter token.
+A missing link, a transformation or an explicit `return` keeps the summary unknown.
+The flow rules compute this slot once per declaration and apply a result annotation only to the rule it describes.
 Each `Returned` step records the invocation span and slot.
 The search follows only the argument supplied by that invocation, using checked slots even when named arguments appear out of order.
 A missing argument leaves the origin unknown.

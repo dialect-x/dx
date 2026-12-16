@@ -153,7 +153,9 @@ The checker reports a shortest path and prefers the first branch on ties.
 For a function like `(fn pick [(x i32/T) (y i32/T)] i32/T x)`, the checker follows the argument bound to `x` at that particular call.
 In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it appears second.
 An explicit result annotation takes precedence over this inference for its own rule.
-Only a body consisting of a single parameter name qualifies.
+A helper can return the parameter directly or, with `--bindings`, through immutable `let` and `let/*` aliases in the entry file.
+For example, `(let x y x)` returns the parameter `y` even when the function also has a parameter called `x`.
+A written `return` anywhere in the body prevents alias inference because it can bypass the final expression.
 Projections, arithmetic and other calls without result labels leave the origin unknown.
 
 Use `pkg/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.

@@ -1875,12 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend [flow summaries](pkg/analysis/README.md#checking-typed-annotations) to recognize a parameter returned through immutable local aliases in the entry file.
-Use checked binding identities from `dx calls --bindings` and keep the summary specific to a parameter slot at each invocation.
-Test shadowing, reordered arguments, independent calls and explicit result annotations.
-Keep transformed values and missing binding information unknown.
+Extend [helper effect rows](.claude/skills/dx/references/language.md#generic-helper-contracts) to a callback carried by the success case of `(result/T (-> i32/T) i32/T)`.
+Verify that a known `Err` contributes no invocation effects while a possible `Ok` accounts for the callback and both cases account for setup.
+Check written bounds, inferred rows, type queries and a negative case with an unlisted host import.
+Keep the error payload callback-free and resolve the standard result by declaration identity.
 
 ### Recent progress
+
+[Return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
+A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
+An early return in an initializer prevents the summary even when the binding itself goes unused.
 
 The [flow diagnostic reader](pkg/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
 Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
