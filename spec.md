@@ -1895,12 +1895,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Run the signature and emission checks for result propagation with only a standalone compiler.
-Preserve independent expectations for return values, host calls, diagnostic locations and emitted instructions.
-Compare the command with the rebuilt in-memory compiler and keep the reference comparison separate.
-Use this slice to identify shared setup for migrating the rest of the signature suite.
+Move reader diagnostics and symbol lookup checks into the clean bootstrap suite.
+Use independent source locations, messages and lookup results as expectations.
+Keep opaque compiler data within a single implementation and exercise public types across separately emitted modules.
+
+Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
+Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
+Archive historical compiler checks with the reference implementation.
+Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [propagation suite](tests/propagation.mjs) runs with the rebuilt command and in-memory compiler during clean bootstrap.
+It checks inferred signatures, emitted bytes, execution, failure identity and four diagnostic locations.
+An explicit early return and a `raise` must emit identical modules and evaluate the host callback only on failure.
 
 The checker lowers `raise` to an early return of `Err` after validating its payload against the enclosing result type.
 This lets a returned closure delegate its invocation effects while setup still runs at the raise site.

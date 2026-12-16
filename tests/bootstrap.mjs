@@ -38,7 +38,7 @@ function verify() {
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
-  const hostChecks = new Set(['editor', 'in-memory', 'session-edits'].map(name => join(repo, 'tests', name + '.mjs')))
+  const hostChecks = new Set(['editor', 'propagation', 'in-memory', 'session-edits'].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'app/supervise.mjs'))
   hostChecks.add(join(repo, 'tests/supervise.mjs'))
   mkdirSync(bin)
@@ -156,6 +156,7 @@ function verify() {
   const memoryCommand = join(work, 'memory.wasm')
   execFileSync(process.execPath, ['tests/in-memory.mjs', adapter, memoryCommand], isolated)
   run('node', 'tests/editor.mjs', adapter, compiler)
+  run('node', 'tests/propagation.mjs', next, compiler)
   const reference = join(work, 'hello.wasm')
   run('./dx', 'build', 'app/hello.dx', '-o', reference)
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')

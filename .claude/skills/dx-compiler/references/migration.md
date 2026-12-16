@@ -968,6 +968,8 @@ Preserve the entire recursion group, including the order of cases with equal pay
 Count a group once in the type section and count every subtype when assigning heap indices.
 Use a case index above 63 to catch unsigned encodings of signed `ref.cast` immediates.
 
+Run `node tests/propagation.mjs ADAPTER.wasm COMMAND.wasm` to check standalone signatures, emission, diagnostics and execution without MoonBit.
+Use `node tests/signatures.mjs --propagation` for the independent reference comparison on the shared programs.
 For propagation, check failure identity when the operand matches the destination and change the success layout in a second test.
 Put an observable mutation in the operand and another in the mapper or fallback.
 An inlined mapper needs its own return boundary.
