@@ -2620,6 +2620,30 @@
     (rejects "(fn f [(v eq/T)] i32/T (match v ((array _) 1) ((i31 _) 2)))"
       25 "match on eq/T is missing case struct")))
 
+(test "constant reference initializers check their inputs before widening"
+  (let prefix (text/format "(global first i31/T (i31/from-i32 42))\n"
+    "(global (mut cell) eq/T (eq/of-ref (as i31/T (global/get first))))\n"
+    "(global absent (Nullable eq/T) (eq/of-ref (ref/null i31/T)))\n")
+    (and
+      (marked prefix "(global bad i31/T |(ref/null i31/T))" "global initializer expects i31/T, got (Nullable i31/T)")
+      (marked prefix "(global bad i31/T (i31/from-i32 |(global/get first)))"
+        "argument 1 of 'i31/from-i32' expects i32/T, got i31/T")
+      (marked prefix "(global bad eq/T |(eq/of-ref (ref/null i31/T)))" "global initializer expects eq/T, got (Nullable eq/T)")
+      (marked prefix "(global bad eq/T (eq/of-ref |(global/get cell)))" "global initializer reads a mutable global")
+      (marked prefix "(global bad eq/T (eq/of-ref |(global/get bad)))" "expected an earlier global in this namespace")
+      (marked prefix "(global bad eq/T (eq/of-ref |(as i32/T 42)))" "expected a GC reference, got i32/T")
+      (marked prefix "(global bad (Nullable eq/T) (eq/of-ref (ref/null |(Nullable i31/T))))"
+        "expected a GC reference, got (Nullable i31/T)")
+      (marked prefix "(global bad (Nullable eq/T) (eq/of-ref (ref/nullable |(ref/null i31/T))))"
+        "expected a GC reference, got (Nullable i31/T)"))))
+
+(test "native callback casts reject scalar and GC operands before emission"
+  (let prefix "(fn f [] unit/T (do "
+    (and
+      (marked prefix "(ref/test (FnRef i32/T) |(ref/null eq/T)) ()))" "expected a function reference")
+      (marked prefix "(ref/cast (FnRef i32/T) |42) ()))" "expected a function reference")
+      (marked prefix "(ref/cast (-> i32/T i32/T) |(ref/null-func)) ()))" "expected a GC reference, got funcref"))))
+
 (test "i31 conversion distinguishes integer widths and nullable references"
   (and
     (rejects "(i31/from-i32 (i64/from-i32 1))" 15 "argument 1 of 'i31/from-i32' expects i32/T, got i64/T")

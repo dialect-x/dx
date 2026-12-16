@@ -1243,6 +1243,8 @@ A guarded arm can fall through.
 An unguarded arm covers that signature, including aliases.
 Use `(non-null _)` for all other present functions, plus a null arm for a nullable subject, or use a fallback.
 The same pattern works in an enum field, including alternatives that agree on the binding’s type.
+In a record pattern, `{callback (non-null _)}` tests presence while `{callback non-null}` binds the field to a local named `non-null`.
+Use parentheses for heap classes too, as in `{value (array _)}`.
 
 A factory can return a closure that captures state.
 The `:is` pattern checks the native function signature before calling it.

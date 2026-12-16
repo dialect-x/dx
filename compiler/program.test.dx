@@ -953,6 +953,53 @@
     ((Err {message "match on Flags is missing case {active true}"}) true)
     (_ false)))
 
+(test "missing reference fields use patterns that complete the original match"
+  (let complete (lambda [(type text/T) (arms text/T) (witness text/T)]
+    (let/* [
+      (prefix (text/format "(import dep) (struct Holder [(item " type ")]) "
+        "(fn f [(h Holder)] i32/T (match h " arms))
+      (dep "(struct Row [(ok bool/T)])")]
+      (and
+        (match (check (text/format prefix "))") dep)
+          ((Err {message reason}) (text/= reason (text/format "match on Holder is missing case {item " witness "}")))
+          (_ false))
+        (result/is-ok (check (text/format prefix " ({item " witness "} 42)))") dep)))))
+    (and
+      (complete "funcref" "({item null} 0)" "(non-null _)")
+      (complete "funcref" "({item null} 0) ({item (:is (FnRef bool/T) _)} 1)" "(non-null _)")
+      (complete "eq/T" "({item (i31 _)} 0) ({item (array _)} 1)" "(struct _)")
+      (complete "eq/T" "({item (array _)} 0) ({item (struct _)} 1)" "(i31 _)")
+      (complete "eq/T" "({item (:is text/T _)} 0) ({item (i31 _)} 1) ({item (struct _)} 2)" "(array _)")
+      (complete "(Nullable eq/T)" "({item null} 0) ({item (array _)} 1) ({item (i31 _)} 2)" "(non-null (struct _))")
+      (complete "(Nullable dep/Row)" "({item null} 0) ({item (non-null {ok true})} 1)" "(non-null {ok false})"))))
+
+(test "checked fields partition an imported record without closing the struct heap"
+  (let/* [
+    (dep "(struct Row [(ok bool/T)]) (type/alias Alias Row) (enum/opaque T (Value i32/T))")
+    (read (lambda [(arms text/T)]
+      (check (text/format "(import dep :as d) (fn f [(v eq/T)] i32/T (match v " arms "))") dep)))
+    (cases "((:is d/Row {ok true}) 1) ((:is d/Alias {ok false}) 2) ")]
+    (and
+      (result/is-ok (read (text/format cases "((struct _) 3) ((array _) 4) ((i31 _) 5)")))
+      (match (read (text/format cases "((array _) 4) ((i31 _) 5)"))
+        ((Err {message "match on eq/T is missing case struct"}) true)
+        (_ false))
+      (array/all (array/literal text/T
+        (text/format cases "((:is d/Row _) 3)")
+        "((:is d/Row {ok true}) 1) ((:is d/Alias {ok (:or true false)}) 2)"
+        "((struct _) 1) ((:is d/Row _) 2)"
+        "((:is d/Alias {}) 1) ((:is d/Row {ok false}) 2)")
+        (lambda [arms]
+          (match (read (text/format arms " (_ 3)"))
+            ((Err {message "unreachable match pattern"}) true)
+            (_ false))))
+      (result/is-ok (read "((:is d/T x) (if (ref/same x x) 1 0)) (_ -1)"))
+      (array/all (array/literal text/T "((:is d/T (Value n)) n)" "((:is d/T x) (match x ((Value n) n)))")
+        (lambda [arm]
+          (match (read (text/format arm " (_ -1)"))
+            ((Err {message "opaque enum 'd/T'"}) true)
+            (_ false)))))))
+
 (test "only the owner can destructure an opaque record even through an enum payload"
   (let/* [
     (dep (text/format "(struct/opaque Row [(x i32/T)]) (enum E (Some Row)) "
@@ -2727,6 +2774,52 @@
       (result/is-ok (check (text/format "(import dep)\n" prefix
         "(fn ok [(v eq/T)] bool/T (match v ((:is (-> (array/T dep/Row) Step) _) true) (_ false)))")
         "(struct Row [(n i32/T)])")))))
+
+(test "cast targets need runtime identity through every array and callback layer"
+  (let/* [
+    (prefix "(struct Local []) (enum (Token A) (Only))\n")
+    (reject (lambda [(heap text/T) (target text/T)]
+      (let probe (text/format prefix "(fn f [(v " heap ")] bool/T ")
+        (and
+          (match (check (text/format probe "(ref/test " target " v))") "")
+            ((Err {message reason}) (text/= reason (text/format "invalid cast target " target)))
+            (_ false))
+          (match (check (text/format probe "(match v ((:is " target " _) true) (_ false)))") "")
+            ((Err {message "expected a non-null type with runtime identity"}) true)
+            (_ false))))))]
+    (and
+      (array/all (array/literal text/T "Local" "(Token bool/T)" "(array/T Local)" "(Nullable Local)"
+        "(FnRef Local)" "(-> Local i32/T)" "(-> i32/T Local)" "(Nullable (-> (FnRef Local) bool/T))"
+        "(-> (-> Local) i32/T)" "(array/T (-> (Nullable Local)))" "(Nullable (FnRef (-> Local i32/T)))")
+        (lambda [part]
+          (let callback (text/format "(FnRef " part " i32/T)")
+            (and (reject "funcref" callback)
+              (reject "eq/T" (text/format "(array/T (Nullable " callback "))"))))))
+      (reject "eq/T" "(Token i32/T)")
+      (result/is-ok (check (text/format "(import dep :as m) "
+        "(type/alias Read (FnRef (Nullable m/Row) bool/T)) "
+        "(type/alias Make (FnRef (-> m/Row (Nullable m/Row)))) "
+        "(fn narrow [(f funcref)] Make (ref/cast Make f)) "
+        "(fn accepts [(f funcref)] bool/T (match f ((:is (FnRef (Nullable (-> Read m/Row)) Make) _) true) (_ false)))")
+        "(struct Row [])")))))
+
+(test "abstract references leave room for other arrays and callback signatures"
+  (let/* [
+    (probe (lambda [(type text/T) (arms text/T) (reason text/T)]
+      (match (check (text/format "(type/alias Flag (FnRef bool/T bool/T)) (type/alias Flags (array/T bool/T)) "
+        "(fn f [(v " type ")] i32/T (match v " arms "))") "")
+        ((Err {message msg}) (text/= reason msg))
+        (_ false))))
+    (covered "unreachable match pattern")]
+    (and
+      (probe "funcref" "((:is Flag _) 1) ((:is (FnRef bool/T bool/T) _) 2) (_ 0)" covered)
+      (probe "funcref" "((non-null _) 1) ((:is Flag _) 2) (null 0)" covered)
+      (probe "funcref" "((:is Flag _) 1) (null 0)" "match on funcref is missing case non-null")
+      (probe "funcref" "((:is Flags _) 1) (_ 0)" "checked pattern requires a compatible any/T, eq/T or funcref subject")
+      (probe "eq/T" "((:is Flags _) 1) ((:is (array/T bool/T) _) 2) (_ 3)" covered)
+      (probe "eq/T" "((array _) 1) ((:is Flags _) 2) (_ 3)" covered)
+      (probe "eq/T" "((:is text/T _) 1) ((:is byte-array/T _) 2) ((struct _) 3) ((i31 _) 4)"
+        "match on eq/T is missing case array"))))
 
 (test "struct and equivalent closure patterns cover later closure cases"
   (let covered (lambda [(arms text/T) (error text/T)]

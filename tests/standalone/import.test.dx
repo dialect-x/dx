@@ -36,6 +36,24 @@
   (and (= (option/value-or (list/head ((list/empty i32/T))) 19) 19)
     (= (option/value-or (option/of-result (variant (result/T i32/T s/T) Ok 7)) 42) 7)))
 
+(namespace wrap
+  (import std/option :as o)
+  (import std/result :as r)
+  (import std/text :as t)
+
+  ; Supplies an error message when the integer is absent.
+  (fn value [(item (o/T i31/T)) (reason t/T)] (r/T i31/T t/T)
+    (r/of-option item reason)))
+
+(test "result conversion keeps both payload types through local aliases"
+  (and
+    (match (wrap/value (variant _ Some (i31/from-i32 42)) "missing")
+      ((Ok n) (= (i32/from-i31 n) 42))
+      (_ false))
+    (match (wrap/value (variant _ None) "missing")
+      ((Err "missing") true)
+      (_ false))))
+
 (fn/private read [(data bytes/T) (labels (a/T s/T))] s/T
   (s/format (a/get labels 0) (bytes/get data 0)))
 

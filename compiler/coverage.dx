@@ -78,10 +78,15 @@
       (array/get values i) "_")))
     (text/format "(" head (if (= count 0) "" " ") (text/join fields " ") ")")))
 
-; A constructor nested in a record or array needs parentheses even when it has no payload.
+; A bare constructor or reference class in a nested pattern would bind a new name.
 (fn/private case-pattern [(labels Labels) (i i32/T) (path (list/T text/T))] text/T
   (match labels
-    ((Tags tags) (array/get tags i))
+    ((Tags tags)
+      (match (array/get tags i)
+        ((:as (:or "struct" "array" "i31") kind) (text/format "(" kind " _)"))
+        ((:as (:or "non-null" "eq") kind)
+          (positional (if (text/= kind "eq") ":is eq/T" kind) 1 (array/of-list (list/take path 1))))
+        ((:as _ literal) literal)))
     ((Constructors cases)
       (let/* [
         (item (array/get cases i))
@@ -117,7 +122,7 @@
             (match (specialize rows -1 (array/literal Pattern))
               ((Empty)
                 (let name (match labels
-                  ((Tags _) example)
+                  ((Tags tags) (array/get tags i))
                   ((Constructors cases) (get (array/get cases i) name)))
                   (variant _ Some (new Missing type name (list/prepend example (list/empty))))))
               ((:as _ defaults) (prefix example 0 (search defaults rest))))))))))
@@ -363,10 +368,13 @@
         ; The set of concrete heap types is open even after a complete match on one type.
         ((Some (Link (Checked target _) _))
           (match (specialize rows -1 (array/literal Pattern))
-            ((Empty) (variant _ Some (match (reference/kind target)
-              ("funcref" (gap "funcref" "non-null"))
-              ("structref" (gap "eq/T" "struct"))
-              (_ (gap "eq/T" "array")))))
+            ; The enclosing class supplies the test and no specific heap type covers the open remainder.
+            ((Empty)
+              (let found (match (reference/kind target)
+                ("funcref" (gap "funcref" "non-null"))
+                ("structref" (gap "eq/T" "struct"))
+                (_ (gap "eq/T" "array")))
+                (variant _ Some (with found {path (list/prepend "_" (list/empty))}))))
             ((:as _ defaults) (prefix "" 0 (search defaults rest)))))
         ((Some (Link (Text _) _))
           (if (list/any rows (lambda [items] (match items ((Link (Array "u16-array/T" _ _) _) true) (_ false))))

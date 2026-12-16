@@ -110,3 +110,64 @@
       (! (ref/same bits (i31/from-i32 0)))
       (= (i32/from-i31 bits) -1)
       (= (i32/from-i31-unsigned bits) 2147483647))))
+
+(type/alias/private Flag (option/T bool/T))
+(type/alias/private Row (array/T (Nullable (model/Box i32/T))))
+(type/alias/private Step (FnRef i32/T i32/T))
+(type/alias/private Slots (array/T (Nullable Step)))
+
+(fn/private next [(x i32/T)] i32/T (+ x 1))
+
+(fn/private inspect [(x eq/T)] i32/T
+  (match x
+    ((:is Flag (Some b)) (if b 1 0))
+    ((:is (option/T i32/T) (Some n)) n)
+    ((:is (option/T Row) _) 3)
+    ((:is (option/T (Nullable (array/T (model/Box i32/T)))) _) 4)
+    ((:is (array/T (Nullable Row)) _) 5)
+    ((:is (array/T Row) _) 6)
+    ((:is Slots xs) (apply (ref/require-non-null (array/get xs 0)) 41))
+    ((:is (array/T funcref) _) 7)
+    (_ -1)))
+
+(test "checked arrays and enum applications retain the position of nullable components"
+  (let/* [
+    (row (array/literal (Nullable (model/Box i32/T)) (ref/null (model/Box i32/T))))
+    (absent (ref/null (array/T (model/Box i32/T))))]
+    (and
+      (= (inspect (eq/of-ref (variant Flag Some true))) 1)
+      (= (inspect (eq/of-ref (variant (option/T i32/T) Some 2))) 2)
+      (= (inspect (eq/of-ref (variant option/T Some row))) 3)
+      (= (inspect (eq/of-ref (variant option/T Some absent))) 4)
+      (= (inspect (eq/of-ref (array/literal (Nullable Row) (ref/nullable row)))) 5)
+      (= (inspect (eq/of-ref (array/literal Row row))) 6))))
+
+(test "an array of nullable callbacks narrows before the first callback is called"
+  (and
+    (= (inspect (eq/of-ref (array/literal (Nullable Step) (ref/nullable (ref/func next))))) 42)
+    (= (inspect (eq/of-ref (array/literal funcref (ref/func next)))) 7)))
+
+(fn/private scalar-kind [(x eq/T)] i32/T
+  (match x
+    ((:is (array/T bool/T) _) 1)
+    ((:is (array/T i32/T) _) 2)
+    ((:is (array/T unit/T) _) 3)
+    (_ 0)))
+
+(test "scalar arrays with identical element storage have distinct runtime types"
+  (and
+    (= (scalar-kind (eq/of-ref (array/literal bool/T))) 1)
+    (= (scalar-kind (eq/of-ref (array/literal i32/T))) 2)
+    (= (scalar-kind (eq/of-ref (array/literal unit/T))) 3)))
+
+(test "empty generic cases distinguish callable signatures even without a stored value"
+  (let kind (lambda [(x eq/T)]
+    (match x
+      ((:is (option/T (FnRef bool/T i32/T)) _) 1)
+      ((:is (option/T (FnRef i32/T bool/T)) _) 2)
+      ((:is (option/T (-> i32/T bool/T)) _) 3)
+      (_ 0)))
+    (and
+      (= (kind (eq/of-ref ((none (FnRef bool/T i32/T))))) 1)
+      (= (kind (eq/of-ref ((none (FnRef i32/T bool/T))))) 2)
+      (= (kind (eq/of-ref ((none (-> i32/T bool/T))))) 3))))

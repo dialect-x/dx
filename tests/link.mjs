@@ -8,6 +8,8 @@ export function checkLink(compile) {
   checkImportIndices(compile)
   checkCallbacks(compile)
   checkRecordCycle(compile)
+  checkReferenceCasts(compile)
+  checkIntegerReferences(compile)
   checkTask(compile)
   checkResults(compile)
   checkNativeEntries(compile)
@@ -237,6 +239,92 @@ ${sharedTypes}
     (apply read (new Box n read))))`))
   const api = new WebAssembly.Instance(recursive, {env: {forward: f => f}}).exports
   assert.equal(api.run(42), 42)
+}
+
+function checkReferenceCasts(compile) {
+  const modules = new Map([['shape', `(struct Node [(visit (FnRef Node Node))])
+(type/alias Encode (FnRef text/T (Nullable byte-array/T)))
+(type/alias Decode (FnRef byte-array/T (Nullable text/T)))
+(type/alias Codec (FnRef Encode Decode))`]])
+  const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`(import shape :as s)
+(import std/pair)
+(fn echo [(node s/Node)] s/Node node)
+(fn make [] s/Node (new s/Node (ref/func echo)))
+(fn encode [(text text/T)] (Nullable byte-array/T) (ref/null byte-array/T))
+(fn decode [(bytes byte-array/T)] (Nullable text/T) (ref/null text/T))
+(fn codec [(write s/Encode)] s/Decode (ref/func decode))
+(fn direct [(flag bool/T) (ignored unit/T)] i32/T (if flag 42 0))
+(fn factory [] (FnRef bool/T unit/T i32/T) (ref/func direct))
+(fn integer [(left i32/T) (right i32/T)] i32/T (+ left right))
+(fn words [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 n)))
+(fn flags [] (pair/T bool/T i32/T) (pair/make true 42))`, modules))).exports
+  const consumer = new WebAssembly.Module(compile(`(import shape :as m)
+(import std/pair)
+(import/fn make "host" "make" [] m/Node)
+(import/fn echo "p" "echo" [m/Node] m/Node)
+(import/fn words "p" "words" [i32/T] (pair/T i32/T i64/T))
+(import/fn flags "p" "flags" [] (pair/T bool/T i32/T))
+(export/values "split" words)
+(export/values "bits" flags)
+(fn recover [] m/Node (ref/cast m/Node (eq/of-ref (make))))
+(fn pass [(v m/Node)] m/Node (echo v))
+(fn cast [(f funcref)] (Nullable m/Codec) (ref/cast (Nullable m/Codec) f))
+(fn kind [(f funcref)] i32/T
+  (match f
+    ((:is m/Encode _) 1)
+    ((:is m/Decode _) 2)
+    ((:is m/Codec _) 3)
+    ((:is (FnRef m/Node m/Node) _) 4)
+    ((:is (FnRef bool/T unit/T i32/T) _) 5)
+    ((:is (FnRef i32/T i32/T i32/T) _) 6)
+    (_ 0)))`, modules))
+  const node = provider.make()
+  let calls = 0
+  const host = {make() {
+    calls++
+    return node
+  }}
+  const api = new WebAssembly.Instance(consumer, {p: provider, host}).exports
+  assert.equal(api.recover(), node)
+  assert.equal(calls, 1)
+  assert.equal(api.pass(node), node)
+  assert.equal(api.kind(api.pass), 4)
+  assert.equal(api.kind(provider.echo), 4)
+  assert.equal(api.kind(provider.encode), 1)
+  assert.equal(api.kind(provider.decode), 2)
+  assert.equal(api.kind(provider.codec), 3)
+  assert.equal(provider.factory(), provider.direct)
+  assert.equal(api.kind(provider.direct), 5)
+  assert.equal(api.kind(provider.integer), 6)
+  assert.equal(provider.factory()(-2, 17), 42)
+  assert.equal(api.cast(provider.codec)(provider.encode), provider.decode)
+  assert.equal(api.cast(null), null)
+  assert.throws(() => api.cast(provider.encode), WebAssembly.RuntimeError)
+  assert.deepEqual(api.split(-7), [-7, -7n])
+  assert.deepEqual(api.bits(), [1, 42])
+}
+
+function checkIntegerReferences(compile) {
+  const module = new WebAssembly.Module(compile(`(import/global seed "host" "seed" i32/T)
+(import/fn maybe "host" "maybe" [i31/T] (Nullable i31/T))
+(import/fn present "host" "present" [(Nullable i31/T)] i31/T)
+(global first i31/T (i31/from-i32 (+ (global/get seed) 1)))
+(global (mut slot) (Nullable i31/T) (ref/nullable (global/get first)))
+(global (mut cell) eq/T (eq/of-ref (as i31/T (global/get first))))
+(global absent (Nullable eq/T) (eq/of-ref (ref/null i31/T)))
+(fn initial [] i32/T (i32/from-i31 (ref/require-non-null (global/get slot))))
+(fn read [] i32/T (i32/from-i31 (ref/cast i31/T (global/get cell))))
+(fn empty [] bool/T (ref/is-null (global/get absent)))
+(fn forward [] i32/T (i32/from-i31 (present (maybe (global/get first)))))`))
+  for (const seed of [41, 1073741823, 2147483647]) {
+    const expected = (seed + 1) << 1 >> 1
+    const host = {seed, maybe: n => n === 0 ? null : n, present: n => n ?? 7}
+    const api = new WebAssembly.Instance(module, {host}).exports
+    assert.equal(api.initial(), expected)
+    assert.equal(api.read(), expected)
+    assert.equal(api.empty(), 1)
+    assert.equal(api.forward(), expected || 7)
+  }
 }
 
 function checkRecordCycle(compile) {

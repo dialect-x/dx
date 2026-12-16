@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+Missing record and array patterns preserve reference tests such as `(non-null _)` and `(struct _)`.
+A nested nullable record also retains the field constraints that distinguish the missing case.
+
 Immediate pair patterns on native suspension, switch and unhandled resume results can ignore a suffix without constructing it.
 A named suffix packs only the remaining slots.
 When the final slot already contains a pair reference, the binding preserves its identity.
@@ -2192,14 +2195,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with concrete casts, opaque reference boundaries and typed callback identity.
-Then check recursive callback imports, erased reference coverage and global initializers.
+Continue with imported generic bodies, Wasm source recovery and module exports.
+Then check record copies, field shorthand, optional fields and defaults across imports.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [program tests](compiler/program.test.dx) check missing reference patterns, cast eligibility through nested callbacks and opacity after narrowing.
+The [reference tests](tests/standalone/reference.test.dx) distinguish generic applications even without payloads.
+The [link tests](tests/link.mjs) exercise recursive callback signatures, nullable i31 imports and direct host references across independently compiled modules.
 
 The [specialization tests](tests/standalone/specialization.test.dx) exercise packed methods returning `Self` and default methods returning a fixed record type.
 The [diagnostic tests](compiler/diagnostic.test.dx) check trait object visibility, inherited requirements and distinct packed types with identical methods.

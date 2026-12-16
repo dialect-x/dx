@@ -3618,6 +3618,17 @@ function checkContinuations() {
     }
     return bytes
   }
+  run(`(import std/option :as o)
+(fn/private classify [(v eq/T)] i32/T
+  (match v
+    ((:is (o/T (FnRef bool/T i32/T)) _) 1)
+    ((:is (o/T (FnRef i32/T bool/T)) _) 2)
+    ((:is (o/T (-> i32/T bool/T)) _) 3)
+    ((:is (o/T (cont/T i32/T bool/T)) _) 4)
+    (_ 0)))
+(fn f [] i32/T
+  (+ (* 10 (classify (eq/of-ref (variant (o/T (cont/T i32/T bool/T)) None))))
+    (classify (eq/of-ref (variant (o/T (FnRef i32/T bool/T)) None)))))`)
   const pass = query(`(import/fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
 (fn f [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))`, 0, {kind: 'emit'})
   execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: pass})
