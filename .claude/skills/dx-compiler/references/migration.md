@@ -610,6 +610,11 @@ See [directory and data queries](../../dx/references/commands.md#directory-and-d
 
 ## Checking signatures and bodies
 
+When migrating a rejection test, check the written syntax against the current language before copying its expected error.
+If the construct is now valid, test the accepted form alongside the closest malformed input.
+For example, an array pattern can bind a suffix with `:rest tail` but rejects a second name after it.
+Check the message and offending token in [program tests](../../../../compiler/program.test.dx) and inspect emitted instructions separately for code generation guarantees.
+
 For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signatures`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.

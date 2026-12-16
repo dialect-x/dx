@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 
+function checkPrefixLoads(compile) {
+  const input = compile(
+    '(fn second [(xs (array/T i32/T))] i32/T (match xs ((:array _ n :rest) n) (_ 0)))\n' +
+    '(fn octet [(xs byte-array/T)] i32/T (match xs ((:bytes _ n :rest) n) (_ 0)))')
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input, encoding: 'utf8'})
+  assert.equal(listing.match(/\barray\.get\b/g)?.length, 1)
+  assert.equal(listing.match(/\barray\.get_u\b/g)?.length, 1)
+  assert.doesNotMatch(listing, /array\.(get_s|new|copy)/)
+}
+
 function checkSuffixes(compile) {
   const bytes = compile(`
 (type/alias (Items A) (array/T A))
@@ -98,6 +108,7 @@ function checkOrderedBounds(compile) {
 
 /** Checks storage identity and specialization for projected array values. */
 export function checkProjectedArrays(compile, standalone) {
+  checkPrefixLoads(compile)
   checkOrderedBounds(compile)
   if (standalone) checkSuffixes(compile)
   // Only the last forwarder has multiple written calls.

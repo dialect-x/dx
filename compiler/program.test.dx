@@ -412,31 +412,87 @@
     (! (result/is-ok (check "(fn copy [(xs u16-array/T) (ys byte-array/T)] unit/T (u16-array/copy xs 0 ys 0 0))" "")))
     (! (result/is-ok (check "(fn copy [(xs byte-array/T) (ys u16-array/T)] unit/T (byte-array/copy xs 0 ys 0 0))" "")))))
 
+(fn/private pattern-diagnostic [(type text/T) (arms text/T)] text/T
+  (match (check (text/format "(fn f [(x " type ")] i32/T (match x " arms "))") "")
+    ((Err {message reason}) reason)
+    (_ "")))
+
+(test "array patterns report the shortest uncovered length and prefix"
+  (let missing (lambda [(arms text/T) (witness text/T)]
+    (text/= (pattern-diagnostic "(array/T bool/T)" arms)
+      (text/format "match on (array/T bool/T) is missing case " witness)))
+    (and
+      (missing "((:array) 0) ((:array x) 1)" "(:array _ _)")
+      (missing "((:array x :rest) 1)" "(:array)")
+      (missing "((:array) 0) ((:array true :rest) 1)" "(:array false)")
+      (missing "((:array) 0) ((:array _ _ :rest) 1)" "(:array _)"))))
+
+(test "array patterns combine exact lengths and covered prefixes"
+  (let covered (lambda [(arms text/T)]
+    (text/= (pattern-diagnostic "(array/T bool/T)" arms) "unreachable match pattern"))
+    (and
+      (covered "((:array :rest) 1) (_ 0)")
+      (covered "((:array true :rest) 1) ((:array true false) 2) (_ 0)")
+      (covered "((:array _) 0) ((:array _ _ :rest) 1) ((:array _ :rest) 2) (_ 3)")
+      (covered "((:array true :rest) 1) ((:array false :rest) 2) ((:array x) 3) (_ 4)")
+      (covered "((:array) 0) ((:array) 1) (_ 2)")
+      (covered "((:array true) 1) ((:array false) 0) ((:array _) 2) (_ 3)")
+      (covered "((:array true) 1) ((:array (:or true false)) 0) (_ 3)")
+      (covered "((:array _) 1) ((:array) :when false 0) ((:array true) 2) (_ 3)"))))
+
+(test "array patterns allow one named suffix and reject repeated bindings"
+  (and
+    (result/is-ok (check "(fn size [(xs (array/T bool/T))] i32/T (match xs ((:array :rest tail) (array/length tail))))" ""))
+    (text/= (pattern-diagnostic "(array/T bool/T)" "((:array x x) 0) (_ 1)") "duplicate binding 'x'")
+    (text/= (pattern-diagnostic "(array/T bool/T)" "((:array x :rest :rest) 1) (_ 0)") "expected a binding name after :rest")))
+
+(test "byte patterns reject out of range literals and redundant alternatives"
+  (let invalid (lambda [(pattern text/T)]
+    (text/= (pattern-diagnostic "byte-array/T" (text/format "((:bytes " pattern ") 1) (_ 0)"))
+      "expected a byte pattern from 0 through 255"))
+    (and
+      (invalid "-1") (invalid "256") (invalid "2.5")
+      (invalid "(:or 1 256)") (invalid "(:as (:range -1 5) n)") (invalid "(:range 0 256)")
+      (text/= (pattern-diagnostic "byte-array/T" "((:array x) x) (_ 0)") "expected an array, got byte-array/T")
+      (text/= (pattern-diagnostic "byte-array/T" "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)")
+        "match on byte-array/T is missing case (:bytes 255)")
+      (text/= (pattern-diagnostic "byte-array/T" "((:bytes (:or (:range 0 255) _)) 0) (_ 1)") "unreachable match pattern")
+      (text/= (pattern-diagnostic "byte-array/T" "((:bytes (:range 0 127) :rest) 0) ((:bytes (:range 128 255) :rest) 1) ((:bytes n) n) (_ 0)")
+        "unreachable match pattern"))))
+
+(test "imported patterns locate the rest marker and nested byte bound"
+  (let misplaced (lambda [(prefix text/T) (suffix text/T) (expected text/T)]
+    (match (check "(import dep)" (text/format prefix suffix))
+      ((Err {source {path "dep.dx"} token {start offset} message reason})
+        (and (= offset (text/code-unit-length prefix)) (text/= reason expected)))
+      (_ false)))
+    (and
+      (misplaced "(fn read [(xs (array/T text/T))] i32/T\n  (match xs\n    ((:array \"🙂\" "
+        ":rest n extra) 1) (_ 0)))" "put :rest once at the end of an array pattern")
+      (misplaced "(fn read [(xs byte-array/T)] i32/T\n  (match xs\n    ((:bytes (:or 1 (:range 2 "
+        "256))) 1) (_ 0)))" "expected a byte pattern from 0 through 255"))))
+
 (test "packed patterns enforce widths and preserve immutable evidence across guards"
   (let/* [
-    (diagnostic (lambda [(type text/T) (arms text/T)]
-      (match (check (text/format "(fn f [(x " type ")] i32/T (match x " arms "))") "")
-        ((Err {message reason}) reason)
-        (_ ""))))
     (wide "immutable-u16-array/T")
     (bytes "immutable-byte-array/T")
     (suffix "cannot capture an immutable array suffix")
     (guard "((:u16 1) 1) (_ :when false 2) ((:u16 1) 3) (_ 4)")]
     (and
-      (text/= (apply diagnostic wide "((:u16 :rest xs) 0)") suffix)
-      (text/= (apply diagnostic bytes "((:bytes 1 :rest xs) 0) (_ 1)") suffix)
-      (text/= (apply diagnostic wide "((:u16) 0) ((:u16 (:range 0 65534) :rest) 1)")
+      (text/= (pattern-diagnostic wide "((:u16 :rest xs) 0)") suffix)
+      (text/= (pattern-diagnostic bytes "((:bytes 1 :rest xs) 0) (_ 1)") suffix)
+      (text/= (pattern-diagnostic wide "((:u16) 0) ((:u16 (:range 0 65534) :rest) 1)")
         "match on immutable-u16-array/T is missing case (:u16 65535)")
-      (text/= (apply diagnostic bytes "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)")
+      (text/= (pattern-diagnostic bytes "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)")
         "match on immutable-byte-array/T is missing case (:bytes 255)")
-      (text/= (apply diagnostic wide guard) "unreachable match pattern")
-      (text/= (apply diagnostic "u16-array/T" guard) "")
-      (text/= (apply diagnostic "text/T" "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
-      (text/= (apply diagnostic wide "((:bytes :rest) 0)") "expected byte-array/T or immutable-byte-array/T")
-      (text/= (apply diagnostic bytes "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
-      (text/= (apply diagnostic bytes "((:bytes 256) 0) (_ 1)") "expected a byte pattern from 0 through 255")
-      (text/= (apply diagnostic wide "((:u16 (:or 0 -1)) 0) (_ 1)") "expected a packed field pattern from 0 through 65535")
-      (text/= (apply diagnostic "u16-array/T" "((:u16 (:range 1 65536)) 0) (_ 1)")
+      (text/= (pattern-diagnostic wide guard) "unreachable match pattern")
+      (text/= (pattern-diagnostic "u16-array/T" guard) "")
+      (text/= (pattern-diagnostic "text/T" "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
+      (text/= (pattern-diagnostic wide "((:bytes :rest) 0)") "expected byte-array/T or immutable-byte-array/T")
+      (text/= (pattern-diagnostic bytes "((:u16 :rest) 0)") "expected u16-array/T or immutable-u16-array/T")
+      (text/= (pattern-diagnostic bytes "((:bytes 256) 0) (_ 1)") "expected a byte pattern from 0 through 255")
+      (text/= (pattern-diagnostic wide "((:u16 (:or 0 -1)) 0) (_ 1)") "expected a packed field pattern from 0 through 65535")
+      (text/= (pattern-diagnostic "u16-array/T" "((:u16 (:range 1 65536)) 0) (_ 1)")
         "expected a packed field pattern from 0 through 65535"))))
 
 (test "immutable packed aliases cannot be written or copied across widths"
