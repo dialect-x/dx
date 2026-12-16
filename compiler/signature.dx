@@ -6,6 +6,8 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
+(import std/set)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -140,6 +142,59 @@
         (if (ref/same item next) (text/join (array/of-list labels) " -> ")
           (cycle ctx item rest labels))))))
 
+; Only bare, parameterless aliases can forward without a substitution.
+; Keep the active path for cycle diagnostics and index its members for constant-time checks.
+(fn/private forward [(ctx Context) (body reader/Form) (contract (option/T Contract))
+  (checked bool/T) (seen (set/T (pair/T text/T text/T))) (path (vector/T symbol/Definition))]
+  (result/T Type Error)
+  (let/* [
+    (index (get ctx index))
+    (item (get ctx item))
+    (_ (vector/push path item))
+    (next (match (get body value)
+      ((Symbol name) :when (! (name/primitive name))
+        (match (symbol/lookup index (owner ctx) (variant _ Type) name)
+          ((Ok target) (variant option/T Some target))
+          (_ (variant _ None))))
+      (_ (variant _ None))))]
+    (match next
+      ((Some (:as {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))}
+        {value (Symbol _)} (:as {value (Symbol _)} written)))}} target))
+        :when (! (and (get target private) (get ctx public-interface)))
+        (do
+          (symbol/refer index (source ctx) body (get target source) (get target token))
+          (if (set/insert seen (symbol/result-key target)) ()
+            (raise (error ctx body (text/format "cyclic type alias: "
+              (cycle ctx target (get ctx aliases) (list/prepend (alias-name ctx target) (list/empty)))))))
+          (match (symbol/alias-value index target (get ctx display-owner) checked)
+            ((Some value) (variant _ Ok value))
+            (_ (forward (with ctx {item target aliases (list/prepend target (get ctx aliases))
+              public-interface (! (get target private))}) written contract checked seen path)))))
+      (_ (match contract
+        ((Some resolve-body) (apply resolve-body ctx body))
+        (_ (annotation ctx body)))))))
+
+(fn/private closed-alias [(ctx Context) (body reader/Form) (contract (option/T Contract))]
+  (result/T Type Error)
+  (let/* [
+    (checked (match contract ((Some _) true) (_ false)))
+    (_ (match (symbol/alias-value (get ctx index) (get ctx item) (get ctx display-owner) checked)
+      ((Some value) (return (variant _ Ok value)))
+      (_ ())))
+    (seen ((set/create (pair/T text/T text/T))))
+    (_ (list/for-each (get ctx aliases) (lambda [item] (do (set/insert seen (symbol/result-key item)) ()))))
+    (path ((vector/create symbol/Definition)))
+    (value (try/result (forward ctx body contract checked seen path)))
+    (base (underlying value))]
+    (do (vector/fold path () (lambda [_ item]
+      (do
+        (if (bounded base)
+          (match (get (get item form) value)
+            ((Group 40 (:array _ _ site)) (report (with ctx {:item}) site base))
+            (_ ())) ())
+        (symbol/remember-alias (get ctx index) item (get ctx display-owner) checked value))))
+      (variant _ Ok value))))
+
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)
   (contract (option/T Contract))] (result/T Head Error)
@@ -149,6 +204,8 @@
     (let/* [
       (child (try/result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
       (value (match contract
+        (_ :when (and (= (array/length args) 0) (match (get body value) ((Symbol _) true) (_ false)))
+          (try/result (closed-alias child body contract)))
         ((Some resolve-body) (try/result (apply resolve-body child body)))
         (_ :when (> (callback-bound body) 0)
           (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload")))

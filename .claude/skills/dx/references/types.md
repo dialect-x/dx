@@ -5,6 +5,9 @@ The compiler checks generic signatures before specialization.
 A bare type parameter can shadow an alias of the same name.
 An error points to the use-site name, including its local import prefix, and reports the expected and supplied counts.
 Write a zero-parameter alias as a bare name.
+An alias resolves names in its defining namespace and preserves the identity and visibility of the underlying type.
+Following a chain of aliases does not grant access to a private declaration or expose an opaque record's constructor.
+For a cycle such as `Start → A → B → A`, the diagnostic points to the last `A` and lists only `A -> B -> A`.
 
 ## Module-backed types
 

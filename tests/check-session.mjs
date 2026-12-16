@@ -2095,7 +2095,40 @@ async function checkLibraryItems() {
     "4:52: 'json/decode' requires (map/T bool/T i32/T) to implement json/Decode")
 }
 
+async function checkAliasChain() {
+  const chain = Array.from({length: 10000}, (_, i) => `(type/alias A${i} A${i + 1})\n`).join('')
+  function edit(target, value = '42') {
+    writeFileSync(file, chain + `(type/alias A10000 ${target})\n(fn answer [] A0 ${value})`)
+  }
+  edit('i32/T')
+  assert.deepEqual(await request(), {ok: true})
+  assert.deepEqual(await request('definition 5000 20'), {ok: true, definition: `${file}:5001:13`})
+  const output = join(dir, 'alias.wasm')
+  const built = spawnSync(dx, ['build', ...selected, '--module', file, '-o', output], {encoding: 'utf8'})
+  assert.equal(built.status, 0, built.stderr)
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output)))
+  assert.equal(instance.exports.answer(), 42)
+  edit('A9998')
+  assert.equal((await request()).diagnostic,
+    `${file}:10001:20: cyclic type alias: A9998 -> A9999 -> A10000 -> A9998`)
+  edit('bool/T')
+  assert.equal((await request()).ok, false)
+  edit('bool/T', 'true')
+  assert.deepEqual(await request(), {ok: true})
+
+  // Change only the defining namespace while retaining both the alias and its caller.
+  writeFileSync(join(dir, 'bridge.dx'), '(import dep) (type/alias Wrapped dep/T)', {flag: 'wx'})
+  writeFileSync(file, '(import bridge) (fn f [] bridge/Wrapped (new bridge/Wrapped))')
+  for (const tag of ['struct', 'struct/opaque', 'struct']) {
+    writeFileSync(dep, `(${tag} Secret []) (type/alias T Secret)`)
+    const expected = tag === 'struct' ? {ok: true}
+      : {ok: false, diagnostic: `${file}:1:46: opaque record 'dep/Secret'`}
+    assert.deepEqual(await request(), expected)
+  }
+}
+
 async function checkItems() {
+  if (standalone) await checkAliasChain()
   await checkLibraryItems()
   // Change the shape and element independently while retaining the caller.
   const call = '(fn/private run [] _ (forward 0))'

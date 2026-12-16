@@ -1,0 +1,27 @@
+(type/alias/private Ref Cell)
+(struct/private Cell [(value i32/T)])
+
+(fn/private (read-value Cell) [(x Ref) (unused Cell)] i32/T
+  (get x value))
+
+(test "a caller type parameter cannot capture the record named by an alias"
+  (= (read-value (new Ref 42) true) 42))
+
+(type/alias/private (Id A) A)
+(enum/private (Tree T) (Leaf T) (Branch (Tree (Id T))))
+
+(test "an identity alias preserves the recursive enum layout"
+  (match (variant (Tree i32/T) Branch (variant _ Leaf 42))
+    ((Branch (Leaf value)) (= value 42))
+    (_ false)))
+
+(type/alias/private (Step A) (FnRef A A))
+(type/alias/private (Relay A) (FnRef (Step A) (Step A)))
+
+(fn/private (identity T) [(x T)] T x)
+
+(fn/private (through A) [(relay (Relay A)) (step (Step A)) (x A)] A
+  (apply (relay step) x))
+
+(test "later operands specialize both levels of an aliased native reference"
+  (= (through (ref/func identity) (ref/func identity) 42) 42))

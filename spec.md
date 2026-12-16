@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+[Type aliases](.claude/skills/dx/references/types.md) can forward through long chains of bare names without consuming a call frame per link.
+The checker shares successful expansions within one pass and resolves them again after edits.
+
 [Handler diagnostics](.claude/skills/dx/references/wasm-interop.md#handler-patterns) report expected and actual binding counts at the written list.
 They distinguish missing exception and continuation slots from duplicate names and invalid patterns.
 An operand that exits before `rethrow` bypasses the throw.
@@ -2154,8 +2157,7 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with generic native references, nested nullability, bound checks and callback adapter reuse.
-Verify that aliases preserve nominal identity and visibility across imports and recursive declarations.
+Continue with nested reference nullability, bound checks and callback adapter reuse.
 Then check inherited traits, map key bounds and module loading across cycles.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2163,6 +2165,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [session tests](tests/check-session.mjs) build and run a 10,000-link alias chain, follow a definition in the middle and check edits that introduce and repair a cycle.
+They also verify that making a record opaque prevents construction through an unchanged alias in another namespace.
+The [alias tests](tests/standalone/alias.test.dx) exercise nominal identity, recursive layouts and nested native references.
 
 The [exception tests](tests/standalone/exception.test.dx) exercise rethrow identity, early exits, handler patterns and shared result inference.
 [Binary checks](tests/signatures.mjs) inspect imported tag ordering and direct `throw_ref` emission.

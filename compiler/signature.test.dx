@@ -62,6 +62,11 @@
     ((Err {message "duplicate binding 'n'"}) true)
     (_ false)))
 
+(test "a public alias cannot forward through a private alias"
+  (match (check "(type/alias/private Hidden i32/T) (type/alias Visible Hidden) (type/alias Outer Visible) (fn f [] Outer 42)")
+    ((Err {message "private type in public signature: Hidden"}) true)
+    (_ false)))
+
 (test "an alias cycle points to the reference closing the cycle"
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
     ((Err {token {start 31} message "cyclic type alias: A -> B -> A"}) true)
