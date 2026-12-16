@@ -282,11 +282,11 @@ async function checkOptimizations() {
     return binary
   }
   checkBindingDepth(build)
-  await checkKnownBranches(build)
+  await checkKnownBranches(build, {standalone: false})
   await checkCommandResults(build)
   await checkAliases(build)
   await checkClosures(build)
-  await checkAggregates(build)
+  await checkAggregates(build, {standalone: false})
   await checkDiscard(build)
 
   await checkLiterals(build)

@@ -1095,7 +1095,9 @@ Use `expression` at a conditional arm or callback boundary so a local exit canno
 When pruning branches, use the same decision in `fold/control` for local reads, direct lambda captures and emission.
 Keep pre-optimization checks on the full expression.
 Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches errors` and `tests/commands.sh --reference command-reachability` to check the same payloads and conditional arms.
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches aggregates errors` and `tests/commands.sh --reference command-reachability` after changing shared branch or aggregate fixtures.
+Keep runtime assertions on both paths and scope exact instruction or byte comparisons to the compiler that promises that layout.
+A reversed conditional can have the same behavior with a different instruction sequence.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
 When adding many builds of the same entry, use a resident session and keep a cold CLI comparison.
 Verify that the same fixtures return identical bytes through both paths before switching.

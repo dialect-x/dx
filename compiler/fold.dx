@@ -162,21 +162,32 @@
         (array/init (+ i 1) (lambda [index] (array/get args index)))
         (prefix args (+ i 1) both)))))
 
+; Complementary literals have no bindings and cannot fall through to another arm.
+; Keep guards and aliases on the general matching path.
+(fn/private conditional [(op body/Op)] body/Op
+  (match op
+    ((Match subject (:array
+      {pattern {op (Bool first)} guard (None) body a}
+      {pattern {op (Bool second)} guard (None) body b})) :when (bool/!= first second)
+      (if first (variant _ If subject a b) (variant _ If subject b a)))
+    (_ op)))
+
 ; Shares command branch selection between local reads, closure captures and Wasm emission.
 ; The checker still sees every operand and both arms.
-(fn control [(op body/Op) (command bool/T)] body/Op
-  (if (! command) op
-    (match op
-      ((If {op (Bool _)} _ _) op)
-      ((If test yes no)
-        (match (condition test)
-          ((Bool flag) (variant _ If (with test {op (variant _ Bool flag)}) yes no))
-          (_ op)))
-      ((While test _)
-        (match (condition test)
-          ((Bool false) (variant _ Unit))
-          (_ op)))
-      ((Primitive (:as (:or "and" "or") name) args)
-        (let kept (prefix args 0 (text/= name "and"))
-          (if (ref/same kept args) op (variant _ Primitive name kept))))
-      (_ op))))
+(fn control [(input body/Op) (command bool/T)] body/Op
+  (let op (conditional input)
+    (if (! command) op
+      (match op
+        ((If {op (Bool _)} _ _) op)
+        ((If test yes no)
+          (match (condition test)
+            ((Bool flag) (variant _ If (with test {op (variant _ Bool flag)}) yes no))
+            (_ op)))
+        ((While test _)
+          (match (condition test)
+            ((Bool false) (variant _ Unit))
+            (_ op)))
+        ((Primitive (:as (:or "and" "or") name) args)
+          (let kept (prefix args 0 (text/= name "and"))
+            (if (ref/same kept args) op (variant _ Primitive name kept))))
+        (_ op)))))

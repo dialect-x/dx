@@ -44,3 +44,21 @@
     (and
       (= (match (visit) (_ 42)) 42)
       (= (global/get visits) (+ before 1)))))
+
+(fn/private choose [(flag bool/T)] i32/T
+  (match (do (global/set visits (+ (global/get visits) 1)) flag)
+    (false (if flag (trap) 3))
+    (true (if flag 7 (trap)))))
+
+(test "complementary boolean arms evaluate the subject once and only run the selected arm"
+  (let before (global/get visits)
+    (and (= (choose true) 7) (= (choose false) 3)
+      (= (global/get visits) (+ before 2)))))
+
+(test "a guard can still reject a matching boolean"
+  (let read (lambda [(flag bool/T) (enabled bool/T)] i32/T
+    (match flag
+      (true :when enabled 1)
+      (true 2)
+      (false 3)))
+    (and (= (read true false) 2) (= (read true true) 1) (= (read false true) 3))))

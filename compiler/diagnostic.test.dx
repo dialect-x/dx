@@ -1623,3 +1623,7 @@
     (rejects "(export \"read\" (global v)) (global v i32/T 1) (fn read [] i32/T 0)" 9 "duplicate export read")
     (rejects "(export \"same\" (global v)) (export \"same\" f) (global v i32/T 1) (fn/private f [] i32/T 2)"
       36 "duplicate export same")))
+
+(test "a boolean match must cover both alternatives before lowering"
+  (rejects "(fn f [(b bool/T)] i32/T (match b (false 1)))"
+    27 "match on bool/T is missing case true"))

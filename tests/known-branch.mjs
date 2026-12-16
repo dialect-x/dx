@@ -1,10 +1,33 @@
 import assert from 'node:assert/strict'
 
 /** Checks that unreachable handlers and conditional arms add no command imports. */
-export async function checkKnownBranches(build) {
+export async function checkKnownBranches(build, {standalone}) {
   const folded = await build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (if/likely false (missing) (if true () (trap))))`)
   assert.deepEqual(folded, await build('(fn main [] unit/T ())'))
+  const choose = expression => build(`(import std/pair)
+(fn choose [(flag bool/T)] i32/T
+  (let [a b] ${expression} (+ a b)))
+(export "choose" choose)
+(fn main [] unit/T ())`)
+  const yes = '(pair/make 40 2)'
+  const no = '(pair/make 10 3)'
+  const matches = [
+    await choose(`(match flag (false ${no}) (true ${yes}))`),
+    await choose(`(match flag (true ${yes}) (false ${no}))`),
+  ]
+  for (const bytes of matches) {
+    const selected = (await WebAssembly.instantiate(bytes)).instance.exports.choose
+    assert.equal(selected(-1), 42)
+    assert.equal(selected(0), 13)
+  }
+  if (standalone) {
+    const direct = await choose(`(if flag ${yes} ${no})`)
+    for (const bytes of matches) assert.deepEqual(bytes, direct)
+    assert.deepEqual(await build(`(import/fn missing "absent" "missing" [] unit/T)
+(fn main [] unit/T (match false (true (missing)) (false ())))`), folded)
+  }
+
   // The host supplies only the reachable prefix, even through a local callback.
   const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)
 (import/fn missing "absent" "missing" [] bool/T)

@@ -941,7 +941,7 @@
     (out (get state out))
     (count (array/length (get results slots)))]
     (if (or (<= count 1) (signature/exits (get expr type))) (expression state expr tail)
-      (match (get expr op)
+      (match (fold/control (get expr op) (get (get state plan) command))
         ((Block label value)
           (do (vector/push out 2)
             (binary/block-results (get (get state plan) heap) out (get results slots))
