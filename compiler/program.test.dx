@@ -4697,6 +4697,49 @@
       (text/= (report-effects input "run")
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))"))))
 
+(test "a captured enum match keeps each imported payload slot separate"
+  (let/* [
+    (dep (text/format "(enum (Task A) (Left A A) (Right A A) (Stopped i32/T)) "
+      "(type/alias Job (Task (-> i32/T))) "
+      "(fn save [(task Job)] (-> i32/T) (lambda [] "
+      "  (match task ((Left f _) (f)) ((Right _ f) (f)) ((Stopped code) code))))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (let run (dep/save (if flag (variant _ Left local read) (variant _ Right read local))) (run)))"))
+    (reject (lambda [(before text/T) (after text/T)]
+      (match (check (text/replace code before after) dep)
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject "Left local read" "Right local read")
+      (reject "Right read local" "Left read local"))))
+
+(test "an unknown captured enum requires permission only when its closure runs"
+  (let input (text/format
+    "(enum Task (Ready (-> i32/T)) (Stopped i32/T)) "
+    "(fn save [(task Task)] (-> i32/T) "
+    "  (lambda [] (match task ((Ready f) (f)) ((Stopped code) code)))) "
+    "(fn run [(task Task)] i32/T :effects [] (let use (save task) (use)))")
+    (and
+      (result/is-ok (check (text/replace input "(use)" "0") ""))
+      (match (check input "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false)))))
+
+(test "a lambda parameter shadowing an enum capture cannot reuse the outer case"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum Task (Ready (-> i32/T)) (Stopped i32/T)) "
+    "(fn save [(task Task)] (-> Task i32/T) "
+    "  (lambda [(task Task)] (match task ((Ready f) (f)) ((Stopped code) code)))) "
+    "(fn run [] i32/T :effects [] "
+    "  (let use (save (variant _ Stopped 0)) (use (variant _ Ready read))))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "run -> save -> indirect call"))
+      (_ false))))
+
 (test "captured result matches delay payload calls and keep eager setup across independent factories"
   (let input (text/format
     "(import std/result :as r) "

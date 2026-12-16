@@ -2053,12 +2053,12 @@
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 
-; A captured result or option has an immutable tag and reading the local performs no setup.
+; A captured enum has an immutable tag and reading the local performs no setup.
 ; Keep the patterns around the deferred targets so each payload resolves in its own arm.
 (fn/private forwarding-lambda [(expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
   (match (get value op)
     ((Match (:as {op (Local token)} subject) arms)
-      :when (and (or (propagation/is-result (get subject type)) (optional-callback (get subject type)))
+      :when (and (variant/is-enum (get subject type))
         (! (array/any params (lambda [param] (ref/same (get param token) token))))
         (array/all arms by-tag))
       (let choices (array/map arms (lambda [arm]

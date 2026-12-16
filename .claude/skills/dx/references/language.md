@@ -415,7 +415,7 @@ The returned callback can invoke any of the three targets.
 Evaluating the subject and testing guards still contribute to construction effects.
 An unresolved early exit prevents the checker from inferring a complete result row.
 
-A returned closure can defer a match on a captured result or optional callback.
+A returned closure can defer a match on a captured enum, including a result or an optional callback.
 
 ```dx
 (import std/result)
@@ -436,6 +436,10 @@ A returned closure can defer a match on a captured result or optional callback.
 
 Here `dx type` shows `:effects []` on `save` and `:effects [(row 0)]` on the returned closure.
 The same rule applies to `(lambda [] (match task ((Some run) (run)) ((None) 0)))` with an optional callback.
+For a user-defined enum, arms such as `((Left f _) (f))` and `((Right _ f) (f))` select different callback slots even when their types agree.
+The checker tracks those slots at calls while `dx type` keeps the ordinary enum signature.
+An unknown callback still prevents verification of a pure invocation.
+
 The subject must be a captured local and the arms must select by tag without guards or further tests on the payload.
 An import called while constructing the argument or before returning the lambda still needs permission even when the caller discards the closure.
 

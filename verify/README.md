@@ -329,6 +329,11 @@ Check direct and saved closures with an alias shadowing the subject in the succe
 Vary the selected case and invoke the returned closure zero, one or two times.
 Setup must run once when present and the mutation must expose a forbidden call through the selected payload.
 
+Run `node verify/effect.mjs --model capturedEnums --mutate` for 256 programs and 512 executions.
+Compare concrete and generic enums carrying closures or native function references.
+Select different slots of the same type in each arm and check that setup runs even when the closure is discarded.
+The mutation must expose a forbidden call through the selected slot.
+
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
 Compare a directly returned sequence with a closure saved and returned through an alias.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
