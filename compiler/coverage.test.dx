@@ -58,6 +58,20 @@
         ((Some {type "bool/T" name "true"}) true) (_ false))
       (match (coverage/missing complete "Tree" (names)) ((None) true) (_ false)))))
 
+(test "guards invalidate only the mutable choices of earlier alternatives"
+  (let/* [
+    (slot (variant coverage/Pattern Array "array/T" (array/literal coverage/Pattern (bit 1)) false))
+    (fixed (pair (bit 0) (any)))
+    (changing (pair (bit 1) slot))
+    (rows (array/literal coverage/Pattern (either (end) (either fixed changing))))
+    (after (coverage/after-guard rows (pair (any) (any))))]
+    (and
+      (! (coverage/useful rows changing))
+      (coverage/useful after changing)
+      (! (coverage/useful after fixed))
+      (! (coverage/useful after (end)))
+      (! (coverage/useful (coverage/after-guard rows (end)) changing)))))
+
 (test "a wildcard alternative covers absent cases only for its own suffix"
   (let rows (array/literal coverage/Pattern (end)
     (pair (either (end) (any)) (bit 0)))

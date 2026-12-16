@@ -95,6 +95,7 @@ Compare coverage with independent enumeration in `node tests/check-session.mjs -
 For prefixes up to length N, include length N + 1 to distinguish an exact arm from an open one.
 Inspect the emitted Wasm for unnecessary reads or a copy of the ignored remainder.
 On guard failure keep the length fact and forget mutable contents.
+Test a stable alternative beside a mutable one and check both reachability and the missing case after mutation.
 Check both a guard that replaces a reference and one that falls through after mutation with `./dx test tests/array-patterns.test.dx`.
 
 For [packed record fields](../../dx/references/types.md#packed-fields), use `RecordDef::packed_max` for both the truncation mask and pattern bounds.

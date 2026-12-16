@@ -36,6 +36,19 @@
       ((:array true) true)
       (_ false))))
 
+(test "a failed guard preserves earlier enum alternatives and rechecks mutable contents"
+  (let run (lambda [(value (option/T (array/T bool/T)))]
+    (match value
+      ((:or (None) (Some (:array true))) 1)
+      ((Some (:as (:array false) xs)) :when (do (array/set xs 0 true) false) 2)
+      ((Some (:array true)) 3)
+      ((Some _) 4)))
+    (and
+      (= (run (variant _ None)) 1)
+      (= (run (variant _ Some (array/literal _ true))) 1)
+      (= (run (variant _ Some (array/literal _ false))) 3)
+      (= (run (variant _ Some (array/literal _))) 4))))
+
 (test "a successful guard keeps the original reference binding"
   (let xs (array/literal _ (array/literal _ 42))
     (match xs

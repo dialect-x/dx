@@ -2071,8 +2071,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check that failed guards preserve coverage of stable alternatives while mutable array elements can change.
-Exercise the same match with both compilers and verify that the remaining arms are reachable.
+Compare the reference `signatures` checks with the standalone query and emission groups in [the command runner](tests/commands.mjs).
+Identify assertions that only run with MoonBit and move any remaining language guarantees into standalone checks.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -4323,6 +4323,8 @@ The dX compiler checks [byte-array patterns](tests/byte-array.test.dx) over the 
 It checks the length before reading any elements, skips wildcard loads and binds each captured byte as an ordinary `i32/T`.
 A failed guard can mutate the contents of an ordinary or packed array through an alias.
 The checker preserves length-only exclusions and conservatively discards earlier element constraints that the guard might invalidate.
+For an earlier [array or enum alternative](tests/array-patterns.test.dx), the checker considers each top-level `:or` choice separately.
+A guard that replaces an array element can make the same element pattern reachable again while leaving previously matched enum tags excluded.
 This can lose precision for nested patterns or overlapping prefixes.
 
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import {compileFile, file, run, rejected, selected} from './cli-fixture.mjs'
 
+const mutated = file('mutated.dx', `(enum E (A) (B) (C (array/T bool/T)))
+(fn run [(e E)] i32/T
+  (match e
+    ((:or (A) (B) (C (:array true))) 1)
+    ((C (:as (:array false) xs)) :when (do (array/set xs 0 true) false) 2)
+    ((C (:array)) 3)
+    ((C (:array false)) 4)
+    ((C (:array _ _ :rest)) 5)))`)
+rejected(['--check-file', mutated], mutated + ':3:4: match on (array/T bool/T) is missing case (:array true)')
+
 const patternEntry = file('patterns.dx', '(import patterns/model)')
 const patternModel = file('patterns/model.dx', `(enum Kind (A) (B))
 (struct R [(kind Kind)])

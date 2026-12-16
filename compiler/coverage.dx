@@ -366,28 +366,33 @@
 
 ; A failed guard can change fields and elements through aliases but cannot change lengths or enum tags.
 (fn/private affected [(item Pattern) (guard Pattern)] bool/T
-  (match item
-    ((Or choices) (array/any choices (lambda [choice] (affected choice guard))))
-    (_ (match guard
-      ((Or choices) (array/any choices (lambda [choice] (affected item choice))))
-      (_ (match item
-        ((Array _ fields more)
-          (match guard
-            ((Array _ parts prefix)
-              (let/* [
-                (n (array/length fields))
-                (m (array/length parts))]
-                (and (or more (>= n m)) (or prefix (>= m n)) (tests-mutable item))))
-            (_ (tests-mutable item))))
-        ((Case _ _ tag _) (match guard
-          ((Case _ _ other _) (and (= tag other) (tests-mutable item)))
+  (match guard
+    ((Or choices) (array/any choices (lambda [choice] (affected item choice))))
+    (_ (match item
+      ((Array _ fields more)
+        (match guard
+          ((Array _ parts prefix)
+            (let/* [
+              (n (array/length fields))
+              (m (array/length parts))]
+              (and (or more (>= n m)) (or prefix (>= m n)) (tests-mutable item))))
           (_ (tests-mutable item))))
-        (_ (tests-mutable item))))))))
+      ((Case _ _ tag _) (match guard
+        ((Case _ _ other _) (and (= tag other) (tests-mutable item)))
+        (_ (tests-mutable item))))
+      (_ (tests-mutable item))))))
+
+; Keep stable alternatives when a sibling tests storage that a guard can change.
+(fn/private retain [(rows (list/T Pattern)) (item Pattern) (guard Pattern)] (list/T Pattern)
+  (match item
+    ((Or choices) (array/fold choices rows (lambda [acc choice] (retain acc choice guard))))
+    (_ (if (affected item guard) rows (list/prepend item rows)))))
 
 ; Tracks match coverage across a possibly effectful guard.
 ; Retains earlier exclusions that do not depend on mutable contents the guard could change.
 (fn after-guard [(previous (array/T Pattern)) (guard Pattern)] (array/T Pattern)
-  (array/filter previous (lambda [item] (! (affected item guard)))))
+  (let rows (array/fold previous ((list/empty Pattern)) (lambda [acc item] (retain acc item guard)))
+    (array/of-list (list/reverse rows))))
 
 ; Detects unreachable branches.
 ; Checks whether the candidate matches a value left uncovered by earlier patterns.
