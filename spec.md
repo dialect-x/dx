@@ -1875,12 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve weighted targets for indirect calls in `metadata.code.call_targets`.
-Resolve names against the call signature and recompute function indices after selection.
-Keep the targets advisory so an unused function cannot become reachable through metadata alone.
-Test paired target and frequency hints on the same invocation.
+Check a locally bound callback helper passed through an `if` to a parameter with a [polymorphic host row](#row-polymorphic-host-effects).
+Accept a choice of two helpers that invoke only their supplied callback when the receiver supplies a pure function.
+Reject a captured host call in either arm and keep effects from evaluating the condition.
+Retain conservative checking for a helper that also escapes.
 
 ### Recent progress
+
+The self-hosted compiler checks and emits [predicted indirect call targets](.claude/skills/dx/references/wasm-interop.md#predicted-call-targets).
+It assigns weights after reachability and import ordering, so metadata alone never keeps a function alive.
+Recovery preserves weights alongside frequencies on table calls and typed reference calls.
 
 The self-hosted compiler accepts [conditional frequencies](.claude/skills/dx/references/wasm-interop.md#conditional-frequency) independently of branch direction.
 Both hints follow the final opcode through local insertion and disappear together when a literal condition folds.

@@ -4276,6 +4276,7 @@
       (pair-result (> (get (get shape result) count) 1))]
       (do (match (get entry descriptor) ((Function _) ()) (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
         (if (! (final-root-type types (get item type-index))) (return (variant result/T Err (variant ExpressionError UnsupportedSignature))) ())
+        (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ())
         (if pair-result (require-pair bindings) ())
         (text/append out (if pair-result "(import/values " "(import/fn "))
         (text/append out (source-function bindings index)) (text/append out " \"")
@@ -4512,14 +4513,37 @@
       (capture-values ctx position raw (get results count) (lambda [i] (result-slot results i)) remaining))
     (push-results results (capture ctx position raw) remaining)))
 
+(fn/private call-opening [(ctx Reconstructor) (offset i32/T) (target CallTarget)
+  (params (option/T ParameterLayout)) (results ResultLayout)] (option/T text/T)
+  (let/* [
+    (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant _ None)))))
+    (rows (match (map/get (get bindings predictions) offset) ((Some items) items) (_ (return (variant _ None)))))
+    (_ (match target ((Direct _) (return (variant _ None))) (_ ())))
+    (layout (match params ((Some p) p) (_ (return (variant _ None)))))
+    (shape (new CallSignature layout results))
+    (names ((vector/create text/T)))]
+    (do
+      (array/for-each rows (lambda [item]
+        (let index (get item index)
+          (match (map/get (get bindings retained) index)
+            ((None) (set bindings unresolved true))
+            ((Some actual) :when (same-signature actual shape)
+              (vector/push names (text/format "(" (source-function bindings index) " " (get item percent) ")")))
+            (_ ())))))
+      (if (= (vector/length names) 0) (variant _ None)
+        (variant _ Some (text/format "(call/targets [" (text/join (array/of-vector names) " ") "] "
+          (match (instruction-frequency ctx offset) ((Some n) (text/format ":frequency " n " ")) (_ ""))))))))
+
 (fn/private reconstruct-call [(offset i32/T) (target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
   (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))] (result/T text/T ExpressionError)
   (let/* [
     ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty))))
     (call (variant Expression Invoke target args))
-    (frequency (instruction-frequency ctx offset))
-    (raw (match frequency
-      ((Some n) (variant Expression Unary (variant Operator Numeric (text/format "(call/frequency " n " ")) call))
+    (opening (match (call-opening ctx offset target params results)
+      ((Some head) (variant (option/T text/T) Some head))
+      (_ (option/map (instruction-frequency ctx offset) (lambda [n] (text/format "(call/frequency " n " "))))))
+    (raw (match opening
+      ((Some head) (variant Expression Unary (variant Operator Numeric head) call))
       ((None) call)))]
     (if tail
       (let invoke (try/result (tail-result ctx results raw position))
@@ -6646,8 +6670,8 @@
             (_ (hint-payload bytes rest label)))
           (hint-payload bytes rest label))))))
 
-(fn/private read-instruction-hints [(bytes byte-array/T) (at i32/T) (end i32/T) (count i32/T) (body CodeBody)
-  (previous i32/T) (hints (map/T i32/T i32/T))] (result/T i32/T ReadError)
+(fn/private (read-instruction-hints A) [(bytes byte-array/T) (at i32/T) (end i32/T) (count i32/T) (body CodeBody)
+  (previous i32/T) (hints (map/T i32/T A)) (decode (-> i32/T i32/T (result/T A ReadError)))] (result/T i32/T ReadError)
   (if (= count 0) (variant result/T Ok at)
     (let/* [
       (offset (try/result (read-u32 bytes at end)))
@@ -6656,10 +6680,10 @@
       (length (get size value))
       (start (get size end))]
       (if (or (i32/<= relative previous) (i32/greater-equal-unsigned relative (get body length))
-        (!= length 1) (>= start end))
+        (= length 0) (i32/greater-unsigned length (- end start)))
         (variant result/T Err (variant ReadError PayloadOutOfBounds at))
-        (do (map/put hints (+ (get body offset) relative) (byte-array/get bytes start))
-          (read-instruction-hints bytes (+ start length) end (- count 1) body relative hints))))))
+        (do (map/put hints (+ (get body offset) relative) (try/result (decode start (+ start length))))
+          (read-instruction-hints bytes (+ start length) end (- count 1) body relative hints decode))))))
 
 (fn/private read-hinted-functions [(bytes byte-array/T) (at i32/T) (end i32/T) (count i32/T)
   (imports i32/T) (locals i32/T) (previous i32/T)
@@ -6677,7 +6701,13 @@
 
 (fn/private decode-instruction-hints [(bytes byte-array/T) (payload (option/T (pair/T i32/T i32/T)))
   (imports i32/T) (bodies (array/T CodeBody))] (map/T i32/T i32/T)
-  (let hints ((map/create i32/T i32/T))
+  (decode-hint-map bytes payload imports bodies (lambda [start end]
+    (if (= end (+ start 1)) (variant _ Ok (byte-array/get bytes start))
+      (variant _ Err (variant ReadError PayloadOutOfBounds start))))))
+
+(fn/private (decode-hint-map A) [(bytes byte-array/T) (payload (option/T (pair/T i32/T i32/T)))
+  (imports i32/T) (bodies (array/T CodeBody)) (decode (-> i32/T i32/T (result/T A ReadError)))] (map/T i32/T A)
+  (let hints ((map/create i32/T A))
     (match payload
       ((None) hints)
       ((Some bounds)
@@ -6685,10 +6715,25 @@
           (match (read-u32 bytes start end)
             ((Ok count)
               (match (read-hinted-functions bytes (get count end) end (get count value) imports (array/length bodies) -1
-                (lambda [index at n] (read-instruction-hints bytes at end n (array/get bodies (- index imports)) -1 hints)))
+                (lambda [index at n] (read-instruction-hints bytes at end n (array/get bodies (- index imports)) -1 hints decode)))
                 ((Ok after) :when (= after end) hints)
-                (_ ((map/create i32/T i32/T)))))
+                (_ ((map/create i32/T A)))))
             (_ hints)))))))
+
+(struct/private Prediction [(index i32/T) (percent i32/T)])
+
+(fn/private read-predictions [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T)
+  (seen (set/T i32/T)) (out (vector/T Prediction))] (result/T (array/T Prediction) ReadError)
+  (if (= at end) (variant _ Ok (array/of-vector out))
+    (let/* [
+      (target (try/result (read-u32 bytes at end)))
+      (weight (try/result (read-u32 bytes (get target end) end)))
+      (index (get target value))
+      (percent (get weight value))]
+      (if (or (i32/greater-unsigned percent remaining) (! (set/insert seen index)))
+        (variant _ Err (variant ReadError PayloadOutOfBounds at))
+        (do (vector/push out (new Prediction index percent))
+          (read-predictions bytes (get weight end) end (- remaining percent) seen out))))))
 
 ; Offset zero describes the function itself.
 ; Bound both priorities by the entry length and skip any future payload fields.
@@ -6752,7 +6797,9 @@
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
-(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints) (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
+(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
+  (predictions (map/T i32/T (array/T Prediction))) (retained (map/T i32/T CallSignature)) (mut unresolved bool/T)
+  (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
   (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 
@@ -7460,6 +7507,7 @@
             (shape (try/result (signature-layout sig (direct-scope bindings false))))
             (_ (if (conflicts-with-record-callback (get interface types) ty shape)
               (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
+            (_ (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ()))
             (layout (named-layout (get bindings names) index (get shape parameters)))
             (result-type (get shape result))
             (expression (try/result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings))))]
@@ -7757,7 +7805,8 @@
           (text/append out ")"))
         ())))))
 
-(fn/private recover-declarations [(bytes byte-array/T) (selection (option/T (array/T text/T)))] (result/T text/T DeclarationError)
+(fn/private recover-declarations [(bytes byte-array/T) (selection (option/T (array/T text/T)))
+  (known (option/T (map/T i32/T CallSignature)) :default (variant _ None))] (result/T text/T DeclarationError)
   (let/* [
     (directory (try/result (sections bytes)
       :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Read e)))))
@@ -7782,6 +7831,10 @@
                 (vector/length (get interface imports)) bodies)
               (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.instr_freq")
                 (vector/length (get interface imports)) bodies))
+            (decode-hint-map bytes (hint-payload bytes directory "metadata.code.call_targets")
+              (vector/length (get interface imports)) bodies (lambda [start end]
+                (read-predictions bytes start end 100 (set/create) (vector/create))))
+            (option/value-or known (map/create)) false
             (decode-priorities bytes directory (vector/length (get interface imports)) (array/length bodies))
             (variant option/T None) (set/create) (list/empty)
             (new TableDirectory directory false (vector/create) (set/create) table-section (get table-section start) (vector/create) (map/create)) data-count ((map/create text/T AddressType)) local-memories interface ((map/create text/T CallSignature)) (set/create) local-tags (map/create) out
@@ -7803,6 +7856,12 @@
             (try/result (recover-definitions bytes bodies bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
             (try/result (write-global-bindings bytes bindings (match selection ((None) true) (_ false)))
               :map-error (lambda [e] (variant DeclarationError Expression e)))
+            ; Only executable dependencies can add functions to the retained set.
+            ; Replay once when a call precedes a predicted definition in discovery order.
+            (match known
+              ((None) :when (get bindings unresolved)
+                (return (recover-declarations bytes selection (variant _ Some (get bindings retained)))))
+              (_ ()))
             (write-aggregates bindings)
             (write-selected-exports bindings selected)
             (variant result/T Ok (text/of-builder out))))))))

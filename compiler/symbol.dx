@@ -40,13 +40,25 @@
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
   (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor)) (mut checked-storage bool/T)
-  (results (map/T (pair/T text/T text/T) signature/Type))])
+  (results (map/T (pair/T text/T text/T) signature/Type))
+  (targets (map/T (pair/T text/T i32/T) (array/T Prediction)))])
+
+; Associates a predicted callee with its native result convention and percentage.
+(struct Prediction [(definition Definition) (multiple bool/T) (percent i32/T)])
+
+; Records advisory targets without adding call edges to the checked graph.
+(fn remember-targets [(index T) (owner text/T) (form reader/Form) (items (array/T Prediction))] unit/T
+  (map/put (get index targets) (pair/make owner (get form start)) items))
+
+; Retrieves checked predictions for one invocation in the same checking pass.
+(fn predictions [(index T) (owner text/T) (form reader/Form)] (array/T Prediction)
+  (option/value-or (map/get (get index targets) (pair/make owner (get form start))) (array/literal _)))
 
 ; Shares declarations while isolating inferred results for one checking pass.
 ; All cursors must address one source and request the same kind of answer.
 (fn for-pass [(index T) (cursors (array/T Cursor) :default (array/literal _))] T
   (with index {recording (variant _ None) cursors (if (< (array/length cursors) 2) cursors
-    (array/sorted-by cursors (lambda [item] (get item at)))) results (map/create)}))
+    (array/sorted-by cursors (lambda [item] (get item at)))) results (map/create) targets (map/create)}))
 
 ; Starts an isolated checking pass that retains reports for one editor document.
 (fn recording [(index T) (file source/Source)] T
@@ -228,7 +240,7 @@
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (array/literal Cursor) false (map/create))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None) (array/literal Cursor) false (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.

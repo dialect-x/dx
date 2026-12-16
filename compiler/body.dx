@@ -3846,12 +3846,52 @@
         (set target used true)
         (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) value)))))))
 
-(fn/private check-frequency [(scope Scope) (hint reader/Form)] (result/T unit/T signature/Error)
+(fn/private hint-number [(scope Scope) (hint reader/Form) (limit i32/T) (message text/T)] (result/T i32/T signature/Error)
   (match (get hint value)
-    ((Number raw n) :when (match (reader/maybe-i32 n)
-      ((Some i) (and (>= i 0) (<= i 255) (text/= raw (text/of-i32 i))))
-      (_ false)) (variant _ Ok ()))
-    (_ (raise (error scope hint "expected a frequency byte from 0 through 255")))))
+    ((Number raw n)
+      (match (reader/maybe-i32 n)
+        ((Some i) :when (and (>= i 0) (<= i limit) (text/= raw (text/of-i32 i))) (variant _ Ok i))
+        (_ (raise (error scope hint message)))))
+    (_ (raise (error scope hint message)))))
+
+(fn/private check-frequency [(scope Scope) (hint reader/Form)] (result/T unit/T signature/Error)
+  (do (try/result (hint-number scope hint 255 "expected a frequency byte from 0 through 255"))
+    (variant _ Ok ())))
+
+(fn/private predictions [(scope Scope) (form reader/Form) (rows (array/T reader/Form)) (value Expr)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (callback (match (get value op)
+      ((Indirect _ sig _) sig)
+      ((Call callee _) (signature/underlying (get callee type)))
+      (_ (raise (error scope form "expected an indirect call")))))
+    (parts (match callback
+      ({head (Builtin) name "FnRef" args args} args)
+      (_ (raise (error scope form "expected a typed function reference or table call")))))
+    (multiple (text/= (get (array/get parts (- (array/length parts) 1)) name) "[values]"))
+    (seen ((set/create (pair/T text/T text/T))))
+    (_ (if (< (array/length rows) 2) (raise (error scope form "expected at least one call target")) ()))
+    (items (try/result (array/try-init (- (array/length rows) 1) (lambda [i]
+      (let row (array/get rows (+ i 1))
+        (match (get row value)
+          ((Group 40 (:array (:as {value (Symbol name)} token) weight))
+            (let/* [
+              (percent (try/result (hint-number scope weight 100 "expected a percentage from 0 through 100")))
+              (sig (match (try/result (target scope token name true))
+                ((Declared sig) sig)
+                (_ (raise (unbound scope token name)))))
+              (item (get sig definition))
+              (_ (if (set/insert seen (symbol/result-key item)) () (raise (error scope token "duplicate call target"))))
+              (actual (if multiple (try/result (signature/native-parts (arrow sig) "call/targets")) (arrow sig)))]
+              (if (and (= (array/length (get sig variables)) 0) (signature/same-types parts actual))
+                (variant _ Ok (new symbol/Prediction item multiple percent))
+                (raise (error scope token "call target signature mismatch")))))
+          (_ (raise (error scope row "expected (function percentage)")))))))))]
+    (do
+      (if (> (array/fold items 0 (lambda [sum item] (+ sum (get item percent)))) 100)
+        (raise (error scope form "call target percentages exceed 100")) ())
+      (symbol/remember-targets (get scope index) (get scope owner) form items)
+      (variant _ Ok (with value {:form})))))
 
 ; The condition can transfer to an enclosing loop but cannot target its own loop.
 (fn/private while-loop [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
@@ -4742,10 +4782,26 @@
               (_ (callback scope input (callback-hints expected context) guide))))
             (_ (callback scope input (callback-hints expected context) guide))))
         (_ (raise (error scope form "unsupported lambda form")))))
+    ((Group 40 (:or
+      (:array {value (Symbol "call/targets")} {value (Group 91 rows)} input)
+      (:array {value (Symbol "call/targets")} {value (Group 91 rows)} {value (Keyword "frequency")} _ input)))
+      (do
+        (match (get form value)
+          ((Group 40 (:array _ _ _ hint _)) (try/result (check-frequency scope hint)))
+          (_ ()))
+        (match (get input value)
+          ((Group 40 (:array {value (Symbol (:or "call/targets" "call/frequency"))} :rest))
+            (raise (error scope input "combine call hints with :frequency")))
+          (_ ()))
+        (predictions scope form rows (try/result (infer scope input expected context guide receiver recipient)))))
+    ((Group 40 (:array {value (Symbol "call/targets")} :rest))
+      (raise (error scope form "expected (call/targets [(function percentage) ...] invocation)")))
     ((Group 40 (:array {value (Symbol "call/frequency")} hint input))
       (let/* [
         (_ (try/result (check-frequency scope hint)))
         (_ (match (get input value)
+          ((Group 40 (:array {value (Symbol "call/targets")} :rest))
+            (raise (error scope input "combine call hints with :frequency")))
           ((Group 40 (:array {value (Symbol "call/frequency")} :rest))
             (raise (error scope input "duplicate call frequency")))
           (_ ())))

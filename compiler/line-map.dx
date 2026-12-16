@@ -37,6 +37,7 @@
 ; Returns an instruction marker above the byte range.
 ; Word 256 ends a mapped range and words 257 and 258 mark branch hints.
 ; Words 259 through 514 carry frequency bytes.
+; Words from 1073741824 onward identify deferred call target lists.
 ; Negative words remain reserved for function indices.
 (fn marker [(table T) (path text/T) (input text/T) (at i32/T)] i32/T
   (let/* [

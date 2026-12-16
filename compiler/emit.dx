@@ -874,7 +874,7 @@
             (do
               (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok ())) ())
               (mark state out (get expr form))
-              (frequency state (get expr form))
+              (instruction-hints state (get expr form))
               (if (and (! tail) (function/imports-values target))
                 (emit-host-call state (try/result (host-binding plan (get (try/result (checked plan target 0)) signature))))
                 (try/result (native-call state target tail)))
@@ -1315,9 +1315,49 @@
         (vector/push out (line-map/marker table (get file path) (get file text) (get form start)))))
     ((None) ())))
 
+(fn/private predicted-local [(plan Plan) (item symbol/Prediction) (i i32/T)] (option/T binary/Weighted)
+  (let target (get item definition)
+    (match (vector/maybe-get (get plan queue) i)
+      ((Some work)
+        (if (match work
+          ((Entry origin) (and (! (get item multiple)) (ref/same target (get origin target))))
+          ((User origin) :when (and (! (get item multiple)) (ref/same target (get origin target)))
+            (match (checked plan target 0)
+              ((Ok entry) (! (array/any (get (get entry signature) parameters) (lambda [p] (marked (get p type))))))
+              (_ false)))
+          ((Unpack origin _) (and (get item multiple) (ref/same target (get origin target))))
+          (_ false))
+          (variant _ Some (new binary/Weighted (variant _ Local i) (get item percent)))
+          (predicted-local plan item (+ i 1))))
+      ((None) (variant _ None)))))
+
+; Reuse the native reference convention without registering an unused import.
+(fn/private predicted-slot [(plan Plan) (item symbol/Prediction)] (option/T binary/Weighted)
+  (let target (get item definition)
+    (do
+      (match (find-host plan target 0)
+        ((Some binding)
+          (match (checked plan target 0)
+            ((Ok entry) :when (direct-slot (get entry signature) binding (get item multiple) false)
+              (return (variant _ Some (new binary/Weighted (variant _ Host (get binding index)) (get item percent)))))
+            (_ ())))
+        (_ ()))
+      (predicted-local plan item 0))))
+
 ; Emits the hint immediately before the selected opcode.
-(fn/private frequency [(state State) (form reader/Form)] unit/T
+(fn/private instruction-hints [(state State) (form reader/Form)] unit/T
   (match (get form value)
+    ((Group 40 (:array {value (Symbol "call/targets")} :rest))
+      (let/* [
+        (plan (get state plan))
+        (items (symbol/predictions (get plan symbols) (get (get (get state origin) target) owner) form))]
+        (do
+          (binary/call-targets (get plan heap) (get state out) (lambda []
+            (array/of-iter (iter/filter-map (iter/of-array items) (lambda [item] (predicted-slot plan item))))))
+          (match (get form value)
+            ((Group 40 (:array _ _ _ {value (Number _ n)} _))
+              (binary/frequency (get state out) (i32/truncate-saturating-f64-unsigned n)))
+            (_ ())))))
     ((Group 40 (:or
       (:array {value (Symbol "call/frequency")} {value (Number _ n)} _)
       (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} {value (Number _ n)} _ _ _)
@@ -1451,7 +1491,7 @@
         (lambda [i] (expression state (array/get args i) false))))
       (load out slot)
       (mark state out site)
-      (frequency state site)
+      (instruction-hints state site)
       (vector/push out (if (and tail (bool/= multiple (native-body state))) 19 17))
       (binary/unsigned out base)
       (binary/unsigned out index)
@@ -1474,7 +1514,7 @@
     (do (load out local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
       (mark state out site)
-      (frequency state site)
+      (instruction-hints state site)
       (vector/push out (if tail 21 20))
       (binary/unsigned out (if native base (- base 1)))
       (restore state))))
@@ -1499,10 +1539,10 @@
             (invoke-saved state site native local base false)
             (vector/push out 33) (binary/unsigned out slot))))
         (count (list/length sites))]
-        ; A shared loop instruction cannot represent separate site frequencies.
+        ; A shared loop instruction cannot represent separate call site hints.
         (do (if (and (> count 8) (! (list/any sites (lambda [site]
           (match (get site value)
-            ((Group 40 (:array {value (Symbol "call/frequency")} :rest)) true)
+            ((Group 40 (:array {value (Symbol (:or "call/frequency" "call/targets"))} :rest)) true)
             (_ false))))))
           (do (constant out count)
             (let remaining (save state (variant _ I32))
@@ -1771,7 +1811,7 @@
         ((Primitive "text/=" _) (call state (variant _ Equal) false))
         ((Primitive name _) (vector/push out (match (opcode name) ((Some op) op) (_ (trap)))))
         ((Call {op (Function target types)} _)
-          (do (frequency state (get expr form))
+          (do (instruction-hints state (get expr form))
             (call state (try/result (instance state (get expr form) target types)) false)))
         (_ (trap)))
       (vector/push out 4) (vector/push out 127)
@@ -1832,7 +1872,7 @@
       (if (try/result (strict state expr false)) (variant _ Ok true)
         (do (list/for-each stack (lambda [site]
           (do (mark state (get state out) (get site form))
-            (frequency state (get site form))
+            (instruction-hints state (get site form))
             (call state (get site work) (get site tail))
             (restore state))))
           (variant _ Ok false))))))
@@ -1929,7 +1969,7 @@
                 ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
                 ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
                 (_ ()))
-                (frequency state (get expr form))
+                (instruction-hints state (get expr form))
                 (vector/push out 4)
                 (if (> (array/length results) 1)
                   (binary/block-results (get (get state plan) heap) out results)
@@ -2081,7 +2121,7 @@
           (do
             ; The outer block exits the loop and the inner loop restarts the condition.
             (vector/push out 2) (vector/push out 64)
-            (frequency state (get expr form))
+            (instruction-hints state (get expr form))
             (vector/push out 3) (vector/push out 64)
             (try/result (expression inner condition false))
             (vector/push out 69)
@@ -2285,14 +2325,14 @@
         :when (and tail (! (native-body state)))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
           (mark state out (get expr form))
-          (frequency state (get expr form))
+          (instruction-hints state (get expr form))
           (match (try/result (direct-host (get state plan) target false))
             ((Some i) (do (vector/push out 18) (binary/host-index out i)))
             (_ (call state (try/result (instance state (get expr form) target (array/literal _))) true)))
           (variant _ Ok (restore state))))
       ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
-          (frequency state (get expr form))
+          (instruction-hints state (get expr form))
           (native-call state target true)))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
@@ -2305,7 +2345,7 @@
         (let work (try/result (instance state (get expr form) target types))
           (do (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
-            (frequency state (get expr form))
+            (instruction-hints state (get expr form))
             (call state work tail)
             (variant _ Ok (restore state)))))
       ; An erased host reference and its typed version share the native adapter.
@@ -2466,6 +2506,14 @@
           ((Tag _ _ _) (vector/push out (variant _ Tag))))))
       (array/of-vector out))))
 
+(fn/private direct-slot [(sig function/T) (binding HostBinding) (native bool/T) (reexport bool/T)] bool/T
+  (let/* [
+    (slots (get binding slots))
+    (boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T")))]
+    (! (or (and (! native) (! reexport) (= (array/length slots) 0))
+      (and native (= (array/length slots) 1))
+      (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type))))))))
+
 ; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
 (fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (reexport bool/T :default false)]
   (result/T (option/T i32/T) signature/Error)
@@ -2473,13 +2521,9 @@
     ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
       (let/* [
         (sig (get (try/result (checked plan target 0)) signature))
-        (binding (try/result (host-binding plan sig)))
-        (slots (get binding slots))
-        (boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T")))]
-        (variant _ Ok (if (or (and (! native) (! reexport) (= (array/length slots) 0))
-          (and native (= (array/length slots) 1))
-          (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))
-          (variant _ None) (variant _ Some (get binding index))))))
+        (binding (try/result (host-binding plan sig)))]
+        (variant _ Ok (if (direct-slot sig binding native reexport)
+          (variant _ Some (get binding index)) (variant _ None)))))
     (_ (variant _ Ok (variant _ None)))))
 
 (fn/private emit-host-call [(state State) (binding HostBinding)] unit/T

@@ -57,6 +57,37 @@ For example, `(call/frequency 16 (apply callback x))` marks the invocation after
 Each annotated invocation keeps its own hint even in a long chain of callback applications.
 Primitive operators cannot carry this annotation.
 
+## Predicted call targets
+
+Use `call/targets` to describe the functions that an indirect invocation is likely to reach.
+Each entry pairs a function name with a whole percentage from 0 through 100.
+The total can be less than 100 when some targets are unknown.
+
+```dx
+(table t funcref 2)
+(elements t 0 [inc dec])
+(fn/private inc [(x i32/T)] i32/T (+ x 1))
+(fn/private dec [(x i32/T)] i32/T (- x 1))
+(fn run [(slot i32/T)] i32/T
+  (call/targets [(inc 75) (dec 25)] :frequency 32
+    (table/call t slot [i32/T] i32/T 41)))
+```
+
+Slot zero returns 42 and slot one returns 40.
+The percentage describes a function, so swapping the table entries changes which slot selects that function.
+The runtime always dispatches through the actual slot or reference.
+
+Use a nonempty list of distinct monomorphic declarations with the invocation’s exact signature.
+The self-hosted compiler accepts calls through `FnRef`, `table/call` and `table/call-values`.
+A direct call or an ordinary closure cannot carry target predictions.
+For a combined hint, put the optional `:frequency` byte after the list.
+It estimates the total frequency of the invocation independently of the target percentages.
+
+Predictions introduce no executable calls or host permissions.
+The compiler drops a target that would otherwise be absent from the module.
+It preserves the remaining percentages without rescaling them.
+If no targets survive, the optional frequency can still appear on the call.
+
 ## Conditional frequency
 
 Use `(if :frequency 16 condition yes no)` to estimate how often the conditional executes.

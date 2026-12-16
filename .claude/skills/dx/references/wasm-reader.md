@@ -1096,6 +1096,13 @@ The offset in the section starts at the function’s local declaration vector.
 Recompute it after emitting locals, spills and expanded function indices.
 A hint on the immediate following an opcode must never attach to that call.
 
+Declaration recovery reads [predicted call targets](wasm-interop.md#predicted-call-targets) from `metadata.code.call_targets`.
+Each payload contains pairs of unsigned LEB128 function indices and percentages.
+The reader checks the payload boundary, distinct indices and the total percentage.
+It uses declarations retained by executable dependencies and compares their signatures with the invocation.
+A later definition can supply a prediction without changing which functions are selected.
+When a known reference becomes a direct call, only the frequency remains applicable.
+
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`.
 The opcode offset is absolute within the original module.
 Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints.

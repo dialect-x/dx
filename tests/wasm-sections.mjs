@@ -3069,7 +3069,6 @@ function instructionHints(bytes, label) {
   const [, , start] = knownSections(bytes).find(([id]) => id === 10)
   const reader = (input, at) => ({
     position: () => at,
-    byte: () => input[at++],
     word() {
       let n = 0
       for (let factor = 1; at < input.length; factor *= 128) {
@@ -3094,8 +3093,17 @@ function instructionHints(bytes, label) {
     const body = bodies[index - imports]
     for (let left = hints.word(); left > 0; left--) {
       const offset = hints.word()
-      assert.equal(hints.word(), 1)
-      entries.push([body[offset], hints.byte(), index, offset])
+      const payload = hints.body()
+      if (label === 'metadata.code.call_targets') {
+        const targets = reader(payload, 0)
+        const pairs = []
+        while (targets.position() < payload.length) pairs.push([targets.word(), targets.word()])
+        assert.equal(targets.position(), payload.length)
+        entries.push([body[offset], pairs, index, offset])
+      } else {
+        assert.equal(payload.length, 1)
+        entries.push([body[offset], payload[0], index, offset])
+      }
     }
   }
   assert.equal(hints.position(), section.byteLength)
@@ -3104,6 +3112,71 @@ function instructionHints(bytes, label) {
 
 function instructionFrequencies(bytes) {
   return instructionHints(bytes, 'metadata.code.instr_freq').map(([op, value]) => [op, value])
+}
+
+function checkCallTargets(compile, {assemble, recover, recoverAll}) {
+  const read = bytes => instructionHints(bytes, 'metadata.code.call_targets')
+  const table = payload => assemble(String.raw`(module
+    (type $sig (func (param i32) (result i32)))
+    (func $a (type $sig) local.get 0 i32.const 42 i32.add)
+    (func $b (type $sig) i32.const 7)
+    (func $unused (type $sig) i32.const 99)
+    (table 2 funcref) (elem (i32.const 0) func $a $b)
+    (func (export "run") (type $sig)
+      local.get 0 local.get 0 call_indirect (type $sig))
+    (@custom "metadata.code.instr_freq" (before code) "\01\03\01\05\01\10")
+    (@custom "metadata.code.call_targets" (before code) "\01\03\01\05${payload}"))`)
+  const raw = table(String.raw`\06\00\49\01\15\02\05`)
+  const selected = recover(raw, 'run')
+  assert.match(selected, /call\/targets \[\(a 73\) \(b 21\)\] :frequency 16/)
+  assert.doesNotMatch(selected, /unused/)
+  assert.deepEqual(read(raw), [[17, [[0, 73], [1, 21], [2, 5]], 3, 5]])
+  for (const bytes of [compile(selected), compile(recoverAll(raw))]) {
+    const [[op, hint, index, offset]] = instructionHints(bytes, 'metadata.code.instr_freq')
+    assert.equal(hint, 16)
+    assert.equal(op, 17)
+    assert.deepEqual(read(bytes), [[op, [[1, 73], [2, 21]], index, offset]])
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.deepEqual([run(0), run(1)], [42, 7])
+    assert.throws(() => run(2), WebAssembly.RuntimeError)
+  }
+  for (const payload of [String.raw`\01\80`, String.raw`\02\00\65`, String.raw`\04\00\01\00\02`,
+    String.raw`\04\00\60\01\60`, String.raw`\02\7f\01`]) {
+    const plain = recover(table(payload), 'run')
+    assert.doesNotMatch(plain, /call\/targets/)
+    assert.match(plain, /call\/frequency 16/)
+  }
+  const multi = compile(`(import std/pair)
+    (fn/private supply [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 7)))
+    (table slots funcref 1 :init (ref/values supply))
+    (fn/private dispatch [(n i32/T)] (pair/T i32/T i64/T)
+      (call/targets [(supply 100)] :frequency 12
+        (table/call-values slots 0 [i32/T] (pair/T i32/T i64/T) n)))
+    (export/values "dispatch" dispatch)`)
+  for (const bytes of [multi, compile(recoverAll(multi))]) {
+    const [[op, hint, index, offset]] = instructionHints(bytes, 'metadata.code.instr_freq')
+    assert.deepEqual([op, hint], [19, 12])
+    assert.deepEqual(read(bytes), [[op, [[1, 100]], index, offset]])
+    assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.dispatch(42), [42, 7n])
+  }
+  const helper = '(fn/private inc [(n i32/T)] i32/T (+ n 1))'
+  const parameter = '(fn run [(f (FnRef i32/T i32/T))] i32/T '
+  const invoke = '(call/targets [(inc 95)] (apply f 40))'
+  // A predicted function can acquire its slot from a later operand.
+  const late = compile(helper + parameter + '(+ ' + invoke + ' (inc 0)))')
+  const {step} = new WebAssembly.Instance(new WebAssembly.Module(assemble(
+    '(module (func (export "step") (param i32) (result i32) local.get 0 i32.const 1 i32.add))'))).exports
+  for (const bytes of [late, compile(recover(late, 'run'))]) {
+    assert.deepEqual(read(bytes).map(([op, pairs]) => [op, pairs]), [[20, [[1, 95]]]])
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(step), 42)
+  }
+  assert.deepEqual(compile(helper + parameter + invoke + ')'), compile(helper + parameter + '(apply f 40))'))
+  const imports = Array.from({length: 130}, (_, i) => `(import/fn ext${i} "m" "step" [i32/T] i32/T)`).join('\n')
+  const wide = compile(imports + parameter + '(call/targets [(ext129 100)] (apply f (ext129 40))))')
+  for (const [bytes, base] of [[wide, 130], [compile(recover(wide, 'run')), 1]]) {
+    assert.deepEqual(read(bytes).map(([op, pairs, i]) => [op, pairs, i]), [[21, [[base - 1, 100]], base]])
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {step}}).exports.run(step), 42)
+  }
 }
 
 function checkConditionalFrequencies(compile, {recoverAll}) {
@@ -3833,6 +3906,7 @@ export function checkFunctionInterface(compile, work, standalone) {
   }
 
   if (standalone) {
+    checkCallTargets(compile, fixture)
     checkConditionalFrequencies(compile, fixture)
     checkLoopFrequencies(compile, fixture)
     checkIndirectFrequencies(compile, fixture)

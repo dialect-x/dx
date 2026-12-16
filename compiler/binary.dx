@@ -85,6 +85,7 @@
   (snapshots (vector/T Snapshot))
   (tables (vector/T Table))
   (imports (vector/T Import))
+  (predictions (vector/T (-> (array/T Weighted))))
   (priorities (vector/T (pair/T i32/T (array/T i32/T))))
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
@@ -97,7 +98,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) 0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) 0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -449,9 +450,20 @@
           (value out type)
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
-(struct/private Hint [(offset i32/T) (value i32/T)])
+; Pairs a surviving function slot with a predicted percentage of invocations.
+(struct Weighted [(slot FunctionSlot) (percent i32/T)])
+
+; Delays prediction lookup until all executable references have assigned their slots.
+(fn call-targets [(heap Heap) (out (vector/T i32/T)) (resolve (-> (array/T Weighted)))] unit/T
+  (let pending (get heap predictions)
+    (do (vector/push out (+ 1073741824 (vector/length pending)))
+      (vector/push pending resolve))))
+
+(enum/private Payload (Byte i32/T) (Targets (vector/T i32/T)))
+(struct/private Hint [(offset i32/T) (value Payload)])
 (type/alias/private HintTable (map/T i32/T (vector/T Hint)))
-(struct/private Hints [(branches HintTable) (frequencies HintTable)])
+(struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
+  (pending (vector/T (-> (array/T Weighted))))])
 
 ; Marks the following opcode with an unsigned instruction frequency byte.
 (fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
@@ -462,7 +474,7 @@
 (fn branch-hint [(out (vector/T i32/T)) (likely bool/T)] unit/T
   (vector/push out (if likely 258 257)))
 
-(fn/private record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value i32/T)] unit/T
+(fn/private record-hint [(hints HintTable) (index i32/T) (offset i32/T) (value Payload)] unit/T
   (let entries (option/value-or-else (map/get hints index) (lambda []
     (let rows ((vector/create Hint))
       (do (map/put hints index rows) rows))))
@@ -505,9 +517,24 @@
                 (unsigned data (vector/length entries))
                 (vector/fold entries () (lambda [_ hint]
                   (do (unsigned data (get hint offset))
-                    (vector/push data 1)
-                    (vector/push data (get hint value))))))))))
+                    (match (get hint value)
+                      ((Byte n) (do (vector/push data 1) (vector/push data n)))
+                      ((Targets payload) (sized data payload)))))))))))
         (section out 0 data)))))
+
+(fn/private target-hint [(tables Hints) (id i32/T) (hosts (array/T i32/T)) (ordinal i32/T) (offset i32/T)] unit/T
+  (match (vector/maybe-get (get tables pending) id)
+    ((Some resolve)
+      (let payload ((vector/create i32/T))
+        (do
+          (array/for-each (apply resolve) (lambda [target]
+            (do (unsigned payload (match (get target slot)
+              ((Host i) (array/get hosts i))
+              ((Local i) (+ (array/length hosts) i))))
+              (unsigned payload (get target percent)))))
+          (if (= (vector/length payload) 0) ()
+            (record-hint (get tables targets) (+ (array/length hosts) ordinal) offset (variant _ Targets payload))))))
+    (_ (trap))))
 
 (fn/private instructions [(out (vector/T i32/T)) (words (array/T i32/T)) (hosts (array/T i32/T))
   (mapping (option/T line-map/T) :default (variant _ None)) (ordinal i32/T :default -1)
@@ -521,13 +548,17 @@
         (if (< word 256) (vector/push out word)
           ; Hints count local declarations while source maps start at the first instruction.
           (match word
+            (_ :when (>= word 1073741824)
+              (match hints
+                ((Some tables) (target-hint tables (- word 1073741824) hosts ordinal (vector/length out)))
+                (_ (trap))))
             (_ :when (and (>= word 257) (< word 515))
               (match hints
                 ((Some tables)
                   (let index (+ (array/length hosts) ordinal)
                     (if (< word 259)
-                      (record-hint (get tables branches) index (vector/length out) (- word 257))
-                      (record-hint (get tables frequencies) index (vector/length out) (- word 259)))))
+                      (record-hint (get tables branches) index (vector/length out) (variant _ Byte (- word 257)))
+                      (record-hint (get tables frequencies) index (vector/length out) (variant _ Byte (- word 259))))))
                 ((None) (trap))))
             (_ (match mapping
               ((Some table) (line-map/resolve table word ordinal (- (vector/length out) start)))
@@ -949,7 +980,7 @@
         ((Some item) (do (set item kind kind) (set item index index)))
         (_ (write-export exports name kind index)))))
     (code ((vector/create i32/T)))
-    (hints (new Hints (map/create) (map/create)))
+    (hints (new Hints (map/create) (map/create) (map/create) (get heap predictions)))
     (snapshots (get heap snapshots))
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))
@@ -1047,6 +1078,7 @@
             (sized code body))) ())
       (hint-section out "metadata.code.branch_hint" (get hints branches))
       (hint-section out "metadata.code.instr_freq" (get hints frequencies))
+      (hint-section out "metadata.code.call_targets" (get hints targets))
       (priority-section out heap base)
       (section out 10 code)
       (if (> data-count 0) (data-section out data-count data literals) ())

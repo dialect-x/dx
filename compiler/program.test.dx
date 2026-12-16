@@ -122,6 +122,28 @@
       (! (accept "(fn run [(f (-> i32/T))] i32/T :effects [] (call/frequency 0 (f)))"))
       (! (accept "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T :effects [] (call/frequency 0 (read)))")))))
 
+(test "call target predictions require distinct compatible declarations and bounded weights"
+  (let accept (lambda [(input text/T)] (result/is-ok (check (text/format
+    "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
+    "(fn/private dec [(n i32/T)] i32/T (- n 1)) "
+    "(fn/private wide [(n i64/T)] i64/T n) "
+    "(fn run [(f (FnRef i32/T i32/T))] i32/T " input ")") "")))
+    (and
+      (accept "(call/targets [(inc 0) (dec 100)] :frequency 255 (apply f 42))")
+      (accept "(call/targets [(inc 60)] (apply f 42))")
+      (! (accept "(call/targets [] (apply f 42))"))
+      (! (accept "(call/targets [(unknown 10)] (apply f 42))"))
+      (! (accept "(call/targets [(wide 10)] (apply f 42))"))
+      (! (accept "(call/targets [(inc 25) (inc 25)] (apply f 42))"))
+      (! (accept "(call/targets [(inc 60) (dec 41)] (apply f 42))"))
+      (! (accept "(call/targets [(inc 101)] (apply f 42))"))
+      (! (accept "(call/targets [(inc -1)] (apply f 42))"))
+      (! (accept "(call/targets [(inc 0.5)] (apply f 42))"))
+      (! (accept "(call/targets [(inc 10)] :frequency 256 (apply f 42))"))
+      (! (accept "(call/targets [(inc 10)] (inc 42))"))
+      (! (accept "(call/frequency 10 (call/targets [(inc 10)] (apply f 42)))"))
+      (! (accept "(call/targets [(inc 10)] (call/frequency 10 (apply f 42)))")))))
+
 (test "conditional frequencies retain branch inference and effect checks"
   (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
     (and
