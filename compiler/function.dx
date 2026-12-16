@@ -151,9 +151,21 @@
     ({head (Builtin) name "->" :args} (array/all args accept))
     (_ false)))
 
-; Recognizes helpers over built-in values for local demand analysis.
-(fn row-helper [(type signature/Type)] bool/T
-  (helper-shape type signature/row-value))
+; Flags possible helper calls without expanding aggregate types during body checking.
+(fn helper-candidate [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name "->" :args}
+      (match (array/find-index args (lambda [arg]
+        (match (signature/underlying arg)
+          ({head (Builtin) name "->"} true)
+          (_ false))))
+        ((Some slot) (< slot (- (array/length args) 1)))
+        (_ false)))
+    (_ false)))
+
+; Checks a candidate against the data visible where the helper is used.
+(fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
+  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)))))
 
 (fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match type

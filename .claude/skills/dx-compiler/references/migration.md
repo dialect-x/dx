@@ -120,6 +120,10 @@ Treating a deferred lambda as an already checked empty target loses its invocati
 Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
 
 When proving a callback input unused, follow every target and check the exact parameter token in the complete body.
+Use `function/helper-candidate` only to schedule analysis.
+Check the specialized helper shape in `demand/helper-uses` once per call before testing individual slots.
+Pass the captured scope’s declaration context to `function/row-helper` so an indirect invocation cannot change which fields are visible.
+Run the `unusedData` model for aggregate input and result types.
 For a named function, use the checked view in `effect/input-use` before applying any restrictions on factory results.
 An early return can rule out a factory summary while leaving an unused parameter provably unread.
 Run the `namedInputs` model and the standalone annotation session to check that a dependency body edit invalidates the proof.

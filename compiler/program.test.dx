@@ -3838,6 +3838,34 @@
       (reject "(let cb CB (do (h cb) (cb)))")
       (reject "(let cb CB (do (h cb) cb 1))"))))
 
+(test "host effects distinguish unread aggregate transforms from evaluated or escaping callbacks"
+  (let/* [
+    (dep (text/format
+      "(struct Point [(x i32/T)]) (enum Event (Move Point)) "
+      "(fn skip [(e Event) (f (-> Event Event))] Event e) "
+      "(fn strict [(e Event) (f (-> Event Event :effects []))] Event e) "
+      "(fn invoke [(e Event) (f (-> Event Event))] Event (f e))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(e dep/Event) (flag bool/T)] dep/Event :effects [] BODY)"))
+    (callback "(lambda [(x dep/Event)] (do (read) x))")
+    (skip "(lambda [(x dep/Event) (f (-> dep/Event dep/Event))] x)")
+    (run (lambda [(body text/T)]
+      (check (text/replace code "BODY" (text/replace (text/replace body "CB" callback) "SKIP" skip)) dep)))
+    (bad (lambda [(body text/T) (why text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message why))
+        (_ false))))
+    (host "root -> read -> env.read")]
+    (and
+      (result/is-ok (run "(dep/skip :f CB :e e)"))
+      (result/is-ok (run "(let g SKIP (g e CB))"))
+      (result/is-ok (run "(apply SKIP e CB)"))
+      (result/is-ok (run "(apply (if flag dep/skip SKIP) e CB)"))
+      (bad "(apply (if flag dep/invoke SKIP) e CB)" host)
+      (bad "(dep/skip e (do (read) CB))" host)
+      (bad "(let saved CB (do (dep/skip e saved) (saved e)))" host)
+      (bad "(dep/strict e CB)" "callback argument 'f' must be host-independent"))))
+
 (test "host effects prove unused named callback slots across namespaces and mixed local targets"
   (let/* [
     (dep (text/format "(fn skip [(f (-> i32/T))] i32/T 3) "

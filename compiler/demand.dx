@@ -297,37 +297,37 @@
   (-> body/Expr body/Argument bool/T)
   (let/* [
     (facts (new T (map/create) false))
-    (cache ((map/create i32/T (list/T Proof))))]
+    (cache ((map/create i32/T (list/T Proof))))
+    (check (lambda [(target body/Expr) (slot i32/T)]
+      (do
+        (if (= (map/size (get facts entries)) 0) (input-facts facts expr) ())
+        (ignores named facts (new T (map/create) false) slot (list/prepend target (list/empty))))))]
     (lambda [target arg]
-      (match (get target op)
-        (_ :when (! (and (function/row-helper (signature/underlying (get target type)))
-          (match (signature/underlying (get (get arg value) type))
-            ({head (Builtin) name "->"} true)
-            (_ false)))) false)
-        ((Function _ _) (apply named target (get arg slot)))
-        ((Local token)
-          (let/* [
-            (slot (get arg slot))
-            (key (get token start))
-            (prior (option/value-or (map/get cache key) (list/empty)))]
-            (match (list/find prior (lambda [proof] (and (= (get proof slot) slot) (ref/same (get proof token) token))))
-              ((Some proof) (get proof ignored))
-              (_
+      (match (signature/underlying (get (get arg value) type))
+        ({head (Builtin) name "->"}
+          (let slot (get arg slot)
+            (match (get target op)
+              ((Function _ _) (apply named target slot))
+              ((Local token)
                 (let/* [
-                  (_ (if (= (map/size (get facts entries)) 0) (input-facts facts expr) ()))
-                  (answer (ignores named facts (new T (map/create) false) slot (list/prepend target (list/empty))))]
-                  (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
+                  (key (get token start))
+                  (prior (option/value-or (map/get cache key) (list/empty)))]
+                  (match (list/find prior (lambda [proof] (and (= (get proof slot) slot) (ref/same (get proof token) token))))
+                    ((Some proof) (get proof ignored))
+                    (_ (let answer (check target slot)
+                      (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
+              (_ (check target slot)))))
         (_ false)))))
 
 ; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
+(fn/private helper-uses [(ctx signature/Context) (uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
   (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr body/Argument bool/T))] unit/T
   (match steps
     ((Empty) ())
     ((Link (Define binding) rest)
       (let token (get binding token)
-        (helper-uses uses (match (lookup uses token)
+        (helper-uses ctx uses (match (lookup uses token)
           ((Some {read false forward true}) (forward-use uses (get binding value) rest capture))
           ((Some {read false})
             (do
@@ -337,24 +337,26 @@
               (local-use uses (get binding value) rest)))
           (_ (need (get binding value) rest))) capture delay ignored)))
     ((Link (Visit expr _) rest)
-      (helper-uses uses
+      (helper-uses ctx uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
           ((TryResult _ operand (Some (:as {op (Local _)} mapper))) :when (get uses forwarders)
             (need operand (local-use uses mapper rest)))
           ((Call target args)
-            (let stack (array/fold args rest (lambda [stack arg]
-              ; A checked row has a separate proof and an unread input cannot invoke its callback.
-              ; Keep condition evaluation and other escaping reads in the ordinary walk.
-              (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)
-                (apply ignored target arg)))
-                (forward-use uses (get arg value) stack capture)
-                (if (or (row-argument arg) (match (get (get arg value) op)
-                  ((Local _) (apply delay target arg))
-                  (_ false)))
-                  (local-use uses (get arg value) stack)
-                  (need (get arg value) stack)))))
-              (if (function/row-helper (signature/underlying (get target type)))
+            (let/* [
+              (helper (function/row-helper ctx (signature/underlying (get target type))))
+              (stack (array/fold args rest (lambda [stack arg]
+                ; A checked row has a separate proof and an unread input cannot invoke its callback.
+                ; Keep condition evaluation and other escaping reads in the ordinary walk.
+                (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)
+                  (and helper (apply ignored target arg))))
+                  (forward-use uses (get arg value) stack capture)
+                  (if (or (row-argument arg) (match (get (get arg value) op)
+                    ((Local _) (apply delay target arg))
+                    (_ false)))
+                    (local-use uses (get arg value) stack)
+                    (need (get arg value) stack))))))]
+              (if helper
                 (if (get uses forwarders) (forward-use uses target stack capture) (local-use uses target stack))
                 (need target stack))))
           (_ (children uses expr true (lambda [_] false) rest true))) capture delay ignored))))
@@ -427,24 +429,26 @@
             (_ (children live expr true (lambda [_] false) rest true)))
           visit nested defer-fields delay)))))
 
+; Keeps local helper proofs and captured bodies in the same lexical context.
+(struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T bool/T))
+  (capture (-> reader/Form body/Expr unit/T))])
+
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
-; Supply capture to inspect nonescaping helpers separately with their actual callbacks.
-; Supply unread to prove that a named target ignores a particular argument slot.
+; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
-  (unread (option/T (-> body/Expr i32/T bool/T)) :default (variant _ None))
-  (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
+  (helpers (option/T Helpers) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create) forwarders))
     (steps (need expr (list/empty)))
     (defer (option/value-or delay (lambda [_ _] false)))]
     (do
-      (match capture
-        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save defer
-          (ignored-inputs expr (option/value-or unread (lambda [_ _] false)))))
+      (match helpers
+        ((Some info) :when (and defer-fields nested)
+          (helper-uses (get info context) uses steps (get info capture) defer (ignored-inputs expr (get info unread))))
         (_ ()))
       (inspect-steps uses steps visit nested defer-fields defer))))
 

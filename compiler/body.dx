@@ -1335,7 +1335,7 @@
           (if (= i count) (option/value-or output (declared-type value)) (get (array/get params i) type)))))
         (type (signature/make (get scope source) form "->" (variant _ Builtin) types))]
         (do
-          (if (or (function/row-helper type)
+          (if (or (function/helper-candidate type)
             (match params
               ((:array input) (match (signature/underlying (get input type))
                 ({head (Builtin) name (:or "->" "FnRef")} true)
@@ -1507,7 +1507,7 @@
   (params (array/T function/Parameter)) (plan call/Plan) (values (array/T Expr)) (order (array/T i32/T))
   (direct bool/T)] Expr
   (let/* [
-    (_ (if (function/row-helper (signature/underlying (get callee type))) (set (get scope caller) helpers true) ()))
+    (_ (if (function/helper-candidate (signature/underlying (get callee type))) (set (get scope caller) helpers true) ()))
     (resolved (get (get callee type) args))
     (size (array/length params))
     (written (array/clone values))
@@ -1625,7 +1625,7 @@
 
 (fn/private invocation [(scope Scope) (form reader/Form) (target Expr) (args (array/T Expr))] Expr
   (let/* [
-    (_ (if (function/row-helper (signature/underlying (get target type))) (set (get scope caller) helpers true) ()))
+    (_ (if (function/helper-candidate (signature/underlying (get target type))) (set (get scope caller) helpers true) ()))
     (types (get (signature/underlying (get target type)) args))
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target

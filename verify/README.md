@@ -151,6 +151,11 @@ Query the specialized arrow at each call, including calls through a helper with 
 Compare the first code unit or packed element and count host reads during argument setup and invocation.
 Dropping a substituted callback row must admit an executable forbidden read.
 
+Run `node verify/effect.mjs --model unusedData --mutate` for 128 programs and 256 executions.
+Compare an imported generic function, a local lambda, an inline lambda and a conditional choice over records and nested enums.
+Pass the callback inline or through a binding and vary the host call during argument setup independently of invocation.
+Check both outcomes of the choice and require an executable forbidden read when the checker skips an invoked callback.
+
 Run `node verify/effect.mjs --model namedInputs --mutate` for 160 programs that pass two callbacks to a named helper.
 Compare a direct call with reversed named arguments, a local alias and three choices between a named function and a local lambda.
 Exercise both branches with and without a host call during argument preparation.

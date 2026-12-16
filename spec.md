@@ -1875,12 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recognize unused callback slots when a helper accepts or returns immutable records and enums.
-Check both a named helper and a locally bound lambda that return the original record without reading the callback.
-Preserve host reads in argument evaluation, invoked callbacks and escaping uses.
-Keep written bounds binding even when the helper ignores its argument.
+Recognize unread callback inputs wrapped in a standard option.
+Cover a supplied optional argument, explicit `Some` and omitted or explicit `None`.
+Preserve host reads during setup and in callbacks the helper might invoke.
+Keep checked argument contracts and other uses of the callback independent.
 
 ### Recent progress
+
+Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
+The [unusedData model](verify/README.md#host-access-through-callbacks) compares imported functions, local aliases, inline helpers and choices between lambdas.
+Every target must leave the callback unread and the caller still accounts for argument setup.
 
 Written helper contracts can now describe transformations of immutable records and enums.
 The [aggregateRows model](verify/README.md#host-access-through-callbacks) compares imported helpers and inline lambdas over a record and an enum containing that record.
@@ -2941,7 +2945,8 @@ For a checked argument or a direct call target, follow each possible helper thro
 Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
-For a helper over supported built-in values and callbacks over those values, a slot is unused only if every possible target leaves the corresponding parameter unread.
+For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
+Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
 Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
 Missing bodies and unknown targets prevent the proof.
 A declared callback contract still applies to an unused input.

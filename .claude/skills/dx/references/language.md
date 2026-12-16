@@ -994,11 +994,23 @@ An unrelated escape can still produce an unresolved indirect call.
 
 If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
 The checker follows named dX functions across imports, local lambdas and choices between them.
-It needs a checked body for each target and currently limits this proof to [supported built-in values](#values-in-callback-rows) and callbacks over those values.
+It needs a checked body for each target and applies this proof to [supported data types](#values-in-callback-rows) and callbacks over those types.
 For example, `(let skip (lambda [(f (-> i32/T))] 0) (skip (lambda [] (read))))` needs no access to `read`.
 Passing `(do (read) (lambda [] 0))` still calls `read` while preparing the argument.
 A reference to `f` inside a nested closure counts as a read.
 The checker still enforces explicit callback contracts independently of this rule.
+
+For example, the following call returns the original point without reading from the host.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(struct Point [(x i32/T)])
+(fn/private skip [(p Point) (f (-> Point Point))] Point p)
+(fn run [(n i32/T)] i32/T :effects []
+  (get (skip (new Point n) (lambda [p] (new Point (read)))) x))
+```
+
+Changing the body of `skip` to `(f p)` requires `run` to allow `read`.
 
 List each callback the helper may invoke on its outer arrow.
 Count every input from zero, including scalars.

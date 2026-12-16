@@ -64,7 +64,7 @@
 (struct/private Factories [(lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
   (active (set/T Key)) (results (map/T Key (list/T Summary))) (capture bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
-(struct/private Scope [(aliases (map/T i32/T (list/T Alias))) (factory Factories)
+(struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (outer (option/T Scope))])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
@@ -216,7 +216,7 @@
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (map/create) (get scope factory) (map/create) (variant _ None))
+      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ None))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -311,8 +311,8 @@
         (variant _ Direct (array/fold imports inputs (lambda [items item]
           (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))))
 
-(fn/private environment [(factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
-  (let scope (new Scope (map/create) factory (map/create) (variant _ None))
+(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)] Scope
+  (let scope (new Scope ctx (map/create) factory (map/create) (variant _ None))
     (do
       (list/for-each args (lambda [arg]
         (bind scope (get (array/get parameters (get arg slot)) token) (get arg value))))
@@ -567,7 +567,7 @@
           (let/* [
             (inner (substitutions sig types))
             (next (list/prepend (variant Parent Restore bindings scope key expr types args) stack))]
-            (descend inner (environment factory (get sig parameters) args) expr
+            (descend inner (environment (get sig body-context) factory (get sig parameters) args) expr
               (match (get (get call view) errors)
                 ((Empty) next)
                 (_ (list/prepend (variant _ Exits (specialize inner (get sig result)) (get (get call view) errors)) next))))))
@@ -787,7 +787,7 @@
   (slots Callbacks) (stack (list/T Parent))] (option/T Known)
   (match (get target op)
     ((Lambda params body) :when (single-exit body)
-      (let inner (environment (get scope factory) params slots)
+      (let inner (environment (get scope context) (get scope factory) params slots)
         (descend bindings (with inner {outer (variant _ Some scope)}) body stack)))
     (_ (match (targets bindings scope target)
       ((Link (Matched choice) (Empty))
@@ -1028,7 +1028,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (map/create) (get outer factory) (map/create) (variant _ Some outer)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (variant _ Some outer)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -1081,7 +1081,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (map/create) (get scope factory) (map/create) (variant _ Some scope)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (variant _ Some scope)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
@@ -1326,7 +1326,7 @@
       (and (same-target (get entry target) target) (same-callbacks (get entry args) actual)))) ()
       (match (get expr op)
         ((Lambda params body)
-          (let inner (environment (get search factory) params actual)
+          (let inner (environment (get scope context) (get search factory) params actual)
             (do
               (map/put seen at (list/prepend (new Capture target actual) prior))
               (set search local (queue/push (get search local)
@@ -1484,7 +1484,7 @@
             (get item output) fields cases kind))))
       (_ (trap))))
     (bindings (inference/of-binders (array/literal reader/Form)))]
-    (variant _ Ok (inspect-body index search work bindings expr (array/literal function/Parameter)))))
+    (variant _ Ok (inspect-body index search work bindings ctx expr (array/literal function/Parameter)))))
 
 ; Queue nested derivations so recursive data types use the ordinary specialization guard.
 (fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
@@ -1509,18 +1509,20 @@
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
       :nested nested :defer-fields true :forwarders (and helpers fresh) :delay (variant _ Some delay)
-      :unread (variant _ Some (lambda [target slot] (unread-input bindings scope target slot)))
-      :capture (if helpers (variant _ Some (lambda [token value]
-        (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope))))))
+      :helpers (if helpers
+        (variant _ Some (new demand/Helpers (get scope context)
+          (lambda [target slot] (unread-input bindings scope target slot))
+          (lambda [token value]
+            (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope)))))))
         (variant _ None)))))
 
-(fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T)
+(fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
   (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false) (helpers bool/T :default false)] unit/T
   (let/* [
     (factory (get search factory))
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)}) factory))
-    (scope (environment active parameters (get work callbacks)))]
+    (scope (environment ctx active parameters (get work callbacks)))]
     (inspect-local index search work bindings scope expr helpers (! producer))))
 
 (fn/private observe [(index symbol/T) (search Search) (work Work) (bindings inference/T)
@@ -2222,7 +2224,7 @@
           (match (get checked body)
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
-              (variant _ Ok (inspect-body index search work bindings expr (get sig parameters)
+              (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
                 :helpers (or (get sig helpers) (get sig contracts)) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 
 ; Standard library bodies are normally checked on demand.
@@ -2347,7 +2349,7 @@
       (let/* [
         (root (get sig definition))
         (factory (factories index cache resolve))
-        (scope (environment (with factory {capture true results (map/create)}) (get sig parameters) calls))
+        (scope (environment (get sig body-context) (with factory {capture true results (map/create)}) (get sig parameters) calls))
         (bindings (substitutions sig types))
         (search (new Search factory (map/create) calls (variant _ Infer out) (vector/create)
           (queue/empty) (map/create) (map/create) (variant _ None) ""))
@@ -2604,7 +2606,7 @@
       (let/* [
         (cache (bodies (array/literal _ item)))
         (factory (with (factories index cache resolve) {capture true}))
-        (scope (environment factory (get sig parameters) (list/empty)))
+        (scope (environment (get sig body-context) factory (get sig parameters) (list/empty)))
         (bindings (inference/create sig))
         (pending ((vector/create Obligation)))]
         (do
@@ -2643,7 +2645,7 @@
                     (new Callback (get dep slot) (variant _ Direct (single (variant _ Delegated token)))))))))
                 (scope (match calls
                   ((Empty) scope)
-                  (_ (environment factory (get sig parameters) calls))))]
+                  (_ (environment (get sig body-context) factory (get sig parameters) calls))))]
                 (array/try-for-each (exits bindings scope expr) (lambda [value]
                   (prove index cache resolve (get sig definition) scope bindings value allowed "returned callback")))))
             (_ (variant _ Ok ()))))))

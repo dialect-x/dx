@@ -2445,6 +2445,21 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /a callback row requires/)
     }
 
+    // Recheck both the shape and the use of the callback after a dependency edit.
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn root [(p dep/Point)] dep/Point :effects []
+  (dep/use p (lambda [x] (do (read) x))))`)
+    for (const [tag, body] of [
+      ['struct', 'p'], ['struct', '(f p)'], ['struct', 'p'], ['struct/opaque', 'p'], ['struct', 'p'],
+    ]) {
+      writeFileSync(dep, `(${tag} Point [(x i32/T)])
+(fn use [(p Point) (f (-> Point Point))] Point ${body})`)
+      const reply = await request()
+      if (tag === 'struct' && body === 'p') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> read -> env.read/)
+    }
+
     // Editing only the body can change which callback slot the caller must account for.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)

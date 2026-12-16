@@ -1840,6 +1840,47 @@ function* transformRows({type, inferred = type, initial, change, extract, result
   }
 }
 
+// Only the selected helper can invoke the callback, but constructing it always runs setup.
+function* unusedData() {
+  const point = '(data/Point i32/T)'
+  const event = '(data/Event i32/T)'
+  const make = x => `(new ${point} ${x})`
+  for (const record of [true, false]) {
+    const type = record ? point : event
+    const wrap = x => record ? make(x) : `(variant ${event} Move ${make(x)})`
+    const get = x => record ? `(get ${x} x)` : `(match ${x} ((Move p) (get p x)))`
+    const helper = body => `(lambda [(p ${type}) (f (-> ${type} ${type}))] ${body})`
+    const literal = `(lambda [(p ${type})] ${wrap(`(+ ${get('p')} (read))`)})`
+    for (const kind of ['named', 'local', 'inline', 'choice']) for (const invoke of [true, false]) {
+      const target = helper(invoke ? '(f p)' : 'p')
+      const named = invoke ? 'data/through' : 'data/skip'
+      for (const saved of [false, true]) for (const setup of [false, true]) for (const allow of [false, true]) {
+        const bound = allow ? ' :effects [read]' : ' :effects []'
+        const callback = saved ? 'saved' : literal
+        const arg = setup ? `(do (read) ${callback})` : callback
+        const input = wrap('35')
+        const call = kind === 'named' ? `(${named} :f ${arg} :x ${input})`
+          : kind === 'local' ? `(let h ${target} (h ${input} ${arg}))`
+          : kind === 'inline' ? `(apply ${target} ${input} ${arg})`
+          : `(apply (if flag ${target} ${helper('p')}) ${input} ${arg})`
+        const body = saved ? `(let saved ${literal} ${call})` : call
+        const text = `(import data)
+(import/fn read "env" "read" [] i32/T)
+(fn root [(flag bool/T)] i32/T${bound}
+  ${get(body)})`
+        const runs = [0, 1].map(input => {
+          const called = invoke && (kind !== 'choice' || input === 1)
+          return {input, calls: Number(setup) + Number(called), result: called ? 42 : 35}
+        })
+        const path = setup || invoke ? ['root', 'read'] : null
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
+      }
+    }
+  }
+}
+
 function* ignoredInputs() {
   yield* unusedSlots(false, ['if', 'select', 'match'])
 }
@@ -3228,6 +3269,7 @@ const models = [
   [arrayRows, 96, '(join out extra)', '()'],
   [numericRows, 64, '(join out extra)', '()'],
   [packedRows, 160, '(join out extra)', '()'],
+  [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [directChoices, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
@@ -3544,7 +3586,7 @@ function snapshotBuilder(path) {
 }
 
 try {
-  if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
+  if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
 (struct (Point A) [(x A)])
 (enum (Event A) (Move (Point A)))
 (fn (through A) [(x A) (f (-> A A))] A (f x))
@@ -3554,7 +3596,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, aggregateRows, arrayRows, numericRows, packedRows, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, aggregateRows, arrayRows, numericRows, packedRows, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()
