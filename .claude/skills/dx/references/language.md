@@ -898,7 +898,7 @@ Use `(call task)` in the enclosing function to allow the effects of that paramet
   :effects [(call task)]
   (handler task))
 
-(test "a result helper invokes a successful task and preserves an error code"
+(fn example [] bool/T
   (and
     (= (dispatch invoke (variant _ Ok (lambda [] 42))) 42)
     (= (dispatch invoke (variant _ Err 7)) 7)))
@@ -909,6 +909,37 @@ A known `Err` contributes no callback calls.
 When either case is possible, the bound must cover the callback and any imports needed to construct either case.
 The error type must be known to contain no callbacks.
 Aliases of the standard result work and a different enum with the same case names cannot supply this row.
+
+#### Sharing a host row with a result parameter
+
+A required result parameter can share its success callback’s row with other callbacks.
+Put the row on the returned arrow to delay permission until the caller invokes the closure.
+
+```dx
+(import std/result :as r)
+
+(fn/private schedule [
+  (task (r/T (-> i32/T :effects [(row E)]) i32/T))
+  (first (-> i32/T :effects [(row E)]))]
+  (-> i32/T :effects [(row E)]) :effects []
+  (lambda []
+    (+ (first)
+      (match task
+        ((Ok run) (run))
+        ((Err code) code)))))
+
+(fn example [] bool/T
+  (let/* [
+    (start (lambda [] 2))
+    (success (schedule (variant _ Ok (lambda [] 40)) start))
+    (failure (schedule :first start :task (variant _ Err 5)))]
+    (and (= (success) 42) (= (failure) 7))))
+```
+
+Constructing the closure needs no host access.
+Invoking it allows the effects of `first` and any callback in `Ok`.
+The equivalent individual permissions are `[(call task) (call first)]`.
+Listing both `(call task)` and `(row E)` in the same bound repeats a permission and is rejected.
 
 #### Native callbacks in helper rows
 

@@ -521,6 +521,8 @@
     (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
       (match (list/find args (lambda [arg] (= (get arg slot) (get dep slot))))
         ((Some {value (Direct actual)}) (union items (list/map actual dependency)))
+        ((Some {value (:as (Aggregate shape) result)}) :when (propagation/is-result (get shape type))
+          (union items (list/map (success-targets (variant _ Some result)) dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
 ; Only a written or synthesized None proves that a callback is absent.
@@ -2404,7 +2406,7 @@
         (array/all slots (lambda [slot]
           (match (array/get params slot)
             ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
-              :when invocation (callback-parameter type))
+              :when invocation (row-parameter sig type))
             ((:as _ param) :when (and
               (or (function/row-data (get sig body-context) (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (wrapped-row-input sig param bindings)) true)

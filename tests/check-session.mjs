@@ -2408,6 +2408,8 @@ async function checkAnnotations() {
     for (const block of codeBlocks(source)) {
       const example = source.slice(block.start, block.end)
       if (block.language !== 'dx' || !example.includes(':effects [')) continue
+      assert.doesNotMatch(example, /^\s*\(test\s/m,
+        `language.md:${block.line}: the shared documentation runner cannot parse host bounds`)
       writeFileSync(file, example)
       const reply = await request()
       assert.equal(reply.ok, true, `language.md:${block.line}: ${reply.diagnostic}`)
@@ -2469,6 +2471,29 @@ async function checkAnnotations() {
       const reply = await request()
       if (body === '0') assert.deepEqual(reply, {ok: true})
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
+    }
+
+    // Returning the successful task does not invoke it.
+    writeFileSync(file, `(import std/result)
+(fn save [(task (result/T (-> i32/T) i32/T))] (-> i32/T)
+  (match task
+    ((Ok f) f)
+    ((Err code) (lambda [] code))))`)
+    assert.deepEqual(await request('type 2 5'), {
+      ok: true, type: '(-> (result/T (-> i32/T :effects [(row 0)]) i32/T) (-> i32/T :effects [(row 0)]) :effects [])',
+    })
+
+    // Changing a result payload must invalidate the delegated permission even when the callback is unchanged.
+    writeFileSync(file, `(import dep)
+(fn root [] i32/T :effects [] (dep/use (variant _ Ok (lambda [] 42))))`)
+    for (const error of ['i32/T', '(-> i32/T)', 'i32/T']) {
+      writeFileSync(dep, `(import std/result :as r)
+(fn use [(task (r/T (-> i32/T :effects [(row E)]) ${error}))] i32/T
+  :effects [(row E)]
+  (match task ((Ok f) (f)) ((Err _) 0)))`)
+      const reply = await request()
+      if (error === 'i32/T') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /callback-free error type/)
     }
 
     // An edit to the supplied case changes whether the helper can invoke the host callback.

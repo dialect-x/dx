@@ -265,7 +265,7 @@
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
   (result/T (array/T i32/T) signature/Error)
   (matching-slots ctx (array/init (array/length params) (lambda [i] i))
-    (lambda [slot] (get (callback-value (get (array/get params slot) type)) token)) site name))
+    (lambda [slot] (get (row-input ctx (get (array/get params slot) type)) token)) site name))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T i32/T) signature/Error)
@@ -276,7 +276,7 @@
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
         (param (array/get params slot))]
-        (match (signature/underlying (callback-value (get param type)))
+        (match (signature/underlying (row-input ctx (get param type)))
           ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
           (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
@@ -338,10 +338,12 @@
 (fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
   (match (get input value)
     ((Group 40 (:array {value (Symbol kind)} child))
-      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
+      :when (and (> (signature/callback-bound child) 0)
+        (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
       child)
     ((Group 40 (:array {value (Symbol kind)} child _))
-      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
+      :when (and (> (signature/callback-bound child) 0)
+        (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
       child)
     (_ input)))
 
@@ -372,15 +374,7 @@
         (arrow (helper-input ctx input))]
         (match (row-binder arrow)
           ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
-          ((Some _)
-            (let stripped (unbound-arrow arrow)
-              (variant _ Ok (array/set plain i (if (ref/same arrow input) stripped
-                (match (get input value)
-                  ((Group 40 children)
-                    (let updated (array/clone children)
-                      (do (array/set updated 1 stripped)
-                        (with input {value (variant _ Group 40 updated)}))))
-                  (_ (trap))))))))
+          ((Some _) (variant _ Ok (array/set plain i (unbound-input input arrow))))
           (_ (variant _ Ok ()))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
@@ -555,7 +549,18 @@
       (array/init (signature/callback-bound input) (lambda [j] (array/get args j))))}))
     (_ (trap))))
 
-; Preserve the binder on the callback itself, including inside a standard option.
+; Strip the binder for ordinary type resolution without changing the original syntax tree.
+(fn/private unbound-input [(input reader/Form) (arrow reader/Form)] reader/Form
+  (let stripped (unbound-arrow arrow)
+    (if (ref/same arrow input) stripped
+      (match (get input value)
+        ((Group 40 children)
+          (let updated (array/clone children)
+            (do (array/set updated 1 stripped)
+              (with input {value (variant _ Group 40 updated)}))))
+        (_ (trap))))))
+
+; Preserve the binder on the callback itself, including inside a standard wrapper.
 (fn/private named-input [(ctx signature/Context) (written reader/Form) (name reader/Form)
   (label text/T) (explicit bool/T) (type signature/Type)] (result/T signature/Type signature/Error)
   (do
@@ -567,20 +572,24 @@
 
 (fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
-  (match (get written value)
-    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
-      :when (and (> (signature/callback-bound child) 0)
-        (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
-      (match (row-binder child)
-        ((Some name)
-          (let type (try/result (signature/annotation ctx (unbound-arrow child)))
-            (signature/callback-option ctx head kind (try/result (named-input ctx child name label explicit type)))))
-        (_ (parameter-type index ctx written))))
-    (_ (match (row-binder written)
+  (let arrow (helper-input ctx written)
+    (match (row-binder arrow)
+      ((Some name) :when (! (ref/same arrow written))
+        (let/* [
+          (type (try/result (signature/annotation ctx (unbound-input written arrow))))
+          (_ (if (and (! required) (propagation/is-result type))
+            (raise (signature/error ctx name "a result callback row cannot have a default or optional marker")) ()))
+          (payload (row-input ctx type))
+          (_ (if (ref/same payload type)
+            (raise (signature/error ctx written "a result callback row requires a callback-free error type")) ()))
+          (marked (try/result (named-input ctx arrow name label explicit payload)))
+          (args (array/clone (get type args)))]
+          (do (array/set args 0 marked)
+            (variant _ Ok (with type {args args})))))
       ((Some name) :when (! (local-rows ctx written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))
           (named-input ctx written name label (and explicit required) type)))
-      (_ (parameter-type index ctx written))))))
+      (_ (parameter-type index ctx written)))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.

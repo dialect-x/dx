@@ -1447,6 +1447,42 @@ function* delegation() {
   }
 }
 
+// A shared row authorizes both inputs while the caller substitutes each actual separately.
+function* namedResultRows() {
+  const imports = ['read', 'tick']
+  const names = ['local', ...imports]
+  const inputs = '(r/T (-> i32/T :effects [(row 0)]) i32/T) (-> i32/T :effects [(row 1)])'
+  const effects = ':effects [(row 0) (row 1)]'
+  for (const delayed of [false, true]) for (const task of [null, ...names]) for (const direct of names) {
+    const result = delayed ? `(-> i32/T ${effects}) :effects []` : `i32/T ${effects}`
+    const queries = [['5 5', `(-> ${inputs} ${result})`]]
+    const calls = [task, direct].filter(name => name === 'read').length
+    const ticks = [task, direct].filter(name => name === 'tick').length
+    const runs = [{calls, ticks, result: 7 * calls + 11 * ticks + (task ? 0 : 3)}]
+    const body = '(+ (f) (match task ((Ok g) (g)) ((Err n) n)))'
+    const call = `(helper :f ${direct} :task (variant _ ${task ? 'Ok ' + task : 'Err 3'}))`
+    for (let mask = 0; mask < 4; mask++) {
+      const bound = imports.filter((_, i) => mask & (1 << i))
+      const denied = imports.filter(name => [task, direct].includes(name) && !bound.includes(name))
+      for (const named of [false, true]) {
+        const mark = named ? ' :effects [(row E)]' : ''
+        const permission = named ? mark : ' :effects [(call task) (call f)]'
+        const output = delayed ? `(-> i32/T${permission}) :effects []` : 'i32/T' + permission
+        const replay = `(import std/result :as r)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 0)
+(fn helper [(task (r/T (-> i32/T${mark}) i32/T)) (f (-> i32/T${mark}))]
+  ${output} ${delayed ? `(lambda [] ${body})` : body})
+(fn root [] i32/T ${delayed ? `(apply ${call})` : call})`
+        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
+        yield {text, replay, queries, runs, expected: denied.length > 0, denied, bound, sameAsPrevious: named,
+          slot: delayed ? 'returned' : 'direct'}
+      }
+    }
+  }
+}
+
 // Compare a shared named row with inference on the same helper and actual arguments.
 function* namedRows() {
   const imports = ['read', 'tick']
@@ -3456,6 +3492,7 @@ const models = [
   [matches, 108, '(union items (targets bindings scope (get arm body)))',
     '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
   [allowances, 64, '(permits (get prior imports) item)', 'true'],
+  [namedResultRows, 192, '(union items (list/map (success-targets (variant _ Some result)) dependency))', 'items'],
   [namedRows, 72, '(same-target item target)',
     '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [delegation, 144, '(same-target item target)',
@@ -3664,7 +3701,8 @@ async function verify(args, source, count, mutation = null, evidence) {
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
           const helper = source === genericRows ? 'invoke' : 'helper'
-          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${helper} -> `
+          const via = source === namedResultRows && slot === 'returned' ? '' : helper + ' -> '
+          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
         } else {
@@ -3706,7 +3744,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

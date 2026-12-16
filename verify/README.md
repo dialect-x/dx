@@ -632,6 +632,12 @@ Two callback positions share a row name and receive arguments in reverse label o
 Each pair must agree on the displayed type, caller permissions, Wasm bytes, result and host calls.
 The mutation checks that an abstract callback permission cannot authorize an unrelated concrete host call.
 
+Run `node verify/effect.mjs --model namedResultRows --mutate` for 96 pairs of shared and individual permissions.
+A required result and a direct callback contribute to an immediate call or a returned closure.
+Vary the result case, the two actual callbacks and the caller’s permitted imports.
+Check the inferred positions, emitted bytes, return value and host calls.
+Dropping the success callback from a returned bound must allow a forbidden import to execute.
+
 The callback allowance model checks 144 programs.
 A helper declares two callback effects and invokes neither, either or both parameters.
 Its caller supplies the arguments in reverse label order and chooses each from a local function and two host imports.

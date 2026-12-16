@@ -1597,6 +1597,41 @@
       (! (result/is-ok (check (text/replace code "[read tick]" "[tick]") dep)))
       (! (result/is-ok (check (text/replace code "(dep/invoke local)" "(dep/invoke tick)") dep))))))
 
+(test "host effects bind a result success and a direct callback independently at each call"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (type/alias Code i32/T) "
+      "(fn use [(task (r/T (FnRef i32/T :effects [(row E)]) Code)) (fallback (-> i32/T :effects [(row E)]))] "
+      "i32/T :effects [(row E)] (match task ((Ok f) (apply f)) ((Err _) (fallback))))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 7) (fn root [] i32/T :effects [] "
+      "(do (dep/use (variant _ Ok (ref/func local)) local) (dep/use :fallback local :task (variant _ Err 3))))"))
+    (reject (lambda [(before text/T) (after text/T)]
+      (match (check (text/replace code before after) dep)
+        ((Err {message message}) (text/contains message "root -> dep/use -> read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject "ref/func local" "ref/func read")
+      (reject ":fallback local" ":fallback read")
+      (reject "Err 3" "Ok (ref/func read)"))))
+
+(test "host effects check result row scope, duplicate permissions and error data"
+  (let/* [
+    (code (text/format "(import std/result) (enum (Either A B) (Ok A) (Err B)) "
+      "(fn use [(task (result/T (-> i32/T :effects [(row E)]) i32/T))] "
+      "i32/T :effects [(row E)] (match task ((Ok f) (f)) ((Err _) 0)))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "i32/T :effects [(row E)] (match" "i32/T (match" "enclosing :effects")
+      (reject "[(row E)] (match" "[(call task) (row E)] (match" "duplicate callback row E")
+      (reject "i32/T))]" "(-> i32/T)))]" "callback-free error type")
+      (reject "i32/T))]" "i32/T) :optional)]" "default or optional marker")
+      (reject "result/T" "Either" "unsupported type annotation"))))
+
 (test "host effects scope named rows to parameters and verify the body"
   (let bad (lambda [(bound text/T) (reason text/T)] bool/T
     (match (check (text/format
