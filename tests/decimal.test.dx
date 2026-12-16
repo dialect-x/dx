@@ -33,3 +33,21 @@
 
 (test "a nonzero digit beyond binary64 precision still makes a fraction"
   (! (decimal/is-integer (text/format "1." (text/join (array/repeat "0" 1000) "") "1"))))
+
+(test "signed i32 decimal parsing round trips both limits and rejects overflow"
+  (and
+    (array/all (array/literal text/T "-2147483648" "0" "2147483647")
+      (lambda [digits] (match (text/parse-i32 digits)
+        ((Some value) (text/= digits (text/of-i32 value)))
+        (_ false))))
+    (array/all (array/literal text/T "-2147483649" "2147483648" "4294967296")
+      (lambda [digits] (match (text/parse-i32 digits) ((None) true) (_ false))))))
+
+(test "both signed widths accept leading zeroes and reject partial decimal input"
+  (and
+    (match (text/parse-i32 "-000") ((Some 0) true) (_ false))
+    (match (text/parse-i64 "00042") ((Some n) (i64/= n (i64/literal "42"))) (_ false))
+    (array/all (array/literal text/T "" "+" "-" "+1" "--2" "3.0" " 4" "5 " "1e3" "７")
+      (lambda [digits]
+        (and (match (text/parse-i32 digits) ((None) true) (_ false))
+          (match (text/parse-i64 digits) ((None) true) (_ false)))))))

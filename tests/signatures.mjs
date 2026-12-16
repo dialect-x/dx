@@ -1242,6 +1242,17 @@ function textAdapter() {
 }
 
 function checkTextOperations(min, max, pack, read) {
+  for (const [call, column, expected, actual] of [
+    ['join (array/literal i32/T 1) "/"', 50, '(array/T text/T)', '(array/T i32/T)'],
+    ['of-i32 true', 52, 'i32/T', 'bool/T'],
+    ['of-i64 1', 52, 'i64/T', 'i32/T'],
+    ['parse-i32 42', 55, 'text/T', 'i32/T'],
+    ['parse-i64 1', 55, 'text/T', 'i32/T'],
+  ]) {
+    writeFileSync(entry, `(import std/text) (fn f [] unit/T (do (text/${call}) ()))`)
+    const error = query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+    assert.equal(error, `main.dx:1:${column}: argument 1 of 'text/${call.split(' ')[0]}' expects ${expected}, got ${actual}`)
+  }
   checkFormatting(min, max, pack, read)
   compareEmission(`(import std/f32) (fn f [(s text/T)] i32/T
     (match (f32/of-text s) ((Some n) (i32/reinterpret-f32 n)) ((None) -1)))`,

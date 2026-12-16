@@ -2124,15 +2124,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with the Wasm reader’s reference calls and element segments, text field access and signed decimal conversions.
-Exercise the decoded signature indices, segment modes and contents in dX.
-Check the signed limits, malformed input and return types of both integer widths.
+Continue with error propagation in unused generic functions and recovery that changes the error type.
+Check that recovery preserves the success type and rejects a callback returning a different success type.
+Then compare imported and local table indices, forward exports, copies and active and passive element segments.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [Wasm reader tests](tests/standalone/wasm.test.dx) check reference-call offsets and signature indices along with active, passive and declarative element contents.
+The [text tests](tests/text.test.dx) compose field operations and the [decimal tests](tests/decimal.test.dx) cover both signed integer widths.
+The [compiler checks](tests/signatures.mjs) verify the source location and argument type reported for invalid calls.
 
 The [data segment checks](tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
 The [integer checks](tests/integer-data.mjs) compare packed bytes with independently encoded words.

@@ -130,3 +130,22 @@
   (match (wasm/exports (binary (byte-array/literal 7 6 1 1 101 4 130 1)))
     ((Ok (Link {name "e" kind (Tag) index 130} (Empty))) true)
     (_ false)))
+
+(test "reference calls retain absolute opcode offsets and multibyte signature indices"
+  (let bytes (byte-array/literal 255 0 20 129 1 21 128 128 1 11)
+    (match (wasm/body-instructions bytes (new wasm/CodeBody 1 9))
+      ((Ok (Link (CallRef 2 129) (Link (ReturnCallRef 5 16384) (Link (End) (Empty))))) true)
+      (_ false))))
+
+(test "element segments distinguish table offsets, function indices and reference expressions"
+  (let bytes (binary (byte-array/literal 9 20 3
+    2 3 65 7 11 0 1 129 1
+    5 112 1 208 112 11
+    3 0 1 42))
+    (match (wasm/element-segments bytes)
+      ((Ok (Link {mode (Active 3 (Link (I32Const 7) (Link (End) (Empty))))
+        type {nullable false heap (Func)} items (Functions (Link 129 (Empty)))}
+        (Link {mode (Passive) type {nullable true heap (Func)}
+          items (Expressions (Link (Link (RefNull (Func)) (Link (End) (Empty))) (Empty)))}
+          (Link {mode (Declarative) items (Functions (Link 42 (Empty)))} (Empty))))) true)
+      (_ false))))

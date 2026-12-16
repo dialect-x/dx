@@ -45,3 +45,10 @@
   (let block "🙂\r\n  y\n \t\rz"
     (and (text/= (text/dedent (text/indent block "\t  ")) block)
       (text/= (text/dedent (text/dedent "\t  one\n\ttwo")) "  one\ntwo"))))
+
+(test "a first split retains later separators and a full split preserves empty fields"
+  (match (text/split-once "key=α,,β=," "=")
+    ((Some fields)
+      (and (text/= (get fields first) "key")
+        (text/= (text/join (text/split (get fields second) ",") " / ") "α /  / β= / ")))
+    (_ false)))
