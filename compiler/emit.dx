@@ -295,10 +295,27 @@
     ((None) (do (vector/push queue item) i))
     ((Some known) (if (can-reuse item known) i (enqueue queue item (+ i 1))))))
 
+(fn/private call-op [(state State) (tail bool/T)] unit/T
+  (vector/push (get state out) (if (and tail (! (native-body state))) 18 16)))
+
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
   (let out (get state out)
-    (do (vector/push out (if (and tail (! (native-body state))) 18 16))
+    (do (call-op state tail)
       (binary/function-index out (enqueue (get (get state plan) queue) item 0)))))
+
+; Resolve the host slot after the operands so an early exit cannot retain an unused import.
+; Ordinary calls to multi-result imports still need the adapter that constructs the result pair.
+(fn/private named-call [(state State) (work Work) (tail bool/T)] (result/T unit/T signature/Error)
+  (do
+    (match work
+      ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)})
+        (match (try/result (direct-host (get state plan) target false))
+          ((Some index)
+            (do (call-op state tail)
+              (return (variant _ Ok (binary/host-index (get state out) index)))))
+          (_ ())))
+      (_ ()))
+    (variant _ Ok (call state work tail))))
 
 ; Equal literals share the same global across all reachable functions.
 (fn/private literal-slot [(plan Plan) (value text/T)] i32/T
@@ -1376,7 +1393,7 @@
   (let out (get state out)
     (match (get mapper op)
       ((Function target types)
-        (variant _ Ok (call state (try/result (instance state (get mapper form) target types)) false)))
+        (named-call state (try/result (instance state (get mapper form) target types)) false))
       ((Lambda (:array param) body)
         (let/* [
           (index (try/result (store state (get param type))))
@@ -2081,11 +2098,11 @@
         (unary-calls state (direct-call state (get arg value)) false (list/prepend site stack))))
     (_
       (if (try/result (strict state expr false)) (variant _ Ok true)
-        (do (list/for-each stack (lambda [site]
+        (do (try/result (list/try-for-each stack (lambda [(site DirectSite)] (result/T unit/T signature/Error)
           (do (mark state (get state out) (get site form))
             (instruction-hints state (get site form))
-            (call state (get site work) (get site tail))
-            (restore state))))
+            (try/result (named-call state (get site work) (get site tail)))
+            (variant _ Ok (restore state))))))
           (variant _ Ok false))))))
 
 ; Evaluate the receiver once and then load fields from the inside out.
@@ -2575,16 +2592,6 @@
             (mark state out (get expr form))
             (call state work tail)
             (variant _ Ok (restore state)))))
-      ; Forward compatible imports without a dX adapter frame on the host stack.
-      ((Call {op (Function (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target) _) type sig} args)
-        :when (and tail (! (native-body state)))
-        (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
-          (mark state out (get expr form))
-          (instruction-hints state (get expr form))
-          (match (try/result (direct-host (get state plan) target false))
-            ((Some i) (do (vector/push out 18) (binary/host-index out i)))
-            (_ (call state (try/result (instance state (get expr form) target (array/literal _))) true)))
-          (variant _ Ok (restore state))))
       ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
           (instruction-hints state (get expr form))
@@ -2601,7 +2608,7 @@
           (do (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
             (instruction-hints state (get expr form))
-            (call state work tail)
+            (try/result (named-call state work tail))
             (variant _ Ok (restore state)))))
       ; An erased host reference and its typed version share the native adapter.
       ((Native target _) :when (function/imports-values target)

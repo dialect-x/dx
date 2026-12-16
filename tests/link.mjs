@@ -52,6 +52,46 @@ export function checkImportOrder(compile, command) {
   assert.equal(api.first(), 1)
   assert.equal(api.second(), 2)
   assert.equal(api.run(), 12)
+  checkOperandOrder(compile)
+}
+
+function checkOperandOrder(compile) {
+  const bytes = compile(`(module/exports explicit)
+(type/alias Count i32/T)
+(import/fn mark "host" "mark" [Count] Count)
+(import/fn flag "host" "flag" [i32/T] bool/T)
+(import/fn record "host" "record" [i32/T] unit/T)
+(fn main [] unit/T ())
+(fn run [(x i32/T)] i32/T (- (mark (* x 2)) (mark (+ 1 x))))
+(fn chain [] i32/T (mark (mark -1)))
+(fn normalized [(n i32/T)] bool/T (flag (mark n)))
+(fn guarded [(n i32/T)] i32/T (do (record n) (if (flag n) (mark n) 0)))
+(export "run" run)
+(export "chain" chain)
+(export "normalized" normalized)
+(export "guarded" guarded)`)
+  const events = []
+  const failure = new Error('first operand failed')
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {
+    mark(n) {
+      events.push(['mark', n])
+      if (n === 14) throw failure
+      return n + 2
+    },
+    flag(n) { events.push(['flag', n]); return n },
+    record(n) { events.push(['record', n]) },
+  }}).exports
+  assert.equal(api.run(5), 4)
+  assert.deepEqual(events.splice(0), [['mark', 10], ['mark', 6]])
+  assert.throws(() => api.run(7), error => error === failure)
+  assert.deepEqual(events.splice(0), [['mark', 14]])
+  assert.equal(api.chain(), 3)
+  assert.deepEqual(events.splice(0), [['mark', -1], ['mark', 1]])
+  assert.equal(api.normalized(-5), 1)
+  assert.deepEqual(events.splice(0), [['mark', -5], ['flag', -3]])
+  assert.equal(api.guarded(0), 0)
+  assert.equal(api.guarded(-3), -1)
+  assert.deepEqual(events, [['record', 0], ['flag', 0], ['record', -3], ['flag', -3], ['mark', -3]])
 }
 
 function checkDependencies(compile) {

@@ -1,6 +1,7 @@
 (import pipeline)
 (import position)
 (import source)
+(import std/array)
 (import std/byte-array)
 (import std/equal)
 (import std/list)
@@ -183,6 +184,50 @@
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
+
+(fn/private instructions [(bytes byte-array/T) (item wasm/DefinedFunction)] (array/T wasm/Instruction)
+  (match (wasm/body-instructions bytes (get item body))
+    ((Ok items) (array/of-list items))
+    (_ (trap))))
+
+(test "equivalent signatures share a type and adjacent locals follow the two parameters"
+  (let bytes (output (editor (text/format
+    "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+    "(fn order [(a i32/T) (b i32/T)] i32/T\n"
+    "  (let/* [\n    (x (mark b))\n    (y (mark a))]\n    (- x y)))\n"
+    "(fn second [(a i32/T) (b i32/T)] i32/T b)")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array order second))
+        (and (= (get order type-index) (get second type-index))
+          (match (wasm/body-locals bytes (get order body))
+            ((Ok {groups (Link {count 2 type (Numeric (I32))} (Empty))}) true)
+            (_ false))
+          (match (instructions bytes order)
+            ((:array (LocalGet 1) (Call _ 0) (LocalSet 2)
+              (LocalGet 0) (Call _ 0) (LocalSet 3)
+              (LocalGet 2) (LocalGet 3) (I32Sub) (End)) true)
+            (_ false))
+          (match (instructions bytes second)
+            ((:array (LocalGet 1) (End)) true)
+            (_ false))))
+      (_ false))))
+
+(test "nested scalar imports call directly and only the final call transfers control"
+  (let bytes (output (editor (text/format
+    "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+    "(fn nested [] i32/T (mark (mark -1)))\n"
+    "(fn branch [(x i32/T)] i32/T (if (= x 0) 1 2))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array nested branch))
+        (and (match (instructions bytes nested)
+          ((:array (I32Const -1) (Call _ 0) (ReturnCall _ 0) (End)) true)
+          (_ false))
+          (match (instructions bytes branch)
+            ((:array (LocalGet 0) (I32Const 0) (I32Eq)
+              (If _ (Value (Numeric (I32))) (Link (I32Const 1) (Empty)) (Some (Link (I32Const 2) (Empty))))
+              (End)) true)
+            (_ false))))
+      (_ false))))
 
 (fn/private data-payload [(bytes byte-array/T)] byte-array/T
   (let/* [

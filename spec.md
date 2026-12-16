@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Named calls to compatible `import/fn` declarations use the host slot directly, including calls nested inside other operands.
+The emitter keeps adapters for boolean normalization, unit conversion and packing native results into pairs.
 It emits a counted loop for [derived enumeration](bench/README.md#derived-enumeration) above eight cases.
 The [pipeline tests](compiler/pipeline.test.dx) check code size in modules and commands and verify that a type query leaves both outputs unchanged.
 
@@ -2058,9 +2060,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [binary emission](src/binary_test.mbt) against the standalone Wasm tests.
-Check evaluation order, shared signatures, tail calls and local numbering through emitted Wasm.
-Keep assertions about WAT formatting and assembler fallback with the historical driver.
+Move the [integer widening and two-word arithmetic proofs](verify/README.md#integer-widening-proof) to the standalone compiler.
+Keep the signedness mutations and replay the solver's counterexamples against the actual Wasm.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2068,6 +2069,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline tests](compiler/pipeline.test.dx) decode emitted Wasm to check signature sharing, grouped locals, parameter indices, tail calls and conditional arms.
+The [link checks](tests/link.mjs) exercise arithmetic operand order, host exceptions and boolean normalization in modules and commands.
 
 The [pipeline checks](compiler/pipeline.test.dx) preserve export diagnostics across position queries and count displayed columns after non-BMP text.
 The [command checks](tests/command-exports.mjs) locate invalid exports in plain modules and commands.
