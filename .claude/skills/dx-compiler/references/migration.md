@@ -669,6 +669,10 @@ After changing compiler imports, check each affected module as an entry file as 
 A cycle back to the entry can give one declaration two identities.
 For cross-compiler fixtures, load the compiler sources once and import the module under test from a separate adapter.
 See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types across a cycle without maintaining a second dependency list.
+Pass the opaque index between independently emitted dX modules and compare lookup answers with the reference compiler.
+For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
+Run `node tests/signatures.mjs --reader --quick` to check the reader and symbol fixtures.
+When precompiling the compiler graph checks, use the same Wasmtime heap setting for compilation and execution.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
 Importing the function checker from the pattern checker would introduce a cycle through destructuring.

@@ -8,7 +8,7 @@ import {join, resolve} from 'node:path'
 import {Worker} from 'node:worker_threads'
 import {compilerBinary, createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
-import {validateWithWasmtime} from '../tools/standalone.mjs'
+import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
@@ -51,14 +51,24 @@ const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
 const wasm = join(work, 'lookup.wasm')
 const compiled = join(work, 'lookup.cwasm')
+const large = join(work, 'compiler-graph.cwasm')
+let preparedGraph = false
 const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
 const binary = compilerBinary()
 const compiler = createCompilerSession(readFile, binary)
 
 function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
-  const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
-    ...(root ? ['--dir', root + '::.'] : []), compiled, ...(file ? ['--entry', file] : []),
+  // Keep the larger heap local to queries over the compiler's own graph.
+  const graph = (kind === 'check' && root === '.' && compilerEntries.includes(file)) ||
+    (kind === 'emit' && file === 'lookup.dx' && name === 'report')
+  const heap = graph ? ['-O', bootstrapHeap] : []
+  if (graph && !preparedGraph) {
+    execFileSync('wasmtime', ['compile', ...features, ...heap, wasm, '-o', large])
+    preparedGraph = true
+  }
+  const result = spawnSync('wasmtime', ['run', ...features, ...heap, '--allow-precompiled',
+    ...(root ? ['--dir', root + '::.'] : []), graph ? large : compiled, ...(file ? ['--entry', file] : []),
     ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal((status ? result.stdout : result.stderr).length, 0, input)
@@ -154,6 +164,14 @@ function checkReader(min, max, pack, read) {
   const file = 'std/reader.dx'
   const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
   const expected = assemble(compiler.compile(source + `
+(fn failure [(index i32/T)] Error
+  (match index
+    (0 (variant _ ExtraForm 5))
+    (1 (variant _ UnexpectedClose 3 41))
+    (2 (variant _ Unclosed 6 93))
+    (3 (variant _ InvalidKeyword 0))
+    (4 (variant _ UnterminatedString 5))
+    (_ (variant _ InvalidString 6))))
 (fn error-message [(s text/T) (r (result/T Document Error))] text/T
   (match r ((Ok _) "") ((Err e) (format-error "input" s e))))
 (fn forms [(r (result/T Document Error)) (written bool/T)] (array/T Form)
@@ -275,28 +293,11 @@ function checkReader(min, max, pack, read) {
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
   const format = emit('format-error')
-  const errors = assemble(`(module
-    (rec
-      (type $base (sub (struct (field i32))))
-      (type $two (sub final $base (struct (field i32) (field i32) (field i32))))
-      (type $close (sub final $base (struct (field i32) (field i32) (field i32))))
-      (type $one (sub final $base (struct (field i32) (field i32))))
-      (type $string (sub final $base (struct (field i32) (field i32))))
-      (type $invalid (sub final $base (struct (field i32) (field i32)))))
-    (func (export "keyword") (param i32) (result (ref $base))
-      (struct.new $one (i32.const 2) (local.get 0)))
-    (func (export "string") (param i32) (result (ref $base))
-      (struct.new $string (i32.const 3) (local.get 0)))
-    (func (export "invalid") (param i32) (result (ref $base))
-      (struct.new $invalid (i32.const 4) (local.get 0)))
-    (func (export "unexpected") (param i32 i32) (result (ref $base))
-      (struct.new $two (i32.const 0) (local.get 0) (local.get 1)))
-    (func (export "unclosed") (param i32 i32) (result (ref $base))
-      (struct.new $close (i32.const 1) (local.get 0) (local.get 1))))`)
+  // Construct every case with the reference compiler so the two readers must agree on the WasmGC type.
   const filename = pack('🙂.dx')
   const input = pack('a\r\n🙂x')
-  for (const error of [errors.unexpected(3, 41), errors.unclosed(6, 93), errors.keyword(0),
-    errors.string(5), errors.invalid(6)]) {
+  for (let i = 0; i < 6; i++) {
+    const error = expected.failure(i)
     assert.equal(read(format(filename, input, error)), read(expected['format-error'](filename, input, error)))
   }
   const location = emit('location')
@@ -602,8 +603,7 @@ function checkSymbolIndex(pack, read, files, sources) {
   (symbol/lookup index owner kind name))
 (fn program [(entry text/T) (read source/Loader)] source/Program
   (match (source/load entry read) ((Ok p) p) (_ (trap))))`
-  writeFileSync(join(root, 'index.dx'), source, {flag: 'wx'})
-  const host = assemble(compiler.compile(source + `
+  const fixture = source + `
 (fn unwrap [(r (result/T symbol/T symbol/Error))] symbol/T (match r ((Ok t) t) (_ (trap))))
 (fn category-at [(n i32/T)] symbol/Kind
   (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
@@ -618,12 +618,18 @@ function checkSymbolIndex(pack, read, files, sources) {
 (fn answer [(r (result/T symbol/Definition symbol/Error))] text/T
   (match r
     ((Ok d) (source/location (get d source) (get (get d token) start)))
-    ((Err e) (problem e))))`, JSON.stringify(modules)))
+    ((Err e) (problem e))))`
+  writeFileSync(join(root, 'index.dx'), fixture, {flag: 'wx'})
+  const host = assemble(compiler.compile(fixture, JSON.stringify(modules)))
   function emit(name) {
     const bytes = query('', 0, {root, file: 'index.dx', standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
   const program = emit('program')
+  // Pass the opaque index between separately emitted modules from the same compiler.
+  // Compare the observable results against the independent reference implementation.
+  const statusOf = emit('status')
+  const unwrap = emit('unwrap')
   const collect = emit('collect')
   const lookup = emit('lookup')
   function compare(entry, inputs, queries, status = 'ok') {
@@ -632,11 +638,11 @@ function checkSymbolIndex(pack, read, files, sources) {
     const args = [pack(entry), files.loader(table)]
     const actual = collect(program(...args))
     const expected = host.collect(host.program(...args))
-    assert.equal(read(host.status(actual)), read(host.status(expected)))
-    assert.equal(read(host.status(actual)), status)
+    assert.equal(read(statusOf(actual)), read(host.status(expected)))
+    assert.equal(read(statusOf(actual)), status)
     for (const [owner, kind, name, pattern] of queries) {
       const key = [pack(owner), host['category-at'](kind), pack(name)]
-      const answer = read(host.answer(lookup(host.unwrap(actual), ...key)))
+      const answer = read(host.answer(lookup(unwrap(actual), ...key)))
       assert.equal(answer, read(host.answer(host.lookup(host.unwrap(expected), ...key))), name)
       assert.match(answer, pattern)
     }
@@ -2924,7 +2930,7 @@ function checkGlobals() {
     [[], []], {standard: true, read})
   for (const [declaration, diagnostic] of [
     ['(global g i32/T true)', /initializer expects i32/],
-    ['(global g unit/T ())', /scalar global type/],
+    ['(global g unit/T ())', /^<stdin>:1:11: expected a scalar or reference global type$/],
     ['(global g i32/T (f))', /constant global initializer/],
     ['(global g i32/T (global/get later)) (global later i32/T 1)', /earlier global/],
     ['(global (mut g) i32/T 1) (global h i32/T (global/get g))', /mutable global/],
