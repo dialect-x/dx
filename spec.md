@@ -1880,12 +1880,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover Wasm `if` blocks with reference parameters.
-Start with nullable `externref`, `funcref` and `anyref` inputs and an omitted else that passes the input through.
-Preserve reference identity and evaluation order across both branches.
-Check explicit else arms and reject incompatible input and result signatures.
+Recover a [recursive record callback](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) with an external reference argument and result.
+The compiler already emits a valid group for `(struct Node [(visit (FnRef Node (Nullable extern/T) (Nullable extern/T)))])`.
+Round-trip the group and call the callback with null and a host object.
+Check that the record and callback remain compatible across independently built modules.
 
 ### Recent progress
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md) accepts reference parameters on conditionals, blocks and loops.
+Each arm starts with the declared input types even when the stack holds narrower operands.
+The [runtime checks](tests/wasm-sections.mjs) compare host call order, reference identity, loop backedges and implicit else results.
 
 A [returned lambda](.claude/skills/dx/references/language.md#host-access-bounds) can now match its own enum parameter with different callback payloads at each invocation.
 The [enumParameters model](verify/README.md#host-access-through-callbacks) checks shadowed names, discarded closures and repeated calls with different tags.

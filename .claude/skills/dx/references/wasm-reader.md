@@ -1053,7 +1053,7 @@ Declaration recovery uses it to restore [loop frequencies](wasm-interop.md#loop-
 A loop simplified to a straight-line expression loses its hint.
 An `end` closes the innermost construct.
 An `else` must belong to the immediately enclosing `if`.
-Blocks and loops accept mixed i32, i64, f32 and f64 parameters.
+Blocks and loops accept mixed numeric, vector and supported reference parameters.
 Loop backedges check the type of each input slot independently of the loop result.
 Each construct can return multiple supported numeric or reference values.
 The reader checks each result position separately.
@@ -1112,15 +1112,41 @@ Each payload must be a single byte and a direction must be zero or one.
 Its block type can be empty, a single value type, or a type index.
 The optional else arm distinguishes an absent else from an explicitly empty arm.
 Only the outer function terminator appears as `End`.
-An `if` with scalar numeric parameters and independently typed numeric or reference results reconstructs as a dX `if`.
+An `if` with numeric, vector or supported reference parameters reconstructs as a dX `if`.
 Its block signature may name a module type index.
 A zero-result arm must fall through with an empty stack or exit early.
 Both arms start with the same input values, evaluated before the condition.
-An omitted else passes its inputs through and requires matching input and result signatures.
+An omitted else passes its inputs through and requires each declared input type to fit the corresponding result.
+A narrow operand passed to a wider input slot cannot justify a narrower result.
 The condition runs once.
 Only the selected arm executes its calls, writes, returns or traps.
 A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch.
-Other block signatures currently report `UnsupportedControl`.
+Unsupported block signatures report `UnsupportedControl`.
+
+This module takes an `externref` and an i32 condition.
+Its second signature describes the input and result of the `if`.
+The true arm drops the reference and produces null.
+The implicit false arm returns the same reference.
+Changing byte 19 from `externref` to `funcref` makes the input incompatible at the third instruction.
+
+```dx
+(import std/wasm)
+
+(test "a conditional checks its reference input before either arm"
+  (let data (byte-array/literal
+    0 97 115 109 1 0 0 0
+    1 12 2 96 2 111 127 1 111 96 1 111 1 111
+    3 2 1 0
+    7 7 1 3 114 117 110 0 0
+    10 14 1 12 0 32 0 32 1 4 1 26 208 111 11 11)
+    (and
+      (match (wasm/declaration data "run") ((Ok _) true) (_ false))
+      (do
+        (byte-array/set data 19 112)
+        (match (wasm/declaration data "run")
+          ((Err (Expression (UnsupportedOperandType 2))) true)
+          (_ false))))))
+```
 
 ## Concrete record and array globals
 

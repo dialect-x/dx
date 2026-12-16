@@ -3292,7 +3292,85 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   }
 }
 
+function checkReferenceInputs(compile, {assemble, recover, recoverAll}, standalone) {
+  const original = assemble(`(module
+    (type $produce (func (result externref)))
+    (import "env" "source" (func $source (result externref)))
+    (import "env" "flag" (func $flag (result i32)))
+    (func (export "external") (result externref)
+      call $source call $flag
+      if (param externref) (result externref) drop call $source end)
+    (func (export "callback") (param funcref i32) (result funcref)
+      local.get 0 local.get 1
+      if (param funcref) (result funcref) drop ref.null func end)
+    (func (export "typed") (param (ref null $produce) i32) (result (ref null $produce))
+      local.get 0 local.get 1
+      if (param (ref null $produce)) (result (ref null $produce)) drop ref.null $produce end)
+    (func (export "again") (param externref externref i32) (result externref)
+      local.get 0
+      loop (param externref) (result externref)
+        local.get 2
+        if (param externref) (result externref)
+          drop i32.const 0 local.set 2 local.get 1 br 1
+        end
+      end)
+    (func (export "mixed") (param externref i32 i32) (result externref)
+      local.get 0 local.get 1 local.get 2
+      if (param externref i32) (result externref)
+        drop
+      else
+        drop drop ref.null extern
+      end))`)
+  for (const bytes of [original, compile(recoverAll(original))]) {
+    const first = {}, second = {}
+    const trace = []
+    let flag = 0
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {env: {
+      source() { trace.push('source'); return trace.length === 1 ? first : second },
+      flag() { trace.push('flag'); return flag },
+    }}).exports
+    for (flag of [0, 1]) {
+      trace.length = 0
+      assert.equal(api.external(), flag ? second : first)
+      assert.deepEqual(trace, flag ? ['source', 'flag', 'source'] : ['source', 'flag'])
+      assert.equal(api.callback(api.external, flag), flag ? null : api.external)
+      assert.equal(api.typed(api.external, flag), flag ? null : api.external)
+      assert.equal(api.again(first, second, flag), flag ? second : first)
+      assert.equal(api.mixed(first, 42, flag), flag ? first : null)
+    }
+  }
+  const gc = assemble(`(module
+    (func (export "object") (param anyref i32) (result anyref)
+      local.get 0 local.get 1
+      if (param anyref) (result anyref) drop ref.null any end)
+    (func (export "widen") (param i32 i32) (result anyref)
+      local.get 0 ref.i31 local.get 1
+      if (param anyref) (result anyref) drop ref.null any end))`)
+  const source = recoverAll(gc)
+  assert.match(source, /any\/of-ref/)
+  // Both readers recover this signature, but only the self-hosted compiler accepts any/T.
+  for (const bytes of standalone ? [gc, compile(source)] : [gc]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const value = {}
+    for (const flag of [0, 1]) {
+      assert.equal(api.object(value, flag), flag ? null : value)
+      assert.equal(api.object(null, flag), null)
+      assert.equal(api.widen(42, flag), flag ? null : 42)
+    }
+  }
+  for (const body of [
+    'ref.null func i32.const 0 if (param externref) (result externref) end',
+    'ref.null extern i32.const 0 if (param externref) (result funcref) drop ref.null func end',
+    'i32.const 1 ref.i31 i32.const 0 if (param anyref) (result i31ref) drop ref.null i31 end',
+  ]) {
+    const bad = assemble(`(module (func (export "bad") ${body} drop))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'bad'), 'invalid')
+  }
+}
+
 function checkGc(compile, fixture, standalone) {
+  checkReferenceInputs(compile, fixture, standalone)
   checkNumericRecords(compile, fixture)
   checkNumericArrays(compile, fixture)
   checkByteArrays(compile, fixture)

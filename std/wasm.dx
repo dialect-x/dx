@@ -5331,18 +5331,19 @@
             (count (array/length slots))]
             (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new ControlSignature
-      (try/result (control-inputs (get sig parameters) (list/empty) fail)) layout))))
+      (try/result (control-inputs ctx (get sig parameters) (list/empty) budget fail)) layout))))
 
-(fn/private control-inputs [(params (list/T ValueType)) (acc (list/T SlotType)) (fail ExpressionError)]
+; Resolve inputs in the same type context as results and store the top stack slot first.
+(fn/private control-inputs [(ctx Reconstructor) (params (list/T ValueType)) (acc (list/T SlotType))
+  (budget SignatureBudget) (fail ExpressionError)]
   (result/T InputLayout ExpressionError)
   (match params
     ((Empty)
       (let slots (array/of-list acc)
         (variant result/T Ok (new InputLayout slots
           (array/fold slots true (lambda [ok ty] (and ok (same-slot ty (array/get slots 0)))))))))
-    ((Link (Vector) more) (control-inputs more (list/prepend (variant SlotType Vector) acc) fail))
-    ((Link (Numeric ty) more) (control-inputs more (list/prepend (numeric-slot ty) acc) fail))
-    (_ (variant result/T Err fail))))
+    ((Link ty more)
+      (control-inputs ctx more (list/prepend (try/result (block-slot ctx ty budget fail)) acc) budget fail))))
 
 (fn/private enter-control [(ctx Reconstructor) (loop-target bool/T) (sig ControlSignature) (position i32/T)
   (rest (list/T Instruction)) (stack (list/T Expression)) (index i32/T) (inputs (list/T Expression))]
@@ -5357,8 +5358,12 @@
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
         ((Link value tail)
-          (do (try/result (slot-operand ctx (array/get (get layout slots) index) value position))
-            (enter-control ctx loop-target sig position rest tail (+ index 1) (list/prepend value inputs))))))))
+          (let/* [
+            (slot (array/get (get layout slots) index))
+            (operand (try/result (slot-operand ctx slot value position)))
+            ; A narrower operand cannot justify a narrower result in the implicit else arm.
+            (input (slot-value slot operand))]
+            (enter-control ctx loop-target sig position rest tail (+ index 1) (list/prepend input inputs))))))))
 
 (fn/private recover-body [(ops (list/T Instruction)) (join ControlJoin) (resume Resume)] (result/T text/T ExpressionError)
   (let/* [
