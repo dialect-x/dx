@@ -13,6 +13,14 @@ case $repo in
   /*) ;;
   *) repo=$(cd -- "${repo:-/}" && pwd) ;;
 esac
+has_shebang() {
+  local prefix
+  [[ -f $1 && -r $1 ]] && IFS= read -r -n 2 prefix < "$1" && [[ $prefix == '#!' ]]
+}
+# The kernel passes the script path first and appends the guest arguments.
+if [[ ${1-} != -* && ( ${1-} == */* || ${1-} == *.dx ) ]] && has_shebang "$1"; then
+  set -- run "$@"
+fi
 if [[ ${1-} == upgrade ]]; then
   if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then set -- help upgrade
   else
@@ -353,8 +361,8 @@ if (( ${#component[@]} )); then
   exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "${component[@]}" "$output"
 fi
 if [[ -n $standalone ]]; then
-  if [[ $entry != *.dx ]]; then
-    echo 'The standalone compiler requires a .dx script.' >&2
+  if [[ $entry != *.dx ]] && { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
+    echo 'Expected a .dx file or an extensionless script with a shebang.' >&2
     exit 2
   fi
 fi

@@ -109,6 +109,10 @@ function help() {
   console.log(commands[topic] + '\n')
   if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
   if (topic === 'help') return console.log('dx help [COMMAND | std[/MODULE[/SYMBOL]] | --search TERM]')
+  if (topic === 'run') {
+    console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')
+    console.log('Use a .dx filename or an extensionless name with a shebang.\n')
+  }
   for (const line of usage) {
     const [modes] = line.split(' ')
     if (modes.replace(/[{}]/g, '').split('|').includes(topic)) console.log('dx ' + topic + line.slice(modes.length))

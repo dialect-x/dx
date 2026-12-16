@@ -184,18 +184,20 @@
 (fn load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
   (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))]
   (result/T Program Error)
-  (if (! (and (module/valid-path entry) (match block
-    ((None) (text/ends-with entry ".dx"))
-    ((Some _) true))))
+  (if (! (module/valid-path entry))
     (raise (variant Error InvalidEntry entry))
     (let/* [
       (leaf (option/value-or (path/file-name entry) ""))
+      (module-file (text/ends-with leaf ".dx"))
+      (_ (match block
+        ((None) :when (and (! module-file) (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)))
+        (_ ())))
       (id (if (and standard (text/starts-with entry "std/")) entry leaf))
       (owner (match resolver
         ((Some _) "")
         (_ (match block
-          ((None) (text/slice id 0 (- (text/code-unit-length id) 3)))
-          ((Some _) "")))))
+          ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))
+          (_ "")))))
       (file (match resolver ((Some _) (local-path entry)) (_ entry)))
       (parent (path/parent entry))
       (root (if (text/= parent ".") "" parent))
@@ -205,6 +207,9 @@
       (content (match block
         ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
         ((Some text) (if (reader/has-test text) text ""))))
+      (_ (match block
+        ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))
+        (_ ())))
       (first (try/result (register state (new Source file content) owner)))]
       (do
         (set/insert seen owner)

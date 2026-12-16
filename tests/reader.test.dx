@@ -2,6 +2,21 @@
 (import std/option)
 (import std/result)
 
+(test "only a leading shebang is ignored and offsets include the complete line"
+  (and
+    (match (reader/read "#!dx\n(value)")
+      ((Ok {roots (:array {start 5 end 12})}) true)
+      (_ false))
+    (match (reader/read-one "#!🙂(\r\n42")
+      ((Ok (Some {start 7 end 9})) true)
+      (_ false))
+    (match (reader/read-one "#!no newline") ((Ok (None)) true) (_ false))
+    (match (reader/read " #!dx\n#!other")
+      ((Ok {roots (:array {value (Symbol "#!dx")} {value (Symbol "#!other")})}) true)
+      (_ false))
+    (! (reader/has-test "#! (test fake true)\n"))
+    (reader/has-test "#! (\n(test \"real\" true)")))
+
 (test "one expression ignores separators and comments at either end"
   (and
     (match (reader/read-one " , ; discarded\n") ((Ok (None)) true) (_ false))

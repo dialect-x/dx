@@ -401,6 +401,14 @@ Run `tests/commands.sh build-session` to verify dependency edits, compiler and a
 
 ## Running commands
 
+With the self-hosted compiler, start an executable script with `#!/usr/bin/env dx` at byte zero.
+Use LF, put the launcher on `PATH` and run `chmod +x FILE` once.
+Run `./FILE` to pass the remaining arguments to the program or `dx run FILE` to run it without changing permissions.
+An extensionless entry requires the shebang.
+Imports still resolve to `.dx` files beside the script.
+Use `dx run --read-dir DIR FILE` for explicit grants.
+The reader skips the interpreter line without renumbering source positions.
+
 Write a command as `(fn main [] unit/T ...)`.
 Run it with `./dx run FILE [ARG ...]`.
 Both compilers export a zero-argument, zero-result Wasm `_start` that calls main after module initialization.

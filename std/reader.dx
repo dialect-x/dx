@@ -110,6 +110,10 @@
       ((:or 10 13) at)
       (_ (comment-end s (+ at 1))))))
 
+; Skip a script header only at offset zero so every span still refers to the original source.
+(fn/private source-start [(s text/T)] i32/T
+  (if (text/starts-with s "#!") (comment-end s 2) 0))
+
 (fn/private string-form [(s text/T) (start i32/T) (at i32/T)] (result/T Form Error)
   (if (>= at (text/code-unit-length s)) (raise (variant Error UnterminatedString start))
     (match (text/code-unit-at s at)
@@ -136,7 +140,7 @@
               (test-head s end depth false)))))))))
 
 ; Detects top-level tests in documentation without requiring unrelated fragments to parse.
-(fn has-test [(s text/T)] bool/T (test-head s 0 0 false))
+(fn has-test [(s text/T)] bool/T (test-head s (source-start s) 0 false))
 
 ; JSON syntax excludes spellings such as +1 and 01, which remain symbols.
 ; After syntax validation, a failed finite conversion means overflow.
@@ -255,12 +259,13 @@
 ; Parses dX source.
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
-  (scan source 0 (new Frame 0 0 false ((vector/create Form))) ((list/empty Frame)) ((vector/create Form)) false))
+  (scan source (source-start source) (new Frame 0 0 false ((vector/create Form)))
+    ((list/empty Frame)) ((vector/create Form)) false))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.
 (fn read-one [(source text/T)] (result/T (option/T Form) Error)
-  (let doc (try/result (scan source 0 (new Frame 0 0 false ((vector/create Form)))
+  (let doc (try/result (scan source (source-start source) (new Frame 0 0 false ((vector/create Form)))
     ((list/empty Frame)) ((vector/create Form)) true))
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 

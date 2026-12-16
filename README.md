@@ -354,6 +354,26 @@ See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for fi
 
 ## Running scripts
 
+With a current checkout on your `PATH`, save this script as `greet` or `greet.dx`.
+Use LF line endings so the operating system can find the interpreter.
+
+```dx
+#!/usr/bin/env dx
+(import std/cli)
+
+; Greets the caller.
+(fn main [] unit/T (cli/println "Hello from dX!"))
+```
+
+```sh
+chmod +x greet
+./greet
+```
+
+Arguments after the script name go to `cli/args`.
+For explicit host access, put grants before the filename as in `dx run --env USER greet`.
+You can also use `dx check greet` and `dx build greet`.
+
 The [hello script](app/hello.dx) prints its first argument and has a greeting for the no-argument case.
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.

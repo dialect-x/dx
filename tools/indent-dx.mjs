@@ -28,6 +28,7 @@ function indent(source, strict = true, repairs = null) {
     declarationHead = false
   }
   const formatted = source.replace(/[^\r\n]+/g, (line, start) => {
+    if (start === 0 && line.startsWith('#!')) return line
     let content = line.replace(/^[ \t]+/, '')
     if (!content) return ''
     const offset = start + line.length - content.length

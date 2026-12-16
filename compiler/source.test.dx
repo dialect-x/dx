@@ -6,6 +6,21 @@
 (import std/text)
 (import std/vector)
 
+(test "an extensionless script can import a sibling module with the same stem"
+  (let load (lambda [(entry text/T)]
+    (source/load entry (lambda [file]
+      (match file
+        ("bin/tool" (variant _ Ok "#!/usr/bin/env dx\n(import tool) (fn main [] unit/T (tool/run))"))
+        ("bin/tool.dx" (variant _ Ok "(fn run [] unit/T ())"))
+        ("bin/plain" (variant _ Ok "(fn main [] unit/T ())"))
+        (_ (variant _ Err file))))))
+    (and
+      (match (load "bin/tool")
+        ((Ok {units (:array {source {path "bin/tool"}} {source {path "bin/tool.dx"}})}) true)
+        (_ false))
+      (match (load "bin/plain") ((Err (InvalidEntry "bin/plain")) true) (_ false))
+      (match (load "../tool") ((Err (InvalidEntry "../tool")) true) (_ false)))))
+
 (test "shared dependencies and cycles read each path once in depth-first order"
   (let/* [
     (reads ((vector/create text/T)))

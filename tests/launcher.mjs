@@ -536,6 +536,35 @@ async function checkSession() {
   }
 }
 
+function checkShebang() {
+  const source = `#!/usr/bin/env dx
+(import std/cli)
+(import answer)
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (cli/println (answer/get)))
+    ((:array first second) (do (cli/println first) (cli/println second)))
+    (_ (cli/exit 42))))
+`
+  const options = {cwd: work, env: {...env, DX_COMPILER: '', PATH: checkout + ':' + bin}, encoding: 'utf8'}
+  for (const name of ['script.dx', 'my script']) {
+    const path = join(app, name)
+    writeFileSync(path, source, {flag: 'wx', mode: 0o755})
+    assert.equal(execFileSync(path, [], options), '42\n')
+    assert.equal(execFileSync(path, ['--env', 'two words 🙂'], options), '--env\ntwo words 🙂\n')
+    assert.equal(spawnSync(path, ['--help'], options).status, 42)
+    assert.equal(invoke(['run', name]), '42\n')
+    invoke(['check', name])
+    invoke(['build', name, '-o', name + '.wasm'])
+    assert.ok(WebAssembly.validate(readFileSync(path + '.wasm')))
+    invoke(['fmt', '--check', name])
+    assert.match(invoke(['select', '(form fn main)', name]), /:4:1: \(fn main/)
+    writeFileSync(path, '#!/usr/bin/env dx\n(fn main [] unit/T missing)\n')
+    assert.equal(invoke(['check', name], {status: 1}), path + ":2:20: unbound name 'missing'\n")
+    rmSync(path)
+  }
+}
+
 async function checkLauncher() {
   for (const dir of [app, provider, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
@@ -568,6 +597,7 @@ async function checkLauncher() {
     console.log('Standalone launcher cache checks passed')
     return
   }
+  checkShebang()
   const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
   write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})

@@ -65,6 +65,8 @@ updated=$(readlink "$bin")
 cmp "$RELEASE/dx.wasm" "${updated%/*}/dx-tools/lib/dx.wasm"
 dx upgrade
 [[ $(readlink "$bin") == "$updated" ]]
-printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > sample.dx
+printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > sample.dx
+chmod +x sample.dx
+[[ $(./sample.dx) == 42 ]]
 [[ $(dx run sample.dx) == 42 ]]
 echo 'Managed dX installation, upgrade and failed downloads passed'

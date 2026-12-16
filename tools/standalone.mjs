@@ -48,6 +48,9 @@ export function definitionMatches(matches, layout) {
 
 /** Resolves the file in a source diagnostic without rewriting any quoted message text. */
 export function sourceDiagnostic(message, layout) {
+  if (message.startsWith(layout.file + ':') && /^:\d+:\d+: /.test(message.slice(layout.file.length))) {
+    return definitionPath(layout.file, layout) + message.slice(layout.file.length)
+  }
   return message.replace(/^([^\r\n]+?\.dx)(?=:\d+:\d+: )/, file => definitionPath(file, layout))
 }
 

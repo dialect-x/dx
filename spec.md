@@ -2,6 +2,11 @@
 
 ## Current bootstrap
 
+The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
+The reader ignores a leading `#!` line at offset zero and preserves source offsets.
+An extensionless script can import a sibling `.dx` module of the same name.
+Arguments after the entry path belong to the guest, including strings that look like grants.
+
 A direct method call with no receiver reports the required argument count at the method name.
 Inherited methods use the declaring trait’s signature.
 Conditional type errors retain the written `if/likely` or `if/unlikely` spelling.
