@@ -1,7 +1,9 @@
 (import body)
 (import pattern)
+(import signature)
 (import std/reader)
 (import std/array)
+(import std/bool)
 (import std/list)
 (import std/option)
 (import std/text)
@@ -85,6 +87,14 @@
         ((Unknown) (variant _ Unknown))
         (_ (bindings budget (list/prepend (new Binding (get item token) value) env) items (+ i 1) body))))))
 
+; An unknown prefix may have effects even if a later operand decides the result.
+(fn/private logical [(budget Budget) (env (list/T Binding)) (args (array/T body/Expr)) (i i32/T) (both bool/T)] Value
+  (if (= i (array/length args)) (variant _ Bool both)
+    (match (evaluate budget env (array/get args i))
+      ((Bool flag) :when (bool/= flag both) (logical budget env args (+ i 1) both))
+      ((:as (Bool _) value) value)
+      (_ (variant _ Unknown)))))
+
 ; Only closed computations with no effects or traps can produce a known value.
 (fn/private evaluate [(budget Budget) (env (list/T Binding)) (expr body/Expr)] Value
   (do
@@ -116,6 +126,8 @@
         (match (evaluate budget env arg)
           ((Text value) (variant _ Int (text/code-unit-length value)))
           (_ (variant _ Unknown))))
+      ((Primitive "and" args) (logical budget env args 0 true))
+      ((Primitive "or" args) (logical budget env args 0 false))
       ((Primitive name (:array left right))
         (binary name (evaluate budget env left) (evaluate budget env right)))
       (_ (variant _ Unknown)))))
@@ -130,3 +142,41 @@
         ((Bool flag) (variant _ Some (if flag 1 0)))
         (_ (variant _ None))))
     (_ (variant _ None))))
+
+; Avoid allocating a budget for literal conditions and dynamic leaves.
+(fn/private condition [(expr body/Expr)] Value
+  (match (get expr op)
+    ((Bool flag) (variant _ Bool flag))
+    ((:or (Let _ _) (If _ _ _) (Match _ _) (Call _ (:array)) (Primitive _ _))
+      (evaluate (new Budget 64) (list/empty) expr))
+    (_ (variant _ Unknown))))
+
+; Keep the dynamic prefix and the first operand that prevents further evaluation.
+(fn/private prefix [(args (array/T body/Expr)) (i i32/T) (both bool/T)] (array/T body/Expr)
+  (if (>= (+ i 1) (array/length args)) args
+    (let arg (array/get args i)
+      (if (or (signature/exits (get arg type))
+        (match (condition arg)
+          ((Bool flag) (bool/!= flag both))
+          (_ false)))
+        (array/init (+ i 1) (lambda [index] (array/get args index)))
+        (prefix args (+ i 1) both)))))
+
+; Shares command branch selection between local reads, closure captures and Wasm emission.
+; The checker still sees every operand and both arms.
+(fn control [(op body/Op) (command bool/T)] body/Op
+  (if (! command) op
+    (match op
+      ((If {op (Bool _)} _ _) op)
+      ((If test yes no)
+        (match (condition test)
+          ((Bool flag) (variant _ If (with test {op (variant _ Bool flag)}) yes no))
+          (_ op)))
+      ((While test _)
+        (match (condition test)
+          ((Bool false) (variant _ Unit))
+          (_ op)))
+      ((Primitive (:as (:or "and" "or") name) args)
+        (let kept (prefix args 0 (text/= name "and"))
+          (if (ref/same kept args) op (variant _ Primitive name kept))))
+      (_ op))))

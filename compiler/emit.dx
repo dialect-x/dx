@@ -447,16 +447,27 @@
     (if (= i (array/length args))
       (do (vector/push out 65) (variant _ Ok (vector/push out (if both 1 0))))
       (let arg (array/get args i)
-        (if (= (+ i 1) (array/length args)) (expression state arg tail)
-          (do (try/result (expression state arg false))
-            (vector/push out 4)
-            (vector/push out 127)
-            (if both (try/result (logical (nested state) args (+ i 1) both tail))
-              (do (vector/push out 65) (vector/push out 1)))
-            (vector/push out 5)
-            (if both (do (vector/push out 65) (vector/push out 0))
-              (try/result (logical (nested state) args (+ i 1) both tail)))
-            (variant _ Ok (vector/push out 11))))))))
+        (do
+          ; With one operand left, a literal either preserves the current value or replaces it.
+          ; Evaluate the current operand even when both paths yield the same constant.
+          (if (and (get (get state plan) command) (= (+ i 2) (array/length args)))
+            (match (get (array/get args (+ i 1)) op)
+              ((Bool flag)
+                (if (bool/= flag both) (return (expression state arg tail))
+                  (do (try/result (expression state arg false))
+                    (vector/push out 26)
+                    (return (variant _ Ok (constant out (if flag 1 0)))))))
+              (_ ())) ())
+          (if (= (+ i 1) (array/length args)) (expression state arg tail)
+            (do (try/result (expression state arg false))
+              (vector/push out 4)
+              (vector/push out 127)
+              (if both (try/result (logical (nested state) args (+ i 1) both tail))
+                (do (vector/push out 65) (vector/push out 1)))
+              (vector/push out 5)
+              (if both (do (vector/push out 65) (vector/push out 0))
+                (try/result (logical (nested state) args (+ i 1) both tail)))
+              (variant _ Ok (vector/push out 11)))))))))
 
 ; Integer division, remainder, non-saturating truncations and non-null assertions can trap.
 (fn/private can-trap [(code i32/T)] bool/T
@@ -506,7 +517,7 @@
   (result/T bool/T signature/Error)
   (let scope (match (get state live)
     ((Some _) state)
-    (_ (with state {live (variant _ Some (demand/analyze expr total))})))
+    (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))})))
     (local-steps scope results (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
 
 ; Store a local only after its initializer completes.
@@ -2246,7 +2257,7 @@
         (match rest ((Empty) ()) (_ (if exits (vector/push out 0) ())))
         (branch-steps out tail results discard rest)))
     ((Link (Arm state expr) rest)
-      (match (get expr op)
+      (match (fold/control (get expr op) (get (get state plan) command))
         ((If {op (Bool flag)} yes no)
           (branch-steps out tail results discard (list/prepend (variant _ Arm state (if flag yes no)) rest)))
         ((If test yes no) :when (and discard (demand/harmless yes total) (demand/harmless no total))
@@ -2358,7 +2369,7 @@
   (let/* [
     (expr (demand/simplify (direct-call state input) total))
     (out (get state out))]
-    (let (emitted (result/T unit/T signature/Error)) (match (get expr op)
+    (let (emitted (result/T unit/T signature/Error)) (match (fold/control (get expr op) (get (get state plan) command))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
       ((:or (Let _ _) (Do _) (Interrupted _ _))

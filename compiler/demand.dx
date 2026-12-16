@@ -1,4 +1,5 @@
 (import body)
+(import fold)
 (import function)
 (import propagation)
 (import signature)
@@ -16,7 +17,7 @@
   (direct (option/T Direct))])
 
 ; Tracks local declarations whose values are read by the emitted program.
-(struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T)])
+(struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T) (command bool/T)])
 
 ; Generated bindings can share a source position while denoting distinct declarations.
 (fn/private lookup [(live T) (token reader/Form)] (option/T Entry)
@@ -67,9 +68,9 @@
 
 ; Collect captures in first-read order only for small expressions with no inner binders or exits.
 (fn/private simple [(expr body/Expr) (params (array/T function/Parameter)) (captures (vector/T body/Expr))
-  (depth i32/T)] bool/T
+  (depth i32/T) (command bool/T)] bool/T
   (and (> depth 0)
-    (match (get expr op)
+    (match (fold/control (get expr op) command)
       ((Local token)
         (do
           (if (or (array/any params (lambda [param] (ref/same (get param token) token)))
@@ -78,10 +79,10 @@
             () (vector/push captures expr))
           true))
       ((:or (Int _) (Bool _) (Int64 _) (Float32 _) (Float64 _) (Unit)) true)
-      ((If {op (Bool flag)} yes no) (simple (if flag yes no) params captures (- depth 1)))
+      ((If {op (Bool flag)} yes no) (simple (if flag yes no) params captures (- depth 1) command))
       ((:or (Primitive _ args) (Variant _ _ args))
         (and (<= (array/length args) 16)
-          (array/all args (lambda [arg] (simple arg params captures (- depth 1))))))
+          (array/all args (lambda [arg] (simple arg params captures (- depth 1) command)))))
       (_ false))))
 
 ; Shares a call count across aliases while leaving an escaping closure in its original slot.
@@ -104,7 +105,7 @@
           ((Lambda params body) :when (ref/same target value)
             (let captures ((vector/create body/Expr))
               (insert live (get binding token) (variant _ Some value) false
-                :direct (if (and (<= (array/length params) 16) (simple body params captures 8)
+                :direct (if (and (<= (array/length params) 16) (simple body params captures 8 (get live command))
                   (<= (vector/length captures) 16))
                   (variant _ Some (new Direct value (array/of-vector captures) 0))
                   (variant _ None)))))
@@ -200,7 +201,7 @@
 ; A dead initializer still needs the operands of any effects or traps.
 (fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step)) (all bool/T)]
   (list/T Step)
-  (match (get expr op)
+  (match (fold/control (get expr op) (get live command))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
@@ -272,7 +273,7 @@
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
 (fn references [(expr body/Expr)] (list/T body/Expr)
-  (collect (new T (map/create) false) (need expr (list/empty)) (list/empty)))
+  (collect (new T (map/create) false false) (need expr (list/empty)) (list/empty)))
 
 (fn/private collect [(live T) (steps (list/T Step)) (out (list/T body/Expr))] (list/T body/Expr)
   (match steps
@@ -348,7 +349,7 @@
 
 ; Finds bindings returned directly or through immutable aliases without other escaping reads.
 (fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
-  (result-steps (new T (map/create) false) fallback (list/prepend (variant _ Visit expr false) (list/empty))))
+  (result-steps (new T (map/create) false false) fallback (list/prepend (variant _ Visit expr false) (list/empty))))
 
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
 (fn returned [(uses T) (token reader/Form)] bool/T
@@ -456,12 +457,12 @@
 (fn/private ignored-inputs [(expr body/Expr) (named (-> body/Expr i32/T bool/T))]
   (-> body/Expr body/Argument bool/T)
   (let/* [
-    (facts (new T (map/create) false))
+    (facts (new T (map/create) false false))
     (cache ((map/create i32/T (list/T Proof))))
     (check (lambda [(target body/Expr) (slot i32/T)]
       (do
         (if (= (map/size (get facts entries)) 0) (input-facts facts expr) ())
-        (ignores named facts (new T (map/create) false) slot (list/prepend target (list/empty))))))]
+        (ignores named facts (new T (map/create) false false) slot (list/prepend target (list/empty))))))]
     (lambda [target arg]
       (and (function/closure-input (get (get arg value) type))
         (let slot (get arg slot)
@@ -614,7 +615,7 @@
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
-    (uses (new T (map/create) forwarders))
+    (uses (new T (map/create) forwarders false))
     (steps (need expr (list/empty)))
     (defer (option/value-or delay (lambda [_ _] false)))]
     (do
@@ -626,5 +627,5 @@
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
-(fn analyze [(expr body/Expr) (total (-> text/T bool/T))] T
-  (scan (new T (map/create) false) total (need expr (list/empty))))
+(fn analyze [(expr body/Expr) (total (-> text/T bool/T)) (command bool/T :default false)] T
+  (scan (new T (map/create) false command) total (need expr (list/empty))))

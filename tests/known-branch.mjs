@@ -5,6 +5,40 @@ export async function checkKnownBranches(build) {
   const folded = await build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (if/likely false (missing) (if true () (trap))))`)
   assert.deepEqual(folded, await build('(fn main [] unit/T ())'))
+  // The host supplies only the reachable prefix, even through a local callback.
+  const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)
+(import/fn missing "absent" "missing" [] bool/T)
+(fn first [] bool/T (and (observe 1) false (missing)))
+(fn second [] bool/T (or (observe 2) true (missing)))
+(fn early [] i32/T (if (or (observe 3) (return 7) (missing)) 4 5))
+(fn capture [(input bool/T)] bool/T
+  (let/* [
+    (v (observe 4))
+    (f (lambda [(x bool/T)] (and x false v)))]
+    (or (f input) (f true))))
+(fn risky [(x i32/T)] bool/T (and (= (i32// 42 x) 1) false (missing)))
+(fn main [] unit/T (while (and false (missing)) (trap)))
+(export "first" first)
+(export "second" second)
+(export "early" early)
+(export "capture" capture)
+(export "risky" risky)`)
+  for (const flag of [0, -1]) {
+    const log = []
+    const {instance} = await WebAssembly.instantiate(logical, {
+      host: {observe(x) { log.push(x); return flag }},
+    })
+    const api = instance.exports
+    api._start()
+    assert.equal(api.first(), 0)
+    assert.equal(api.second(), 1)
+    assert.equal(api.early(), flag ? 4 : 7)
+    assert.equal(api.capture(flag), 0)
+    assert.equal(api.risky(42), 0)
+    assert.throws(() => api.risky(0), WebAssembly.RuntimeError)
+    assert.deepEqual(log, [1, 2, 3, 4])
+  }
+
   // Selecting a value still evaluates both operands, even with a literal condition.
   const eager = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
 (fn main [] unit/T

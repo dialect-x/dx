@@ -1,0 +1,47 @@
+(global (mut visits) i32/T 0)
+
+(fn/private step [] bool/T
+  (do
+    (global/set visits (+ (global/get visits) 1))
+    (< (global/get visits) 4)))
+
+(test "an inner break leaves the outer continue target intact"
+  (do
+    (global/set visits 0)
+    (while (step)
+      (do
+        (while true (break))
+        (continue)
+        (trap)))
+    (= (global/get visits) 4)))
+
+(test "a labeled continue can skip the remainder of both loop bodies"
+  (do
+    (global/set visits 0)
+    (while :outer (step)
+      (do
+        (while true (continue :outer))
+        (trap)))
+    (= (global/get visits) 4)))
+
+(fn/private (pick A) [(first A) (second A)] A first)
+
+(fn/private early [] bool/T
+  (pick (return true) 3))
+
+(fn/private nested [] bool/T
+  (i64/+ (+ (return true) 1) (i64/literal "1")))
+
+(fn/private first [] i64/T
+  (or (return (i64/from-i32 7)) false))
+
+(test "an early exit can cross generic calls, numeric widths and boolean operands"
+  (and (early) (nested) (i64/= (first) (i64/from-i32 7))))
+
+(fn/private sign [(flag bool/T) (x f64/T)] f64/T
+  (if flag (return x) (f64/neg x)))
+
+(test "the reachable arm of a conditional retains its floating result type"
+  (and
+    (f64/= (sign true (f64/literal 2.5)) (f64/literal 2.5))
+    (f64/= (sign false (f64/literal 2.5)) (f64/literal -2.5))))

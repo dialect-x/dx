@@ -1087,6 +1087,9 @@ The local step stack can discard a literal callback after processing any enclosi
 For a fresh failure, `propagate-failure` constructs the destination variant and emits an exit at the current depth.
 Use `strict` when the parent can discard its remaining work on an unconditional exit.
 Use `expression` at a conditional arm or callback boundary so a local exit cannot suppress the caller’s continuation.
+When pruning branches, use the same decision in `fold/control` for local reads, direct lambda captures and emission.
+Keep pre-optimization checks on the full expression.
+Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.
 Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches errors` and `tests/commands.sh --reference command-reachability` to check the same payloads and conditional arms.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
 When adding many builds of the same entry, use a resident session and keep a cold CLI comparison.

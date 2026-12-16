@@ -5,6 +5,7 @@
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
 [Mapped propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
 On a constructor’s type name, [`dx type`](.claude/skills/dx/references/commands.md) shows the instantiated type and `dx definition` follows the written name.
+Commands omit [unreachable boolean operands](.claude/skills/dx/references/language.md#functions-and-expressions) and loop bodies with a known false condition.
 Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) when the compiler can trace them to a literal.
 Checks and builds validate explicit exports in each declaring namespace.
 Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).
@@ -1497,6 +1498,9 @@ After the error value is corrected, the checker can ask for the missing success 
 
 The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
 Each operand is checked even when short-circuit evaluation skips it.
+When emitting a command, the compiler stops after the first decisive constant or unconditional exit in `and` or `or`.
+Earlier operands can still call the host, trap or exit.
+The same analysis removes unreachable imports and closure captures in a discarded branch.
 
 The standalone writer emits `metadata.code.branch_hint` before the code section when at least one hinted conditional survives.
 Ordinary conditionals add no metadata.
@@ -2107,13 +2111,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with numeric conversions, loop targets, explicit returns and short-circuit operands.
+Continue with native pair imports and exports, destructuring across block exits and nested pair layouts.
+A block returning fresh pairs to `[a [b c]]` already uses three native results.
+For `[[a b] [c d]]` the same path still allocates three records and reads six fields.
+Use the binding pattern to guide internal block results while preserving the public Wasm calling convention.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [control tests](tests/standalone/control.test.dx) exercise nested loops, labeled transfers, generic calls and early exits across numeric widths.
+The [host tests](tests/known-branch.mjs) verify evaluation order, traps and skipped imports in short-circuit expressions.
+The [conversion checks](tests/scalar.mjs) exercise signed and unsigned boundaries and the [diagnostic tests](compiler/diagnostic.test.dx) reject incorrect operand types at each width.
 
 The [result tests](tests/standalone/result.test.dx) combine contextual success types, generic error mappers, guarded matches and nested branches.
 The [diagnostic tests](compiler/diagnostic.test.dx) reject unreachable evidence, incomplete matches and incompatible mapper signatures.

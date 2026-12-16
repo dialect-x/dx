@@ -2071,7 +2071,11 @@ Binding the length to a local first gives the same result.
 Comparisons and literal text indices can use known integers through immutable aliases and closure captures.
 Dynamic uses still share the stored value, and an out-of-range index still traps.
 An import used only in the other arm is unnecessary at runtime.
-This also applies to literal short-circuit conditions in `and` and `or`.
+In commands, `and` stops at a known `false` and `or` stops at a known `true`.
+For example, `(and (observe) false (missing))` still calls `observe` once and needs no host import for `missing` if that is its only use.
+An unconditional exit also removes the remaining operands.
+A `while` with a known false condition needs no code for its body.
+The checker still validates all operands and the loop body.
 The compiler also removes local slots and closure fields needed only by the discarded arm, including captures forwarded through nested lambdas.
 
 Use `(if/likely condition consequent alternative)` or `if/unlikely` when the condition is expected to be true or false, respectively.

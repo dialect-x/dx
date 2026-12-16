@@ -229,6 +229,17 @@
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
 
+(test "known conditions skip host calls, dead captures and false loop bodies in commands"
+  (let/* [
+    (empty (output (editor "(fn main [] unit/T ())") true))
+    (compile (lambda [(body text/T)]
+      (output (editor (text/format "(import/fn missing \"host\" \"missing\" [] bool/T) (fn main [] unit/T " body ")")) true)))]
+    (and
+      (equal/same empty (compile "(if (and false (missing)) (trap) ())"))
+      (equal/same empty (compile "(if (or (= 1 1) (missing)) () (trap))"))
+      (equal/same empty (compile "(while (and (< 2 1) (missing)) (trap))"))
+      (equal/same empty (compile "(let f missing (if (and false (f)) (trap) ()))")))))
+
 (test "folded booleans keep source bindings without retaining extra command globals"
   (let/* [
     (tail "(fn check [] bool/T (array/get (global/get flags) 0)) (export \"check\" check) (fn main [] unit/T ())")
@@ -256,6 +267,21 @@
   (match (wasm/body-instructions bytes (get item body))
     ((Ok items) (array/of-list items))
     (_ (trap))))
+
+(test "explicit returns preserve tail calls and traps have no fallthrough"
+  (let bytes (output (editor (text/format
+    "(fn repeat [(x i64/T)] i64/T (do (return (repeat x)) x))\n"
+    "(fn abort [] i64/T (trap))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array repeat abort))
+        (and
+          (match (instructions bytes repeat)
+            ((:array (LocalGet 0) (ReturnCall _ 0) :rest) true)
+            (_ false))
+          (match (instructions bytes abort)
+            ((:array (Unreachable) (End)) true)
+            (_ false))))
+      (_ false))))
 
 (test "sequences emit no operands after an unconditional return"
   (let bytes (output (editor (text/format

@@ -1,5 +1,6 @@
 (import pipeline)
 (import source)
+(import std/array)
 (import std/text)
 
 ; Checks the same source coordinates and messages as a standalone module.
@@ -279,6 +280,20 @@
       12 "argument 2 of 'and' expects bool/T, got i32/T")
     (rejects "(or true 7)"
       10 "argument 2 of 'or' expects bool/T, got i32/T")))
+
+(test "integer and floating conversions reject the wrong operand type at every width"
+  (let/* [
+    (check (lambda [(name text/T) (operand text/T) (expected text/T) (actual text/T)]
+      (rejects (text/format "(" name " " operand ")")
+        (+ 3 (text/code-unit-length name))
+        (text/format "argument 1 of '" name "' expects " expected "/T, got " actual "/T"))))]
+    (array/all (array/literal text/T "i32" "i64") (lambda [integer]
+      (array/all (array/literal text/T "f32" "f64") (lambda [float]
+        (array/all (array/literal text/T "" "-unsigned") (lambda [suffix]
+          (and
+            (check (text/format float "/from-" integer suffix) "false" integer "bool")
+            (check (text/format integer "/truncate-" float suffix) "1" float "i32")
+            (check (text/format integer "/truncate-saturating-" float suffix) "1" float "i32"))))))))))
 
 (test "numeric literals and conversions require the declared widths"
   (and
