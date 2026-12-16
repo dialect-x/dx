@@ -1,4 +1,5 @@
 import {readFileSync, readdirSync} from 'node:fs'
+import {builtins} from './builtin-help.mjs'
 import {declarations, moduleHeader} from './documentation.mjs'
 
 const commands = {
@@ -47,7 +48,7 @@ function library(name) {
     const signature = '(' + fields.slice(0, limit).join(' ') + ')'
     members.push({symbol, signature, doc: markdown || tail})
   }
-  return {header: moduleHeader(source)?.markdown, members}
+  return {header: moduleHeader(source)?.markdown, members: members.concat(builtins(name))}
 }
 
 function showLibrary(name, symbol) {
@@ -56,12 +57,22 @@ function showLibrary(name, symbol) {
   if (symbol) {
     const found = members.filter(item => item.symbol === symbol)
     if (!found.length) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
-    for (const item of found) console.log(item.signature + '\n\n' + item.doc)
+    for (const item of found) {
+      if (item.call) console.log('Built-in operation (no import required)\n')
+      console.log(item.signature + '\n\n' + item.doc)
+    }
     return
   }
   console.log('(import std/' + name + ')\n')
   if (header) console.log(header + '\n')
-  for (const item of members) console.log(item.signature + '\n  ' + item.doc.split('\n')[0])
+  let builtIn = false
+  for (const item of members) {
+    if (item.call && !builtIn) {
+      console.log('\nBuilt-in operations (no import required)\n')
+      builtIn = true
+    }
+    console.log(item.signature + '\n  ' + item.doc.split('\n')[0])
+  }
 }
 
 function help() {

@@ -167,6 +167,8 @@ Array copies use independent source and destination element types even through a
 The [Linux installer](install.sh) manages a complete release under the user’s home directory.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
+The module pages and search include scalar arithmetic, comparisons, integer bit operations and core array operations.
+The [release test](tests/help.mjs) type-checks the documented built-in calls without imports.
 
 Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.

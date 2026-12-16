@@ -2,6 +2,8 @@
 
 Use `./dx help` to browse commands and `./dx help run` for command syntax.
 List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
+For core array operations and scalar operators, the module page shows the call and its type under built-in operations.
+Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
 
 Run `dx upgrade` only through the [managed launcher](../../../../README.md#quick-install).

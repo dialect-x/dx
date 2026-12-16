@@ -1087,6 +1087,8 @@ dx upgrade
 ```
 
 Help reads signatures and Markdown from the installed library without starting the compiler.
+In a source checkout, try `./dx help std/array/get` or `./dx help 'std/i64/*'` to see built-in operations that need no import.
+
 The installer and updater download the archive and its SHA-256 checksum from the same GitHub release channel.
 They check the archive and compile a small example before switching the launcher.
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
