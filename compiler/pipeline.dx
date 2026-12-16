@@ -283,9 +283,9 @@
     (variant _ Ok (new position/Checked index (get checked functions) tests))))
 
 ; A lookup can populate the cache before export validation has run.
-(fn/private whole [(prepared Prepared)] (result/T position/Checked text/T)
+(fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
   (match (get prepared positions)
-    ((None) (check-in (get prepared graph) (symbol/for-pass (get prepared index))))
+    ((None) (check-in (get prepared graph) (symbol/for-pass (get prepared index) requests)))
     ((Some cache)
       (match (position/saved cache)
         ((None) (position/record cache check-in))
@@ -300,7 +300,8 @@
     (input (get prepared graph))
     (file (get (array/get (get input units) 0) source))
     (requests (position/cursors file offsets true))
-    (checked (try/result (whole prepared)))]
+    (checked (try/result (whole prepared requests)))
+    (_ (symbol/replay (get checked index) requests))]
     (result/map-error (position/local-binders input (get checked index) (get checked functions) (get checked tests) requests)
       signature/format-error)))
 

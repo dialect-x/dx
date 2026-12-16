@@ -1895,8 +1895,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Exercise local function calls with shadowed names, unreachable arguments and conflicting uses.
-Compare reported locations at the declaration and call sites with and without a resident editor session.
+Check partial annotations on local callback aliases and immediate lambda ascriptions.
+Compare the inferred type of each written hole with its use in the body and test failure locations for phantom inputs and contradictory annotations.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1904,6 +1904,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Local callback queries](compiler/position.test.dx) retain the source binding even when a projection eliminates the runtime closure.
+Each alias keeps its written definition and its initializer reports the inferred signature.
+[Rename previews](compiler/rename.test.dx) follow the original local references and reject capture even when two calls share a specialization.
 
 A call to a lambda with a fully annotated parameter now reports a type conflict on the supplied argument.
 Direct calls and `apply` preserve the declared type as the expected type.

@@ -28,12 +28,12 @@
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ; Tracks one source position during resolution before specialization can erase a reference.
-(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T)
+(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T) (mut binder i32/T)
   (mut helper (option/T (pair/T Definition signature/Type)))])
 
 ; Preserve the order of overlapping reports from inference and specialization.
 ; Delay formatting definition locations until the corresponding name is requested.
-(enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T))
+(enum/private Report (Answer reader/Form Cursor) (Destination reader/Form source/Source i32/T bool/T))
 (struct/private Recording [(file source/Source) (events (vector/T Report))])
 
 ; Shares symbol resolution across a program.
@@ -97,7 +97,7 @@
 (fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T (array/T Cursor))
   (match (get index recording)
     ((Some log) :when (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
-      (let cursor (new Cursor file (get use start) definition "" (variant _ None))
+      (let cursor (new Cursor file (get use start) definition "" -1 (variant _ None))
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
           (variant _ Some (array/literal Cursor cursor)))))
@@ -121,14 +121,21 @@
 (fn report [(cursors (array/T Cursor)) (value text/T)] unit/T
   (array/for-each cursors (lambda [cursor] (set cursor answer value))))
 
+(fn/private destination [(hits (array/T Cursor)) (file source/Source) (at i32/T) (local bool/T)] unit/T
+  (let answer (source/location file at)
+    (array/for-each hits (lambda [cursor]
+      (do (set cursor answer answer)
+        (set cursor binder (if local at -1)))))))
+
 ; Records the original destination of a written name at the selected positions.
-(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)] unit/T
+(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)
+  (local bool/T :default false)] unit/T
   (match (get index recording)
     ((Some log)
       (if (and (ref/same (get log file) file) (match (get use value) ((Symbol _) true) (_ false)))
-        (vector/push (get log events) (variant _ Destination use source (get target start))) ()))
+        (vector/push (get log events) (variant _ Destination use source (get target start) local)) ()))
     (_ (match (cursors-at index file use true)
-      ((Some cursors) (report cursors (source/location source (get target start))))
+      ((Some cursors) (destination cursors source (get target start) local))
       (_ ())))))
 
 ; Replays checker reports onto fresh cursors without changing the saved pass.
@@ -138,9 +145,9 @@
       (let cursors (array/sorted-by requests (lambda [item] (get item at)))
         (vector/fold (get log events) () (lambda [_ event]
           (match event
-            ((Destination use source at)
+            ((Destination use source at local)
               (match (matching cursors (get log file) use true)
-                ((Some hits) (report hits (source/location source at)))
+                ((Some hits) (destination hits source at local))
                 (_ ())))
             ((Answer use saved)
               (match (matching cursors (get log file) use (get saved definition))

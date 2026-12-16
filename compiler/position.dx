@@ -506,14 +506,15 @@
 
 ; Creates source cursors in request order for a single checking pass.
 (fn cursors [(file source/Source) (offsets (array/T i32/T)) (definition bool/T)] (array/T symbol/Cursor)
-  (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" (variant _ None)))))
+  (array/map offsets (lambda [at] (new symbol/Cursor file at definition "" -1 (variant _ None)))))
 
 ; Returns local binder offsets from checked bodies or -1 where no editable local was found.
 (fn local-binders [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (tests (array/T body/Function)) (requests (array/T symbol/Cursor))] (result/T (array/T i32/T) signature/Error)
   (array/try-map requests (lambda [cursor]
     (let hit (try/result (resolve input (symbol/focus index cursor) items tests cursor))
-      (variant _ Ok (get hit binder))))))
+      ; A specialized function can share an emitted binding with a different source alias.
+      (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder)))))))
 
 ; Retains the original inference results alongside the bodies checked with them.
 (struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))])

@@ -41,3 +41,18 @@
   (match (preview "(fn f [(x i32/T)] Item (new Item {:x}))\n(struct Item [(x i32/T)])" 9 "n")
     ((Err why) (text/contains why "implicit or shared"))
     (_ false)))
+
+(test "rename separates projected parameters, callbacks and their source aliases"
+  (let code "(fn run [] i32/T (let f (lambda [x] x) (let g f (do (g 42) (f false) 0))))"
+    (and
+      (match (preview code 23 "keep")
+        ((Ok "(fn run [] i32/T (let keep (lambda [x] x) (let g keep (do (g 42) (keep false) 0))))") true)
+        (_ false))
+      (match (preview code 34 "item")
+        ((Ok "(fn run [] i32/T (let f (lambda [item] item) (let g f (do (g 42) (f false) 0))))") true)
+        (_ false))
+      (match (preview code 54 "alias")
+        ((Ok "(fn run [] i32/T (let f (lambda [x] x) (let alias f (do (alias 42) (f false) 0))))") true)
+        (_ false))
+      (match (preview code 23 "g") ((Err why) (text/contains why "would change the binding")) (_ false))
+      (match (preview code 45 "f") ((Err why) (text/contains why "would change the binding")) (_ false)))))

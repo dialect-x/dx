@@ -809,7 +809,7 @@
 
 ; A direct projection can disappear from the typed tree.
 ; Report the written binding after all uses have contributed their signatures.
-(fn/private report-callback [(scope Scope) (token reader/Form) (input lambda-type/T) (group Family)] unit/T
+(fn/private report-callback [(scope Scope) (token reader/Form) (init reader/Form) (input lambda-type/T) (group Family)] unit/T
   (let/* [
     (instances (get group instances))
     (first (match (vector/maybe-get instances 0)
@@ -840,6 +840,9 @@
     (ctx (get scope context))]
     (do
       (signature/report ctx token (with first {args parts}))
+      (match (get init value)
+        ((Symbol _) (signature/report ctx init (with first {args parts})))
+        (_ ()))
       (match (get group shape)
         (_ :when (case-reference input) ())
         ((:or (Projection _) (Forward _) (Constructor))
@@ -897,8 +900,18 @@
     (body (try/result (apply rest (with scope {locals (list/prepend entry (get scope locals))}))))]
     (match pending
       ({family (Some group) input (Lambda input)}
-        (do (if (symbol/wants-type (get scope index))
-          (report-callback scope token input group) ())
+        (do
+          (symbol/refer (get scope index) (get scope source) token (get scope source) token :local true)
+          (match (get group shape)
+            ((Projection _) :when (ref/same init (get input form))
+              (let params (get input tokens)
+                (iter/for-each (iter/range 1 (array/length params)) (lambda [i]
+                  (let param (array/get params i)
+                    (match (get param value)
+                      ((Symbol "_") ())
+                      (_ (symbol/refer (get scope index) (get scope source) param (get scope source) param :local true))))))))
+            (_ ()))
+          (if (symbol/wants-type (get scope index)) (report-callback scope token init input group) ())
           (match alias
             ((Some _) (variant _ Ok body))
             (_ (specialized-body form body group problem)))))
@@ -1074,7 +1087,7 @@
   (declared-only bool/T :default false)] (result/T Target signature/Error)
   (match (if declared-only (variant (option/T Local) None) (local scope name))
     ((Some entry)
-      (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token))
+      (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
         (let type (match (get entry type)
           ((Alias sig) (return (variant _ Ok (variant _ Declared sig))))
           ((Known type) type)

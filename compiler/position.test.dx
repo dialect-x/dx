@@ -159,7 +159,12 @@
 
 (test "a callback projection retains its parameter and local aliases after specialization"
   (let code "(fn chain [] i32/T\n  (let/* [(f (lambda [n] n))\n    (g f)\n    (h g)]\n    (h 42)))"
-    (and (at code 2 26 "sample.dx:2:23")
+    (and (at code 2 12 "sample.dx:2:12")
+      (at code 2 23 "sample.dx:2:23")
+      (at code 2 26 "sample.dx:2:23")
+      (at code 3 6 "sample.dx:3:6")
+      (at code 3 8 "(-> i32/T i32/T)" false)
+      (at code 4 8 "(-> i32/T i32/T)" false)
       (at code 3 8 "sample.dx:2:12")
       (at code 4 8 "sample.dx:3:6")
       (at code 5 6 "sample.dx:4:6"))))

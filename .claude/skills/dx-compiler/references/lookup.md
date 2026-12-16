@@ -155,6 +155,9 @@ Use `project.referencesAt(entry, line, column)`, `project.referencesAtOffset(ent
 Compare hits with independent definition queries on same-spelling symbols in the entry and exclude unresolved locations.
 For [rename previews](../../../../compiler/rename.dx), track local binder offsets independently of the definition displayed by the editor.
 A shorthand keyword can point to a field and refer to a local at the same time.
+When lowering erases a local or multiple aliases share one specialization, retain the written binder through `symbol/refer` with `:local true`.
+Check the declaration, alias initializer and specialized calls in a fresh pass and after replay.
+Exercise the rename preview in both directions with `./dx test compiler/rename.test.dx` and `node tests/editor.mjs ADAPTER.wasm COMMAND.wasm`.
 Check both spellings after adjusting for replacement lengths and test capture in both directions with equal types.
 For unsaved source use `project.renameAt(entry, line, column, name)`, `project.renameAtOffset(entry, offset, name)` or `project.renameSelected(entry, selector, name)`.
 Use the snapshot that supplied the anchor and discard a preview if the revision has changed.

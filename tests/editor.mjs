@@ -85,6 +85,52 @@ function compareRename(files, anchor, name, expected) {
   compared++
 }
 
+async function checkProjectionEdits() {
+  const program = body => `(fn run [] i32/T
+  (let f (lambda [x] x)
+    ${body}))`
+  const missing = "app.dx:2:19: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"
+  for (const call of ['f', 'apply f']) {
+    for (const [local, argument, problem] of [
+      ['f', 'false'], ['f', '42', true], ['g', '42'], ['f', 'false'],
+    ]) {
+      const body = `(do (f 1) (let ${local} (lambda [(y bool/T)] 2) (${call} ${argument})))`
+      writeFileSync(file, program(body))
+      const use = 5 + body.lastIndexOf('f ')
+      if (problem) {
+        const name = call.split(' ')[0]
+        const diagnostic = `app.dx:3:${use + 2}: argument 1 of '${name}' expects bool/T, got i32/T`
+        for (const query of ['check', 'type 2 8', 'definition 3 ' + use]) {
+          assert.deepEqual(await request(query), {ok: false, diagnostic})
+        }
+        continue
+      }
+      const shadow = local === 'f'
+      await compare(true)
+      assert.deepEqual(await request('type 2 8'), {ok: true, type: shadow ? '(-> i32/T i32/T)' : '(-> T0 T0)'})
+      assert.deepEqual(await request('definition 3 10'), {ok: true, definition: 'app.dx:2:8'})
+      assert.deepEqual(await request('definition 3 ' + use), {ok: true, definition: shadow ? 'app.dx:3:20' : 'app.dx:2:8'})
+      assert.deepEqual(await request('type 3 ' + use), {ok: true, type: shadow ? '(-> bool/T i32/T)' : '(-> i32/T i32/T)'})
+    }
+    for (const value of ['(trap)', '(do (return 7) 41)', '(if true (trap) (return 7))', 'f']) {
+      writeFileSync(file, program(`(do (${call} ${value}) 0)`))
+      assert.deepEqual(await request(), {ok: false, diagnostic: missing})
+    }
+  }
+  const code = program('(let g f (do (g 42) (f false) 0))')
+  writeFileSync(file, code)
+  await compare(true)
+  assert.deepEqual(await request('type 3 12'), {ok: true, type: '(-> T0 T0)'})
+  for (const [token, site] of [['f', '2 8'], ['x', '2 19'], ['g', '3 10']]) {
+    const definition = 'app.dx:' + site.replace(' ', ':')
+    const matches = [...code.matchAll(new RegExp('\\b' + token + '\\b', 'g'))]
+      .map(({index}) => ({start: index, end: index + 1, definition}))
+    assert.deepEqual(await request('references ' + site), {ok: true, matches})
+  }
+  compareRename({[entry]: code}, [2, 8], 'keep', true)
+  compareRename({[entry]: code}, [3, 10], 'f', false)
+}
+
 async function compare(ok) {
   const reply = await request()
   assert.equal(reply.ok, ok, reply.diagnostic)
@@ -300,6 +346,7 @@ ${use}
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
+  await checkProjectionEdits()
   const revision = {
     [entry]: '(import dep)\r\n(fn f [(x i32/T)] i32/T (let y (dep/value) (do "🙂" (+ x y)))) ; x  ',
     'dep.dx': '(fn value [] i32/T 42)',

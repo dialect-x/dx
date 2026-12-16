@@ -766,6 +766,8 @@ It does not follow alternate spellings or search other files.
 To preview a local rename, use `./dx rename FILE LINE COLUMN NAME`, `./dx rename FILE --offset N NAME` or `./dx rename FILE --select QUERY NAME`.
 Use a required parameter or an explicit local binding and supply one unqualified symbol as the new name.
 For example, `./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths` preserves the unrelated parameter named `files`.
+In `(let keep (lambda [x] x) (let alias keep (alias 42)))`, renaming `keep` changes the declaration and the initializer of `alias`.
+Renaming `alias` changes its binding and call while leaving `keep` intact.
 The command writes the entire revised source to stdout and preserves line endings and trailing whitespace.
 It never writes the file.
 A failure produces a diagnostic on stderr and no source.
