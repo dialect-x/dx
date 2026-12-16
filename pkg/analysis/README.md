@@ -68,7 +68,13 @@ Nested declarations without a top-level comment record have no documentation in 
 An indirect target keeps the callee expression so clients can explain gaps in coverage.
 
 Use `(call/origins facts (call/default-budget))` to obtain one result per supplied input.
-Each result contains the consumer, zero-based parameter slot, possible flows and independent `unknown` and `exhausted` flags.
+Each result contains the consumer, zero-based parameter slot, possible flows, an optional `unknown` path and an independent `exhausted` flag.
+A `Some` path identifies the first gap reached in breadth-first order.
+Its `span` locates the stopping point and its `steps` lead from there to the argument.
+For example, tracing `(save (if fast (now) (+ 1 (now))))` finds the first call to `now` and an `Expression` gap at the addition with an `Else` step.
+When a helper forwards a defaulted argument that the caller left out, `(Omitted slot)` points to the helper invocation.
+An exhausted search can still have a gap and known producers.
+A zero budget reports exhaustion alone because the search has visited no expression.
 The optional `:include` argument accepts `Some` of a predicate on the consumer and slot so rules can skip unrelated arguments.
 In `(wait :delay (now) :id 0)`, the `now` invocation supplies the slot named `delay`, even if `id` is the first parameter.
 Two uses of `now` share a declaration but have separate call IDs.

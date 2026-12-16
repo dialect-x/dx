@@ -86,7 +86,7 @@
   (match (expected models (get input consumer) (get input slot))
     ((None) ())
     ((Some wanted)
-      (let unknown (array/fold (get input flows) (get input unknown) (lambda [gap flow]
+      (let unknown (array/fold (get input flows) (match (get input unknown) ((Some _) true) (_ false)) (lambda [gap flow]
         (match (option/and-then (lookup models (get flow producer)) (lambda [m] (get m result)))
           ((None) true)
           ((Some actual)

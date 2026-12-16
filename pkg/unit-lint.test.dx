@@ -238,8 +238,8 @@
 
 (test "only the last expression of do and the body of let forward a value"
   (match (call/origins (paths) (call/default-budget))
-    ((:array _ _ {unknown true flows (:array {producer {id 7}})}
-      {consumer {id 3} unknown false flows (:array {producer {id 4}
+    ((:array _ _ {unknown (Some {steps (Link (Else _) (Empty))}) flows (:array {producer {id 7}})}
+      {consumer {id 3} unknown (None) flows (:array {producer {id 4}
         steps (Link (Read _) (Link (Body _) (Link (Last _) (Empty))))})}
       {flows (:array {producer {id 1}} {producer {id 2}})}) true)
     (_ false)))
@@ -319,10 +319,10 @@
   (let facts (arms)
     (and
       (match (call/origins facts 2)
-        ((:array {unknown true exhausted true flows (:array)}) true)
+        ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array)}) true)
         (_ false))
       (match (call/origins facts 3)
-        ((:array {unknown true exhausted true flows (:array {producer {id 7}})}) true)
+        ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array {producer {id 7}})}) true)
         (_ false))
       (match (unit-lint/try-check facts 11)
         ((Ok {checked 4 unknown 1 exhausted 1}) true)

@@ -40,8 +40,14 @@
 ; Retains a shortest explanation in producer-to-consumer order.
 (struct Flow [(producer Site) (consumer Site) (slot i32/T) (steps (list/T Step))])
 
+; Identifies the first unsupported value or an omitted forwarded argument.
+(enum Stop (Expression) (Omitted i32/T))
+
+; Retains a shortest partial path from a coverage gap to the supplied argument.
+(struct Gap [(span binding/Span) (reason Stop) (steps (list/T Step))])
+
 ; Reports distinct producers and independent coverage gaps for one supplied argument.
-(struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown bool/T) (exhausted bool/T)])
+(struct Origins [(consumer Site) (slot i32/T) (flows (array/T Flow)) (unknown (option/T Gap)) (exhausted bool/T)])
 
 (struct/private Source [(file File) (text text/T)])
 (struct/private Index [(file File) (tokens (map/T i32/T reader/Form)) (docs (map/T i32/T comment/Block))])
@@ -225,12 +231,18 @@
 (struct/private Search [(results (map/T i32/T Site)) (aliases (map/T i32/T Link))
   (returns (map/T i32/T i32/T)) (mut remaining i32/T)])
 (struct/private Work [(consumer Site) (slot i32/T) (found (vector/T Flow)) (seen (set/T i32/T))
-  (mut pending (queue/T Pending)) (mut unknown bool/T)])
+  (mut pending (queue/T Pending)) (mut unknown (option/T Gap))])
 
 ; Queue each form once per argument so shared aliases cannot multiply the work.
 (fn/private enqueue [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (if (set/insert (get work seen) (get value start))
     (set work pending (queue/push (get work pending) (new Pending value steps))) ()))
+
+(fn/private record-gap [(work Work) (value reader/Form) (reason Stop) (steps (list/T Step))] unit/T
+  (match (get work unknown)
+    ((Some _) ())
+    ((None) (set work unknown (variant _ Some (new Gap
+      (new binding/Span (get value start) (get value end)) reason steps))))))
 
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
@@ -249,14 +261,14 @@
                 (Group 40 (:array _ {value (Keyword "when")} _ body)))
                 (enqueue work body (list/prepend (variant Step Arm
                   (new binding/Span (get arm start) (get arm end))) steps)))
-              (_ (set work unknown true)))))))
+              (_ (record-gap work arm (variant Stop Expression) steps)))))))
       ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
         (enqueue work (array/get parts (- (array/length parts) 1)) (list/prepend (variant Step Last span) steps)))
       ((Group 40 (:array {value (Symbol "let")} _ _ body))
         (enqueue work body (list/prepend (variant Step Body span) steps)))
       ((Group 40 (:array {value (Symbol "let/*")} _ body))
         (enqueue work body (list/prepend (variant Step Body span) steps)))
-      (_ (set work unknown true)))))
+      (_ (record-gap work value (variant Stop Expression) steps)))))
 
 (fn/private visit [(search Search) (work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (match (map/get (get search results) (get value start))
@@ -269,7 +281,7 @@
             ((Some {value (Some argument)})
               (enqueue work argument (list/prepend (variant Step Returned
                 (new binding/Span (get value start) (get value end)) slot) steps)))
-            (_ (set work unknown true))))
+            (_ (record-gap work value (variant Stop Omitted slot) steps))))
         (_ (vector/push (get work found) (new Flow producer (get work consumer) (get work slot) steps)))))
     (_ (match (map/get (get search aliases) (get value start))
       ((Some link) :when (= (get (get (get link read) span) end) (get value end))
@@ -312,7 +324,7 @@
             (match (get input value)
               ((Some value) :when (match include ((Some keep) (keep consumer slot)) (_ true))
                 (let/* [
-                  (work (new Work consumer slot (vector/create) (set/create) (queue/empty) false))
+                  (work (new Work consumer slot (vector/create) (set/create) (queue/empty) (variant _ None)))
                   (_ (enqueue work value (list/empty)))
                   (exhausted (walk search work))]
                   (vector/push out (new Origins consumer slot (array/of-vector (get work found))

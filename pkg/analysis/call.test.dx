@@ -77,6 +77,35 @@
         (! (array/any (edges facts) (lambda [edge] (= (get (get edge producer) id) 7))))))
     (_ false)))
 
+(test "a partial path stops at arithmetic without treating an inner call as its producer"
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (array/any (call/origins facts (call/default-budget)) (lambda [input]
+        (match input
+          ({consumer {id 6} slot 0 flows (:array) exhausted false
+            unknown (Some {span {start 178 end 191} reason (Expression) steps (Empty)})} true)
+          (_ false)))))
+    (_ false)))
+
+(test "a forwarded default stops at the invocation and identifies the missing slot"
+  (let/* [
+    (files ((map/create text/T text/T)))
+    (_ (map/put files "omit.dx" "(fn pick [(x i32/T :default 7)] i32/T x)\n(fn save [(x i32/T)] i32/T x)\n(fn demo [] i32/T (save (pick)))\n"))
+    (report "(calls 1 (file 0 \"omit.dx\" \"sha256:70baaae2fcb604c7cbd9a00d757640ca9a5fd27aff8c21c2a5cbd08ad4bb54dc\") (decl 0 0 41 70 45 49) (decl 1 0 0 40 4 8) (call 0 89 102 (direct 0) (arg 0 95 101)) (call 1 95 101 (direct 1) (omitted 0)))")
+    (returns ((map/create i32/T i32/T)))
+    (_ (map/put returns 1 0))]
+    (match (call/try-parse files report)
+      ((Ok facts)
+        (and
+          (match (call/origins facts 0 :returns (variant _ Some returns))
+            ((:array {unknown (None) exhausted true}) true)
+            (_ false))
+          (match (call/origins facts 1 :returns (variant _ Some returns))
+            ((:array {unknown (Some {span {start 95 end 101} reason (Omitted 0) steps (Empty)})
+              exhausted false flows (:array)}) true)
+            (_ false))))
+      (_ false))))
+
 (test "all source revisions must match before any declarations are exposed"
   (let files ((map/create text/T text/T))
     (do
