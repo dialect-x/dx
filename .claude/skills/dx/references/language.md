@@ -853,6 +853,11 @@ The value inputs, helper result and each closure’s inputs and result can use t
 - Numeric helpers can also use `v128/T` vectors and `i31/T` tagged integers.
 - Text and buffers include `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 
+Mutable and immutable arrays can nest when the innermost element resolves to one of these built-in types.
+For example, `(array/T (immutable-array/T i32/T))` qualifies even through an imported type alias.
+An array of functions, erased references or unresolved type variables does not qualify.
+Writing an element is a local operation, but a host call that computes its new value still counts toward the bound.
+
 A vector or tagged integer carries numeric data without carrying a callback.
 Widening a tagged integer to `eq/T` or `any/T` loses that guarantee.
 

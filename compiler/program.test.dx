@@ -3459,7 +3459,7 @@
       (! (result/is-ok (check (text/replace code "k local" "k read") dep)))
       (! (result/is-ok (check code (text/replace dep "[(row 0)]" "[]")))))))
 
-(test "host effects carry numeric, text and packed values through imported helper rows"
+(test "host effects carry numeric, text and array values through imported helper rows"
   (let/* [
     (dep (text/format "(fn apply-one [(x VALUE) (f (-> VALUE VALUE))] VALUE (f x)) "
       "(fn skip [(x VALUE) (f (-> VALUE VALUE))] VALUE x) "
@@ -3472,7 +3472,8 @@
     (run (lambda [(type text/T) (source text/T)]
       (check (text/replace source "VALUE" type) (text/replace dep "VALUE" type))))]
     (and
-      (array/all (array/literal _ "i31/T" "v128/T" "text/T" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T")
+      (array/all (array/literal _ "i31/T" "v128/T" "text/T" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T"
+        "(array/T i32/T)" "(immutable-array/T text/T)" "(array/T (immutable-array/T i32/T))")
         (lambda [type]
           (and (result/is-ok (run type code))
             (match (run type (text/replace code "[read]" "[]"))
@@ -3481,7 +3482,11 @@
             (match (run type (text/replace code "dep/skip" "dep/apply-one"))
               ((Err {message message}) (text/contains message "pure -> read -> env.read"))
               (_ false)))))
-      (array/all (array/literal _ "eq/T" "any/T" "(array/T (-> i32/T))" "(immutable-array/T (-> i32/T))")
+      (match (check "(fn/private (bad A) [(k (-> (-> (array/T A)) (array/T A) :effects [(row 0)]))] i32/T 0)" "")
+        ((Err {message message}) (text/contains message "a callback row requires"))
+        (_ false))
+      (array/all (array/literal _ "eq/T" "any/T" "(array/T (-> i32/T))" "(immutable-array/T (-> i32/T))"
+        "(immutable-array/T (array/T any/T))" "(array/T (FnRef i32/T))")
         (lambda [type]
           (match (run type code)
             ((Err {message message}) (text/contains message "a callback row requires"))

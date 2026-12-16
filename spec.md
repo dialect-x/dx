@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support typed arrays in callback rows when their elements cannot carry a callback.
-Check mutable and immutable arrays of supported values through imported generic helpers and aliases.
-Keep arrays of functions, erased references and unresolved element types outside the proof.
-Exercise element mutation separately from host access.
+Infer the host effect row of an optional callback when it takes a record of supported built-in values.
+Start with one layer of immutable fields and check each field after type substitution.
+Compare the same payload in a record and an enum.
+Keep callback-bearing, erased and unresolved fields outside the proof.
 
 ### Recent progress
+
+Typed arrays qualify for callback rows when their elements recursively resolve to supported built-in values.
+The [arrayRows model](verify/README.md#host-access-through-callbacks) checks mutation of the original array, immutable results and nested arrays through an imported alias.
 
 The checker accepts `v128/T` and `i31/T` in [callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows).
 The [numericRows model](verify/README.md#host-access-through-callbacks) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
@@ -2863,7 +2866,8 @@ Any fixed imports remain separate obligations even if the caller also grants a c
 Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 The other supported built-in values are `v128/T`, `i31/T`, `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 Packed array writes can change the contents of a buffer without invoking a host function.
-Ordinary reference arrays and general references such as `any/T` remain outside this proof.
+Both `array/T` and `immutable-array/T` qualify when their elements recursively resolve to supported built-in values.
+An unresolved element type, a callback or an erased reference such as `any/T` prevents this proof.
 Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
 The caller still accounts for effects incurred while evaluating its arguments.
 

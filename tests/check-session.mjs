@@ -2415,6 +2415,19 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Recheck the nested element even when the imported alias keeps its name.
+    writeFileSync(file, `(import dep :as api)
+(fn use [(k (-> api/Data (-> api/Data api/Data) api/Data :effects [(row 1)]))
+  (x api/Data) (f (-> api/Data api/Data))] api/Data
+  :effects [(call f)]
+  (k x f))`)
+    for (const element of ['i32/T', '(-> i32/T)', 'any/T', 'text/T']) {
+      writeFileSync(dep, `(type/alias Data (array/T (immutable-array/T ${element})))`)
+      const reply = await request()
+      if (element === 'i32/T' || element === 'text/T') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /a callback row requires/)
+    }
+
     // Editing only the body can change which callback slot the caller must account for.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)
