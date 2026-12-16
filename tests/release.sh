@@ -18,7 +18,8 @@ tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 [[ ! -e $bundle/_build && ! -e $bundle/moon.mod ]]
-unset DX_COMPILER DX_MOONBIT
+# Exercise the installed bundle's own cache even when the caller redirects builds.
+unset DX_COMPILER DX_MOONBIT DX_CACHE_DIR
 export WASMTIME_C_API=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
 export HOME="$work/home" PATH="$bundle:$PATH"
 cd "$work/project"

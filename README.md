@@ -1015,8 +1015,9 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio app/hello.dx
 
 To verify a local seed against the checkout without installing MoonBit, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
 It compares successive compiler builds, runs the dX tests and documentation examples and executes a mapped script in a temporary workspace.
-Add `--keep-adapter FILE.wasm` to save the verified in-memory compiler after all requested checks pass.
-Choose a new path outside the checkout.
+Add `--save-command FILE.wasm` to save the verified standalone compiler or `--keep-adapter FILE.wasm` to save the in-memory compiler.
+Both options can be used together with distinct new paths outside the checkout.
+The test saves the outputs only after all requested checks pass.
 For the next compiler edit, run `node tools/bootstrap.mjs OUTPUT.wasm FILE.wasm` to rebuild the command from current sources without invoking Wasmtime.
 The launcher continues to use its ordinary command seed.
 

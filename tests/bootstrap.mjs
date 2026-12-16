@@ -6,19 +6,23 @@ import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
-const {values: {candidate, native, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter}, positionals} = parseArgs({
+const {values: {candidate, native, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
     candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'commands-only': {type: 'boolean'},
-    'keep-adapter': {type: 'string'},
+    'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
-if (!seed || keepAdapter === '' || (commandsOnly ? candidate || native || keepAdapter : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] [--keep-adapter FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
+const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
+if (!seed || outputs.includes('') || (commandsOnly ? candidate || native || outputs.length : groups.length > 0)) {
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--native] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [GROUP ...]')
 }
 
-if (keepAdapter && lstatSync(keepAdapter, {throwIfNoEntry: false})) {
-  throw new Error('Output already exists: ' + keepAdapter)
+if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
+  throw new Error('Choose distinct command and adapter outputs')
+}
+for (const path of outputs) {
+  if (lstatSync(path, {throwIfNoEntry: false})) throw new Error('Output already exists: ' + path)
 }
 
 function timed(label, build) {
@@ -164,6 +168,10 @@ function verify() {
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
     console.log('Saved verified adapter to ' + keepAdapter)
+  }
+  if (saveCommand) {
+    writeFileSync(saveCommand, readFileSync(compiler), {flag: 'wx'})
+    console.log('Saved verified command to ' + saveCommand)
   }
 
   function checkNative(compiler) {

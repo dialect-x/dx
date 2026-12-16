@@ -3405,6 +3405,8 @@ On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded com
 Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
 Add `--cross` to check ABI compatibility with the MoonBit compiler.
 Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and standalone command suites with a clean rebuild and no MoonBit on the search path.
+For a release built from an older seed, add `--save-command FILE.wasm` and pass that verified command to `tools/release.sh`.
+The first build can still reflect the older compiler's code generation.
 
 Keep the reference compiler through the first verified public seed release.
 Then bootstrap the primary CI job from a pinned release artifact with a checked digest.
