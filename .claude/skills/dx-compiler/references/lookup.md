@@ -989,6 +989,9 @@ Run `node tests/signatures.mjs --items` to compare both widths across literals, 
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body scan` for `raise` and `try/result`.
 During inference, follow `record-failure` for an error type supplied by a concrete raise or unmapped propagation.
+After checking the payload, `raise-error` builds a `Return` containing the resolved `Err` variant.
+Use the whole form for the synthetic constructor token so definition queries only see written names.
+Check effect inference on both the direct return and a branch that exits before the rest of a binding sequence.
 The final check requires a complete result type.
 The successful value can differ from the enclosing success type.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/argument.dx body prepare-commands` for a callback that needs only the enclosing error type.

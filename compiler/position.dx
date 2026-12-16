@@ -344,7 +344,7 @@
       ((:or (TryOption _ value handler) (TryResult _ value handler))
         (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
       ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
-        (Return value) (Raise _ value) (GlobalSet _ value)) (visit q value))
+        (Return value) (GlobalSet _ value)) (visit q value))
       ((Method item name _ _ inputs args)
         (do
           (match (get (method-site form) value)

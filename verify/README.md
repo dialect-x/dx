@@ -311,6 +311,11 @@ Read the converted error code both directly and through an enum stored in the re
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
+Check both a final match and a match in an initializer with a continuing success arm.
+Count setup separately from invocation when discarding the result, matching its error or calling a helper.
+Dropping the early exit from the match must expose a forbidden host call.
+
 Run `node verify/effect.mjs --model forwardedErrors --mutate` for 48 programs propagating a forwarding lambda in an inline error.
 Check each mapper with two failure inputs and a success that skips the mapper.
 Compare the reported construction effects and returned callback row with the actual host calls.

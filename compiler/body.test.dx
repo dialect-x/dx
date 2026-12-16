@@ -514,7 +514,7 @@
     (match (body/check (get fixture index) (get fixture sig))
       ((Ok {op (Lambda _ {op (Do (:array
         {type success op (TryResult destination {op (Local token)} (None))}
-        {type exit op (Raise target {op (Bool false)})}))})})
+        {type exit op (Return {type target op (Variant _ {name "Err"} (:array {op (Bool false)}))})}))})})
         (match (get (get fixture sig) parameters)
           ((:array {token param type {args (:array item _)}})
             (and (ref/same token param) (signature/same success item)

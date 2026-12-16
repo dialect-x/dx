@@ -1895,11 +1895,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Track an error callback returned by `(raise (lambda [] (f)))` as precisely as one returned by an explicit `Err`.
-Discarding this result still charges the enclosing function for calling `f`.
-Test setup before the raise, a raise in an early branch and the return boundary of a nested lambda.
+Run the signature and emission checks for result propagation with only a standalone compiler.
+Preserve independent expectations for return values, host calls, diagnostic locations and emitted instructions.
+Compare the command with the rebuilt in-memory compiler and keep the reference comparison separate.
+Use this slice to identify shared setup for migrating the rest of the signature suite.
 
 ### Recent progress
+
+The checker lowers `raise` to an early return of `Err` after validating its payload against the enclosing result type.
+This lets a returned closure delegate its invocation effects while setup still runs at the raise site.
+The [raised error model](verify/README.md#host-access-through-callbacks) exercises both a final match and a match that can skip a later binding.
 
 A forwarding lambda in an inline `Err` operand of `try/result` can now pass its invocation row to the caller.
 A mapper that calls the lambda still needs the permission during propagation.

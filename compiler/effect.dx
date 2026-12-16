@@ -2268,7 +2268,7 @@
                   (let target (if (callable (get view output)) (forwarded-error view operand) operand)
                     (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
                 (_ (array/set early 0 true))))
-            ((:or (Return _) (Raise _ _) (TryOption _ _ _)) (array/set early 0 true))
+            ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
             (_ ()))) :nested false)
         (! (array/get early 0))))))
 

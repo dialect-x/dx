@@ -511,6 +511,8 @@ If any branch supplies an unknown callback, the checker leaves the invocation ro
 
 For example, `(variant _ Err (lambda [] (f)))` returns a callback that requires the permissions of `f` when invoked.
 Discarding the result leaves `f` uncalled.
+Writing `(raise (lambda [] (f)))` returns the same callback immediately from the current function or lambda.
+In `(raise (do (tick) (lambda [] (f))))`, the function needs permission for `tick` even when its caller discards the result.
 The error row includes callbacks supplied by `try/option` through `:error` as well as those returned directly.
 In `(try/option v :error (do (tick) (lambda [] (f))))`, absence calls `tick` before returning the error.
 The factory needs permission for `tick` even if the caller discards the result.

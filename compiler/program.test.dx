@@ -5117,6 +5117,33 @@
         ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
         (_ false)))))
 
+(test "raise defers a callback but evaluates its payload before exiting"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (raise (lambda [] (f)))) "
+    "(fn discard [] i32/T :effects [] (let _ (make read) 0))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "(lambda [] (f))" "(do (f) (lambda [] (f)))") "")
+        ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace input "(let _ (make read) 0)"
+        "(match (make read) ((Ok n) n) ((Err h) (h)))") "")
+        ((Err {message message}) (text/contains message "discard -> read -> env.read"))
+        (_ false)))))
+
+(test "a raise inside a nested lambda returns to the caller of that lambda"
+  (let input (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn use [(create (-> (result/T i32/T (-> i32/T))))] i32/T "
+    "  (match (create) ((Ok n) n) ((Err h) (h)))) "
+    "(fn make [(f (-> i32/T))] (result/T i32/T (-> i32/T)) "
+    "  (variant _ Ok (use (lambda [] (raise (lambda [] (f))))))) "
+    "(fn root [] i32/T :effects [] (let _ (make read) 0))")
+    (match (check input "")
+      ((Err {message message}) (text/contains message "root -> make -> read -> env.read"))
+      (_ false))))
+
 (test "option fallback inside a nested lambda exits the inner function"
   (let input (text/format
     "(import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "

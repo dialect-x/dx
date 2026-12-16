@@ -85,7 +85,7 @@
   (Try Expr (array/T (Handler Expr))) (Throw Tag (array/T Expr)) (Rethrow Expr)
   (Block reader/Form Expr) (Leave reader/Form Expr)
   (Trap) (Return Expr) (While Expr Expr) (Break reader/Form) (Continue reader/Form)
-  (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
+  (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)) (Interrupted signature/Type (array/T Expr)))
@@ -3455,9 +3455,13 @@
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
       (_ (let/* [
         (target (try/result (result-target scope (array/get items 0) "raise")))
-        (arg (try/result (infer scope (array/get items 1) (variant _ Some (get target failure)))))]
-        (do (try/result (check-argument scope "raise" 0 (get target failure) arg))
-          (variant _ Ok (new Expr form (exit-type scope form) (variant Op Raise (get target type) arg)))))))))
+        (arg (try/result (infer scope (array/get items 1) (variant _ Some (get target failure)))))
+        (_ (try/result (check-argument scope "raise" 0 (get target failure) arg)))
+        (type (get target type))
+        (item (try/result (case-at scope form form "Err" type "for raise")))
+        ; The group has no written constructor name for editor queries.
+        (failure (new Expr form type (variant Op Variant form item (array/literal Expr arg))))]
+        (variant _ Ok (new Expr form (exit-type scope form) (variant Op Return failure))))))))
 
 (fn/private translate-error [(scope Scope) (value Expr) (input signature/Type) (output signature/Type)
   (mapper (option/T reader/Form))] (result/T (option/T Expr) signature/Error)
