@@ -316,11 +316,24 @@
 (test "a projected local reports its declaration and each specialized call"
   (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (if (keep true) (keep 42) 0)))"
     (and (at code 2 8 "(-> T0 T0)" false)
+      (at code 2 14 "(-> T0 T0)" false)
       (at code 2 22 "T0" false)
       (at code 2 25 "T0" false)
       (at code 3 10 "(-> bool/T bool/T)" false)
       (at code 3 22 "(-> i32/T i32/T)" false)
       (at code 3 22 "sample.dx:2:8"))))
+
+(test "each receiving call specializes its callback without changing the declaration"
+  (let code (text/format
+    "(fn (invoke A) [(f (-> A A)) (item A)] A (f item))\n"
+    "(fn main [] unit/T\n"
+    "  (let id (lambda [x] x)\n"
+    "    (do (invoke id true) (invoke id 42) ())))")
+    (and (at code 3 8 "(-> T0 T0)" false)
+      (at code 4 17 "(-> bool/T bool/T)" false)
+      (at code 4 34 "(-> i32/T i32/T)" false)
+      (at code 4 17 "sample.dx:3:8")
+      (at code 4 34 "sample.dx:3:8"))))
 
 (test "distinct projection calls can share code while the binding stays generic"
   (let code "(fn answer [] i32/T\n  (let keep (lambda [x] x)\n    (do (keep 1) (apply keep 42))))"

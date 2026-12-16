@@ -1455,6 +1455,9 @@ The MoonBit checker may need a parameter annotation here.
 After a rename, the [editor checks](tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
 
 When a local lambda simply returns a parameter, the selected argument determines the call’s result type.
+An identity function passed to multiple receivers can keep a generic declaration while each use shows the concrete callback type.
+An alias of a receiver keeps the binding visible at the alias declaration even when a later binding reuses the receiver’s name.
+If the callback call succeeds but its result conflicts with the surrounding expression, the diagnostic points to the call that produced that result.
 If two conditional arms then disagree, the standalone checker reports the conflict at the second arm.
 An unresolved type argument in a record or enum constructor keeps the alias used at the call site.
 The checker points to the explicit hole when present, including a hole in a parameter annotation that supplies the constructor’s type.
@@ -1952,9 +1955,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [local lambda specialization](src/local-projection_test.mbt) against [position queries](compiler/position.test.dx), [editor checks](tests/editor.mjs) and standalone emission.
-Check that local aliases retain the binding in scope at their definition even after a later binding shadows the original name.
-Preserve generic declaration signatures, specialized callback types and diagnostic locations across edits to annotations and captures.
+Continue the [local specialization audit](src/local-projection_test.mbt) with enum and record constructors.
+Follow the identity callback checks for [declaration and use types](compiler/position.test.dx), [invalid calls](compiler/program.test.dx) and [edits followed by emission](tests/editor.mjs).
 Check nested record and enum constructors, optional fields, opaque types and aliases that discard type parameters.
 Track byte equality with inlined code separately from language behavior.
 

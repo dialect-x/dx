@@ -95,7 +95,7 @@
 
 (test "unused method projections require a bound on the projected parameter"
   (and
-    (receiver-error (text/format "(trait Source (type Item))\n(trait Sink\n  (type Item)\n"
+    (program-error (text/format "(trait Source (type Item))\n(trait Sink\n  (type Item)\n"
       "  ((copy (S (Source (Item Item))) X (T (Source (Item (type/of Source Item X))))) [Self S T X] unit/T))")
       "4:70: 'Item' requires X to implement Source")
     (match (check (text/format "(import dep :as d)\n(trait Inspect\n"
@@ -189,6 +189,45 @@
     ((Err problem) (text/= (signature/format-error problem)
       "app.dx:5:50: expected 'Item' of 'd/Read' to be i32/T, got (type/of d/Read Item T)"))
     (_ false)))
+
+(test "a fixed annotation or capture prevents independent identity specializations"
+  (array/all (array/literal _
+    "(lambda [(x i32/T)] x)"
+    "(lambda [x] i32/T x)"
+    "(lambda [x] (do (array/set state 0 x) x))"
+    "(lambda [x] (array/get state 0))")
+    (lambda [init]
+      (program-error (text/format
+        "(fn run [] bool/T\n"
+        "  (let/* [\n"
+        "    (state (array/literal i32/T 0))\n"
+        "    (keep " init ")]\n"
+        "    (do (keep 1) (keep false))))")
+        "5:24: argument 1 of 'keep' expects i32/T, got bool/T"))))
+
+(test "a specialized identity still checks its parameters and the caller's result constraint"
+  (and
+    (program-error "(fn run [] i32/T (let k (lambda [x x] x) (do (k 1 true) (k 2 3))))"
+      "1:36: duplicate binding 'x'")
+    (program-error "(fn run [] bool/T (let k (lambda [x] x) (and (k true) (k 1))))"
+      "1:55: argument 2 of 'and' expects bool/T, got i32/T")
+    (program-error (text/format
+      "(fn (invoke A) [(f (-> A A)) (item A)] A (f item))\n"
+      "(fn answer [] bool/T\n"
+      "  (let id (lambda [x] x)\n"
+      "    (and (invoke id true) (invoke id 42))))")
+      "4:27: argument 2 of 'and' expects bool/T, got i32/T")))
+
+(test "an earlier specialization supplies no evidence for a later identity"
+  (program-error (text/format
+    "(fn (invoke A) [(f (-> A A)) (value A)] A (f value))\n"
+    "(fn answer [] i32/T\n"
+    "  (let/* [\n"
+    "    (first (lambda [x] x))\n"
+    "    (ok (and (first true) (first true)))\n"
+    "    (next (lambda [item] item))]\n"
+    "    (do (invoke next (trap)) (invoke next (trap)) 42)))")
+    "6:20: cannot infer the type of lambda parameter 'item'. Add an annotation such as '(item i32/T)'"))
 
 (test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
   (let/* [
@@ -944,7 +983,7 @@
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
 
-(fn/private receiver-error [(code text/T) (message text/T)] bool/T
+(fn/private program-error [(code text/T) (message text/T)] bool/T
   (match (check code "")
     ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
     (_ false)))
@@ -960,12 +999,12 @@
     (and
       (array/all (array/literal _ "Self" "_" "i32/T" "model/T" "->" "Nullable" "FnRef" "structref") (lambda [name]
         (and (rejects "array/T" name) (rejects (text/format "(array/T " name ")") name))))
-      (receiver-error (text/format prefix "array/T :params [] (type Item bool/T))")
+      (program-error (text/format prefix "array/T :params [] (type Item bool/T))")
         "2:28: expected a nonempty list of receiver parameters"))))
 
 (test "receiver parameters first appear in declaration order and cannot repeat in the binder list"
   (let rejects (lambda [(shape text/T) (error text/T)]
-    (receiver-error (text/format "(struct (Box K V) [])\n(trait Read (type Item))\n"
+    (program-error (text/format "(struct (Box K V) [])\n(trait Read (type Item))\n"
       "(impl Read " shape " (type Item A))") error))
     (and
       (rejects "(Box B A) :params [A B]" "3:17: receiver parameters must first appear in :params order")
@@ -974,7 +1013,7 @@
 
 (test "nullable receiver diagnostics preserve the name of the constrained variable"
   (let rejects (lambda [(shape text/T) (message text/T)]
-    (receiver-error (text/format
+    (program-error (text/format
       "(struct (Pair K V) [])\n(type/alias (Ignore A) (Pair bool/T i32/T))\n"
       "(type/alias (Id A) A)\n(trait Items (type Item))\n"
       "(impl Items (array/T " shape ") :params [K] (type Item K))") message))
@@ -989,7 +1028,7 @@
 
 (test "a fixed receiver inherits the bound on its key"
   (let rejects (lambda [(shape text/T) (key text/T)]
-    (receiver-error (text/format
+    (program-error (text/format
       "(struct (Box K V) [(key K) (value V)])\n(trait Valid (check [Self] bool/T))\n"
       "(trait Checked :extends Valid)\n(fn (check (K Valid) V) [(x (Box K V))] bool/T true)\n"
       "(impl Valid Box (check check))\n(impl Checked " shape " :params [A])")
@@ -998,7 +1037,7 @@
 
 (test "nested receiver bounds apply to each cell and exclude flat arrays"
   (let rejects (lambda [(body text/T) (message text/T)]
-    (receiver-error (text/format
+    (program-error (text/format
       "(trait Weight (weight [Self] i32/T))\n(trait Total (total [Self] i32/T))\n"
       "(trait Weighted :extends Total)\n(fn (sum (A Weight)) [(rows (array/T (array/T A)))] i32/T 0)\n"
       "(impl Total (array/T (array/T A)) :params [A] (total sum))\n" body) message))
@@ -1014,7 +1053,7 @@
 
 (test "a repeated slot cannot match two independent parameters"
   (let rejects (lambda [(suffix text/T) (message text/T)]
-    (receiver-error (text/format "(struct (Box X Y) [])\n(trait Test (ok [Self] bool/T))\n"
+    (program-error (text/format "(struct (Box X Y) [])\n(trait Test (ok [Self] bool/T))\n"
       "(fn (ok A) [(_ (Box A A))] bool/T true)\n(impl Test (Box A A) :params [A] (ok ok))\n" suffix) message))
     (and
       (rejects "(fn bad [(b (Box bool/T i32/T))] bool/T (method Test ok b))"
@@ -1032,7 +1071,7 @@
       "(fn test-items [(xs (array/T (Pair " args ")))] bool/T (method Check valid xs))"))
     (and
       (result/is-ok (check (code "text/T bool/T") ""))
-      (receiver-error (code "bool/T text/T")
+      (program-error (code "bool/T text/T")
         "8:75: method valid requires text/T to implement Flag\n  required by Check for (array/T (Pair bool/T text/T))"))))
 
 (test "a callable receiver needs a result and a single native result has no brackets"

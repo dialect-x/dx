@@ -85,6 +85,43 @@ function compareRename(files, anchor, name, expected) {
   compared++
 }
 
+async function checkShadowedCallback() {
+  for (const [param, problem] of [
+    ['x'],
+    ['(x i32/T)', "14: argument 1 of 'run' expects (-> bool/T bool/T), got (-> i32/T i32/T)"],
+    ['(x bool/T)', "24: argument 1 of 'flag' expects (-> i32/T i32/T), got (-> bool/T bool/T)"],
+    ['x'],
+  ]) {
+    const code = `(fn flag [(f (-> bool/T bool/T))] bool/T (f true))
+(fn number [(f (-> i32/T i32/T))] i32/T (f 42))
+(fn answer [] i32/T
+  (let/* [
+    (id (lambda [${param}] x))
+    (run flag)
+    (flag number)]
+    (if (run id) (flag id) 0)))`
+    writeFileSync(file, code)
+    if (problem) {
+      for (const query of ['check', 'type 5 6', 'definition 8 14']) {
+        assert.deepEqual(await request(query), {ok: false, diagnostic: 'app.dx:8:' + problem})
+      }
+      continue
+    }
+    const baseline = compiler.snapshot({[entry]: code}).compile(entry, 'answer')
+    assert.ifError(baseline.error)
+    await compare(true)
+    assert.deepEqual(await request('definition 6 10'), {ok: true, definition: 'app.dx:1:5'})
+    assert.deepEqual(await request('definition 8 19'), {ok: true, definition: 'app.dx:7:6'})
+    assert.deepEqual(await request('type 8 14'), {ok: true, type: '(-> bool/T bool/T)'})
+    assert.deepEqual(await request('type 8 24'), {ok: true, type: '(-> i32/T i32/T)'})
+    assert.deepEqual(await request('type 5 6'), {ok: true, type: '(-> T0 T0)'})
+    const result = project.compile(entry, 'answer')
+    assert.ifError(result.error)
+    assert.deepEqual(result.bytes, baseline.bytes)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(result.bytes)).exports.answer(), 42)
+  }
+}
+
 async function checkProjectionEdits() {
   const program = body => `(fn run [] i32/T
   (let f (lambda [x] x)
@@ -647,6 +684,7 @@ ${use}
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
+  await checkShadowedCallback()
   await checkArrayCopies()
   await checkMethodNames()
   await checkFactoryDispatch()
