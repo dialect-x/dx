@@ -993,6 +993,9 @@ Passing `repeat` to `offline` elsewhere does not change the callback at this cal
 An unrelated escape can still produce an unresolved indirect call.
 
 If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
+This also applies when the callback is wrapped in one standard option.
+For an unread parameter `(f (option/T (-> i32/T)) :optional)`, the call `(skip :f (lambda [] (read)))` needs no access to `read`.
+An explicit `(variant _ Some (lambda [] (read)))` passed to a required option works the same way.
 The checker follows named dX functions across imports, local lambdas and choices between them.
 It needs a checked body for each target and applies this proof to [supported data types](#values-in-callback-rows) and callbacks over those types.
 For example, `(let skip (lambda [(f (-> i32/T))] 0) (skip (lambda [] (read))))` needs no access to `read`.

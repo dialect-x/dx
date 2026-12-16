@@ -1840,6 +1840,40 @@ function* transformRows({type, inferred = type, initial, change, extract, result
   }
 }
 
+// Constructing a present option can run setup even when its payload is ignored.
+function* unusedOptions() {
+  for (const mode of ['optional', 'some', 'choice', 'default']) {
+    const presence = mode === 'optional' ? ' :optional' : mode === 'default' ? ' :default (variant _ None)' : ''
+    const absent = presence ? '(use)' : '(use (variant _ None))'
+    for (const invoke of [true, false]) for (const kind of ['named', 'inline', 'saved']) {
+      const literal = '(lambda [] (read))'
+      const saved = kind === 'saved'
+      const callback = kind === 'named' ? 'read' : saved ? 'saved' : literal
+      const some = `(variant _ Some ${callback})`
+      const value = mode === 'optional' ? callback : mode === 'choice' ? `(if flag ${some} (variant _ None))` : some
+      for (const setup of [false, true]) for (const allow of [false, true]) {
+        const bound = allow ? ' :effects [read]' : ' :effects []'
+        const call = `(use :f ${setup ? `(do (read) ${value})` : value})`
+        const body = saved ? `(let saved ${literal} ${call})` : call
+        const text = `(import std/option)
+(import/fn read "env" "read" [] i32/T)
+(fn/private use [(f (option/T (-> i32/T))${presence})] i32/T
+  ${invoke ? '(match f ((Some g) (g)) ((None) 3))' : '3'})
+(fn root [(flag bool/T)] i32/T${bound}
+  (do ${absent} ${body}))`
+        const runs = [0, 1].map(input => {
+          const called = invoke && (mode !== 'choice' || input === 1)
+          return {input, calls: Number(setup) + Number(called), result: called ? 7 : 3}
+        })
+        const path = setup ? ['root', 'read'] : invoke ? (kind === 'named' ? ['root', 'use', 'read'] : ['root', 'read']) : null
+        const expected = !!path && !allow
+        const unbounded = text.replace(bound, '')
+        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
+      }
+    }
+  }
+}
+
 // Only the selected helper can invoke the callback, but constructing it always runs setup.
 function* unusedData() {
   const point = '(data/Point i32/T)'
@@ -3269,6 +3303,8 @@ const models = [
   [arrayRows, 96, '(join out extra)', '()'],
   [numericRows, 64, '(join out extra)', '()'],
   [packedRows, 160, '(join out extra)', '()'],
+  [unusedOptions, 96, '(optional-callback (get expr type)) (targets bindings scope value)',
+    '(optional-callback (get expr type)) (list/empty)'],
   [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
@@ -3596,7 +3632,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, aggregateRows, arrayRows, numericRows, packedRows, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

@@ -151,29 +151,38 @@
     ({head (Builtin) name "->" :args} (array/all args accept))
     (_ false)))
 
+; Only the standard option delegates through its payload.
+(fn/private callback-value [(type signature/Type)] signature/Type
+  (option/value-or (default/payload type) type))
+
+; Recognizes a closure passed directly or through one standard option.
+(fn closure-input [(type signature/Type)] bool/T
+  (match (signature/underlying (callback-value type))
+    ({head (Builtin) name "->"} true)
+    (_ false)))
+
 ; Flags possible helper calls without expanding aggregate types during body checking.
 (fn helper-candidate [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (match (array/find-index args (lambda [arg]
-        (match (signature/underlying arg)
-          ({head (Builtin) name "->"} true)
-          (_ false))))
+      (match (array/find-index args closure-input)
         ((Some slot) (< slot (- (array/length args) 1)))
         (_ false)))
     (_ false)))
 
 ; Checks a candidate against the data visible where the helper is used.
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
-  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)))))
+  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)) :options true)))
 
-(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+; An unread option can hide a closure without introducing a written row slot.
+(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T)) (options bool/T :default false)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (and (> (array/length args) 1)
-        (apply accept (array/get args (- (array/length args) 1)))
-        (array/any args (lambda [arg] (row-callback arg accept)))
-        (array/all args (lambda [arg] (or (apply accept arg) (row-callback arg accept))))))
+      (let callback (lambda [(arg signature/Type)] (row-callback (if options (callback-value arg) arg) accept))
+        (and (> (array/length args) 1)
+          (apply accept (array/get args (- (array/length args) 1)))
+          (array/any args callback)
+          (array/all args (lambda [arg] (or (callback arg) (apply accept arg)))))))
     (_ false)))
 
 (fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)
@@ -239,16 +248,11 @@
       (raise (signature/error ctx site (text/format "unknown callback row " name)))
       (variant _ Ok matching))))
 
-; Only the standard option delegates through its payload.
-(fn/private callback-input [(param Parameter)] signature/Type
-  (let type (get param type)
-    (option/value-or (default/payload type) type)))
-
 ; Resolves a named effect row to every input slot that contributes to it.
 (fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
   (result/T (array/T i32/T) signature/Error)
   (matching-slots ctx (array/init (array/length params) (lambda [i] i))
-    (lambda [slot] (get (callback-input (array/get params slot)) token)) site name))
+    (lambda [slot] (get (callback-value (get (array/get params slot) type)) token)) site name))
 
 (fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
   (result/T (array/T i32/T) signature/Error)
@@ -259,7 +263,7 @@
       (let/* [
         (slot (try/result (callback-slot index ctx params token name)))
         (param (array/get params slot))]
-        (match (signature/underlying (callback-input param))
+        (match (signature/underlying (callback-value (get param type)))
           ({head (Builtin) name (:or "->" "FnRef")} (variant _ Ok (array/literal i32/T slot)))
           (_ (raise (signature/error ctx token (text/format name " is not a callback parameter")))))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))

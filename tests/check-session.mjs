@@ -2460,6 +2460,17 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
     }
 
+    writeFileSync(file, `(import dep)
+(import/fn read "env" "read" [] i32/T)
+(fn root [] i32/T :effects [] (dep/use :f (lambda [] (read))))`)
+    for (const body of ['0', '(match f ((Some g) (g)) ((None) 0))', '0']) {
+      writeFileSync(dep, `(import std/option)
+(fn use [(f (option/T (-> i32/T)) :optional)] i32/T ${body})`)
+      const reply = await request()
+      if (body === '0') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /root -> read -> env.read/)
+    }
+
     // Editing only the body can change which callback slot the caller must account for.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)

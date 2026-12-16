@@ -3866,6 +3866,26 @@
       (bad "(let saved CB (do (dep/skip e saved) (saved e)))" host)
       (bad "(dep/strict e CB)" "callback argument 'f' must be host-independent"))))
 
+(test "host effects distinguish unread optional callbacks from their setup and other uses"
+  (let/* [
+    (code (text/format "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn skip [(f (option/T (-> i32/T)) :optional)] i32/T 3) "
+      "(fn ignore [(f (option/T (-> i32/T)))] i32/T 3) "
+      "(fn strict [(f (option/T (-> i32/T :effects [])) :optional)] i32/T 3) "
+      "(fn root [] i32/T :effects [] BODY)"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (host "root -> read -> env.read")]
+    (and
+      (result/is-ok (run "(do (skip) (ignore (variant _ None)) (skip :f CB))"))
+      (result/is-ok (run "(let saved (variant (option/T (-> i32/T)) Some CB) (ignore saved))"))
+      (reject "(skip :f (do (read) CB))" host)
+      (reject "(let g CB (do (skip :f g) (g)))" host)
+      (reject "(strict :f CB)" "callback argument 'f' must be host-independent"))))
+
 (test "host effects prove unused named callback slots across namespaces and mixed local targets"
   (let/* [
     (dep (text/format "(fn skip [(f (-> i32/T))] i32/T 3) "

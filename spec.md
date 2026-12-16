@@ -1875,12 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recognize unread callback inputs wrapped in a standard option.
-Cover a supplied optional argument, explicit `Some` and omitted or explicit `None`.
-Preserve host reads during setup and in callbacks the helper might invoke.
-Keep checked argument contracts and other uses of the callback independent.
+Support a written callback row for a helper receiving a closure through one standard option.
+Check that `None` contributes no imports and that `Some` contributes the supplied callback’s row.
+Keep the helper’s own imports separate and reject unrelated wrapper types.
 
 ### Recent progress
+
+The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
+The [unusedOptions model](verify/README.md#host-access-through-callbacks) checks named functions, inline lambdas and saved closures with both present and absent values.
+Constructing an argument can still require host access even when its callback never runs.
 
 Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
 The [unusedData model](verify/README.md#host-access-through-callbacks) compares imported functions, local aliases, inline helpers and choices between lambdas.
@@ -2946,6 +2949,7 @@ Check each argument against the parameter contract and inspect each direct targe
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
 For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
+The proof covers a direct closure or one standard option around it, including an implicit wrapper for a supplied optional argument.
 Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
 Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
 Missing bodies and unknown targets prevent the proof.

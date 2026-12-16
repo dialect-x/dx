@@ -151,6 +151,10 @@ Query the specialized arrow at each call, including calls through a helper with 
 Compare the first code unit or packed element and count host reads during argument setup and invocation.
 Dropping a substituted callback row must admit an executable forbidden read.
 
+Run `node verify/effect.mjs --model unusedOptions --mutate` for 96 programs and 192 executions.
+Compare optional arguments, explicit options, conditional presence and defaults with named functions, inline lambdas and saved closures.
+The mutation loses the target inside a present option and accepts a call that executes a forbidden import.
+
 Run `node verify/effect.mjs --model unusedData --mutate` for 128 programs and 256 executions.
 Compare an imported generic function, a local lambda, an inline lambda and a conditional choice over records and nested enums.
 Pass the callback inline or through a binding and vary the host call during argument setup independently of invocation.
