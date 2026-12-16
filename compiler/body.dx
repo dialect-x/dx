@@ -4811,7 +4811,7 @@
           (let shape (try/result (trait/reference-shape (get scope index) (get scope caller) site decl method first))
             (do
               (if (and (text/= kind "method/static") (match (get shape factory) ((None) true) (_ false)))
-                (raise (error scope site "use method for a receiver method")) ())
+                (raise (error scope site (text/format "use method to call '" method "'"))) ())
               (if applied (try/result (check-count scope items call-start name (get shape arity))) ())
               (get shape factory))) (variant _ None)))
         (take-first (and applied hole (match factory ((None) true) (_ false))))

@@ -3,7 +3,9 @@
 ## Traits and associated types
 
 After changing trait diagnostics, run `node tests/signatures.mjs --cross --types` to catch differences from the bootstrap before the full emission comparison.
-When a diagnostic intentionally gains detail, assert the exact messages from both compilers for concrete and generic receivers.
+When a diagnostic intentionally gains detail, assert the exact dX message and location and compare rejection with the reference where its wording differs.
+Give method and implementation parameters different names and import the required trait through an alias.
+Rename just the declaration binder in a resident session and check that the diagnostic changes before restoring the bound.
 
 For [associated types](../../dx/references/types.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver.
 Query both labels in an imported implementation.

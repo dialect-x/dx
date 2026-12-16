@@ -142,28 +142,34 @@
 ; A method can require a stronger bound than its implementation, including inherited bounds.
 ; Map the target’s own method parameters back to declaration binders before comparing constraints.
 (fn/private method-bounds [(index symbol/T) (trait symbol/Definition) (head reader/Form)
-  (sig function/T) (prefix (array/T signature/Type)) (receiver signature/Type)] bool/T
+  (sig function/T) (prefix (array/T signature/Type)) (receiver signature/Type)] (result/T unit/T text/T)
   (let/* [
     (offset (array/length prefix))
+    (actual (array/length (get sig variables)))
     (_ (match (get head value)
-      ((Symbol _) (return (= (array/length (get sig variables)) offset)))
+      ((Symbol _)
+        (if (= actual offset) (return (variant _ Ok ()))
+          (raise (count-message "type parameter" offset actual))))
       (_ ())))
     (declared ((vector/create signature/Bound)))
-    (items (match (method-items index sig head trait receiver)
-      ((Ok items) items)
-      (_ (return false))))
+    (items (try/result (method-items index sig head trait receiver) :map-error (lambda [err] (get err message))))
     (ctx (signature/method-context index trait receiver items resolve-item))
-    (tokens (match (signature/variables ctx head (variant _ Some declared))
-      ((Ok tokens) tokens)
-      (_ (return false))))
-    (variables (get sig variables))
-    (_ (if (= (array/length variables) (+ offset (array/length tokens))) () (return false)))
+    (tokens (try/result (signature/variables ctx head (variant _ Some declared)) :map-error (lambda [err] (get err message))))
+    (expected (+ offset (array/length tokens)))
+    (_ (if (= actual expected) () (raise (count-message "type parameter" expected actual))))
     (available (array/of-vector declared))]
     (match (bound-gap sig prefix (method-types trait tokens available) available)
-      ((None) true)
-      (_ false))))
+      ((None) (variant _ Ok ()))
+      ((Some gap) (raise (gap-message index (get trait owner) gap))))))
 
-(enum/private Gap (Stronger) (Extra text/T))
+(enum/private Gap (Stronger text/T symbol/Definition) (Extra text/T))
+
+(fn/private gap-message [(index symbol/T) (owner text/T) (gap Gap)] text/T
+  (match gap
+    ((Stronger parameter required)
+      (text/format "implementation requires '" parameter "' to implement '" (symbol/display-name index owner required)
+        "' but the method does not require that bound"))
+    ((Extra item) (text/format "implementation requires an additional constraint on associated type '" item "'"))))
 
 (fn/private bound-gap [(sig function/T) (prefix (array/T signature/Type)) (types (array/T signature/Type))
   (available (array/T signature/Bound))] (option/T Gap)
@@ -177,7 +183,8 @@
           (and (= position (get bound slot)) (ref/same (get need trait) (get bound trait))))))]
         (match (get need items)
           ((:array) (match declared
-            ((None) :when (>= position 0) (variant _ Some (variant _ Stronger)))
+            ((None) :when (>= position 0)
+              (variant _ Some (variant _ Stronger (get (array/get types position) name) (get need trait))))
             (_ (variant _ None))))
           (_ (array/find-map (get need items) (lambda [(item signature/Associated)] (option/T Gap)
             (let name (get item name)
@@ -202,7 +209,7 @@
                   (variant _ Some (lambda [sig plan] (variant _ Ok (get plan type)))))
                   ((Ok sig)
                     (and (match (method-header (get impl trait) name)
-                      ((Some head) (method-bounds index (get impl trait) head sig args receiver))
+                      ((Some head) (result/is-ok (method-bounds index (get impl trait) head sig args receiver)))
                       (_ false))
                       (array/all (get sig bounds) (lambda [bound]
                         (or (>= (get bound slot) (array/length args))
@@ -384,9 +391,8 @@
       (raise (apply failure (count-message "type parameter" (array/length args) (array/length variables))))))
     (_ (match (bound-gap sig prefix extra (get method bounds))
       ((None) ())
-      ((Some (Extra item)) (raise (signature/problem (get impl source) label
-        (text/format "implementation requires an additional constraint on associated type '" item "'"))))
-      ((Some (Stronger)) (raise (apply failure "implementation requires stronger method bounds")))))]
+      ((Some (:as (Extra _) gap)) (raise (signature/problem (get impl source) label (gap-message index owner gap))))
+      ((Some gap) (raise (apply failure (gap-message index owner gap))))))]
     (do
       (try/result (compare-method index owner sig args method failure))
       ; Only bounds on receiver parameters constrain the implementation as a whole.
@@ -700,7 +706,8 @@
         (match (member (get parent form) name) ((Some _) true) (_ false)))))]
       (match owners
         ((:array parent) (variant _ Ok parent))
-        ((:array) (raise (signature/problem source site "unknown or unsupported trait method")))
+        ((:array) (raise (signature/problem source site
+          (text/format "unknown method '" name "' in trait '" (symbol/display-name index owner trait) "'"))))
         (_ (match (array/find owners (lambda [candidate]
           (match (signature/parents index candidate)
             ((Ok ancestors)
@@ -777,9 +784,9 @@
           ; Check the call form before treating a static method's first argument as a receiver.
           (_ (match use
             ((:or (Instance _) (Bound)) :when (get options static)
-              (raise (signature/problem source site "use method/static for a static method")))
+              (raise (signature/problem source site (text/format "use method/static to call '" name "'"))))
             ((Static _) :when (! (get options static))
-              (raise (signature/problem source site "use method for a receiver method")))
+              (raise (signature/problem source site (text/format "use method to call '" name "'"))))
             (_ ())))
           (required (if (ref/same requested trait) (array/literal symbol/Definition trait)
             (array/literal symbol/Definition requested trait)))
@@ -948,8 +955,8 @@
             (variant _ Ok ())
             (raise (apply failure (text/format "trait '" (symbol/spelling index owner trait)
               "' does not imply required bound '" (symbol/display-name index owner required) "'"))))))))
-      (if (method-bounds index trait head sig (array/literal signature/Type self) self)
-        (variant _ Ok sig) (raise (apply failure "implementation requires stronger method bounds"))))))
+      (try/result (method-bounds index trait head sig (array/literal signature/Type self) self) :map-error failure)
+      (variant _ Ok sig))))
 
 (fn/private after-parents [(parts (array/T reader/Form)) (at i32/T)] i32/T
   (match (array/maybe-get parts at)
@@ -1035,7 +1042,7 @@
                 :map-error (lambda [_] failure)))
               (sig (try/result (body/resolve index definition)))
               (head (match (method-header trait name) ((Some head) head) (_ (raise failure))))
-              (_ (if (method-bounds index trait head sig prefix receiver) () (raise failure)))
+              (_ (try/result (method-bounds index trait head sig prefix receiver) :map-error (lambda [_] failure)))
               (args (combined prefix extra))]
               (if (matches sig args inputs output)
                 (variant _ Ok (variant Dispatch Direct definition args)) (raise failure))))

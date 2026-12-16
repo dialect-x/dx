@@ -2113,8 +2113,8 @@ function checkStaticMethods() {
   (method Make read (if (< n 0) (method/static Make zero Box) ((create Box) n))))`
   compareEmission(source, [[42], [-1]], {results: [42, 0]})
   for (const [expr, diagnostic] of [
-    ['(method Make zero (new Box 0))', /use method\/static/],
-    ['(method/static Make read Box)', /use method for a receiver/],
+    ['(method Make zero (new Box 0))', /use method\/static to call 'zero'/],
+    ['(method/static Make read Box)', /use method to call 'read'/],
     ['(method/static Make zero Box 1)', /expects 0 arguments/],
     ['(method/static Make make Box true)', /expects i32\/T/],
     ['(method/static Make zero bool/T)', /to implement Make/],
@@ -2797,7 +2797,7 @@ function checkReceiverPatterns() {
 (fn (take (A Mark)) [(x bool/T) (v A)] A v)
 (impl Use bool/T (use take))
 (fn f [] i32/T (method Use use true 1))`,
-      /'take' cannot implement 'use'.*stronger method bounds/],
+      /'take' cannot implement 'use'.*requires 'A' to implement 'Mark'/],
     [`(trait Select (get-value [Self] i32/T))
 (fn (one A) [(xs (array/T A))] i32/T 1)
 (fn two [(xs (array/T i32/T))] i32/T 2)

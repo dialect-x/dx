@@ -134,6 +134,8 @@ A missing result diagnostic names the written constructor, including a local ali
 `ref/same` checks buffer identity.
 
 The checker diagnoses a wrong choice of `method`, `method/bind` or `method/static` before looking for an implementation on the inferred receiver.
+The diagnostic names the method and suggests the correct call form.
+An unknown method diagnostic includes the trait as spelled in the caller’s namespace.
 An explicit receiver type in `method/static` does not count as a value argument.
 
 Generic trait views require distinct unqualified parameters other than `Self` and `_`.
@@ -2074,9 +2076,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit trait and generic diagnostic coverage in the MoonBit unit tests against the self-hosted checker.
-Check whether errors identify the method, bound or argument that failed and preserve source locations through aliases and imports.
-Keep intentional improvements in dX diagnostics and add focused regressions for any gaps.
+Make the command and Wasm test runners select the self-hosted compiler by default.
+Keep explicit compiler selection and require an explicit request for the MoonBit reference.
+Check the group inventories and the documented focused commands with MoonBit absent from the tool path.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -4193,6 +4195,8 @@ A diamond that reaches one declaration twice is unambiguous.
 The checker rejects unknown traits, unknown or repeated method labels and missing target functions.
 The standalone compiler checks target signatures at the implementation using the receiver, associated types and method parameters.
 A signature mismatch points to the written target name.
+When an implementation or default function adds a trait bound, the diagnostic names the method’s declared type parameter and the extra trait.
+Renaming a parameter in the implementation leaves the declaration’s name in the message.
 An implementation that adds an associated type constraint points to the method label and names the extra constraint.
 The standalone checker verifies each parent on the full receiver even for an unused implementation.
 Parent implementations can appear later.

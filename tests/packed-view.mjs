@@ -184,7 +184,7 @@ try {
     /cannot infer method receiver type/)
   reject('static-instance-hole', `(trait Step (step [Self] Self))
 (fn bad [] i32/T (method/static Step step _ 42))`,
-    /use method for a receiver method/)
+    /use method to call 'step'/)
   reject('factory-fixed-result', `(trait Make (make [i32/T] i32/T :static))
 (fn bad [] (-> i32/T i32/T) (method/ref Make make _))`,
     /static method without Self in its result requires an explicit type/)
@@ -240,7 +240,7 @@ try {
     /:2:57: cannot infer method type argument 'A'/)
   reject('static', `(trait Make (make [] Self :static))
 (fn (bad (T Make)) [(x T)] (-> T) (method/bind Make make x))`,
-    /:2:53: use method\/static for a static method/)
+    /:2:53: use method\/static to call 'make'/)
   reject('extra', `(trait Keep (keep [Self] Self))
 (fn (bad (T Keep)) [(x T)] (-> T) (method/bind Keep keep x x))`,
     /'method\/bind' expects 3 arguments, got 4/)
@@ -254,7 +254,7 @@ try {
     /:3:65: 'convert' requires bool\/T to implement Read/)
   reject('apply-static', `(trait Make (make [] Self :static))
 (fn (bad (T Make)) [(x T)] T (apply (method/bind Make make x)))`,
-    /:2:55: use method\/static for a static method/)
+    /:2:55: use method\/static to call 'make'/)
   reject('apply-arity', `(trait Keep ((keep A) [Self A] A))
 (fn (bad (T Keep)) [(x T)] i32/T (apply (method/bind Keep keep x)))`,
     /:2:35: 'apply' expects 1 argument, got 0/)

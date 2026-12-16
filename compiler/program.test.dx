@@ -1772,9 +1772,11 @@
 
 (test "a wrong call form takes priority over missing receiver evidence"
   (and
-    (factory-error "(method m/Make make 1)" "18: use method/static for a static method")
-    (factory-error "(method/bind m/Make make false)" "23: use method/static for a static method")
-    (factory-error "(method/static m/Make read bool/T 42)" "25: use method for a receiver method")))
+    (factory-error "(method m/Make make 1)" "18: use method/static to call 'make'")
+    (factory-error "(method/bind m/Make make false)" "23: use method/static to call 'make'")
+    (factory-error "(method/static m/Make read bool/T 42)" "25: use method to call 'read'")
+    (factory-error "(method/static m/Make read _ 42)" "25: use method to call 'read'")
+    (factory-error "(method/ref m/Make missing _)" "22: unknown method 'missing' in trait 'm/Make'")))
 
 (test "static calls check the explicit receiver separately from value arguments"
   (and
@@ -1841,7 +1843,23 @@
       (rejects-declaration (text/format base "(fn target [] bool/T true)") "target" "expected 1 parameter")
       (rejects-declaration (text/format "(trait Mark (mark [Self] bool/T)) (trait Use ((use A) [Self A] A)) "
         "(fn (target (A Mark)) [(n i32/T) (a A)] A a) (impl Use i32/T (use target))")
-        "target" "stronger method bounds"))))
+        "target" "implementation requires 'A' to implement 'Mark'"))))
+
+(test "stronger bounds name the declared method parameter and the required trait in the caller's namespace"
+  (and
+    (program-error
+      (text/format "(import dep :as m)\n"
+        "(fn (target (B m/Mark)) [(n m/Box) (a B)] B a)\n"
+        "(impl m/Use m/Box (use target))")
+      (text/format "3:24: 'target' cannot implement 'use' of trait 'm/Use': "
+        "implementation requires 'A' to implement 'm/Mark' but the method does not require that bound")
+      "(trait Mark (mark [Self] bool/T)) (trait Use ((use A) [Self A] A)) (struct Box [])")
+    (program-error
+      (text/format "(trait Mark (mark [Self] bool/T))\n"
+        "(trait Use ((use A) [Self A] A :default target))\n"
+        "(fn (target R (B Mark)) [(n R) (a B)] B a)")
+      (text/format "2:41: 'target' cannot implement 'use' of trait 'Use': "
+        "implementation requires 'A' to implement 'Mark' but the method does not require that bound"))))
 
 (test "implementation checking keeps receiver and method variables distinct"
   (let base (text/format "(struct (Box A) [(item A)]) (trait Pick ((pick A) [Self A] A)) "

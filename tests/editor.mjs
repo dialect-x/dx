@@ -354,8 +354,27 @@ async function checkFactoryDispatch() {
       assert.deepEqual(await request('definition 3 25'), {ok: true, definition: 'dep.dx:1:14'})
       assert.deepEqual(await request('definition 3 30'), {ok: true, definition: 'dep.dx:2:9'})
     } else {
-      const diagnostic = 'app.dx:3:25: use method for a receiver method'
+      const diagnostic = "app.dx:3:25: use method to call 'make'"
       for (const query of ['check', 'type 3 25']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+    }
+  }
+}
+
+// A renamed declaration binder must replace the previous name in a cached failure.
+async function checkMethodBounds() {
+  writeFileSync(file, `(import dep :as m)
+(fn (target (B m/Mark)) [(n m/Box) (a B)] B a)
+(impl m/Use m/Box (use target))`)
+  for (const [name, bounded] of [['A', true], ['A', false], ['Value', false], ['Value', true]]) {
+    const parameter = bounded ? `(${name} Mark)` : name
+    writeFileSync(dep, `(trait Mark (mark [Self] bool/T))
+(trait Use ((use ${parameter}) [Self ${name}] ${name}))
+(struct Box [])`)
+    if (bounded) await compare(true)
+    else {
+      const diagnostic = "app.dx:3:24: 'target' cannot implement 'use' of trait 'm/Use': " +
+        `implementation requires '${name}' to implement 'm/Mark' but the method does not require that bound`
+      for (const query of ['check', 'type 3 24']) assert.deepEqual(await request(query), {ok: false, diagnostic})
     }
   }
 }
@@ -840,6 +859,7 @@ ${use}
   await checkArrayCopies()
   await checkSetterEdits()
   await checkMethodNames()
+  await checkMethodBounds()
   await checkFactoryDispatch()
   await checkCallableResults()
   await checkReceiverPatterns()
