@@ -3,6 +3,10 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+An import alias for `std/array`, `std/byte-array` or `std/text` qualifies the type, built-in operations and library functions together.
+Argument and arity errors use the operation name written in the call.
+Text indexing, slicing and conversion respect early exits while checking the types of later operands.
+
 Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.
 The [specialization tests](tests/standalone/specialization.test.dx) exercise finite permutations, forwarded wrappers and resets in emitted Wasm.
 
@@ -2095,13 +2099,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with bundled imports, closure inference, captures and tail positions.
+Continue with private and opaque imports, explicit exports, start functions and host adapters.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [import tests](tests/standalone/import.test.dx) run aliased operations, repeated imports, recursive arrays and early exits.
+The [pipeline tests](compiler/pipeline.test.dx) inspect nested captures, direct and indirect tail calls and shared UTF-16 literal data.
+The [diagnostic suite](compiler/diagnostic.test.dx) checks import failures, closure inference, array invariance, text operations, skipped operands and numeric widths.
 
 The [diagnostic tests](compiler/diagnostic.test.dx) cover 31 generic enum, recursive function and trait errors with complete declarations.
 The [pipeline tests](compiler/pipeline.test.dx) check that repeated uses share a specialization and that a public generic template adds no Wasm export.

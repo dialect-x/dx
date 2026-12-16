@@ -270,9 +270,7 @@
   (result/T Type Error)
   (let/* [
     (resolved (if (text/ends-with written "/T")
-      (if (symbol/imports (get ctx index) (owner ctx) written "std/array" "T")
-        (variant option/T Some "array/T")
-        (symbol/scalar (get ctx index) (owner ctx) written))
+      (symbol/scalar (get ctx index) (owner ctx) written)
       (variant _ Some written)))
     (name (option/value-or resolved written))
     (head (match resolved

@@ -2417,13 +2417,13 @@
       (_ (raise (error scope (get target form) (text/format "expected a function, got " (signature/render-type type))))))))
 
 ; Keeps the imported spelling for diagnostics while emission uses the resolved operation.
-(fn/private continuation-label [(items (array/T reader/Form))] text/T
+(fn/private operation-label [(items (array/T reader/Form))] text/T
   (match (get (array/get items 0) value) ((Symbol label) label) (_ (trap))))
 
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 (continuation-label items) 1)))
+    (_ (try/result (check-count scope items 1 (operation-label items) 1)))
     (token (array/get items 1))
     (hint (match (option/or-else expected (lambda [] (option/map guide (lambda [ctor] (get ctor type)))))
       ((Some type) (match (reference/heap type)
@@ -2457,7 +2457,7 @@
   (result/T unit/T signature/Error)
   (let count (- (array/length items) 2)
     (if (and (text/= name "cont/bind") (<= count size)) (variant _ Ok ())
-      (arity scope (array/get items 0) (continuation-label items) size count))))
+      (arity scope (array/get items 0) (operation-label items) size count))))
 
 ; A fresh generic callback learns from both the supplied arguments and the remaining signature.
 (fn/private fresh-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
@@ -2499,7 +2499,7 @@
               (callee (try/result (specialize scope token id sig types state)))
               (native (try/result (native-reference callee values)))
               (type (with (get native type) {name "cont/T"}))
-              (_ (try/result (validate scope (continuation-label items) (get type args) args 0)))
+              (_ (try/result (validate scope (operation-label items) (get type args) args 0)))
               (job (new Expr site type (variant Op Primitive "cont/new" (array/literal Expr native))))
               (operands (array/init (+ count 1) (lambda [i] (if (= i 0) job (array/get args (- i 1))))))
               (result (try/result (continuation-result scope type count bind)))]
@@ -2511,7 +2511,7 @@
 (fn/private continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
-    (_ (if (< (array/length items) 2) (try/result (check-count scope items 1 (continuation-label items) 1)) ()))
+    (_ (if (< (array/length items) 2) (try/result (check-count scope items 1 (operation-label items) 1)) ()))
     (_ (match (try/result (fresh-continuation scope form items name expected guide))
       ((Some expr) (return (variant _ Ok expr)))
       (_ ())))
@@ -2528,7 +2528,7 @@
         (let/* [
           (type (array/get parts (- i 1)))
           (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some type))))]
-          (do (try/result (check-argument scope (continuation-label items) (- i 1) type arg))
+          (do (try/result (check-argument scope (operation-label items) (- i 1) type arg))
             (variant _ Ok arg))))))))
     (result (try/result (continuation-result scope type count (text/= name "cont/bind"))))]
     (variant _ Ok (strict form result name args))))
@@ -2722,7 +2722,7 @@
   (name text/T) (arity i32/T) (input text/T) (output text/T)] (result/T Expr signature/Error)
   (let/* [
     (type (builtin scope form input))
-    (written (match (get (array/get items 0) value) ((Symbol label) label) (_ name)))
+    (written (operation-label items))
     (args (try/result (arguments scope items 1 written arity (lambda [_] type))))]
     (variant _ Ok (match name
       ((:or "and" "or")
@@ -3202,9 +3202,10 @@
 (fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
+    (written (operation-label items))
     (numeric (match name ((:or "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") false) (_ true)))
     (slot (if numeric 2 1))
-    (_ (try/result (check-count scope items 1 name (+ slot 2))))
+    (_ (try/result (check-count scope items 1 written (+ slot 2))))
     (type (if numeric
       (let/* [
         (token (array/get items 1))
@@ -3213,7 +3214,7 @@
           (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-data"))))
       (builtin scope form (packed-type name))))
     (data (try/result (memory-name scope (array/get items slot) true)))
-    (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ Bytes data) true args) args))))
 
 (fn/private element-source [(scope Scope) (token reader/Form)] (result/T Passive signature/Error)
@@ -3228,8 +3229,9 @@
 (fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
+    (written (operation-label items))
     (slot (if (= (array/length items) 5) 2 1))
-    (_ (try/result (check-count scope items 1 name (+ slot 2))))
+    (_ (try/result (check-count scope items 1 written (+ slot 2))))
     (segment (try/result (element-source scope (array/get items slot))))
     (element (if (= slot 1) (get segment type)
       (let/* [
@@ -3237,13 +3239,14 @@
         (type (try/result (signature/annotation (get scope context) annotation)))]
         (do (try/result (compatible scope annotation segment type)) type))))
     (type (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))
-    (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
 
 (fn/private init-array [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 name 5)))
+    (written (operation-label items))
+    (_ (try/result (check-count scope items 1 written 5)))
     (source (array/get items 1))
     (segment (if (text/= name "array/init-elements")
       (variant Segment References (try/result (element-source scope source)))
@@ -3261,14 +3264,15 @@
         ((Bytes _) :when (text/= name "array/init-data")
           (try/result (numeric-element scope token
             (try/result (array-type/require-element type (get scope source) token)))))
-        (_ (try/result (check-argument scope name 0 (builtin scope token (packed-type name)) target))))))
-    (indices (try/result (arguments scope items 3 name 3 (lambda [_] (builtin scope form "i32/T")))))
+        (_ (try/result (check-argument scope written 0 (builtin scope token (packed-type name)) target))))))
+    (indices (try/result (arguments scope items 3 written 3 (lambda [_] (builtin scope form "i32/T")))))
     (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArraySegment segment false args) args))))
 
 (fn/private packed-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
+    (written (operation-label items))
     (type (packed-type name))
     (op (text/format "packed-array/" (text/slice name (- (text/code-unit-length type) 1) (text/code-unit-length name))))
     (arity (match op
@@ -3282,7 +3286,7 @@
       ((:or "packed-array/literal" "packed-array/repeat") type)
       ((:or "packed-array/set" "packed-array/fill" "packed-array/copy") "unit/T")
       (_ "i32/T")))
-    (_ (try/result (check-count scope items 1 name arity)))
+    (_ (try/result (check-count scope items 1 written arity)))
     (_ (if (and (> arity 10000) (text/starts-with type "immutable-"))
       (raise (error scope form "immutable array literal exceeds 10000 elements")) ()))
     (args (try/result (array/try-init arity (lambda [(i i32/T)] (result/T Expr signature/Error)
@@ -3301,7 +3305,7 @@
         (do (if (and read (match actual
           ({head (Builtin) name "immutable-byte-array/T"} (text/= type "byte-array/T"))
           ({head (Builtin) name "immutable-u16-array/T"} (text/= type "u16-array/T"))
-          (_ false))) () (try/result (check-argument scope name i expected arg)))
+          (_ false))) () (try/result (check-argument scope written i expected arg)))
           (variant _ Ok arg)))))))]
     (variant _ Ok (strict form (builtin scope form output) op args))))
 
@@ -3310,17 +3314,18 @@
 (fn/private text-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
+    (written (operation-label items))
     (arity (match name ("text/code-unit-length" 1) ("text/code-unit-at" 2) (_ 3)))
-    (_ (try/result (check-count scope items 1 name arity)))
+    (_ (try/result (check-count scope items 1 written arity)))
     (int (builtin scope form "i32/T"))
     (source (if (text/= name "text/from-code-units") (array-type/of-element (get scope source) form int)
       (builtin scope form "text/T")))
     (args (try/result (array/try-init arity
       (lambda [(i i32/T)] (result/T Expr signature/Error)
         (let arg (try/result (infer scope (array/get items (+ 1 i))))
-          (do (try/result (check-argument scope name i (if (= i 0) source int) arg))
+          (do (try/result (check-argument scope written i (if (= i 0) source int) arg))
             (variant _ Ok arg)))))))]
-    (variant _ Ok (literal scope form (if (= arity 3) "text/T" "i32/T") (variant Op Primitive name args)))))
+    (variant _ Ok (strict form (builtin scope form (if (= arity 3) "text/T" "i32/T")) name args))))
 
 ; Preserve the direct formatting paths for primitives and dispatch other values through Display.
 (fn/private display [(scope Scope) (arg Expr) (name text/T)] (result/T Expr signature/Error)
@@ -3438,12 +3443,13 @@
 (fn/private array-repeat [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (immutable bool/T)
   (expected (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
-    (_ (try/result (check-count scope items 1 "array/repeat" 2)))
+    (written (operation-label items))
+    (_ (try/result (check-count scope items 1 written 2)))
     (hint (match expected ((Some type) (array-type/element type :read true)) ((None) (variant _ None))))
     (value (as-result (try/result (infer scope (array/get items 1) hint))))
     (int (builtin scope form "i32/T"))
     (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
-    (do (try/result (check-argument scope "array/repeat" 1 int count))
+    (do (try/result (check-argument scope written 1 int count))
       (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count) immutable)))))
 
 ; All operations take the receiver first.
@@ -3451,8 +3457,9 @@
 (fn/private array-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
+    (written (operation-label items))
     (arity (match name ("array/length" 1) ("array/get" 2) ("array/set" 3) ("array/fill" 4) ("array/copy" 5) (_ (trap))))
-    (_ (try/result (check-count scope items 1 name arity)))
+    (_ (try/result (check-count scope items 1 written arity)))
     (receiver (try/result (infer scope (array/get items 1))))
     (input (if (< arity 3) (as-result receiver) receiver))
     (_ (match (signature/underlying (get input type))
@@ -3479,9 +3486,9 @@
               (if (and copy (! (signature/exits (get arg type))))
                 (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form) :read true))
                   (if (or exiting (reference/can-copy source element)) ()
-                    (try/result (check-argument scope name i (get input type) arg))))
+                    (try/result (check-argument scope written i (get input type) arg))))
                 (match hint
-                  ((Some expected) (try/result (check-argument scope name i expected arg)))
+                  ((Some expected) (try/result (check-argument scope written i expected arg)))
                   (_ ())))
               (variant _ Ok arg))))))))]
     (variant _ Ok (strict form type name args))))
@@ -4293,7 +4300,7 @@
     (_ (if (and (signature/accepts result (array/get parts (+ count 1)))
       (signature/accepts (array/get back size) result)) ()
       (raise (error scope label "switch results must match the tag and both continuations"))))
-    (args (try/result (arguments scope items 3 (continuation-label items) count (lambda [i] (array/get parts i)))))
+    (args (try/result (arguments scope items 3 (operation-label items) count (lambda [i] (array/get parts i)))))
     (operands (array/init (+ count 1) (lambda [i] (if (= i 0) target (array/get args (- i 1))))))
     (reply (native-reply scope form (array/init size (lambda [i] (array/get back i)))))
     (type (try/result (signature/packed (get scope index) reply)))]
@@ -4304,7 +4311,7 @@
     (_ (if (< (array/length items) 2) (raise (error scope form "expected a tag name")) ()))
     (tag (try/result (resolve-tag (get scope index) (get scope owner) (get scope source) (array/get items 1))))
     (types (get tag payload))
-    (args (try/result (arguments scope items 2 (continuation-label items) (array/length types) (lambda [i] (array/get types i)))))
+    (args (try/result (arguments scope items 2 (operation-label items) (array/length types) (lambda [i] (array/get types i)))))
     (result (try/result (signature/packed (get scope index) (native-reply scope form (get tag replies)))))]
     (variant _ Ok (strict-operation form result (variant Op Suspend tag args) args))))
 
@@ -4381,10 +4388,10 @@
       (variant option/T None)))
     (payload (match tag
       ((Some item) (let types (get item payload)
-        (try/result (arguments scope items 3 (continuation-label items) (array/length types) (lambda [i] (array/get types i))))))
+        (try/result (arguments scope items 3 (operation-label items) (array/length types) (lambda [i] (array/get types i))))))
       ((None)
         (let/* [
-          (_ (try/result (check-count scope items 1 (continuation-label items) 2)))
+          (_ (try/result (check-count scope items 1 (operation-label items) 2)))
           (arg (try/result (infer scope (array/get items 2))))]
           (match (reference/heap (get arg type))
             ((:or {head (Builtin) name (:or "exception" "noexn/T")} {head (Exit _)}) (array/literal Expr arg))
@@ -4747,9 +4754,7 @@
         (match name
           ((:or "+" "-" "*") (binary-expression scope form items name name "i32/T"))
           ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
-          (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
-            ((Some op) (invoke scope form items op expected guide))
-            (_ (raise (unbound-local scope token name (variant _ Call)))))))))))
+          (_ (raise (unbound-local scope token name (variant _ Call)))))))))
 
 ; Retain the original call token for diagnostics while lowering both spellings to one operation.
 (fn/private scalar-operator [(prefix text/T) (written text/T)] text/T
@@ -5068,8 +5073,8 @@
       ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
       ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
         (text-operation scope form items name))
-      (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
-        (format-text scope form items name))
+      (_ :when (symbol/imports (get scope index) (get scope owner) written "std/text" "format")
+        (format-text scope form items written))
       ("elements/drop"
         (do (try/result (check-count scope items 1 name 1))
           (let segment (try/result (element-source scope (array/get items 1)))
@@ -5095,7 +5100,7 @@
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
       ((:or "array/new-default" "immutable-array/new-default")
         (let/* [
-          (_ (try/result (check-count scope items 1 name 2)))
+          (_ (try/result (check-count scope items 1 written 2)))
           (annotation (array/get items 1))
           (element (try/result (signature/annotation (get scope context) annotation)))
           (_ (match (signature/underlying element)
@@ -5103,7 +5108,7 @@
             (_ (raise (error scope annotation "expected a defaultable element type")))))
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
-          (do (try/result (check-argument scope name 1 int count))
+          (do (try/result (check-argument scope written 1 int count))
             (variant _ Ok (array-value scope form "array/new-default" element (array/literal Expr count)
               (text/= name "immutable-array/new-default"))))))
       ((:or "array/repeat" "immutable-array/repeat")

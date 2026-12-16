@@ -3909,6 +3909,10 @@ async function checkDiagnosticNames() {
   if (standalone && !reference) {
     // Reuse one session as the standard imports and their inferred types change.
     for (const [source, diagnostic] of [
+      ["(import std/result) (result/value-or (variant (result/T i32/T text/T) Err false) 0)",
+        ":1:75: argument 1 of 'Err' expects text/T, got bool/T"],
+      ["(import std/equal) (struct Box [(value i32/T)]) (fn same [(left Box) (right Box)] bool/T (equal/same left right))",
+        ":1:91: 'equal/same' requires Box to implement equal/Eq"],
       ["(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) (import std/array) (fn f [(xs (array/T i32/T))] (array/T i32/T) (array/sorted-by xs (lambda [x] (new OnlyEq))))",
         ":1:123: 'array/sorted-by' requires OnlyEq to implement order/Ord"],
       ["(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) (import std/array) (fn f [] (array/T OnlyEq) (array/sorted (array/literal OnlyEq (new OnlyEq))))",

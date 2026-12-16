@@ -300,7 +300,7 @@
         (variant _ Ok item)))))
 
 ; Resolves built-in types and operations through standard namespace aliases.
-; @returns `None` when an ordinary import owns the numeric prefix.
+; @returns `None` when an ordinary import owns a built-in prefix.
 (fn scalar [(index T) (owner text/T) (written text/T)] (option/T text/T)
   (match (text/split-once written "/")
     ((Some {first prefix second op})
@@ -309,19 +309,23 @@
         (_ (variant _ None)))
         (match target
           ((Some path) :when (or (source/intrinsic path)
+            (match path
+              ((:or "std/array" "std/byte-array" "std/text" "std/u16-array" "std/i32" "std/i64" "std/f32" "std/f64") true)
+              (_ false))
             (and (! (text/= op "T"))
               (match path
                 ((:or "std/i8x16" "std/i16x8" "std/i32x4" "std/i64x2" "std/f32x4" "std/f64x2") true)
                 (_ false))))
-            (variant _ Some (text/format (text/slice path 4 (text/code-unit-length path)) "/" op)))
+            (let base (text/slice path 4 (text/code-unit-length path))
+              (variant _ Some (if (text/= base prefix) written (text/format base "/" op)))))
           ((Some "std/bool") :when (match op ((:or "T" "!" "&&" "||") true) (_ false))
             (variant _ Some (text/format "bool/" op)))
-          ((Some "std/u16-array") (variant _ Some (text/format "u16-array/" op)))
-          ((Some "std/i32") (variant _ Some (text/format "i32/" op)))
-          ((Some "std/i64") (variant _ Some (text/format "i64/" op)))
-          ((Some "std/f32") (variant _ Some (text/format "f32/" op)))
-          ((Some "std/f64") (variant _ Some (text/format "f64/" op)))
-          ((Some _) :when (match prefix ((:or "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "immutable-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))
+          ; A local namespace can supply its own T without hiding a built-in type it never declares.
+          ((Some _) :when (and (text/= op "T")
+            (match prefix ((:or "array" "byte-array" "text") true) (_ false))
+            (match (lookup index owner (variant _ Type) written) ((Err (Unknown _)) true) (_ false)))
+            (variant _ Some written))
+          ((Some _) :when (match prefix ((:or "array" "byte-array" "text" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "immutable-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))
           (_ (variant _ Some written)))))
     (_ (variant _ Some written))))
 
@@ -339,28 +343,6 @@
             (_ false)))
         (_ false)))
     (_ false)))
-
-; Recognizes intrinsic operations through a local namespace alias.
-; @returns the canonical spelling only for the corresponding standard import.
-(fn intrinsic [(index T) (owner text/T) (name text/T)] (option/T text/T)
-  (match (text/split-once name "/")
-    ((Some {first alias second op})
-      (match (map/get (get index scopes) owner)
-        ((Some scope)
-          (match (map/get (get scope aliases) alias)
-            ((Some "std/array") :when (! (text/= alias "array"))
-              (match op
-                ((:or "literal" "new-default" "repeat" "get" "length" "set" "fill" "copy")
-                  (variant _ Some (text/format "array/" op)))
-                (_ (variant _ None))))
-            ((Some "std/text") :when (! (text/= alias "text"))
-              (match op
-                ((:or "=" "code-unit-length" "code-unit-at" "slice" "from-code-units")
-                  (variant _ Some (text/format "text/" op)))
-                (_ (variant _ None))))
-            (_ (variant _ None))))
-        (_ (variant _ None))))
-    (_ (variant _ None))))
 
 ; A qualified reference crosses exactly one import boundary.
 

@@ -1,0 +1,57 @@
+(import std/array :as a)
+(import std/byte-array :as bytes)
+(import std/list)
+(import std/list)
+(import std/option)
+(import std/result)
+(import std/text :as s)
+
+(test "duplicate imports and shared dependencies use the same option type"
+  (and (= (option/value-or (list/head ((list/empty i32/T))) 19) 19)
+    (= (option/value-or (option/of-result (variant (result/T i32/T s/T) Ok 7)) 42) 7)))
+
+(fn/private read [(data bytes/T) (labels (a/T s/T))] s/T
+  (s/format (a/get labels 0) (bytes/get data 0)))
+
+(test "each namespace alias exposes primitive types, operations and library functions"
+  (let/* [
+    (data (bytes/create 2))
+    (source (bytes/literal 42))
+    (labels (a/repeat (s/slice "id!" 0 2) 1))]
+    (do
+      (bytes/copy data 0 source 0 1)
+      (and (= (bytes/length data) 2)
+        (s/= (read data (a/clone labels)) "id42")
+        (match (bytes/maybe-get data 0) ((Some 42) true) (_ false))))))
+
+(fn/private visits [(log (a/T i32/T))] i32/T
+  (do (a/set log 0 (+ (a/get log 0) 1)) (a/get log 0)))
+
+(fn/private slice [(log (a/T i32/T))] i32/T
+  (s/slice (do (visits log) "abc") (return (visits log)) (visits log)))
+
+(fn/private get-item [(log (a/T i32/T))] bool/T
+  (a/get log (return true)))
+
+(fn/private repeat-item [(log (a/T i32/T))] bool/T
+  (a/repeat (a/get log 0) (return true)))
+
+(fn/private units [] bool/T
+  (s/code-unit-length (return true)))
+
+(test "exiting text and array operands preserve earlier effects and skip later ones"
+  (let log (a/literal i32/T 0)
+    (and (= (slice log) 2) (get-item log) (repeat-item log)
+      (units) (= (a/get log 0) 2))))
+
+(struct/private Tree [(children (a/T Tree))])
+
+(fn/private (count T) [(xs (a/T T))] i32/T (a/length xs))
+
+(test "recursive array layouts support empty literals and generic calls"
+  (let leaf (new Tree (a/literal Tree))
+    (= (count (get leaf children)) 0)))
+
+(test "array repeat uses the expected enum specialization"
+  (let (xs (a/T (option/T i32/T))) (a/repeat (variant _ None) 8)
+    (and (= (a/length xs) 8) (match (a/get xs 7) ((None) true) (_ false)))))

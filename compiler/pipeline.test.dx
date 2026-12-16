@@ -241,6 +241,53 @@
             (_ false))))
       (_ false))))
 
+(test "nested closures capture a repeated binder once and omit the unused parameter"
+  (let bytes (output (editor (text/format
+    "(fn nested [(a i32/T) (b i32/T)] (-> bool/T (-> i32/T))\n"
+    "  (lambda [flag] (if flag (lambda [] (+ a a)) (lambda [] (- a a)))))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array nested :rest))
+        (match (instructions bytes nested)
+          ((:array (RefFunc _) (LocalGet 0) (StructNew _) (End)) true)
+          (_ false)))
+      (_ false))))
+
+(test "only the final recursive call in a match arm can transfer control"
+  (let bytes (output (editor (text/format
+    "(enum Nat (Zero) (Succ Nat))\n"
+    "(fn again [(n Nat)] i32/T\n"
+    "  (match n ((Zero) 0) ((Succ rest) (let x rest (do (again x) (again x))))))\n"
+    "(fn pending [(n Nat)] i32/T (+ 1 (again n)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array again pending))
+        (and
+          (array/any (instructions bytes again) (lambda [op]
+            (match op
+              ((Block _ body)
+                (list/any body (lambda [branch]
+                  (match branch
+                    ((If _ _ arm _)
+                      (and (list/any arm (lambda [item] (match item ((Call _ 0) true) (_ false))))
+                        (list/any arm (lambda [item] (match item ((Drop) true) (_ false))))
+                        (list/any arm (lambda [item] (match item ((ReturnCall _ 0) true) (_ false))))))
+                    (_ false)))))
+              (_ false))))
+          (match (instructions bytes pending)
+            ((:array (I32Const 1) (LocalGet 0) (Call _ 0) (I32Add) (End)) true)
+            (_ false))))
+      (_ false))))
+
+(test "pending arithmetic prevents a closure tail call"
+  (let bytes (output (editor (text/format
+    "(fn forward [(f (-> i32/T i32/T))] i32/T (apply f 3))\n"
+    "(fn plus-one [(f (-> i32/T i32/T))] i32/T (+ (apply f 3) 1))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array forward pending))
+        (and
+          (array/any (instructions bytes forward) (lambda [op] (match op ((ReturnCallRef _ _) true) (_ false))))
+          (array/any (instructions bytes pending) (lambda [op] (match op ((CallRef _ _) true) (_ false))))))
+      (_ false))))
+
 (fn/private data-payload [(bytes byte-array/T)] byte-array/T
   (let/* [
     (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))
@@ -252,6 +299,10 @@
           (match (byte-array/slice bytes start (+ start (get section length)))
             ((Some payload) payload)
             (_ (trap))))))))
+
+(test "repeated non-BMP text shares one little-endian UTF-16 data segment"
+  (let bytes (output (editor "(fn first [] text/T \"🙂\") (fn second [] text/T \"🙂\")") false)
+    (equal/same (data-payload bytes) (byte-array/literal 1 1 4 61 216 66 222))))
 
 (test "live byte literals share passive low bytes independently of user data and text"
   (let/* [

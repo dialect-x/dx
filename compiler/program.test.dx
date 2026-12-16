@@ -2519,6 +2519,13 @@
           ((Err {message "invalid table limits"}) true)
           (_ false))))))
 
+(test "local namespaces own their type and operation names even under built-in prefixes"
+  (array/all (array/literal text/T "text" "array" "byte-array")
+    (lambda [prefix]
+      (result/is-ok (check (text/format
+        "(namespace " prefix " (struct T [(x i32/T)]) (fn length [(n T)] i32/T (get n x)))\n"
+        "(fn answer [] i32/T (" prefix "/length (new " prefix "/T 42)))") "")))))
+
 (test "a wrapping edge must be on the same parameter cycle to expand a layout"
   (and
     (result/is-ok (check "(struct (Swap A B) [(next (Swap B A))])" ""))

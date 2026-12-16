@@ -11,6 +11,9 @@ Write a zero-parameter alias as a bare name.
 Use `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T`, `i31/T`, `eq/T`, `bool/T`, `unit/T`, `text/T` and `byte-array/T` directly in annotations.
 An array takes one element type, as in `(array/T text/T)`.
 In a file with `(import std/i64 :as n)`, `n/T` names the type and `n/*` multiplies two values of that type.
+The same alias applies to built-in operations and ordinary library functions.
+For example, `(import std/byte-array :as bytes)` gives you `bytes/T`, `bytes/get` and `bytes/maybe-get`.
+With `(import std/array :as a)` and `(import std/text :as s)`, write `(a/T s/T)` for an array of strings.
 Generated WAT uses WebAssembly’s native type names.
 
 ## Callback requirements

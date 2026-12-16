@@ -537,6 +537,9 @@ Verify a type, an operator and a library function through the same alias.
 Run test discovery with both loaders to catch missing files in either path.
 An ordinary import can hide an intrinsic even when it supplies no matching member.
 Check diagnostics against the written token.
+For collection and text aliases, run `./dx test tests/standalone/import.test.dx` alongside the namespace shadowing tests in `compiler/body.test.dx` and `compiler/program.test.dx`.
+Check a local namespace both with and without its own `T`.
+Use the written name for ordinary lookup after resolving an operation because the canonical prefix can refer to another import in the caller.
 
 Use `node tests/signatures.mjs --cross --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
 Group related operators into a single module with several exports to share compiler setup.
@@ -942,6 +945,7 @@ Use `signature/open-type` for nested holes in literal annotations.
 Use `node tests/signatures.mjs --cross --arrays --quick` to compare array effects and results with the bootstrap.
 An `Exit` carries the result type that a strict operation would have produced.
 Use `as-result` when a receiver or repeated value needs that type and preserve the inner exit for Wasm validation after nested blocks.
+Test a declared element mismatch after an exit as well as a successful return so an unreachable read cannot hide a type error.
 An explicit literal annotation supplies its own element type, so only consult `literal-hint` when the annotation contains holes.
 In `array-operation`, an exiting destination supplies no element hint for a write.
 Check the source array and remaining indices independently before calling `strict` to preserve effects through the first exit.
