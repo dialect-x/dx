@@ -3,6 +3,9 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
+The emitter limits tables to 256 entries with at least half the slots occupied.
+Guards, sparse labels and nested payload tests keep ordered matching.
 Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
 An initializer can use a private type alias without exposing it in a public global’s signature.
 [Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.
@@ -2131,18 +2134,21 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Keep byte comparisons for inferred nested closures and partially known callbacks alongside the [lambda checks](tests/signatures.mjs).
-Continue with integer ranges and dense match dispatch.
-The [emitter](compiler/emit.dx) currently uses a branch table for consecutive i32 literals written in order from zero.
-Extend it to small dense spans with negative bases, reordered literals, alternatives and holes that take the wildcard arm.
-Keep ordered checks for guards and sparse patterns and verify tail calls and multiple results.
-Then check flat enum dispatch against nested payload patterns.
+Continue with default arrays, passive data and element segments.
+Verify single evaluation of the allocation length and reject non-defaultable element types.
+Check direct imports, type aliases, offsets and destination types for packed and numeric arrays.
+Compare fresh element allocation with in-place initialization when entry types widen.
+Then check callback inference for array mapping, folding and search.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pattern tests](tests/standalone/pattern.test.dx) exercise gaps, captured enum payloads and adjacent i64 intervals beyond binary64 precision.
+The [emission checks](tests/signatures.mjs) verify branch tables at both i32 limits, preserve tail calls and compare inferred nested callbacks with annotated ones.
+The [command checks](tests/command-exports.mjs) observe one subject evaluation per call while the selected arm returns two native results.
 
 The [emission tests](tests/signatures.mjs) compare inferred constructors and callbacks with their fully specialized forms byte for byte.
 They check the bits of a signaling NaN and negative zero before comparing annotated global initializers with the same literals.

@@ -1112,39 +1112,113 @@
       (try/result (emit-results state (get arm body) outputs :tail tail))
       (variant _ Ok true))))
 
-; Consecutive i32 literals starting at zero share a single unsigned dispatch.
-; Negative values and values beyond the last literal take the wildcard arm.
-(fn/private dense [(arms (array/T body/Arm))] bool/T
-  (let last (- (array/length arms) 1)
-    (and (>= last 2) (<= last 256)
-      (iter/all (iter/range 0 (+ last 1)) (lambda [i]
-        (match (array/get arms i)
-          ({guard (None) pattern {op (Interval low high false)}}
-            (and (< i last) (i64/= low high) (= (i64/low-bits low) i)))
-          ({guard (None) pattern {op (Wildcard)}} (= i last))
-          (_ false)))))))
+(struct/private Jump [(label i32/T) (arm i32/T)])
+(struct/private JumpTable [(base i32/T) (targets (array/T i32/T)) (fallback i32/T) (tagged bool/T)])
+
+; Only literal alternatives can jump directly to the body without preparing bindings.
+(fn/private integer-labels [(part pattern/T) (arm i32/T) (labels (vector/T Jump))] bool/T
+  (match (get part op)
+    ((Interval low high false) :when (and (i64/= low high) (< (vector/length labels) 256))
+      (do (vector/push labels (new Jump (i64/low-bits low) arm)) true))
+    ((Or choices) (array/all choices (lambda [choice] (integer-labels (get choice pattern) arm labels))))
+    (_ false)))
+
+; A flat case can bind fields after dispatch because its tag decides the entire match.
+(fn/private case-label [(part pattern/T) (arm i32/T) (labels (vector/T Jump))] bool/T
+  (match (get part op)
+    ((Case _ item _ fields)
+      (and (array/all fields (lambda [field]
+        (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false))))
+        (do (vector/push labels (new Jump (get item index) arm)) true)))
+    (_ false)))
+
+(fn/private jump-table [(arms (array/T body/Arm))] (option/T JumpTable)
+  (let/* [
+    (count (array/length arms))
+    (_ (if (or (< count 2) (> count 257)) (return (variant _ None)) ()))
+    (last (array/get arms (- count 1)))
+    (tagged (match (get (get (array/get arms 0) pattern) op) ((Case _ _ _ _) true) (_ false)))
+    (fallback (match last
+      ({guard (None) pattern {op (Wildcard)}} (- count 1))
+      (_ :when tagged count)
+      (_ (return (variant _ None)))))
+    (_ (if (or (> fallback 256) (and tagged (< fallback 3))) (return (variant _ None)) ()))
+    (labels ((vector/create Jump)))
+    (eligible (iter/all (iter/range 0 fallback) (lambda [i]
+      (match (array/get arms i)
+        ({guard (None) pattern part}
+          (if tagged (case-label part i labels) (integer-labels part i labels)))
+        (_ false)))))
+    (size (vector/length labels))
+    (_ (if (or (! eligible) (< size 2)) (return (variant _ None)) ()))
+    (low (vector/fold labels 2147483647 (lambda [n jump] (if (< (get jump label) n) (get jump label) n))))
+    (high (vector/fold labels -2147483648 (lambda [n jump] (if (> (get jump label) n) (get jump label) n))))
+    ; A negative difference means the signed span overflowed.
+    ; Bound the allocation before adding one, including for the full i32 domain.
+    (span (- high low))
+    (_ (if (or (< span 0) (>= span 256) (>= span (* 2 size))) (return (variant _ None)) ()))
+    (targets (array/repeat fallback (+ span 1)))]
+    (do
+      (iter/for-each (iter/of-vector labels) (lambda [jump]
+        (array/set targets (- (get jump label) low) (get jump arm))))
+      (variant _ Some (new JumpTable low targets fallback tagged)))))
+
+(fn/private bind-case [(state State) (index i32/T) (part pattern/T)] (result/T unit/T signature/Error)
+  (match (get part op)
+    ((Case _ item _ fields)
+      (let/* [
+        (out (get state out))
+        (group (try/result (enum-group state (get part type))))
+        (target (binary/case-type group (get item index)))]
+        (iter/try-for-each (iter/range 0 (array/length fields)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+          (let field (array/get fields i)
+            (match (get field op)
+              ((Bind)
+                (let type (try/result (layout state (get field type)))
+                  (do (read-slot state index)
+                    (cast out false (variant _ Ref target))
+                    (gc out 2 target)
+                    (binary/unsigned out (+ i 1))
+                    (vector/push (get state slots) (new Binding (get field form) (save state (conditional type))))
+                    (variant _ Ok ()))))
+              (_ (variant _ Ok ()))))))))
+    (_ (variant _ Ok ()))))
 
 (fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
-  (results Results)]
+  (results Results) (table JumpTable)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (last (- (array/length arms) 1))
+    (last (get table fallback))
+    (targets (get table targets))
     (scopes (array/repeat state (+ last 1)))]
     (do
       (iter/for-each (iter/range 0 (+ last 1)) (lambda [i]
         (do (vector/push out 2) (vector/push out 64)
           (if (< i last) (array/set scopes (+ i 1) (nested (array/get scopes i))) ()))))
-      (load out index)
+      (if (get table tagged)
+        (let group (try/result (enum-group state (get (get (array/get arms 0) pattern) type)))
+          (do (read-slot state index) (gc out 2 (get group base)) (binary/unsigned out 0)))
+        (load out index))
+      ; Unsigned table indexing sends values below the base to the default as well.
+      (if (= (get table base) 0) () (do (constant out (get table base)) (vector/push out 107)))
       (vector/push out 14)
+      (binary/unsigned out (array/length targets))
+      (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
       (binary/unsigned out last)
-      (iter/for-each (iter/range 0 (+ last 1)) (lambda [i] (binary/unsigned out i)))
       (iter/try-for-each (iter/range 0 (+ last 1)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
         (let depth (- last i)
           (do (vector/push out 11)
-            (try/result (emit-results (array/get scopes depth) (get (array/get arms i) body) results :tail tail))
-            (vector/push out 12)
-            (variant _ Ok (binary/unsigned out depth)))))))))
+            ; Exhaustive enum matches have no wildcard body and fall through to unreachable.
+            (if (= i (array/length arms)) (return (variant _ Ok ())) ())
+            (let/* [
+              (scope (array/get scopes depth))
+              (arm (array/get arms i))]
+              (do
+                (if (get table tagged) (try/result (bind-case scope index (get arm pattern))) ())
+                (try/result (emit-results scope (get arm body) results :tail tail))
+                (vector/push out 12)
+                (variant _ Ok (binary/unsigned out depth)))))))))))
 
 (fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
   (results Results)]
@@ -1159,8 +1233,9 @@
       (if (> (array/length (get results slots)) 1)
         (binary/block-results (get (get state plan) heap) out (get results slots))
         (binary/value out (try/result (layout state type))))
-      (try/result (if (dense arms) (dispatch (nested state) index arms tail results)
-        (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results)))))
+      (try/result (match (jump-table arms)
+        ((Some table) (dispatch (nested state) index arms tail results table))
+        ((None) (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results))))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))

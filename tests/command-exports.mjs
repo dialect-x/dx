@@ -919,8 +919,8 @@ function checkMatchResults() {
         (new pair/T (mark 3) data)))
     (pair/make saved (pair/make (i64/from-i32 x) (mark 4)))))
 (fn dense [(n i32/T)] (pair/T i32/T i32/T)
-  (match n
-    (0 (pair/make 10 11))
+  (match (mark n)
+    ((:or 0 -2) (pair/make 10 11))
     (1 (pair/make 12 13))
     (_ (pair/make 14 15))))
 (fn main [] unit/T ())
@@ -945,6 +945,9 @@ function checkMatchResults() {
   assert.deepEqual(api.dense(0), [10, 11])
   assert.deepEqual(api.dense(1), [12, 13])
   assert.deepEqual(api.dense(-1), [14, 15])
+  assert.deepEqual(api.dense(-2), [10, 11])
+  assert.deepEqual(api.dense(2), [14, 15])
+  assert.deepEqual(events.splice(0), [0, 1, -1, -2, 2])
 
   writeFileSync(entry, `(import std/pair)
 (import/fn mark "host" "mark" [i32/T] i32/T)

@@ -104,3 +104,50 @@
       ((non-null (non-null value)) value)
       ((non-null (Empty)) false)
       (null false))))
+
+(fn/private classify [(n i32/T)] i32/T
+  (match n
+    ((:or 2 -2 1) 10)
+    ((:or 0 3) 20)
+    (_ 30)))
+
+(test "dense alternatives route gaps and outlying values to the wildcard"
+  (and
+    (= (classify -2147483648) 30)
+    (= (classify -3) 30)
+    (= (classify -2) 10)
+    (= (classify -1) 30)
+    (= (classify 0) 20)
+    (= (classify 1) 10)
+    (= (classify 2) 10)
+    (= (classify 3) 20)
+    (= (classify 4) 30)
+    (= (classify 2147483647) 30)))
+
+(enum/private Message (Skip) (Payload Box i64/T) (Abort) (Number i32/T))
+
+(fn/private reader [(message Message)] (-> i32/T)
+  (match message
+    ((Number n) (lambda [] n))
+    ((Skip) (lambda [] 0))
+    ((Payload box _) (lambda [] (get box n)))
+    ((Abort) (lambda [] -1))))
+
+(test "an exhaustive tag dispatch binds captured payloads in source arm order"
+  (and
+    (= (apply (reader (variant _ Number 7))) 7)
+    (= (apply (reader (variant _ Skip))) 0)
+    (= (apply (reader (variant _ Payload (new Box 42) (i64/literal "1")))) 42)
+    (= (apply (reader (variant _ Abort))) -1)))
+
+(fn/private wide [(n i64/T)] i32/T
+  (match n
+    ((:range (i64/literal "-9223372036854775808") (i64/literal "9007199254740992")) 1)
+    ((:range (i64/literal "9007199254740993") (i64/literal "9223372036854775807")) 2)))
+
+(test "adjacent wide intervals cover both signed limits and split above binary64 precision"
+  (and
+    (= (wide (i64/literal "-9223372036854775808")) 1)
+    (= (wide (i64/literal "9007199254740992")) 1)
+    (= (wide (i64/literal "9007199254740993")) 2)
+    (= (wide (i64/literal "9223372036854775807")) 2)))

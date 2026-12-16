@@ -972,11 +972,18 @@ An unresolved type points to the written underscore or, for a bare constructor, 
 An alias preserves the original record or enum’s visibility.
 See [alias constructor tests](../../../../tests/alias-constructors.test.dx).
 
-For unguarded i32 match lowering, start at `Scope::check_i32_match` in [enums.mbt](../../../../src/enums.mbt).
-Dense cases index a Wasm `br_table` after subtracting the lowest label.
-Sparse cases share one saved scrutinee across equality tests.
-In the same file, `Scope::check_match` uses the stored enum tag for flat constructor matches with at least three named arms.
-Nested patterns retain ordered checks so a payload cast follows a successful tag check.
+### Match dispatch
+
+A match evaluates its subject once.
+The [Wasm emitter](../../../../compiler/emit.dx) can turn an unguarded set of i32 literals followed by a wildcard into a single `br_table`.
+It subtracts the smallest label and routes gaps and outlying values to the wildcard.
+Labels can appear in any order and several alternatives can share a body.
+For example, `(match n ((:or 2 -2 1) 10) (0 20) (_ 30))` returns 30 for the gap at −1.
+
+A flat enum match can dispatch on the tag when at least three named arms bind or ignore their payloads.
+Only the selected arm reads its fields.
+Guards, nested payload tests and sparse labels keep ordered checks.
+See the [executable pattern tests](../../../../tests/standalone/pattern.test.dx).
 
 ## Nullable values and reference patterns
 

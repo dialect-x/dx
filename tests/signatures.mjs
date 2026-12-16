@@ -45,6 +45,7 @@ const focused = new Map([
     checkNullableValues()
     checkNamedBlocks()
     checkBytePatterns()
+    checkJumpTables()
     checkWidePatterns()
     checkPackedFields()
   }],
@@ -2199,6 +2200,46 @@ function checkStaticMethods() {
     ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard([1, 1, 0, 0]))
 }
 
+function checkJumpTables() {
+  const min = -(2 ** 31)
+  const max = 2 ** 31 - 1
+  const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  function integers(arms, inputs, results, table) {
+    const bytes = compareEmission(`(fn f [(n i32/T)] i32/T (match n ${arms}))`, inputs.map(n => [n]), {results})
+    const wat = listing(bytes)
+    if (table) {
+      assert.match(wat, /br_table/)
+      assert.doesNotMatch(wat, /i32\.eq\b/)
+    } else assert.doesNotMatch(wat, /br_table/)
+  }
+  integers('(2 12) (-1 9) (0 10) (_ 42)', [min, -2, -1, 0, 1, 2, 3, max], [42, 42, 9, 10, 42, 12, 42, 42], true)
+  integers('((:or -2 0 1) 10) ((:or 2 3) 20) (_ 30)', [-2, -1, 0, 1, 2, 3], [10, 30, 10, 10, 20, 20], true)
+  for (const base of [min, max - 2]) {
+    integers(`(${base + 2} 8) (${base} 9) (_ 7)`, [base, base + 1, base + 2, base === min ? max : min], [9, 7, 8, 7], true)
+  }
+  integers(`(${min} 1) (0 2) (${max} 3) (_ 4)`, [min, -1, 0, max], [1, 4, 2, 3], false)
+  integers('(0 1) (255 2) (_ 3)', [0, 1, 255], [1, 3, 2], false)
+  integers('(0 :when false 1) (0 2) (1 3) (_ 4)', [0, 1, 2], [2, 3, 4], false)
+  const loop = compareEmission(`
+(fn f [(n i32/T)] i32/T
+  (match n (1 41) (-1 0) (0 42) (_ (f (- n 2)))))`, [[100000], [99999]], {results: [42, 41]})
+  assert.match(listing(loop), /br_table[\s\S]*return_call\b/)
+
+  const source = `
+(enum E (A i32/T) (B) (C i32/T) (D))
+(fn f [(n i32/T)] i32/T
+  (let item (if (< n 0) (variant E C n)
+    (if (= n 0) (variant E B) (if (= n 1) (variant E D) (variant E A n))))
+    (match item ((C x) (- 0 x)) ((D) 4) ((A x) x) `
+  for (const end of ['(_ 2)', '((B) 2)']) {
+    const bytes = compareEmission(source + end + ')))', [[-3], [0], [1], [7]], {results: [3, 2, 4, 7]})
+    assert.match(listing(bytes), /struct\.get \d+ 0\s+br_table/)
+  }
+  const nested = compareEmission(source.replace('((C x) (- 0 x))', '((C -3) 3)') + '(_ 2))))',
+    [[-3], [-4], [0], [1], [7]], {results: [3, 2, 2, 4, 7]})
+  assert.doesNotMatch(listing(nested), /br_table/)
+}
+
 function checkWidePatterns() {
   const min = -(1n << 63n)
   const max = (1n << 63n) - 1n
@@ -2696,6 +2737,19 @@ ${definition}
 }
 
 function checkAppliedLambdas() {
+  const inferred = `
+(struct (Mapper A B) [(seed A) (map (-> A B))])
+(fn make [(offset i32/T)] (-> i32/T (-> i32/T))
+  (lambda [x] (lambda [] (return (+ x offset)))))
+(fn f [(n i32/T)] i32/T
+  (let mapper (new Mapper n (lambda [x] (> x 0)))
+    (if (apply (get mapper map) n) (apply (apply (make 2) n)) 0)))`
+  const annotated = inferred
+    .replace('(lambda [x] (lambda []', '(lambda [(x i32/T)] (-> i32/T) (lambda [] i32/T')
+    .replace('(lambda [x]', '(lambda [(x i32/T)] bool/T')
+  const bytes = compareEmission(inferred, [[40], [-1]], {results: [42, 0]})
+  assert.deepEqual(query(annotated, 0, {kind: 'emit'}), bytes)
+
   compareEmission(`
 (fn f [(n i32/T)] i32/T
   (let/* [
