@@ -7,6 +7,21 @@
 (tag other [Detail i64/T])
 (tag stop [])
 
+(tag resume [(FnRef i32/T i32/T)])
+
+(fn/private advance [(n i32/T)] i32/T (+ n 1))
+
+(fn/private (recover-step A) [(x A) (read (FnRef A i32/T))] i32/T
+  (try (throw resume (ref/func advance))
+    (catch resume [next] (next (read x)))))
+
+(fn/private score [(b bool/T)] i32/T (if b 41 0))
+
+(test "generic handlers invoke callback payloads with the signature declared by the tag"
+  (and
+    (= (recover-step true (ref/func score)) 42)
+    (= (recover-step 40 (ref/func advance)) 42)))
+
 (fn/private forward [(n i32/T)] i32/T
   (try
     (throw issue (new Detail n true) (i64/literal "2"))

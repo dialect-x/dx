@@ -454,14 +454,14 @@
       "(fn (bad T) [(xs (array/T T)) (dst (array/T bool/T)) (src (array/T i32/T))] unit/T\n"
       "  (let copy (lambda [a b] (array/copy a 0 b 0 0))\n"
       "    (do (copy xs xs) (copy dst src))))")
-      "3:32: argument 3 of 'array/copy' expects (array/T bool/T), got (array/T i32/T)")
+      "3:32: destination of 'array/copy' expects bool/T, got i32/T")
     (program-error (text/format
       "(fn (bad T) [(xs (array/T T)) (d (array/T i31/T)) (s (array/T eq/T))] unit/T\n"
       "  (let/* [\n"
       "    (copy (lambda [(dst (array/T _)) i src j n] (array/copy dst i src j n)))\n"
       "    (reverse (lambda [x a y b n] (copy y b x a n)))]\n"
       "    (do (copy xs 0 xs 0 0) (reverse xs 0 xs 0 0) (reverse s 0 d 0 0))))")
-      "5:59: argument 3 of 'array/copy' expects (array/T i31/T), got (array/T eq/T)")))
+      "5:59: destination of 'array/copy' expects i31/T, got eq/T")))
 
 (test "array helpers distinguish elements from indices and counts after specialization"
   (let put (lambda [(args text/T)] (text/format

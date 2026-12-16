@@ -2,6 +2,9 @@
 
 ## Current bootstrap
 
+An invalid `array/copy` reports the destination and source element types at the source operand.
+Copies allow individual references to widen while preserving the type of every mutable array.
+
 Heap layout follows reachable type dependencies with an explicit stack.
 Long record chains no longer consume a compiler call frame per field.
 Recursive groups preserve declaration identity, nullability and the ordering of array and record layouts.
@@ -2164,14 +2167,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with multi-result callbacks, function references in tag payloads and nullable callback refinement.
-Then check array element transfers, mutable array invariance and standard library clients.
+Continue with Wasm reader clients, opaque enum patterns, queue and iterator clients and deep expressions.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic tests](compiler/diagnostic.test.dx) track callback types through multiple results, exception payloads, nullable slots and array transfers.
+The [table tests](tests/standalone/table.test.dx) copy native callbacks into nullable arrays and replace them from a passive segment.
+The [exception tests](tests/standalone/exception.test.dx) invoke a typed callback from a generic handler.
+The [session tests](tests/check-session.mjs) check vector encapsulation, element bounds and iterator collection through import aliases.
 
 The [pipeline tests](compiler/pipeline.test.dx) inspect every reference in a 3,000-link record chain and distinguish cyclic dependencies from finished siblings.
 They compare public and private recursive array layouts and check native tail calls.

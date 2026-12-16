@@ -3604,8 +3604,7 @@
             (do
               (if (and copy (! (signature/exits (get arg type))))
                 (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form) :read true))
-                  (if (or exiting (reference/can-copy source element)) ()
-                    (try/result (check-argument scope written i (get input type) arg))))
+                  (if exiting () (try/result (check-transfer scope (get arg form) written element source))))
                 (match hint
                   ((Some expected) (try/result (check-argument scope written i expected arg)))
                   (_ ())))

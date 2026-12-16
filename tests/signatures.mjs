@@ -2999,8 +2999,8 @@ function checkReferenceCasts() {
     ['(fn f [(v eq/T)] bool/T (match v ((array _) true) ((:is text/T _) false) (_ false)))', /unreachable match pattern/],
     ['(fn f [(v eq/T)] bool/T (match v ((:is text/T _) true) ((:is text/T _) false) (_ false)))', /unreachable match pattern/],
     ['(fn f [(v funcref)] bool/T (match v ((:is (FnRef i32/T) _) true) (null false)))', /missing case non-null/],
-    ['(fn f [(a (array/T text/T)) (b (array/T (Nullable text/T)))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
-    ['(fn f [(a (array/T arrayref)) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
+    ['(fn f [(a (array/T text/T)) (b (array/T (Nullable text/T)))] unit/T (array/copy a 0 b 0 1))', /destination of 'array\/copy' expects text\/T, got \(Nullable text\/T\)/],
+    ['(fn f [(a (array/T arrayref)) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))', /destination of 'array\/copy' expects arrayref, got structref/],
   ]) {
     if (compiler) assert.throws(() => compiler.compile(input, '{}'), input)
     assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
@@ -4707,7 +4707,7 @@ function checkSignatures() {
     ['(fn f [(a (array/T bool/T))] unit/T (array/set a 0 1))', /TypeMismatch/, /argument 3 .* expects bool\/T, got i32\/T/],
     ['(fn f [(a (array/T bool/T))] unit/T (array/fill a 0 true false))', /TypeMismatch/, /argument 4 .* expects i32\/T, got bool\/T/],
     ['(fn f [(a (array/T bool/T))] unit/T (array/copy a 0 1 0 0))', /ExpectedArray/, /expected an array, got i32\/T/],
-    ['(fn f [(a (array/T bool/T)) (b (array/T i32/T))] unit/T (array/copy a 0 b 0 0))', /TypeMismatch/, /argument 3 .* expects .*bool\/T.*got .*i32\/T/],
+    ['(fn f [(a (array/T bool/T)) (b (array/T i32/T))] unit/T (array/copy a 0 b 0 0))', /TypeMismatch/, /destination of 'array\/copy' expects bool\/T, got i32\/T/],
     ['(fn f [] i32/T (array/length true))', /ExpectedArray/, /expected an array, got bool\/T/],
     ['(fn f [] i32/T (array/get false 0))', /ExpectedArray/, /expected an array, got bool\/T/],
     ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /TypeMismatch/, /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],

@@ -237,7 +237,7 @@ async function checkArrayCopies() {
         const row = indirect ? 5 : lines.length
         const column = lines[row - 1].indexOf(indirect ? 's 0 0' : 'src') + 1
         assert.deepEqual(result, {ok: false, diagnostic:
-          `app.dx:${row}:${column}: argument 3 of 'array/copy' expects (array/T ${dst}), got (array/T ${src})`}, source)
+          `app.dx:${row}:${column}: destination of 'array/copy' expects ${dst}, got ${src}`}, source)
       }
     }
   }

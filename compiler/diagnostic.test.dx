@@ -28,6 +28,14 @@
               ((Err problem) (text/= problem expected))
               (_ false))))))))
 
+; Marks the first character of the expected diagnostic with a vertical bar.
+(fn/private marked [(prefix text/T) (example text/T) (message text/T)] bool/T
+  (match (text/split example "|")
+    ((:array before after)
+      (let start (text/format prefix before)
+        (rejects (text/format start after) (+ 1 (text/code-unit-length start)) message)))
+    (_ (trap))))
+
 (fn/private nested [(code text/T) (column i32/T) (message text/T)] bool/T
   (let prefix (text/format
     "(enum (Outcome T) (Ok T) (Err i32/T)) (enum (Maybe T) (None) (Some T)) "
@@ -245,7 +253,7 @@
     (rejects "(fn f [] (array/T i32/T) (array/literal i32/T 1 true))"
       49 "in array element 2, expected i32/T, got bool/T")
     (rejects "(fn f [(a (array/T i32/T)) (b (array/T bool/T))] unit/T (array/copy a 0 b 0 0))"
-      73 "argument 3 of 'array/copy' expects (array/T i32/T), got (array/T bool/T)")
+      73 "destination of 'array/copy' expects i32/T, got bool/T")
     (rejects "(fn f [(x (array/T i32/T bool/T))] unit/T ())"
       12 "type 'array/T' expects 1 type argument, got 2")
     (rejects "(fn (bad T) [(x T)] unit/T (bad (array/repeat x 1)))"
@@ -339,7 +347,7 @@
     (rejects "(import std/text :as s) (s/slice 1 0 0)"
       34 "argument 1 of 's/slice' expects text/T, got i32/T")
     (rejects "(import std/array :as a) (a/copy (a/literal i32/T) 0 (a/literal bool/T) 0 0)"
-      54 "argument 3 of 'a/copy' expects (array/T i32/T), got (array/T bool/T)")
+      54 "destination of 'a/copy' expects i32/T, got bool/T")
     (rejects "(import std/byte-array :as b) (b/get (b/literal 0) false)"
       52 "argument 2 of 'b/get' expects i32/T, got bool/T")
     (rejects "(import std/immutable-array :as a) (a/repeat 1 true)"
@@ -2064,6 +2072,147 @@
     "(fn unbox [(item Box)] (array/T i32/T) (array/literal i32/T (get item value))) "
     "(fn bad [] Other (new Other 42 (ref/func unbox)))")
     243 "field 'read' of record 'Other' expects (FnRef Other (array/T i32/T)), got (FnRef Box (array/T i32/T))"))
+
+(test "multiple results preserve distinct callback signatures and reject unit slots"
+  (let base (text/format
+    "(import std/pair) "
+    "(type/alias Step (FnRef i32/T i32/T)) "
+    "(import/values choose \"env\" \"choose\" [Step] (pair/T Step (FnRef bool/T i32/T))) "
+    "(fn flag [(b bool/T)] i32/T (if b 1 0)) ")
+    (and
+      (marked base "(fn bad [] unit/T (do (choose |(ref/func flag)) ()))"
+        "argument 1 of 'choose' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (marked base "(fn bad [(s Step)] i32/T (let [_ flag] (choose s) (flag |1)))"
+        "argument 1 of 'flag' expects bool/T, got i32/T")
+      (marked base "(fn bad [(s Step)] (pair/T Step |unit/T) (new (pair/T Step unit/T) s ())) (export/values \"bad-out\" bad)"
+        "invalid native result slot"))))
+
+(test "generic handlers preserve native callback payload types"
+  (let base (text/format
+    "(tag callback [(FnRef i32/T i32/T)]) "
+    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+    (and
+      (marked base "(fn (bad A) [(x A)] i32/T (throw callback |(ref/func flag)))"
+        "argument 1 of 'throw' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+      (marked base "(fn (bad A) [(x A)] i32/T (try 0 (catch callback [f] (f |false))))"
+        "argument 1 of 'f' expects i32/T, got bool/T")
+      (marked base "(fn bad [] i32/T (throw callback |(ref/null-func)))"
+        "argument 1 of 'throw' expects (FnRef i32/T i32/T), got funcref")
+      (marked base "(struct/private Inner []) (tag leak [(FnRef |Inner i32/T)])"
+        "private type in public signature: Inner"))))
+
+(test "nullable native callbacks require refinement and never support GC equality"
+  (let base (text/format
+    "(type/alias Step (FnRef i32/T i32/T)) "
+    "(type/alias Maybe (Nullable Step)) "
+    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+    (and
+      (marked base "(fn bad [(f Maybe)] i32/T (apply |f 0))"
+        "expected a function, got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(f Maybe)] bool/T (ref/same |f f))"
+        "expected a GC reference, got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(f Maybe)] i32/T (match f (null 0) ((non-null step) (step |true))))"
+        "argument 1 of 'step' expects i32/T, got bool/T")
+      (marked base "(fn bad [] Maybe |(ref/nullable (ref/func flag)))"
+        "function result expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))"))))
+
+(test "nullable callback tables check the source signature and transfer direction"
+  (let base (text/format
+    "(type/alias F (FnRef i32/T i32/T)) "
+    "(type/alias G (FnRef bool/T i32/T)) "
+    "(type/alias Slot (Nullable F)) "
+    "(fn id [(n i32/T)] i32/T n) "
+    "(fn flag [(b bool/T)] i32/T (if b 1 0)) "
+    "(table slots Slot 1) "
+    "(table full F 1 :init (ref/func id)) ")
+    (and
+      (marked base "(table bad Slot 1 :init |(ref/func flag))"
+        "table initializer expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
+      (marked base "(elements slots 0 [|(ref/null G)])"
+        "table initializer expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))")
+      (marked base "(elements slots 0 [|(ref/null-func)])"
+        "table initializer expects (Nullable (FnRef i32/T i32/T)), got funcref")
+      (marked base "(fn bad [] unit/T (table/set slots 0 |(ref/func flag)))"
+        "argument 2 of 'table/set' expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
+      (marked base "(fn bad [] unit/T (table/copy full |slots 0 0 0))"
+        "destination of 'table/copy' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(passive-elements patch Slot [id]) (fn bad [] unit/T (table/init full |patch 0 0 0))"
+        "destination of 'table/init' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [] i32/T (table/call slots 0 [|bool/T] i32/T true))"
+        "table parameter 1 expects i32/T, got bool/T"))))
+
+(test "nullable callback globals and imported functions preserve both signature and nullability"
+  (let base (text/format
+    "(type/alias F (FnRef i32/T i32/T)) "
+    "(type/alias G (FnRef bool/T i32/T)) "
+    "(type/alias Slot (Nullable F)) "
+    "(global empty Slot (ref/null F)) "
+    "(import/fn lookup \"p\" \"lookup\" [Slot] Slot) "
+    "(fn flag [(x bool/T)] i32/T (if x 1 0)) ")
+    (and
+      (marked base "(global bad Slot |(ref/null G))"
+        "global initializer expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))")
+      (marked base "(global bad Slot |(ref/func flag))"
+        "global initializer expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
+      (marked base "(global bad F |(global/get empty))"
+        "global initializer expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [] F |(lookup (global/get empty)))"
+        "function result expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(f (Nullable G))] Slot (lookup |f))"
+        "argument 1 of 'lookup' expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))"))))
+
+(test "element segments widen only when copying into compatible storage"
+  (let base (text/format
+    "(type/alias Step (FnRef i32/T i32/T)) "
+    "(type/alias Slot (Nullable Step)) "
+    "(fn inc [(x i32/T)] i32/T (+ x 1)) "
+    "(passive-elements full Step [inc]) "
+    "(passive-elements optional Slot [(ref/null Step) inc]) "
+    "(passive-elements inferred [inc]) ")
+    (and
+      (marked base "(fn bad [] (array/T Slot) |(array/from-elements full 0 1))"
+        "function result expects (array/T (Nullable (FnRef i32/T i32/T))), got (array/T (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(xs (array/T Step))] unit/T (array/init-elements |optional xs 0 0 0))"
+        "destination of 'array/init-elements' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(xs (array/T (FnRef bool/T i32/T)))] unit/T (array/init-elements |full xs 0 0 0))"
+        "destination of 'array/init-elements' expects (FnRef bool/T i32/T), got (FnRef i32/T i32/T)")
+      (marked base "(fn bad [(xs (array/T Step))] unit/T (array/init-elements |inferred xs 0 0 0))"
+        "destination of 'array/init-elements' expects (FnRef i32/T i32/T), got non-null-funcref")
+      (marked base "(fn bad [] i32/T (do (array/init-elements full (return 7) 0 |true 0) 0))"
+        "argument 4 of 'array/init-elements' expects i32/T, got bool/T"))))
+
+(test "array copies distinguish widening elements from widening nested mutable arrays"
+  (and
+    (marked "" "(fn bad [(a (array/T eq/T)) (b (array/T (Nullable i31/T)))] unit/T (array/copy a 0 |b 0 0))"
+      "destination of 'array/copy' expects eq/T, got (Nullable i31/T)")
+    (marked "" "(fn bad [(a (array/T i31/T)) (b (array/T eq/T))] unit/T (array/copy a 0 |b 0 0))"
+      "destination of 'array/copy' expects i31/T, got eq/T")
+    (marked "" "(fn bad [(a (array/T i31/T))] (array/T eq/T) |a)"
+      "function result expects (array/T eq/T), got (array/T i31/T)")
+    (marked "" "(fn bad [(a (array/T (array/T eq/T))) (b (array/T (array/T i31/T)))] unit/T (array/copy a 0 |b 0 0))"
+      "destination of 'array/copy' expects (array/T eq/T), got (array/T i31/T)")))
+
+(test "callback array writes preserve signatures and validate operands after exits"
+  (let base (text/format
+    "(type/alias F (FnRef i32/T i32/T)) "
+    "(type/alias G (FnRef bool/T i32/T)) "
+    "(type/alias Slot (Nullable F)) "
+    "(fn flag [(value bool/T)] i32/T (if value 1 0)) ")
+    (and
+      (marked base "(fn bad [(a (array/T F)) (b (array/T Slot))] unit/T (array/copy a 0 |b 0 0))"
+        "destination of 'array/copy' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(a (array/T Slot)) (b (array/T G))] unit/T (array/copy a 0 |b 0 0))"
+        "destination of 'array/copy' expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
+      (marked base "(fn bad [(a (array/T Slot))] unit/T (array/set a 0 |(ref/func flag)))"
+        "argument 3 of 'array/set' expects (Nullable (FnRef i32/T i32/T)), got (FnRef bool/T i32/T)")
+      (marked base "(fn bad [(a (array/T F))] unit/T (array/fill a 0 |(ref/null F) 0))"
+        "argument 3 of 'array/fill' expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+      (marked base "(fn bad [(a (array/T F))] (array/T Slot) |a)"
+        "function result expects (array/T (Nullable (FnRef i32/T i32/T))), got (array/T (FnRef i32/T i32/T))")
+      (marked base "(fn bad [] i32/T (do (array/copy (return 1) 0 |false 0 0) 0))"
+        "expected an array, got bool/T")
+      (marked base "(fn bad [(a (array/T F))] i32/T (do (array/fill a 0 (return 1) |true) 0))"
+        "argument 4 of 'array/fill' expects i32/T, got bool/T"))))
 
 (test "native calls check both signature slots, argument types and arity"
   (let base "(fn add [(n i32/T)] i32/T (+ n 1)) (fn run [(f (FnRef i32/T i32/T))] i32/T (apply f 41)) "

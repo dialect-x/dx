@@ -2156,6 +2156,8 @@ A zero count still evaluates the seed.
 For `array/copy`, you can omit both array annotations or constrain the source and destination separately.
 Each call checks whether a source element can be stored in the destination.
 This permits copying records to an array of nullable structure references.
+If the transfer is invalid, the diagnostic points to the source and compares the two element types, even for an empty range.
+For nested arrays the elements are themselves arrays, so their mutable element types must match exactly.
 The source array keeps its original type.
 An empty source literal can take its element type from the destination.
 

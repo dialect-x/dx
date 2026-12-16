@@ -3982,6 +3982,18 @@ async function checkDiagnosticNames() {
         ":1:69: 'm/create' requires Key to implement hash/Hash"],
       ["(import std/map :as m) (struct Key []) (fn keys [(t (m/T Key i32/T))] (array/T Key) (m/keys t))",
         ":1:86: 'm/keys' requires Key to implement order/Ord"],
+      ["(import std/vector :as v) (import std/equal) (struct Token []) (fn bad [(xs (v/T Token))] bool/T (equal/same xs xs))",
+        ":1:99: 'equal/same' requires Token to implement equal/Eq\n  required by equal/Eq for (v/T Token)"],
+      ["(import std/vector :as v) (import std/order) (struct Token []) (fn bad [(xs (v/T Token))] order/T (order/compare xs xs))",
+        ":1:100: 'order/compare' requires Token to implement order/Ord\n  required by order/Ord for (v/T Token)"],
+      ["(import std/vector :as v) (fn bad [(xs (v/T i32/T))] unit/T (v/push xs true))",
+        ":1:72: argument 2 of 'v/push' expects i32/T, got bool/T"],
+      ["(import std/vector :as v) (fn bad [(xs (v/T i32/T))] i32/T (get xs size))",
+        ":1:68: opaque record '(v/T i32/T)'"],
+      ["(import std/iter :as cursor) (import std/array :as arrays) " +
+        "(fn (collect A) [(source (cursor/T A))] (array/T A) (arrays/of-iter source)) " +
+        "(fn bad [(xs (cursor/T bool/T))] (array/T i32/T) (collect xs))",
+        ":1:186: function result expects (array/T i32/T), got (array/T bool/T)"],
       ["(import std/array) (struct Item [(key i32/T)]) (fn search [(items (array/T Item)) (key Item)] i32/T (array/lower-bound items key))",
         ":1:102: 'array/lower-bound' requires Item to implement order/Ord"],
       ["(import std/pair) (import std/equal) (struct X []) (fn f [] bool/T (equal/same (pair/make 1 (new X)) (pair/make 1 (new X))))",
