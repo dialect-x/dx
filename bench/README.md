@@ -117,6 +117,15 @@ The interval from invoking the prepared check through receiving its reply took 1
 This includes body checking and recording positions for subsequent queries.
 The probe excluded process startup and the initial check.
 
+A follow-up guest profile of `2c52914` showed repeated alias sorting during type rendering and repeated resolution of enum payloads across match arms.
+The checker now indexes preferred aliases when registering a namespace and shares resolved constructors across arms for the same subject.
+A separate probe alternated ten valid edits with editor position recording enabled and disabled.
+The local declaration and body pass took a median of 1,299 ms with recording and 1,280 ms without it.
+The specialization check took about 41 ms and the final effect check through the reply took less than 1 ms.
+Individual functions can also check callback contracts during the body pass.
+These results apply to the compiler workload on Linux x86-64 with Wasmtime 48.0.11 and concurrent tests.
+Keep position recording enabled when measuring normal editor behavior.
+
 Run `node bench/rename.mjs ADAPTER.wasm [OTHER.wasm]` from the repository root to measure local rename previews.
 The benchmark checks the full output against explicit edits in a small tool and a compiler module.
 It reports the first request and the median of six further requests in milliseconds.
@@ -305,9 +314,14 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 ### Compiler heap sizing
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
-The launcher uses a 512 MiB initial Wasmtime GC heap for compiler builds and compiler test files in this checkout.
+The launcher uses a 512 MiB initial Wasmtime GC heap for compiler builds, compiler test files and checks or sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx`.
 This setting increases the memory available to each compiler worker.
 Ordinary projects retain the runtime default.
+
+Two fresh checks of a temporary copy of `lookup.dx` took 7.4 and 7.5 seconds with the default heap and 1.3 seconds each with 512 MiB.
+Peak resident memory rose from 301 to 557 MiB.
+All runs produced the same signature listing.
+The `--large` edit benchmark uses a temporary checkout and keeps the runtime default for both sessions and fresh checks.
 
 These are individual local wall times in seconds on Linux with Wasmtime 48.0.11.
 Each row produced identical Wasm bytes at both sizes.

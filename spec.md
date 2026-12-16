@@ -2194,12 +2194,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Profile whole-program validation on the [large editor workload](bench/README.md#editor-check-latency).
-Separate local body checking, generic instantiation, effects and position recording before choosing what to reuse after a body edit.
-Start with a private function whose signature and dependencies stay fixed.
-Compare changed signatures, same-length errors and repairs with fresh checks and preserve diagnostic order.
+Prototype reuse of checked local bodies across edits to an explicitly typed private function in the [large editor workload](bench/README.md#editor-check-latency).
+Start by measuring which unchanged bodies can be reused without retaining obsolete source positions or references to old declarations.
+Keep a full check for changed imports, signatures, inferred dependencies and effect contracts until a narrower check is proven sound.
+Compare the first diagnostic, type queries, definitions and call reports against fresh checks after edits and repairs.
 
 ### Recent progress
+
+Each namespace now indexes preferred aliases and each match resolves its subject’s enum constructors once on demand.
+A [paired compiler benchmark](bench/README.md#editor-check-latency) against `2c52914` reduced median valid edits from 2,118 to 1,227 ms, invalid edits from 1,740 to 1,154 ms and repairs from 2,173 to 1,250 ms.
+Repeats stayed near 8 ms and both sessions agreed with fresh checks throughout.
+Concurrent tests affected these local timings.
+[Heap tuning](bench/README.md#compiler-heap-sizing) also covers checks and sessions on the two compiler entry files in this checkout.
 
 The [large editor benchmark](bench/README.md#editor-check-latency) now edits an imported compiler module while checking `lookup.dx`.
 On Linux x86-64 with Wasmtime 48.0.11, the median repeated type error fell from 1,959 ms at `fc2e596` to 8.6 ms after caching validation on the prepared graph.

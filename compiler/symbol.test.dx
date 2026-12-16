@@ -36,6 +36,16 @@
           (_ false)))
       (_ false))))
 
+(test "prefixes prefer the conventional name then the first sorted alias in each scope"
+  (let table (index (text/format
+    "(namespace pkg/item :as z) (import pkg/item :as a)"
+    "(namespace client (import pkg/item :as a) (import pkg/item) (import pkg/item :as z))"))
+    (and
+      (text/= (symbol/prefix table "" "pkg/item") "a")
+      (text/= (symbol/prefix table "client" "pkg/item") "item")
+      (text/= (symbol/prefix table "pkg/item" "other/item") "other/item")
+      (text/= (symbol/prefix table "absent" "pkg/item") "pkg/item"))))
+
 (test "private types stay local and opaque types expose the name"
   (let table (index "(namespace n (enum/private Secret (A)) (struct/opaque (Box A) [(x A)]))")
     (and (result/is-ok (symbol/lookup table "n" (variant _ Type) "Secret"))

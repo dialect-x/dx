@@ -1724,6 +1724,30 @@ async function checkArrayCoverage() {
 
 async function checkPatterns() {
   await checkArrayCoverage()
+  // Keep the written type fixed while the preferred alias and second constructor change.
+  const branch = '  (match value ((Empty) 0) ((Item x) x)))'
+  for (const [alias, name, payload] of [
+    ['a', 'Item', 'i32/T'], ['a', 'Gone', 'i32/T'], ['b', 'Gone', 'i32/T'],
+    ['dep', 'Gone', 'i32/T'], ['dep', 'Item', 'f32/T'], ['dep', 'Item', 'i32/T'],
+  ]) {
+    writeFileSync(file, `(import dep :as z) (import dep :as ${alias})\n(fn read [(value z/T)] i32/T\n${branch}`)
+    const declaration = `(enum T (Empty) (${name} ${payload}))`
+    writeFileSync(dep, declaration)
+    const ok = name === 'Item' && payload === 'i32/T'
+    await compare(ok)
+    if (name !== 'Item') {
+      assert.equal((await request()).diagnostic,
+        `${file}:3:${branch.indexOf('Item') + 1}: unknown case 'Item' for ${alias}/T`)
+    } else if (ok) {
+      assert.deepEqual(await request('type 3 ' + (branch.lastIndexOf('x') + 1)), {ok: true, type: payload})
+      for (const label of ['Empty', 'Item']) {
+        assert.deepEqual(await request('definition 3 ' + (branch.indexOf(label) + 1)),
+          {ok: true, definition: `${dep}:1:${declaration.indexOf(label) + 1}`})
+      }
+    } else {
+      assert.match((await request()).diagnostic, /f32\/T/)
+    }
+  }
   // Narrowing an imported record preserves both field and local source locations.
   const row = '(struct (Row A) [(value A)])'
   for (const [subject, pattern, fallback] of [

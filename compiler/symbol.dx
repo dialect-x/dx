@@ -23,7 +23,8 @@
 ; Retains the identity of a declaration.
 ; Stores its defining scope, source tokens and visibility.
 (struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
-(struct/private Scope [(forms (array/T reader/Form)) (aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
+(struct/private Scope [(forms (array/T reader/Form)) (aliases (map/T text/T text/T))
+  (prefixes (map/T text/T text/T)) (definitions (map/T Key Definition))])
 ; Indexes a trait implementation.
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
@@ -247,11 +248,16 @@
 (fn/private register [(index T) (unit source/Unit)] (result/T unit/T Error)
   (let/* [
     (body (get unit body))
-    (scope (new Scope (get body declarations) (map/create) (map/create)))
+    (prefixes ((map/create text/T text/T)))
+    (scope (new Scope (get body declarations) (map/create) prefixes (map/create)))
     (owner (get body owner))]
     (do
       (array/for-each (get body imports) (lambda [binding]
         (map/put (get scope aliases) (get binding alias) (get binding target))))
+      ; Prefer the conventional name over the alphabetically first alias.
+      (array/for-each (map/entries (get scope aliases)) (lambda [[label target]]
+        (if (or (! (map/contains prefixes target)) (text/= label (option/value-or (path/file-name target) target)))
+          (map/put prefixes target label) ())))
       (try/result (array/try-for-each (get body declarations) (lambda [form] (declare (get index root) scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
@@ -425,16 +431,7 @@
 (fn prefix [(index T) (owner text/T) (target text/T)] text/T
   (match (map/get (get index scopes) owner)
     ((None) target)
-    ((Some scope)
-      (let/* [
-        (aliases (get scope aliases))
-        (base (option/value-or (path/file-name target) target))
-        (matches (lambda [(label text/T)] bool/T
-          (match (map/get aliases label)
-            ((Some path) (text/= path target))
-            ((None) false))))]
-        (if (apply matches base) base
-          (option/value-or (array/find (map/keys aliases) matches) target))))))
+    ((Some scope) (option/value-or (map/get (get scope prefixes) target) target))))
 
 ; Renders a declaration from a use site.
 ; Chooses its local name or qualifies it through a visible alias.

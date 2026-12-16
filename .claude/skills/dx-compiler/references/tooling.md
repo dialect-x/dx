@@ -40,6 +40,12 @@ Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with
 Use `--large` to edit an imported compiler file while checking `lookup.dx`.
 Compare invalid edits separately from unchanged diagnostics and repairs.
 
+For Wasmtime guest sampling, build the command with `--source-map` to retain function names.
+Keep the profile in a private system temporary directory and check its size before parsing.
+Host call markers can make even a short profile several gigabytes.
+Read only the sample, stack, frame and function tables when possible.
+Confirm suspected hotspots with an uninstrumented comparison because profiling changes the cost of allocations.
+
 Keep the compiler host target separate from the dX output target.
 When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.
 

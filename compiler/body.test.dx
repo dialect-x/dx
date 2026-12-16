@@ -518,6 +518,18 @@
             (_ false))))
       (_ false))))
 
+(test "arms share the outer constructors while nested payloads keep their own specialization"
+  (let index (index-of (text/format
+    "(enum (E A) (Some A) (None)) (fn f [(v (E (E i32/T)))] i32/T "
+    "(match v ((Some (Some n)) n) ((Some (None)) 0) ((None) 1)))"))
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Match _ (:array
+        {pattern {op (Case _ _ first (:array {op (Case _ _ inner _)}))}}
+        {pattern {op (Case _ _ second _)}}
+        {pattern {op (Case _ _ third _)}}))})
+        (and (ref/same first second) (ref/same first third) (! (ref/same first inner))))
+      (_ false))))
+
 (test "nested match patterns preserve case identity and the specialized payload type"
   (let/* [
     (index (index-of "(enum (E A) (Some A) (None)) (fn (f T) [(v (E (E T))) (x T)] T (match v ((Some (Some n)) n) (_ x)))"))

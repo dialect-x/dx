@@ -542,12 +542,12 @@
 
 (struct/private Coverage [(mut rows (vector/T coverage/Pattern)) (mut prior (option/T signature/Type))])
 
-(fn/private check-arm [(scope Scope) (subject signature/Type) (form reader/Form)
+(fn/private check-arm [(scope Scope) (subject pattern/Subject) (form reader/Form)
   (expected (option/T signature/Type)) (covered Coverage)
   (guide (option/T signature/Constructor))
   (recipient (option/T signature/Type))] (result/T Draft signature/Error)
   (let/* [
-    (arm (try/result (pattern/arm (get scope context) (get scope source) subject form)))
+    (arm (try/result (pattern/arm subject form)))
     (pattern (get arm pattern))
     (shape (pattern/shape pattern))
     (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
@@ -566,9 +566,10 @@
   (guide (option/T signature/Constructor))
   (recipient (option/T signature/Type))] (result/T (array/T Arm) signature/Error)
   (let/* [
+    (input (pattern/subject (get scope context) (get scope source) subject))
     (covered (new Coverage (vector/create) (variant _ None)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
-      (lambda [i] (check-arm scope subject (array/get items (+ i 2)) expected covered guide recipient)))))
+      (lambda [i] (check-arm scope input (array/get items (+ i 2)) expected covered guide recipient)))))
     (_ (try/result (pattern/exhaustive (get scope context) (get scope source) subject
       (array/get items 0) (array/of-vector (get covered rows)))))
     (hint (try/result (sibling-hint (array/map drafts (lambda [arm] (get arm body)))
@@ -4791,7 +4792,7 @@
     (start (match label ((Some _) 2) (_ 1)))
     (written (try/result (conditional-arm scope items "while/let" start 0)))
     (subject (try/result (infer scope (array/get items (+ start 1)))))
-    (arm (try/result (pattern/arm (get scope context) (get scope source) (get subject type) written)))
+    (arm (try/result (pattern/arm (pattern/subject (get scope context) (get scope source) (get subject type)) written)))
     (_ (try/result (pattern/reachable (get scope source) (get arm pattern) (array/literal coverage/Pattern))))
     (inner (with scope {labels (list/prepend (variant _ Loop form label) (get scope labels))}))
     (local (enter inner (get arm parameters)))

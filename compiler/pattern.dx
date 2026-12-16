@@ -40,16 +40,34 @@
 (struct Arm [(pattern T) (parameters (array/T Binding))
   (guard (option/T reader/Form)) (body reader/Form)])
 
-(struct/private Scope [(ctx signature/Context) (source source/Source)
+; Shares a subject’s resolved constructors across arms without sharing their bindings.
+(struct/opaque Subject [(ctx signature/Context) (source source/Source) (type signature/Type)
+  (mut cases (option/T (array/T variant/Case)))])
+
+; Starts a match without inspecting opaque types consumed only by wildcards.
+(fn subject [(ctx signature/Context) (source source/Source) (type signature/Type)] Subject
+  (new Subject ctx source type (variant _ None)))
+
+; A nested pattern can use the same enum with different type arguments.
+(fn/private constructors [(input Subject) (type signature/Type) (token reader/Form)]
+  (result/T (array/T variant/Case) signature/Error)
+  (let root (ref/same type (get input type))
+    (match (get input cases)
+      ((Some cases) :when root (variant _ Ok cases))
+      (_ (let cases (try/result (variant/cases (get input ctx) type (get input source) token))
+        (do (if root (set input cases (variant _ Some cases)) ())
+          (variant _ Ok cases)))))))
+
+(struct/private Scope [(subject Subject)
   (seen (set/T text/T)) (parameters (vector/T Binding)) (limit i32/T)])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signature/Error
-  (signature/problem (get scope source) site message))
+  (signature/problem (get (get scope subject) source) site message))
 
 (fn/private bind [(scope Scope) (token reader/Form) (name text/T) (type signature/Type)]
   (result/T unit/T signature/Error)
   (do
-    (try/result (reserve (get scope source) (get scope seen) token name))
+    (try/result (reserve (get (get scope subject) source) (get scope seen) token name))
     (variant _ Ok (if (text/= name "_") () (vector/push (get scope parameters) (new Binding token type))))))
 
 (fn/private names [(cases (array/T variant/Case))] (array/T text/T)
@@ -58,8 +76,8 @@
 (fn/private constructor [(scope Scope) (type signature/Type) (form reader/Form)
   (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T T signature/Error)
   (let/* [
-    (cases (try/result (variant/cases (get scope ctx) type (get scope source) token)))
-    (item (try/result (variant/lookup cases (get scope source) token name
+    (cases (try/result (constructors (get scope subject) type token)))
+    (item (try/result (variant/lookup cases (get (get scope subject) source) token name
       (text/format "for " (signature/render-type type)))))
     (types (get item payload))
     (count (array/length types))
@@ -121,7 +139,7 @@
 
 (fn/private wide-pattern [(scope Scope) (name text/T)] bool/T
   (and (text/ends-with name "/literal")
-    (let ctx (get scope ctx)
+    (let ctx (get (get scope subject) ctx)
       (match (symbol/scalar (signature/index ctx) (signature/owner ctx) name)
         ((Some "i64/literal") true)
         (_ false)))))
@@ -225,13 +243,13 @@
 (fn/private record [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form)) (binding bool/T)]
   (result/T T signature/Error)
   (let/* [
-    (ctx (get scope ctx))
+    (ctx (get (get scope subject) ctx))
     (base (signature/underlying type))
-    (fields (try/result (record/fields ctx (signature/owner ctx) base (get scope source) form :pattern true)))
+    (fields (try/result (record/fields ctx (signature/owner ctx) base (get (get scope subject) source) form :pattern true)))
     (out ((vector/create reader/Form)))
     (_ (vector/push out (array/get items 0)))
     (parts (try/result (entries scope items 1 out)))
-    (plan (try/result (record/named fields (signature/render-type type) (get scope source) form parts (variant _ Pattern))))
+    (plan (try/result (record/named fields (signature/render-type type) (get (get scope subject) source) form parts (variant _ Pattern))))
     (members (try/result (array/try-map (get plan supplied)
       (lambda [(input record/Input)] (result/T Projection signature/Error)
         (let/* [
@@ -276,7 +294,7 @@
   (seen (set/T text/T))]
   (result/T Alternative signature/Error)
   (let/* [
-    (scope (new Scope ctx source seen (vector/create) 0))
+    (scope (new Scope (subject ctx source type) seen (vector/create) 0))
     (pattern (try/result (binder scope type form)))]
     (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
 
@@ -286,10 +304,10 @@
     (base (signature/underlying type))
     (limit (match base ({head (Builtin) name name} (array-type/packed-limit name)) (_ 0)))
     (element (match kind
-      ("array" (try/result (array-type/require-element type (get scope source) form :read true)))
+      ("array" (try/result (array-type/require-element type (get (get scope subject) source) form :read true)))
       ("bytes" :when (!= limit 255) (raise (error scope form "expected byte-array/T or immutable-byte-array/T")))
       ("u16" :when (!= limit 65535) (raise (error scope form "expected u16-array/T or immutable-u16-array/T")))
-      (_ (signature/make (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))))
+      (_ (signature/make (get (get scope subject) source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))))
     (local (with scope {limit limit}))
     (last (- (array/length items) 1))
     (end (array/get items last))
@@ -347,18 +365,18 @@
   (match (get form value)
     ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
     ((Group 40 (:array {value (Keyword "is")} annotation child))
-      (let target (try/result (signature/annotation (get scope ctx) annotation))
+      (let target (try/result (signature/annotation (get (get scope subject) ctx) annotation))
         (if (match (signature/underlying target)
           ({head (Builtin) name "eq/T"} (text/= (reference/kind type) "any/T"))
           ({head (Builtin) name (:or "arrayref" "structref" "i31/T")} true)
-          (_ (reference/concrete (get scope ctx) target)))
+          (_ (reference/concrete (get (get scope subject) ctx) target)))
           (narrow scope type form target child)
           (raise (error scope annotation "expected a non-null type with runtime identity")))))
     ((Group 40 (:array (:as {value (Symbol (:as (:or "struct" "array" "i31") tag))} token)
       (:as {value (Symbol _)} child))) :when (match (reference/kind type) ((:or "any/T" "eq/T") true) (_ false))
       (let/* [
         (name (match tag ("struct" "structref") ("array" "arrayref") (_ "i31/T")))
-        (target (signature/make (get scope source) token name (variant _ Builtin) (array/literal signature/Type)))]
+        (target (signature/make (get (get scope subject) source) token name (variant _ Builtin) (array/literal signature/Type)))]
         (narrow scope type form target child)))
     ((Null)
       (match (signature/underlying type)
@@ -402,9 +420,9 @@
         (do (try/result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
-      (do (try/result (syntax (get scope source) form (set/create) true)) (pair scope type form items false)))
+      (do (try/result (syntax (get (get scope subject) source) form (set/create) true)) (pair scope type form items false)))
     ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
-      (do (try/result (syntax (get scope source) form (set/create) true)) (record scope type form items false)))
+      (do (try/result (syntax (get (get scope subject) source) form (set/create) true)) (record scope type form items false)))
     ((Group 40 (:as (:array {value (Keyword (:as (:or "array" "bytes" "u16") kind))} :rest) items))
       (sequence scope kind type form items))
     ((Group 40 (:as (:array {value (Keyword "or")} :rest) parts))
@@ -415,9 +433,10 @@
 
 ; Validates a written match arm.
 ; Resolves its pattern and collects the bindings visible in the guard and body.
-(fn arm [(ctx signature/Context) (source source/Source) (type signature/Type)
-  (form reader/Form)] (result/T Arm signature/Error)
-  (let scope (new Scope ctx source (set/create) (vector/create) 0)
+(fn arm [(input Subject) (form reader/Form)] (result/T Arm signature/Error)
+  (let/* [
+    (type (get input type))
+    (scope (new Scope input (set/create) (vector/create) 0))]
     (match (get form value)
       ((Group 40 (:array pattern body))
         (let checked (try/result (check scope type pattern false))

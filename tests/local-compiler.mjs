@@ -17,7 +17,13 @@ function tunesHeap(root, file, query) {
 }
 assert.ok(tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'build-inputs'))
 assert.ok(tunesHeap(join(repo, 'compiler'), 'adapter.dx', 'module'))
-assert.ok(!tunesHeap(join(repo, 'compiler'), 'lookup.dx', 'session'))
+for (const query of ['check', 'session']) {
+  for (const entry of ['lookup.dx', 'adapter.dx']) {
+    assert.ok(tunesHeap(join(repo, 'compiler'), entry, query))
+    assert.ok(!tunesHeap(join(repo, 'app'), entry, query))
+  }
+  assert.ok(!tunesHeap(join(repo, 'compiler'), 'symbol.dx', query))
+}
 assert.ok(!tunesHeap(join(repo, 'app'), 'lookup.dx', 'build-inputs'))
 
 assert.ok(tunesHeap(join(repo, 'compiler'), 'rename.test.dx', 'tests'))

@@ -58,7 +58,8 @@ export function compilerArgs(compiler, layout, query, names = [], block = false)
   const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
-  const bootstrap = /^(?:build|module)(?:-inputs)?$/.test(query) && bootstrapEntries.has(entry)
+  const bootstrap = bootstrapEntries.has(entry) &&
+    (query === 'check' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
   const suite = (query === 'tests' || query === 'test-list') && !block &&
     dirname(entry) === compilerDir && entry.endsWith('.test.dx')
   return ['run', '-W', compilerFeatures, ...(bootstrap || suite ? ['-O', bootstrapHeap] : []),
