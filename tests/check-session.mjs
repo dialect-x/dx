@@ -3971,20 +3971,26 @@ async function checkProjectEdits() {
   }
   {
     const body = '(fn add [(x i32/T)] i32/T (+ x 1))'
-    const caller = '(fn use [] i32/T (math/add 41))'
-    const inline = `(namespace math\n  ${body})\n${caller}`
+    const caller = '(fn use [] i32/T (m/add 41))'
+    const inline = `(namespace math :as m\n  ${body})\n${caller}`
     const math = join(dir, 'math.dx')
+    const definition = () => request('definition 3 19')
     writeFileSync(file, inline)
     await compare(true)
+    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:7'})
     assert.deepEqual(await request('type 2 7'), {ok: true, type: '(-> i32/T i32/T)'})
     writeFileSync(file, inline.replace('(+ x 1)', 'false'))
     await compare(false)
-    writeFileSync(math, body)
-    writeFileSync(file, '(import math)\n' + caller)
+    writeFileSync(math, body, {flag: 'wx'})
+    writeFileSync(file, '(import math :as m)\n\n' + caller)
+    assert.deepEqual(await definition(), {ok: true, definition: math + ':1:5'})
     await compare(true)
+    writeFileSync(math, '\n' + body)
+    assert.deepEqual(await definition(), {ok: true, definition: math + ':2:5'})
     writeFileSync(math, body.replace('(+ x 1)', 'false'))
     await compare(false)
     writeFileSync(file, inline)
+    assert.deepEqual(await definition(), {ok: true, definition: file + ':2:7'})
     await compare(true)
     rmSync(math)
     rmSync(file)

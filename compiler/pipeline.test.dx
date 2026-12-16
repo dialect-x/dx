@@ -169,6 +169,36 @@
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
 
+(test "extracting an aliased namespace preserves both outputs and moves its private definitions"
+  (let/* [
+    (body (text/format
+      "(struct/opaque T [(value i32/T)])\n"
+      "(fn/private inc [(n i32/T)] i32/T (+ n 1))\n"
+      "(fn make [(n i32/T)] T (new T n))\n"
+      "(fn answer [(item T)] i32/T (inc (get item value)))"))
+    (client (text/format
+      "(fn/private inc [(n i32/T)] i32/T (- n 1))\n"
+      "(fn answer [] i32/T (m/answer (m/make (inc 42))))\n"
+      "(export \"result\" answer)\n"
+      "(fn main [] unit/T (do (answer) ()))"))
+    (inline (editor (text/format "(namespace app/math :as m\n" body ")\n" client)))
+    (graph (source/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok (text/format "(import app/math :as m)\n" client)))
+        ("app/math.dx" (variant _ Ok body))
+        (_ (variant _ Err path))))))
+    (input (match graph ((Ok value) value) (_ (trap))))
+    (extracted (match (pipeline/prepare input "function" "" :editor true)
+      ((Ok prepared) prepared)
+      (_ (trap))))]
+    (and
+      (match (pipeline/query inline 7 22 true) ((Ok "sample.dx:5:5") true) (_ false))
+      (match (pipeline/query inline 5 30 true) ((Ok "sample.dx:3:13") true) (_ false))
+      (match (pipeline/query inline 7 40 true) ((Ok "sample.dx:6:13") true) (_ false))
+      (match (pipeline/query extracted 3 22 true) ((Ok "app/math.dx:4:5") true) (_ false))
+      (match (pipeline/query extracted 3 40 true) ((Ok "app.dx:2:13") true) (_ false))
+      (same-output inline extracted))))
+
 (test "partial lambda inputs preserve independent generic slots in both outputs"
   (let/* [
     (program (lambda [(slots text/T)]

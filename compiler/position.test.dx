@@ -19,6 +19,21 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "private type annotations resolve through an inline namespace alias"
+  (let code (text/format
+    "(namespace lib :as m\n"
+    "  (enum (T E) (Some E) (None)))\n"
+    "(type/alias/private (Maybe A) (m/T A))\n"
+    "(struct/private Hidden [(v (Maybe i32/T))])\n"
+    "(fn/private read [(r Hidden)] (Maybe i32/T) (get r v))")
+    (and
+      (at code 2 21 "sample.dx:2:12")
+      (at code 3 32 "sample.dx:2:10")
+      (at code 3 36 "sample.dx:3:28")
+      (at code 4 29 "sample.dx:3:22")
+      (at code 5 22 "sample.dx:4:17")
+      (at code 5 32 "sample.dx:3:22"))))
+
 (test "selector offsets resolve the same binding across CRLF and supplementary characters"
   (let/* [
     (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (do \"🙂\" x))")
