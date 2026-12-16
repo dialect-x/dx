@@ -40,6 +40,32 @@ jobs:
           node tools/seed.mjs
           node tests/self-host.mjs
 
+  apple-silicon:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: '48.0.11'
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: '1.264.0'
+      - name: Check the checkout with Apple's Bash and the standalone compiler
+        run: |
+          test "$(uname -m)" = arm64
+          node tools/seed.mjs
+          test "$(/bin/bash ./dx run app/hello.dx standalone)" = standalone
+          (cd app/replay && /bin/bash ../../dx run --workspace ../.. --target replay)
+          ./dx test README.md
+          ./dx test
+          tests/commands.sh launcher
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
