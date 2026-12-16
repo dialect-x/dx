@@ -957,6 +957,8 @@ function checkExternRecovery(compile, recover, recoverAll) {
 }
 
 export function checkGcRecovery(compile, recover, recoverAll, standalone) {
+  checkCallbackReferences(compile, recover, recoverAll, standalone)
+  checkCallbackArity(compile, recover, recoverAll, standalone)
   for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
     'local.get 0 i31.get_s', 'local.get 0 array.len']) {
     const invalid = assemble(`(module (func (export "bad") (param anyref) (result i32) ${body}))`)
@@ -1854,6 +1856,109 @@ function checkCallbackInputs(compile, recover, recoverAll) {
     (func (export "swapped") (param (ref $node_wide) i64 i32) (result i32) local.get 2))`)
   assert.equal(recover(separate, 'bad'), 'signature')
   assert.ok(WebAssembly.validate(compile(recover(separate, 'swapped'))))
+}
+
+function checkCallbackReferences(compile, recover, recoverAll, standalone) {
+  const group = (id, type) => `(rec
+    (type $node_${id} (struct (field (ref $cb_${id}))))
+    (type $cb_${id} (func (param (ref $node_${id}) ${type}) (result ${type}))))`
+  const cases = [
+    ['host', 'externref'], ['required', '(ref extern)'], ['callable', 'funcref'],
+    ['peer', '(ref null $node_peer)'],
+  ]
+  if (standalone) cases.push(['object', 'anyref'])
+  const raw = assemble(`(module ${cases.map(args => group(...args)).join(' ')}
+    ${cases.map(([id]) => `
+      (func (export "keep_${id}") (type $cb_${id}) local.get 1)
+      (func (export "invoke_${id}") (type $cb_${id})
+        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 call_ref $cb_${id})
+      (func (export "tail_${id}") (type $cb_${id})
+        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 return_call_ref $cb_${id})`).join(' ')})`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/\(struct /g).length, cases.length)
+  const rebuilt = compile(source)
+  const providers = [raw, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+  for (const [id, type] of cases) {
+    const client = new WebAssembly.Module(assemble(`(module ${group(id, type)}
+      (import "lib" "keep" (func $keep (type $cb_${id})))
+      (import "lib" "invoke" (func $invoke (type $cb_${id})))
+      (elem declare func $keep)
+      (func (export "make") (result (ref $node_${id})) ref.func $keep struct.new $node_${id})
+      (func (export "run") (param ${type}) (result ${type})
+        ref.func $keep struct.new $node_${id} local.get 0 call $invoke))`))
+    const selected = new WebAssembly.Instance(new WebAssembly.Module(compile(recover(raw, 'keep_' + id)))).exports
+    for (const [i, provider] of providers.entries()) {
+      const keep = selected['keep_' + id]
+      const invoke = provider['invoke_' + id]
+      const api = new WebAssembly.Instance(client, {lib: {keep, invoke}}).exports
+      const node = api.make()
+      const value = id === 'peer' ? node : id === 'callable' ? keep : {}
+      assert.equal(api.run(value), value)
+      const tail = providers[(i + 1) % providers.length]['tail_' + id]
+      assert.equal(tail(node, value), value)
+      if (id !== 'required') assert.equal(api.run(null), null)
+      const other = provider[id === 'host' ? 'keep_required' : 'keep_host']
+      assert.throws(() => new WebAssembly.Instance(client, {lib: {keep: other, invoke}}), WebAssembly.LinkError)
+    }
+  }
+  // A separate type with the same slots cannot replace a member of the recursion group.
+  const outside = assemble(`(module ${group('host', 'externref')}
+    (func (export "keep") (param (ref $node_host) externref) (result externref) local.get 1))`)
+  assert.equal(recover(outside, 'keep'), 'signature')
+}
+
+function checkCallbackArity(compile, recover, recoverAll, standalone) {
+  // The empty result layout has an unused i32 slot and both pairs start with externref.
+  const cases = [
+    ['empty', '', '', undefined],
+    ['single', 'i32', 'i32.const 17', 17],
+    ['pair', 'externref i32', 'local.get 1 i32.const 23', 23],
+    ['wide', 'externref i64', 'local.get 1 i64.const 29', 29n],
+  ]
+  const group = (id, results) => `(rec
+    (type $node_${id} (struct (field (ref $cb_${id}))))
+    (type $cb_${id} (func (param (ref $node_${id}) externref) (result ${results}))))`
+  const raw = assemble(`(module ${cases.map(([id, results]) => group(id, results)).join(' ')}
+    ${cases.map(([id, , body]) => `
+      (func (export "visit_${id}") (type $cb_${id}) ${body})
+      (func (export "apply_${id}") (type $cb_${id})
+        local.get 0 local.get 1 local.get 0 struct.get $node_${id} 0 call_ref $cb_${id})`).join(' ')})`)
+  const source = recoverAll(raw)
+  assert.equal(source.match(/\(struct /g).length, cases.length)
+  const rebuilt = compile(source)
+  // The bootstrap emits separate export/values wrappers outside the recursive group.
+  // Only the self-hosted emitter can link those exports as members of the original group.
+  const providers = [raw, rebuilt].map(bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+  for (const [id, results, body, expected] of cases) {
+    const client = new WebAssembly.Module(assemble(`(module ${group(id, results)}
+      (import "lib" "visit" (func $visit (type $cb_${id})))
+      (import "lib" "apply" (func $apply (type $cb_${id})))
+      (elem declare func $visit)
+      (func (export "make") (result (ref $node_${id})) ref.func $visit struct.new $node_${id})
+      (func (export "run") (param externref) (result ${results})
+        ref.func $visit struct.new $node_${id} local.get 0 call $apply))`))
+    const value = {}
+    const check = result => {
+      if (results.startsWith('externref')) {
+        assert.equal(result[0], value)
+        assert.equal(result[1], expected)
+      } else assert.equal(result, expected)
+    }
+    const original = {visit: providers[0]['visit_' + id], apply: providers[0]['apply_' + id]}
+    const node = new WebAssembly.Instance(client, {lib: original}).exports.make()
+    for (const [i, provider] of providers.entries()) {
+      check(provider['apply_' + id](node, value))
+      check(provider['visit_' + id](node, value))
+      if (standalone || id === 'single') {
+        const lib = {visit: provider['visit_' + id], apply: providers[1 - i]['apply_' + id]}
+        check(new WebAssembly.Instance(client, {lib}).exports.run(value))
+      }
+    }
+    const separate = assemble(`(module ${group(id, results)}
+      (func (export "outside") (param (ref $node_${id}) externref) (result ${results}) ${body}))`)
+    assert.equal(recover(separate, 'outside'), 'signature')
+  }
 }
 
 function checkCallbackNullability(compile, recover, recoverAll) {

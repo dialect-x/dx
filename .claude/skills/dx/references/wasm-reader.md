@@ -531,8 +531,9 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 The reader can recover a two-member Wasm recursion group with a record first and a callback second.
 The first argument is a reference to the record.
-Additional arguments can be any combination of `i32`, `i64`, `f32`, `f64` and `v128`.
-Its result can be a reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value.
+Additional arguments can mix numbers, vectors, supported abstract references and further references to the same record.
+The callback can return zero, one or multiple values.
+The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
 Both types must be final and have no parent.
 At least one field must refer to the callback.
 The field can be nullable or mutable, and the record can have other supported fields.
@@ -587,7 +588,21 @@ The function may return null to signal the end of a traversal.
     (ref/is-null (apply (get node next) node))))
 ```
 
+An external reference retains its identity across a call through the field.
+Here the argument and result can both be null.
+
+```dx
+(struct Node [(visit (FnRef Node (Nullable extern/T) (Nullable extern/T)))])
+(fn keep [(node Node) (value (Nullable extern/T))] (Nullable extern/T) value)
+
+(test "a recursive callback can return a null external reference"
+  (let node (new Node (ref/func keep))
+    (ref/is-null (apply (get node visit) node (ref/null extern/T)))))
+```
+
 The callback signature refers back to the record by name.
+Recovery compares every parameter and result position, including reference nullability, before sharing a declaration.
+An empty result list stays distinct from a single i32 result.
 The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups.
 A function declared outside the group with the same parameters and result has a different Wasm identity.
 Recovery rejects that declaration because dX would assign it the group’s function type.

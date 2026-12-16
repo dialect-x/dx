@@ -2997,11 +2997,11 @@
       (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
     (_ false)))
 
-(fn/private numeric-inputs [(values (list/T ValueType))] bool/T
-  (match values
-    ((Empty) true)
-    ((Link (:or (Numeric _) (Vector)) rest) (numeric-inputs rest))
-    (_ false)))
+; Only the record itself can use an index in the recursive signature scope.
+(fn/private record-callback-value [(value ValueType) (index i32/T)] bool/T
+  (match value
+    ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
+    ((Reference ref) (or (gc-slot-type ref) (callback-record value index)))))
 
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
   (if (!= (get group count) 2) (variant _ None)
@@ -3013,12 +3013,11 @@
         (match (get node composite) ((Struct _) true) (_ false)))
         (match (get callback composite)
           ((Function sig) :when (match (get sig parameters)
-            ((Link receiver rest) (and (callback-record receiver first) (numeric-inputs rest)))
+            ((Link receiver rest) (and (callback-record receiver first)
+              (list/all rest (lambda [value] (record-callback-value value first)))))
             (_ false))
-            (match (get sig results)
-              ((Link (:or (Numeric _) (Vector)) (Empty)) (variant _ Some sig))
-              ((Link ty (Empty)) :when (callback-record ty first) (variant _ Some sig))
-              (_ (variant _ None))))
+            (if (list/all (get sig results) (lambda [value] (record-callback-value value first)))
+              (variant _ Some sig) (variant _ None)))
           (_ (variant _ None)))
         (variant _ None)))))
 
@@ -3033,10 +3032,8 @@
 
 ; A separate function with the same canonical slots would become the record's callback, changing which consumers can link to it.
 (fn/private conflicts-with-record-callback [(types TypeSection) (index i32/T) (shape CallSignature)] bool/T
-  (let/* [
-    (params (get shape parameters))
-    (result (get shape result))]
-    (and (> (get params count) 0) (= (get result count) 1)
+  (let params (get shape parameters)
+    (and (> (get params count) 0)
       (let record (parameter-type params 0)
         (match record
           ((Gc ref _)
@@ -3050,7 +3047,7 @@
               (_ false)))
           (_ false))))))
 
-; The only references in a validated signature point to the canonical record.
+; Abstract references keep their own heap types and indexed references use the canonical record.
 (fn/private record-callback-signature [(types TypeSection) (group RecGroup) (record SlotType)] (result/T CallSignature ExpressionError)
   (let sig (try/result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature)))
     (match record
@@ -3221,13 +3218,16 @@
         ((TypeIndex i) (in-group group i)) (_ false))
         (let/* [
           (nullable (get (get cb type) nullable))
-          (params (get (get cb shape) parameters))]
+          (params (get (get cb shape) parameters))
+          (results (get (get cb shape) result))]
           (do (text/append out (if nullable "(Nullable (FnRef " "(FnRef "))
-            (write-aggregate-slot out (parameter-type params 0) key)
-            (write-parameter-types out params 1)
-            (text/append out " ")
-            (write-aggregate-slot out (get (get (get cb shape) result) first) key)
-            (text/append out (if nullable "))" ")")))))
+            (iter/for-each (iter/range 0 (get params count)) (lambda [i]
+              (do (write-aggregate-slot out (parameter-type params i) key) (text/append out " "))))
+            (text/append out "[")
+            (iter/for-each (iter/range 0 (get results count)) (lambda [i]
+              (do (if (= i 0) () (text/append out " "))
+                (write-aggregate-slot out (result-slot results i) key))))
+            (text/append out (if nullable "]))" "])")))))
       ((Gc ref _) (match (get ref heap)
         ((TypeIndex child) :when (in-group group child)
           (do (text/append out (if (get ref nullable) "(Nullable @" "@"))
@@ -4460,6 +4460,12 @@
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
             (variant result/T Ok (widen-gc ref target operand :constant (get ctx constant))))
           (_ (variant result/T Err failure)))))
+    ; A block that exits through a tail call has no fallthrough value to annotate.
+    ; Already erased operands also need no additional type assertion.
+    ((Erased nullable) :when (match value
+      ((Reference (Dynamic {heap (Func) nullable actual} _)) (bool/= actual nullable))
+      (_ false))
+      (function-operand ctx value position))
     ((Erased nullable)
       (if (or nullable (match value
         ((Reference (Function _ _)) true)

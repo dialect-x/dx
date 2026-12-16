@@ -1880,12 +1880,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a [recursive record callback](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) with an external reference argument and result.
-The compiler already emits a valid group for `(struct Node [(visit (FnRef Node (Nullable extern/T) (Nullable extern/T)))])`.
-Round-trip the group and call the callback with null and a host object.
-Check that the record and callback remain compatible across independently built modules.
+Recover recursive callbacks whose record appears after another parameter or only in the result.
+The compiler emits a valid group for `(struct Node [(visit (FnRef (Nullable extern/T) Node (Nullable extern/T)))])`.
+Check that a separate signature with the same slots cannot silently become a member of the group.
+Retain the requirement that both members refer to one another.
 
 ### Recent progress
+
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) now accept external references, other supported abstract references and additional arguments of the record type.
+The reader preserves zero and multiple results and distinguishes groups by every slot.
+The [linking tests](tests/gc-recovery.mjs) exchange host objects and records between original and rebuilt modules.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md) accepts reference parameters on conditionals, blocks and loops.
 Each arm starts with the declared input types even when the stack holds narrower operands.
