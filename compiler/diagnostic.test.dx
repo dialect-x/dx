@@ -1001,6 +1001,13 @@
     (rejects "(fn i64/less-equal-unsigned [] i32/T 1)" 5 "invalid declaration name 'i64/less-equal-unsigned'")
     (rejects "(fn i32/is-zero [] bool/T true)" 5 "invalid declaration name 'i32/is-zero'")))
 
+(test "an unused generic function still checks the error type of raise"
+  (and
+    (rejects "(import std/result) (fn (reject T) [(value T)] (result/T T bool/T) (raise 1))"
+      75 "argument 1 of 'raise' expects bool/T, got i32/T")
+    (rejects "(import std/result) (fn (reject A B) [(x A)] (result/T A B) (raise x))"
+      68 "argument 1 of 'raise' expects B, got A")))
+
 (test "raise checks the immediate result context and error payload"
   (and
     (rejects "(raise)" 2 "'raise' expects 1 argument, got 0")
@@ -1230,7 +1237,7 @@
     (rejects "(import/table t env \"callbacks\" funcref 0)" 1 "invalid table declaration")
     (rejects "(import/table t \"env\" callbacks funcref 0)" 1 "invalid table declaration")
     (rejects "(import/table t \"env\" \"callbacks\" externref 0)" 35 "unknown type 'externref'")
-    (rejects "(import/table t \"env\" \"callbacks\" funcref 2 1)" 43 "invalid table limits")
+    (rejects "(import/table t \"env\" \"callbacks\" funcref 2 1)" 45 "table maximum below minimum")
     (rejects "(table t funcref 0) (import/table t \"env\" \"callbacks\" funcref 0)" 35 "duplicate name t")))
 
 (test "table initializers require a known monomorphic constant"
@@ -1239,18 +1246,18 @@
     (rejects "(table t funcref 1 :init (ref/func id)) (fn (id T) [(v T)] T v)"
       26 "cannot infer type argument 'T' for 'id'")
     (rejects "(import/table t \"env\" \"t\" funcref 1 :init (ref/func f))" 1 "invalid table declaration")
-    (rejects "(table t funcref 2 1 :init (ref/func f))" 18 "invalid table limits")
+    (rejects "(table t funcref 2 1 :init (ref/func f))" 20 "table maximum below minimum")
     (rejects "(table t funcref 1 :init 42)" 26 "expected a constant table initializer")))
 
 (test "table bounds are ordered unsigned 32-bit integers"
   (and
     (rejects "(table t externref 1)" 10 "unknown type 'externref'")
     (rejects "(table t funcref)" 1 "invalid table declaration")
-    (rejects "(table t funcref -1)" 18 "invalid table limits")
-    (rejects "(table t funcref 1.5)" 18 "invalid table limits")
-    (rejects "(table t funcref 2 1)" 18 "invalid table limits")
-    (rejects "(table t funcref 4294967296)" 18 "invalid table limits")
-    (rejects "(table t funcref 2147483648 2147483647)" 18 "invalid table limits")
+    (rejects "(table t funcref -1)" 18 "expected a table limit in 0 through 4294967295")
+    (rejects "(table t funcref 1.5)" 18 "expected a table limit in 0 through 4294967295")
+    (rejects "(table t funcref 2 1)" 20 "table maximum below minimum")
+    (rejects "(table t funcref 4294967296)" 18 "expected a table limit in 0 through 4294967295")
+    (rejects "(table t funcref 2147483648 2147483647)" 29 "table maximum below minimum")
     (rejects "(table t funcref 0) (table t funcref 0)" 28 "duplicate name t")))
 
 (test "table exports use a single target and a unique external name"
@@ -1341,6 +1348,26 @@
       62 "argument 2 of 'table/fill' expects funcref, got i32/T")
     (rejects "(table t funcref 0) (fn f [] i32/T (table/grow t (return 42) false))"
       62 "argument 2 of 'table/grow' expects i32/T, got bool/T")))
+
+(test "table transfers check signatures and nullability even for empty ranges"
+  (and
+    (rejects "(table dst (Nullable (FnRef i32/T i32/T)) 1) (table src funcref 1) (fn f [] unit/T (table/copy dst src 0 0 0))"
+      100 "destination of 'table/copy' expects (Nullable (FnRef i32/T i32/T)), got funcref")
+    (rejects "(table dst (Nullable (FnRef i32/T i32/T)) 1) (passive-elements seed funcref []) (fn f [] unit/T (table/init dst seed 0 0 0))"
+      113 "destination of 'table/init' expects (Nullable (FnRef i32/T i32/T)), got funcref")
+    (rejects "(table dst (Nullable (FnRef i32/T i32/T)) 1) (table src (Nullable (FnRef bool/T i32/T)) 1) (fn f [] unit/T (table/copy dst src 0 0 0))"
+      124 "destination of 'table/copy' expects (Nullable (FnRef i32/T i32/T)), got (Nullable (FnRef bool/T i32/T))")
+    (rejects "(table dst non-null-funcref 1 :init (ref/func f)) (table src funcref 1) (fn f [] unit/T (table/copy dst src 0 0 0))"
+      105 "destination of 'table/copy' expects non-null-funcref, got funcref")))
+
+(test "array transfers diagnose the segment that cannot supply the requested element"
+  (and
+    (rejects "(passive-elements seed funcref []) (fn f [] (array/T non-null-funcref) (array/from-elements non-null-funcref seed 0 0))"
+      110 "destination of 'array/from-elements' expects non-null-funcref, got funcref")
+    (rejects "(passive-elements seed funcref []) (fn f [(xs (array/T non-null-funcref))] unit/T (array/init-elements seed xs 0 0 0))"
+      104 "destination of 'array/init-elements' expects non-null-funcref, got funcref")
+    (rejects "(passive-elements seed funcref []) (fn f [] (immutable-array/T non-null-funcref) (immutable-array/from-elements non-null-funcref seed 0 0))"
+      130 "destination of 'immutable-array/from-elements' expects non-null-funcref, got funcref")))
 
 (test "table writes and reads distinguish missing tables from invalid indices"
   (and
@@ -1614,7 +1641,7 @@
     (rejects "(fn f [(n i32/T)] i32/T (match n (1e-400 1) (_ 0)))"
       35 "expected an i32/T literal")
     (rejects "(table t funcref 1.00000000000000001)"
-      18 "invalid table limits")
+      18 "expected a table limit in 0 through 4294967295")
     (rejects "(memory m 1e-400)"
       11 "invalid memory immediate")
     (rejects "(memory m 1) (data m 1e-400 [])"

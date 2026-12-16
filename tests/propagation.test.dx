@@ -19,6 +19,22 @@
       ((Ok 42) true)
       (_ false))))
 
+(fn/private (recover A) [(input (r/T A bool/T)) (fallback A)] (r/T A text/T)
+  (r/or-else input (lambda [(retry bool/T)] (r/T A text/T)
+    (if retry (variant r/T Ok fallback) (raise "stop")))))
+
+(test "generic recovery preserves success and can replace or translate a failure"
+  (and
+    (match (recover (variant (r/T i32/T bool/T) Ok 42) 0)
+      ((Ok 42) true)
+      (_ false))
+    (match (recover (variant (r/T text/T bool/T) Err true) "again")
+      ((Ok s) (text/= s "again"))
+      (_ false))
+    (match (recover (variant (r/T i32/T bool/T) Err false) 0)
+      ((Err message) (text/= message "stop"))
+      (_ false))))
+
 (test "inferred raises run only the selected branch once in either order"
   (let/* [
     (calls (array/literal i32/T 0))

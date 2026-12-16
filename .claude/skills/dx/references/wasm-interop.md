@@ -1192,6 +1192,9 @@ See the [host table tests](../../../../tests/extern-references.mjs).
 
 Declare a local Wasm32 function table with `(table callbacks funcref 2 8)` and read its size with `(table/size callbacks)`.
 The minimum and optional maximum count entries.
+Each bound must be an integer from 0 through 4294967295.
+The maximum must be at least the minimum.
+A host can impose a lower allocation limit.
 Each entry initially contains a null function reference unless the declaration ends with `:init (ref/func name)`.
 A named initializer fills the initial entries before active element segments run.
 Use `:init (global/get seed)` for a host-supplied default from an immutable imported `funcref` global.
@@ -1353,6 +1356,9 @@ Declare a typed passive segment with `(passive-elements initial (FnRef i32/T i32
 Each named function must match.
 A typed segment or table can supply entries to a table with the same signature or to a general function table.
 A general source cannot supply entries to a signature-specific destination, even for a zero-length transfer.
+For example, a source of type `funcref` might contain a function with a different signature.
+The compiler points to the source table or segment and reports the destination’s required element type alongside the source type.
+The same check applies when creating or initializing an array from an element segment.
 
 Use `(table slots non-null-funcref 2 :init (ref/func handler))` for a table whose entries always hold functions.
 A local table requires a non-null initializer even at size zero.

@@ -2529,10 +2529,15 @@
   (and
     (result/is-ok (check "(table slots funcref 4294967295)" ""))
     (result/is-ok (check "(import/table slots \"env\" \"slots\" funcref 0 2147483648)" ""))
-    (array/all (array/literal text/T "-1" "0 1.5" "4294967296" "0 4294967296" "2147483648 1" "4294967295 2147483648")
+    (array/all (array/literal text/T "-1" "0 1.5" "4294967296" "0 4294967296")
       (lambda [limits]
         (match (check (text/format "(table slots funcref " limits ")") "")
-          ((Err {message "invalid table limits"}) true)
+          ((Err {message "expected a table limit in 0 through 4294967295"}) true)
+          (_ false))))
+    (array/all (array/literal text/T "2147483648 1" "4294967295 2147483648")
+      (lambda [limits]
+        (match (check (text/format "(table slots funcref " limits ")") "")
+          ((Err {message "table maximum below minimum"}) true)
           (_ false))))))
 
 (test "local namespaces own their type and operation names even under built-in prefixes"

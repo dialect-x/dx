@@ -3,6 +3,8 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+The checker reports incompatible table and element transfers at the source operand with both element types.
+It distinguishes a table bound outside the unsigned 32-bit range from a maximum below the minimum.
 [Integer literals](.claude/skills/dx/references/language.md#reader) must denote whole numbers before binary64 rounding.
 This also applies to memory limits, static offsets, alignment hints, table limits and data bytes.
 A Memory64 offset above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
@@ -2124,15 +2126,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with error propagation in unused generic functions and recovery that changes the error type.
-Check that recovery preserves the success type and rejects a callback returning a different success type.
-Then compare imported and local table indices, forward exports, copies and active and passive element segments.
+Continue with indirect calls through typed and erased tables and with function references.
+Compare tail calls with nested calls, including boolean normalization, nullable callbacks, exception references and zero or multiple Wasm results.
+Inspect the native signature and execute each result convention before moving on to global initializers.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [propagation tests](tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
+The [table tests](tests/standalone/table.test.dx) exercise overlapping copies, widening, dropped segments and growth.
+The [host checks](tests/command-exports.mjs) verify forward exports, imported table identity and unchanged entries after failed copies.
 
 The [Wasm reader tests](tests/standalone/wasm.test.dx) check reference-call offsets and signature indices along with active, passive and declarative element contents.
 The [text tests](tests/text.test.dx) compose field operations and the [decimal tests](tests/decimal.test.dx) cover both signed integer widths.

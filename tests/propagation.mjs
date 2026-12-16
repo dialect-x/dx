@@ -134,7 +134,13 @@ if (import.meta.main) {
     assert.equal(f(0), 1)
     assert.equal(calls, 1)
 
+    const programs = count
     for (const [declaration, expected] of [
+      [`(fn (reject T) [(value T)] (r/T T bool/T) (raise 1))
+(fn f [] i32/T 42)`, "2:50: argument 1 of 'raise' expects bool/T, got i32/T"],
+      [`(fn f [(v (r/T i32/T bool/T))] (r/T text/T i32/T)
+  (r/or-else v (lambda [(e bool/T)] (r/T text/T i32/T) (raise 0))))`,
+        "3:37: lambda result expects (r/T i32/T i32/T), got (r/T text/T i32/T)"],
       [`(fn f [] unit/T (let g (lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]
   (do (try/result x) (variant r/T Ok (try/result y)))) ()))`,
         "3:50: 'try/result' cannot propagate bool/T because this lambda returns errors of type text/T"],
@@ -152,7 +158,7 @@ if (import.meta.main) {
       assert.throws(() => compileStandalone(command, file, 'emit', {names: ['f']}), {message})
       assert.equal(compiler.compile({[entry]: input}, entry, 'f', true).error, message)
     }
-    console.log('Matched 15 propagation programs and five diagnostics')
+    console.log(`Matched ${programs} propagation programs and ${count - programs} diagnostics`)
   } finally {
     rmSync(root, {recursive: true, force: true})
   }

@@ -1,0 +1,49 @@
+(type/alias Step (FnRef i32/T i32/T))
+
+; Installs the original entries before copying an overlapping range to the right.
+(test "overlapping table copies preserve the original functions and empty slots"
+  (do
+    (table/copy slots slots 1 0 3)
+    (and
+      (= (table/call slots 0 [i32/T] i32/T 41) 42)
+      (= (table/call slots 1 [i32/T] i32/T 41) 42)
+      (ref/is-null (table/get slots 2))
+      (= (table/call slots 3 [i32/T] i32/T 21) 42))))
+
+(elements slots 0 [increment (ref/null Step) twice])
+(table slots (Nullable Step) 4)
+
+(test "a forward passive segment supplies typed entries before widening into an erased table"
+  (do
+    (table/init typed handlers 0 0 2)
+    (table/copy erased typed 1 0 2)
+    (elements/drop handlers)
+    (elements/drop handlers)
+    (table/init typed handlers 2 0 0)
+    (table/copy erased typed 3 2 0)
+    (and
+      (ref/is-null (table/get erased 0))
+      (= (table/call erased 1 [i32/T] i32/T 21) 42)
+      (= (table/call erased 2 [i32/T] i32/T 41) 42)
+      (= (apply (table/get typed 0) 10) 20))))
+
+(table typed Step 2 :init (ref/func increment))
+(table erased funcref 3)
+(passive-elements handlers Step [twice increment])
+
+(test "table growth reports the previous size and a failed grow preserves the entries"
+  (and
+    (= (table/size growing) 1)
+    (= (table/grow growing (ref/func twice) 2) 1)
+    (= (table/grow growing (ref/null-func) 1) -1)
+    (= (table/size growing) 3)
+    (ref/is-null (table/get growing 0))
+    (= (table/call growing 2 [i32/T] i32/T 21) 42)
+    (do
+      (table/fill growing 0 (ref/func increment) 2)
+      (= (table/call growing 1 [i32/T] i32/T 41) 42))))
+
+(table growing funcref 1 3)
+
+(fn/private increment [(n i32/T)] i32/T (+ n 1))
+(fn/private twice [(n i32/T)] i32/T (* n 2))

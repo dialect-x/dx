@@ -2857,11 +2857,10 @@
 ; Keep all 32 bits for the unsigned LEB128 writer.
 (fn/private table-limit [(ctx signature/Context) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
-    ((Number raw n) :when (decimal/is-integer raw)
-      (let bits (i32/truncate-saturating-f64-unsigned n)
-        (if (f64/= n (f64/from-i32-unsigned bits)) (variant _ Ok bits)
-          (raise (signature/error ctx form "invalid table limits")))))
-    (_ (raise (signature/error ctx form "invalid table limits")))))
+    ((Number raw n) :when (and (decimal/is-integer raw)
+      (f64/>= n (f64/literal 0.0)) (f64/< n (f64/literal 4294967296.0)))
+      (variant _ Ok (i32/truncate-saturating-f64-unsigned n)))
+    (_ (raise (signature/error ctx form "expected a table limit in 0 through 4294967295")))))
 
 ; Resolves table limits and initializers in the declaring namespace.
 (fn resolve-table [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
@@ -2882,10 +2881,12 @@
     (scope (table-scope index item ctx type))
     (min (try/result (table-limit ctx minimum)))
     (max (match (get header maximum)
-      ((Some token) (variant option/T Some (try/result (table-limit ctx token))))
+      ((Some token)
+        (let n (try/result (table-limit ctx token))
+          (if (i32/less-unsigned n min)
+            (raise (signature/error ctx token "table maximum below minimum"))
+            (variant option/T Some n))))
       ((None) (variant option/T None))))
-    (_ (if (match max ((Some n) (i32/less-unsigned n min)) (_ false))
-      (raise (signature/error ctx minimum "invalid table limits")) ()))
     (origin (match (get header source)
       ((Host module field) (variant TableOrigin Host module field))
       ((Local (Some init)) (variant TableOrigin Local (try/result (table-constant scope init type false))))
@@ -2980,13 +2981,14 @@
       ("table/init"
         (let/* [
           (segment (try/result (element-source scope (array/get items 2))))
-          (_ (try/result (compatible scope (array/get items 2) segment type)))
+          (_ (try/result (check-transfer scope (array/get items 2) name type (get segment type))))
           (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableInit target segment args) args))))
       ("table/copy"
         (let/* [
-          (from (try/result (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 2))))
-          (_ (if (reference/can-copy (get from type) type) () (raise (error scope form "incompatible table elements"))))
+          (token (array/get items 2))
+          (from (try/result (resolve-table (get scope index) (get scope owner) (get scope source) token)))
+          (_ (try/result (check-transfer scope token name type (get from type))))
           (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableCopy target from args) args))))
       (_ (let/* [
@@ -3234,10 +3236,11 @@
   (if (get scope in-table) (raise (error scope token "expected a constant table initializer"))
     (resolve-elements (get scope index) (get scope owner) (get scope source) token)))
 
-(fn/private compatible [(scope Scope) (token reader/Form) (segment Passive) (target signature/Type)]
-  (result/T unit/T signature/Error)
-  (if (reference/can-copy (get segment type) target) (variant _ Ok ())
-    (raise (error scope token "incompatible element segment type"))))
+; Points at the source even when the destination type comes from an explicit annotation.
+(fn/private check-transfer [(scope Scope) (token reader/Form) (name text/T)
+  (target signature/Type) (source signature/Type)] (result/T unit/T signature/Error)
+  (if (reference/can-copy source target) (variant _ Ok ())
+    (raise (error scope token (text/format "destination of '" name "'" (mismatch scope target source))))))
 
 (fn/private from-elements [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -3250,7 +3253,7 @@
       (let/* [
         (annotation (array/get items 1))
         (type (try/result (signature/annotation (get scope context) annotation)))]
-        (do (try/result (compatible scope annotation segment type)) type))))
+        (do (try/result (check-transfer scope (array/get items slot) written type (get segment type))) type))))
     (type (array-type/of-element (get scope source) form element :immutable (text/= name "immutable-array/from-elements")))
     (args (try/result (arguments scope items (+ slot 1) written 2 (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form type (variant Op ArraySegment (variant _ References segment) true args) args))))
@@ -3272,8 +3275,8 @@
     (type (get target type))
     (_ (if (signature/exits type) ()
       (match segment
-        ((References item) (try/result (compatible scope token item
-          (try/result (array-type/require-element type (get scope source) token)))))
+        ((References item) (try/result (check-transfer scope source written
+          (try/result (array-type/require-element type (get scope source) token)) (get item type))))
         ((Bytes _) :when (text/= name "array/init-data")
           (try/result (numeric-element scope token
             (try/result (array-type/require-element type (get scope source) token)))))

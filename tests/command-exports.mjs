@@ -375,6 +375,37 @@ function checkTableLimits() {
 }
 
 function checkActiveElements() {
+  // Imported tables precede local tables even when both exports are forward references.
+  writeFileSync(entry, `(export "owned" (table local))
+(export "shared" (table host))
+(table local funcref 3)
+(elements local 0 [first (ref/null-func) last])
+(import/table host "env" "slots" funcref 4 5)
+(fn/private first [] i32/T 11)
+(fn/private last [] i32/T 42)
+(fn copy [(dst i32/T) (src i32/T) (n i32/T)] unit/T (table/copy host local dst src n))
+(fn size [] i32/T (table/size local))
+(export "copy" copy)
+(export "size" size)
+(fn main [] unit/T ())`)
+  for (const [i, args] of compilers.entries()) {
+    const module = new WebAssembly.Module(build(args, `copy-tables-${i}.wasm`))
+    const slots = new WebAssembly.Table({element: 'anyfunc', initial: 4, maximum: 5})
+    const api = new WebAssembly.Instance(module, {env: {slots}}).exports
+    assert.equal(api.shared, slots)
+    assert.equal(api.size(), 3)
+    api.copy(1, 0, 3)
+    assert.equal(slots.get(1), api.owned.get(0))
+    assert.equal(slots.get(1)(), 11)
+    assert.equal(slots.get(2), null)
+    assert.equal(slots.get(3)(), 42)
+    api.copy(4, 3, 0)
+    for (const range of [[3, 0, 2], [1, 2, 2], [0, 4, 0], [-1, 0, 0]]) {
+      assert.throws(() => api.copy(...range), WebAssembly.RuntimeError)
+    }
+    assert.equal(slots.get(1)(), 11)
+    assert.equal(slots.get(3)(), 42)
+  }
   writeFileSync(join(cwd, 'provider.dx'), `(import/table left "env" "left" funcref 3)
 (import/table right "env" "right" funcref 3)`, {flag: 'wx'})
   writeFileSync(entry, `(import provider :as p)
