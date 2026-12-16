@@ -8,13 +8,13 @@
 (import std/result)
 (import std/text)
 
-(fn/private graph [(helper text/T) (extra text/T :default "")] source/Program
+(fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")] source/Program
   (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import bridge) (fn run [] i32/T (bridge/read))"))
       ("bridge.dx" (variant _ Ok (text/format "(import worker) (fn read [] i32/T (worker/value)) " extra)))
       ("worker.dx" (variant _ Ok (text/format
-        "(import bridge) (import stable) " helper " (fn value [] i32/T (helper))")))
+        "(import bridge) (import stable) " helper " (fn value [] i32/T " call ")")))
       ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
       (_ (variant _ Err path)))))
     ((Ok input) input)
@@ -46,6 +46,18 @@
 (test "a public body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
 
+(test "generic body edits retain independent checks through effect and priority clauses"
+  (and
+    (rechecks-cycle
+      (graph "(fn (helper A) [(x A)] A x)" :call "(helper 1)")
+      (graph "(fn (helper A) [(x A)] A (stable/id x))" :call "(helper 1)"))
+    (rechecks-cycle
+      (graph "(fn/private (helper A) [(x A)] i32/T :effects [] :priority [1] 1)" :call "(helper true)")
+      (graph "(fn/private (helper A) [(x A)] i32/T :effects [] :priority [1] 20)" :call "(helper true)"))
+    (rechecks-cycle
+      (graph "(fn helper [] i32/T :effects [] 1)")
+      (graph "(fn helper [] i32/T :effects [] (stable/id 2))"))))
+
 (test "revision plans reject signature changes, inference, altered imports and globally visible implementations"
   (let/* [
     (rejects (lambda [(a source/Program) (b source/Program)]
@@ -53,6 +65,10 @@
     (old (edit "1"))
     (implementation "(trait Label (label [Self] i32/T)) (impl Label i32/T (label read))")]
     (and
+      (rejects (graph "(fn (helper A) [] i32/T 1)") (graph "(fn (helper B) [] i32/T 2)"))
+      (rejects (graph "(fn (helper (A Eq)) [] i32/T 1)") (graph "(fn (helper (A Ord)) [] i32/T 2)"))
+      (rejects (graph "(fn helper [] i32/T :effects [read] 1)") (graph "(fn helper [] i32/T :effects [tick] 2)"))
+      (rejects (graph "(fn helper [] i32/T :priority [1] 1)") (graph "(fn helper [] i32/T :priority [2] 2)"))
       (rejects old (graph "(fn helper [] i32/T 2)"))
       (rejects (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] f32/T 2)"))
       (rejects old (graph "(fn/private helper [] f32/T 2)"))

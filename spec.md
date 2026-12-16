@@ -610,7 +610,8 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse checked bodies when only the body of one non-generic `fn` or `fn/private` changes and the function has no declaration options.
+Editor requests can reuse checked bodies when only the body of one `fn` or `fn/private` changes.
+The complete header must stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
 The result may be a simple name, a type application or a callback type.
 A written inference hole at any depth in the result requires a full check.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespace, including cycles.
@@ -2203,11 +2204,31 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Cover generic functions and declarations with explicit host bounds in [incremental checking](compiler/revision.dx).
-Keep edits to type parameters, constraints and effect clauses on the full checking path.
-Compare specialization errors and effect violations against fresh checks after valid edits, failures and repairs.
+Support a WasmGC array whose elements are nullable references to the same array type.
+Start with this validated module, which currently fails signature recovery.
+
+```wat
+(module
+  (type $tree (array (mut (ref null $tree))))
+  (func (export "make") (param i32) (result (ref $tree))
+    local.get 0 array.new_default $tree)
+  (func (export "put") (param (ref $tree) (ref null $tree))
+    local.get 0 i32.const 0 local.get 1 array.set $tree)
+  (func (export "head") (param (ref $tree)) (result (ref null $tree))
+    local.get 0 i32.const 0 array.get $tree))
+```
+
+Give the recursive array a finite identity in the type checker and heap layout.
+Keep ordinary cyclic type aliases invalid and preserve the array heap type across module boundaries.
+Test a newly allocated null element, a self-reference, a distinct child and rejection of unrelated element types.
+Recover both the complete module and individual exports and link the rebuilt functions with an independent consumer.
+Follow with immutable elements and non-null references.
 
 ### Recent progress
+
+[Incremental checks](compiler/revision.test.dx) now handle generic functions and declarations with effect and priority clauses.
+[Session tests](tests/check-session.mjs) compare expanding generic calls, undeclared host effects and repairs against fresh compiler processes.
+The [generic editor benchmark](bench/README.md#editor-check-latency) dropped from 1,074 to 129 ms per edit at the median.
 
 Public body edits now [recheck every importer](compiler/revision.test.dx) while retaining independent functions.
 [Session checks](tests/check-session.mjs) verify that adding a host call updates inferred effects and invalidates a caller with a narrower bound.

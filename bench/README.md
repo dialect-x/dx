@@ -134,6 +134,11 @@ Across six edits the median check fell from 1,054 ms at `ba678df` to 123 ms.
 The first type query took 9 ms in both versions and the first call report fell from 85 to 68 ms.
 Every reply matched a fresh session.
 
+Use `--site record` to introduce a local binding in the generic function `position/record`.
+Across six edits the median check fell from 1,074 ms at `1837c62` to 129 ms.
+The first type query took 9 ms before and 10 ms after while the first call report took 65 ms before and 67 ms after.
+Every reply matched a fresh session.
+
 A separate run rotated the first request across all four commands for 100 edits.
 Resident memory stayed at 558 MiB at the initial check and every 25 edits.
 All four replies matched a fresh session at each sampling point.

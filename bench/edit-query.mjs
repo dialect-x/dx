@@ -12,6 +12,7 @@ const sites = {
   offset: '(if (>= at (text/code-unit-length s)) -1',
   'validate-offset': 'UTF-16 offset outside source',
   'spelling-at': 'expected a written symbol at this position',
+  record: '(variant _ Ok previous)',
 }
 const {values: {site}, positionals} = parseArgs({
   allowPositionals: true, options: {site: {type: 'string', default: 'offset'}},
@@ -67,7 +68,9 @@ try {
   if (baseline) sessions.push(session(baseline, 'baseline'))
   for (const worker of sessions) assert.deepEqual(JSON.parse(await worker.request('check')), {ok: true})
   for (let i = 0; i < 6; i++) {
-    const edit = site === 'offset' ? markerText.slice(0, -1) + (i + 2) : markerText + ' ' + i
+    let edit = markerText + ' ' + i
+    if (site === 'offset') edit = markerText.slice(0, -1) + (i + 2)
+    if (site === 'record') edit = `(let cached${i} previous (variant _ Ok cached${i}))`
     writeFileSync(dependency, original.replace(markerText, edit))
     const queries = i % 2 ? ['check', calls, type, definition] : ['check', type, definition, calls]
     const fresh = spawnSync('wasmtime', args(compiler), {input: queries.join('\n') + '\n', encoding: 'utf8'})

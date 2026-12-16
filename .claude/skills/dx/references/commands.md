@@ -324,6 +324,7 @@ Use `./dx check --compiler FILE.wasm [--workspace DIR] --stdio FILE` or set `DX_
 Wasmtime keeps the compiler loaded and dX compares the current file bytes before reusing work.
 The session keeps the current graph, up to 16 successful replies and one independent snapshot as a baseline for edits.
 After an eligible public or private function body edit, checks, position queries and analysis reports can share checked functions from independent namespaces.
+Generic functions and functions with explicit host permissions qualify when the header stays unchanged and the result type has no inference holes.
 The checker revisits every importer because the new body can require different host permissions even when its type stays the same.
 The checker records positions in the current entry even when a query arrives before the first check.
 Changing a source, manifest or lockfile invalidates prepared declarations and replies.

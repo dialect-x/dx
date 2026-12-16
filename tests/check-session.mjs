@@ -5033,6 +5033,25 @@ async function checkReuse() {
       assert.doesNotMatch((await request('effects run')).effects, /clock/)
     }
   }
+  // Revalidate specialization growth and declared effects even when the generic header stays fixed.
+  for (const [expr, first, problem] of [
+    ['(stable/id 1)', 'check'],
+    ['(read (variant (Box A) Wrap x))', 'type 2 21', /expanding generic call/],
+    ['42', 'calls --bindings'],
+    ['(stable/tick)', 'effects run', /clock/],
+    ['(stable/id 7)', 'definition 2 21'],
+    ['(stable/tick)', 'check', /clock/],
+    ['(read (variant (Box A) Wrap x))', 'check', /expanding generic call/],
+    ['200', 'type 2 21'],
+  ]) {
+    writeFileSync(dep, [
+      '(import stable) (enum (Box A) (Wrap A))',
+      `(fn (read A) [(x A)] i32/T :effects [] ${expr})`,
+      '(fn value [] i32/T (read true))',
+    ].join('\n'))
+    await revision(!problem, first)
+    if (problem) assert.match((await request('check')).diagnostic, problem)
+  }
   // Alternate cursor-first and check-first requests through a nested result error and repair.
   for (const [expr, ok, first] of [
     ['1', true, 'check'], ['(stable/id 42)', true, 'type 2 21'], ['false', false, 'check'],

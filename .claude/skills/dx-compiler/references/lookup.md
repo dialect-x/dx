@@ -53,6 +53,7 @@ Reuse a document by path and exact text before `module/collect` so changed manif
 Check both object identity and changed bindings with `./dx test compiler/source.test.dx`.
 
 For editor requests after a public or private function body edit, [revision/plan](../../../../compiler/revision.dx) follows reverse imports and retains previous units only outside the affected set.
+Compare the prefix through the start of the final body form so type parameters, constraints, effect bounds and priorities remain unchanged.
 Use `signature/has-hole` to exclude results with nested inference holes before reusing independent functions.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 The scope must belong to the same unit and the resolved declaration must match the old function by identity before its body can be reused.
@@ -63,7 +64,7 @@ Validate exports on the first whole-program request even when a cursor query alr
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
 Start emission with a fresh pass.
 Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
-Use `--site validate-offset` for a private compound result or `--site spelling-at` for a public one.
+Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
 
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.

@@ -26,10 +26,13 @@
           (b (array/get targets i))]
           (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
 
+; A checked function ends in its body, after any effect or priority clauses.
+; The prefix comparison below keeps the entire header byte-identical.
 (fn/private function-body [(form reader/Form)] (option/T reader/Form)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} {value (Symbol _)} _ result body))
-      :when (! (signature/has-hole result)) (variant _ Some body))
+    ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ result _ :rest) parts))
+      :when (! (signature/has-hole result))
+      (variant _ Some (array/get parts (- (array/length parts) 1))))
     (_ (variant _ None))))
 
 (fn/private difference [(a text/T) (b text/T) (at i32/T)] i32/T
