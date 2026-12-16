@@ -560,6 +560,26 @@
         (and (= (adapter first) (adapter again)) (!= (adapter first) (adapter wide))))
       (_ false))))
 
+(test "constructor callbacks share code only for the same case and concrete layout"
+  (let/* [
+    (bytes (output (editor (text/format
+      "(enum (Choice A) (Left A) (Right A))\n"
+      "(fn first [] (-> i32/T (Choice i32/T)) (variant/fn _ Left))\n"
+      "(fn again [] (-> i32/T (Choice i32/T)) (variant/fn Choice Left))\n"
+      "(fn right [] (-> i32/T (Choice i32/T)) (variant/fn (Choice i32/T) Right))\n"
+      "(fn wide [] (-> i64/T (Choice i64/T)) (variant/fn Choice Left))")) false))
+    (adapter (lambda [(item wasm/DefinedFunction)]
+      (match (instructions bytes item)
+        ((:array (RefFunc index) (StructNew _) (End)) index)
+        (_ (trap)))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array first again right wide _ _ _))
+        (and (= (adapter first) (adapter again))
+          (!= (adapter first) (adapter right))
+          (!= (adapter first) (adapter wide))
+          (!= (adapter right) (adapter wide))))
+      (_ false))))
+
 (test "nested closures capture a repeated binder once and omit the unused parameter"
   (let bytes (output (editor (text/format
     "(fn nested [(a i32/T) (b i32/T)] (-> bool/T (-> i32/T))\n"
@@ -1251,3 +1271,8 @@
       (match (wasm/exports (output explicit false))
         ((Ok (Link {name "chosen" kind (Function)} (Empty))) true)
         (_ false)))))
+
+(test "immediate application infers the same native reference as a complete signature"
+  (let program (lambda [(target text/T)] (editor (text/format
+    "(fn (id A) [(x A)] A x) (fn run [] i32/T (apply " target " 42)) (fn main [] unit/T ())")))
+    (same-output (program "(as (FnRef i32/T i32/T) (ref/func id))") (program "(ref/func id)"))))

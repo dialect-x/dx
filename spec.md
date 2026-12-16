@@ -44,6 +44,8 @@ Long record chains no longer consume a compiler call frame per field.
 Recursive groups preserve declaration identity, nullability and the ordering of array and record layouts.
 
 Named callbacks share one Wasm adapter per specialized target and callback layout.
+Constructor references such as `(variant/fn _ Left)` and `(variant/fn Choice Left)` share an adapter when the inferred enum, case and callback layout agree.
+With source maps enabled, each constructor site retains its own location.
 Each evaluation still allocates a distinct closure, so sharing code preserves `ref/same` results.
 
 [Type aliases](.claude/skills/dx/references/types.md) can forward through long chains of bare names without consuming a call frame per link.
@@ -2200,15 +2202,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with array sampling, seeded tests, shrinking and typed generators.
-Then check documentation test discovery and editor queries for local and specialized types.
-Compare diagnostics with complete declarations and check positive cases through the emitted module.
-Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
-Archive historical compiler checks with the reference implementation.
-Verify the standalone suites and release workflow from a checkout without the reference sources.
+Move the remaining reference-only launcher paths, test groups and MoonBit sources off the development branch.
+Keep the [reference checkout](.claude/skills/dx-compiler/references/migration.md#reproducing-the-reference-checks) available for independent comparisons.
+Check the standalone command and Wasm group inventories before and after removing reference adapters.
+Run the clean bootstrap, native host tests and release archive checks from a fresh checkout before tagging a compiler milestone.
 
 ### Recent progress
+
+The review covered all 705 tests in the [reference language suite](https://github.com/dialect-x/dx/blob/5b85825/src/language_test.mbt).
+The [pipeline tests](compiler/pipeline.test.dx) check constructor sharing and direct application of generic native functions.
+The [packed field tests](compiler/packed-field.test.dx) cover unsigned bounds and mutation in guards.
+The [editor tests](tests/check-session.mjs) check constructor locations and types when an edit reorders enum cases.
 
 The [field tests](tests/fields.test.dx) check evaluation order and the [pipeline tests](compiler/pipeline.test.dx) compare implicit array defaults with explicit initializers.
 The [session checks](tests/check-session.mjs) track inferred types across edits to an imported declaration whose alias reverses type parameters.

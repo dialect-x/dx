@@ -3073,3 +3073,37 @@
   (let api "(trait/object Read :type T :pack pack (read [Self] i32/T))"
     (marked (text/format "(namespace left " api ") (namespace right " api ") ")
       "(fn convert [(x left/T)] right/T |x)" "function result expects right/T, got left/T")))
+
+(test "immediate application checks annotated slots, later operands and the body after a trap"
+  (let start "(fn run [] i32/T "
+    (and
+      (marked start "(apply (lambda [x (n i32/T)] n) false |true))"
+        "argument 2 of 'apply' expects i32/T, got bool/T")
+      (marked start "(apply (lambda [(_ i32/T) x] x) (trap) |missing))" "unbound name 'missing'")
+      (marked start "(apply (lambda [(_ i32/T) x] (if |x 1 2)) (trap) 42))"
+        "argument 1 of 'if' expects bool/T, got i32/T"))))
+
+(test "generic application keeps bounds, positional arity and inference for direct and native targets"
+  (let start (text/format
+    "(trait Positive (positive [Self] bool/T)) (fn (checked (A Positive)) [(x A)] A x) "
+    "(fn (first A) [(x A) (n i32/T :default 0)] A x) (fn (unused A) [] i32/T 42) (fn run [] i32/T ")
+    (and
+      (array/all (array/literal bool/T false true) (lambda [native]
+        (let/* [
+          (target (lambda [(name text/T)] (if native (text/format "(ref/func " name ")") name)))
+          (callee (if native "apply" "first"))]
+          (and
+            (marked start (text/format "(apply " (target "|checked") " true))")
+              "'checked' requires bool/T to implement Positive")
+            (marked start (text/format "(|apply " (target "first") " 42))") "'apply' expects 2 arguments, got 1")
+            (marked start (text/format "(apply " (target "|unused") "))") "cannot infer type argument 'A' for 'unused'")
+            (marked start (text/format "(apply " (target "first") " (return 42) |false))")
+              (text/format "argument 2 of '" callee "' expects i32/T, got bool/T"))))))
+      (marked start "(|apply first :x 42 :n 0))" "'apply' expects 2 arguments, got 4")
+      (marked start "(let first 42 (apply |first 1 2)))" "expected a function, got i32/T")
+      (marked start "(let f (ref/func |first) (apply f 42 0)))" "cannot infer type argument 'A' for 'first'"))))
+
+(test "immediate application cannot expose an opaque variant through owner inference"
+  (array/all (array/literal text/T "d/T" "(d/T _)" "_") (lambda [owner]
+    (reports (text/format "(import dep :as d) (fn attempt [] (d/T i32/T) (apply (variant/fn " owner " Secret) 42))")
+      "main.dx:1:66: opaque enum '(d/T i32/T)'" "(enum/opaque (T A) (Secret A))"))))

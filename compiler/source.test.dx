@@ -88,6 +88,8 @@
     (reader/has-test "(test \"unfinished\"")
     (! (reader/has-test "; (test commented)\n(fn test [] bool/T true)"))
     (! (reader/has-test "(fn f [] bool/T (test nested))"))
+    (reader/has-test "(test)")
+    (! (reader/has-test "(fn unfinished"))
     (! (reader/has-test "[test] (test-data true) \"(test quoted)\""))))
 
 (fn/private revision [(cache source/Cache) (target text/T) (body text/T)] (result/T source/Program source/Error)

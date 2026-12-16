@@ -606,6 +606,37 @@ ${line}`)
 }
 
 async function checkConstructors() {
+  // Switching between a default and a pattern must keep each cursor's own enum and payload.
+  for (const cases of ['(Off) (On)', '(On) (Off)']) {
+    const mode = `(enum Mode ${cases})`
+    writeFileSync(file, [
+      mode,
+      '(struct Job [(mode Mode :default (variant _ On))])',
+      '(enum (Side A B) (Left A) (Right B))',
+      '(type/alias (Flip A B) (Side B A))',
+      '(fn (wrap A) [(x A)] (Flip bool/T A) (variant Flip Left x))',
+      '(fn read [(v (Side i32/T i32/T))] i32/T',
+      '  (match v ((:or (Left n) (Right n)) n)))',
+    ].join('\n'))
+    await compare(true)
+    assert.deepEqual(await request('type 5 52'), {ok: true, type: '(-> A (Side A bool/T))'})
+    assert.deepEqual(await request('definition 2 45'), {ok: true, definition: file + ':1:' + (mode.indexOf('On') + 1)})
+    for (const [column, target] of [[20, 19], [29, 28]]) {
+      assert.deepEqual(await request('type 7 ' + column), {ok: true, type: '(-> i32/T (Side i32/T i32/T))'})
+      assert.deepEqual(await request('definition 7 ' + column), {ok: true, definition: file + ':3:' + target})
+    }
+    assert.deepEqual(await request('type 3 19'), {ok: true, type: '(-> A (Side A B))'})
+  }
+
+  for (const [body, message] of [
+    ['Other', "3:16: unknown case 'Other' for (o/T i32/T)"],
+    ['Some', "3:16: 'Some' expects 1 argument, got 0"],
+    ['Some\n    true', "4:5: argument 1 of 'Some' expects i32/T, got bool/T"],
+  ]) {
+    writeFileSync(file, `(import std/option :as o)\n(fn f [] (o/T i32/T)\n  (variant o/T ${body}))`)
+    assert.deepEqual(await request(), {ok: false, diagnostic: file + ':' + message})
+  }
+
   // The nested empty case must wait for its sibling before the checker can resolve its type.
   const leaf = '(enum (Leaf A) (Empty) (Item A))'
   for (const child of ['(variant Leaf Empty)', '(apply (variant/fn Leaf Empty))']) {

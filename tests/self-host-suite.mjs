@@ -241,7 +241,9 @@ function checkModules(command) {
   for (const [source, diagnostic] of [
     ['(test "dup" true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
     ['(test "bad" 1)', /1:13: test expects bool\/T/],
-    ['(test "bad" [a b] true)', /expected .*seed/],
+    ['(test "bad" [a b] true)', /1:2: expected .*seed/],
+    ['(test "bad" [seed]\n  seed)', /2:3: test expects bool\/T, got i32\/T/],
+    ['(test "dup" [seed] true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
     [`(test "nested" (let make ${nested} true))`, /cannot infer array element type/],
     ['(test "   " true)', /expected .*boolean-expression/],
   ]) {

@@ -1,0 +1,44 @@
+(import pipeline)
+(import source)
+(import std/text)
+
+; Checks diagnostics produced inside a dependency even when no declaration is used.
+(fn/private reports [(dependency text/T) (expected text/T)] bool/T
+  (let loaded (source/load "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok "(import dep :as d)"))
+      ("dep.dx" (variant _ Ok dependency))
+      (_ (variant _ Err "not found")))))
+    (match loaded
+      ((Err problem) (text/= (source/format-error problem) expected))
+      ((Ok graph)
+        (match (pipeline/prepare graph "function" "")
+          ((Err problem) (text/= problem expected))
+          ((Ok prepared)
+            (match (pipeline/check prepared)
+              ((Err problem) (text/= problem expected))
+              (_ false))))))))
+
+(test "private generic fields require a concrete packed storage type"
+  (reports "(struct/private (Row A) [\n  (tag A :packed 8)])"
+    "dep.dx:2:10: packed field 'tag' requires i32/T"))
+
+(fn/private pattern [(arms text/T) (expected text/T)] bool/T
+  (reports (text/format
+    "(struct Data [(mut tag i32/T :packed 8) (size i32/T :packed 16)])\n"
+    "(fn f [(d Data)] i32/T\n  (match d\n    " arms "))") expected))
+
+(test "packed pattern errors point to the offending bound in the imported file"
+  (and
+    (pattern "({tag 256} 0) (_ 1)"
+      "dep.dx:4:11: expected a byte pattern from 0 through 255")
+    (pattern "({size (:range 1 65536)} 0) (_ 1)"
+      "dep.dx:4:22: expected a packed field pattern from 0 through 65535")))
+
+(test "a failed guard can restore a previously excluded packed value"
+  (pattern "({tag 255} 0) ({} :when (do (set d tag 255) false) 1) ({tag (:range 0 254)} 2)"
+    "dep.dx:3:4: match on Data is missing case {tag 255}"))
+
+(test "an unsigned byte range exhausts the alternatives of a packed pattern"
+  (pattern "({tag (:or (:range 0 255) _)} 0)"
+    "dep.dx:4:31: unreachable match pattern"))
