@@ -1045,6 +1045,51 @@ async function residentBuilds(check) {
   }
 }
 
+async function checkConditionalDepth(build) {
+  const depth = 2048
+  for (const left of [false, true]) {
+    const arm = (left ? '(if flag ' : '(if flag 0 ').repeat(depth) +
+      '(observe 1)' + (left ? ' 0)' : ')').repeat(depth)
+    const bytes = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
+(fn run [(flag bool/T)] i32/T (do ${arm} 42))
+(export "run" run)
+(fn main [] unit/T ())`)
+    const events = []
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      host: {observe(n) { events.push(n); return n }}
+    }).exports
+    assert.equal(run(!left), 42)
+    assert.deepEqual(events, [])
+    assert.equal(run(left), 42)
+    assert.deepEqual(events, [1])
+  }
+
+  // A nested test produces a boolean even when the outer result is discarded.
+  const test = '(if '.repeat(depth) + 'flag' + ' true false)'.repeat(depth)
+  const bytes = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
+(fn run [(flag bool/T)] i32/T
+  (do
+    (if/likely ${test} (observe 1) (observe 2))
+    (select (observe 3) (observe 4) flag)))
+(export "run" run)
+(fn main [] unit/T ())`)
+  const events = []
+  const module = new WebAssembly.Module(bytes)
+  assert.equal(WebAssembly.Module.customSections(module, 'metadata.code.branch_hint').length, 1)
+  const {run} = new WebAssembly.Instance(module, {
+    host: {observe(n) { events.push(n); return n }}
+  }).exports
+  assert.equal(run(1), 3)
+  assert.equal(run(0), 4)
+  assert.deepEqual(events, [1, 3, 4, 2, 3, 4])
+
+  const folded = await build(`(import/fn missing "absent" "missing" [] bool/T)
+(fn choose [] i32/T (if (if (< 3 2) (missing) true) (return 42) 0))
+(export "choose" choose)
+(fn main [] unit/T ())`)
+  assert.equal((await WebAssembly.instantiate(folded)).instance.exports.choose(), 42)
+}
+
 const checks = new Map([
   ['memory', checkMemory],
   ['atomic-memory', checkAtomics],
@@ -1070,6 +1115,7 @@ const checks = new Map([
   ['known-branches', () => residentBuilds(checkKnownBranches)],
   ['literal', () => residentBuilds(checkLiterals)],
   ['discard', () => residentBuilds(checkDiscard)],
+  ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
   ['order', () => {
     for (const args of compilers) {
       checkImportOrder(source => {

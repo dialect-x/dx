@@ -71,6 +71,10 @@ A branch on a nonzero value alone cannot detect missing normalization.
 Check the second recovery pass with `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" cli-recovery`.
 A temporary pair created by the emitter can introduce a nominal type absent from the input module.
 For a recovered conditional, compare bytes after the first and second rebuilds.
+Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
+Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
+When scheduling an inner condition in `branch-steps`, preserve scalar folding before adding the outer `Open` frame.
+An unreachable import in a constant condition catches accidental changes to command dependencies.
 An extra conversion between `bool/T` and Wasm i32 can grow the module on every pass while preserving its results.
 Use different field types and arities for a match subject and its arm result to catch accidental reuse of the subject layout.
 Inspect the native entry separately from the ordinary function.

@@ -1895,11 +1895,6 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make checking nested conditional arms stack safe in [the body checker](compiler/body.dx).
-Exercise 2,048 levels on either side of a discarded conditional with a dynamic boolean and a host call in the deepest arm.
-Check both flag values and preserve the original diagnostic for a malformed inner condition.
-Preserve sibling inference, branch likelihood annotations and the eager evaluation of `select`.
-
 Continue moving the remaining behavioral checks in [command reachability](tests/command-reachability.mjs) onto the standalone compiler.
 Start with lazy `try/option` errors and capturing `try/result` mappers.
 Reuse the existing fixtures and separate observable behavior from byte comparisons that depend on a particular optimizer.
@@ -1910,6 +1905,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Conditional checking](compiler/body.dx) and [Wasm emission](compiler/emit.dx) use explicit work lists for nested `if` arms and conditions.
+The [command tests](tests/command-exports.mjs) exercise 2,048 levels in each position with both flag values.
+They check host calls, eager `select` evaluation and branch hints.
+The [diagnostic tests](compiler/body.test.dx) check that an invalid condition is reported before either malformed arm.
 
 [Discarded conditionals](tests/discard.mjs) omit the branch when neither arm can affect execution.
 The compiler still evaluates effects and possible traps in the condition.

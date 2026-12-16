@@ -199,7 +199,13 @@
   (guide (option/T signature/Constructor)) (array-item bool/T :default false)
   (recipient (option/T signature/Type) :default (variant _ None))]
   (result/T Branch signature/Error)
-  (match (infer scope form expected :guide guide :recipient recipient)
+  (branch-result scope form expected guide array-item
+    (infer scope form expected :guide guide :recipient recipient)))
+
+(fn/private branch-result [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor)) (array-item bool/T) (result (result/T Expr signature/Error))]
+  (result/T Branch signature/Error)
+  (match result
     ((Ok value) (variant _ Ok (variant Branch Ready value)))
     ((Err problem) :when (and (match expected ((None) true) (_ false))
       (match (get problem demand)
@@ -400,16 +406,95 @@
         (_ (branch scope form expected guide :recipient recipient))))
     (_ (branch scope form expected guide :recipient recipient))))
 
-(fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
-  (yes reader/Form) (no reader/Form) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (eager bool/T :default false)
-  (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
+(struct/private ChoiceContext [(expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (recipient (option/T signature/Type))])
+
+(enum/private ConditionalFrame
+  (Test ChoiceContext reader/Form reader/Form reader/Form bool/T signature/Type)
+  (Left reader/Form Expr reader/Form bool/T)
+  (Right reader/Form Expr Branch bool/T))
+
+(fn/private nested-choice [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely" "select"))} :rest)) true)
+    (_ false)))
+
+; Both arms inherit the same context.
+; Save the checked condition and first arm so a nested choice never rechecks its parent.
+(fn/private conditional [(scope Scope) (form reader/Form) (context ChoiceContext)
+  (stack (list/T ConditionalFrame))] (result/T Expr signature/Error)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} hint condition yes no))
+      (do (try/result (check-frequency scope hint))
+        (start-choice scope form condition yes no false context stack)))
+    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} condition yes no))
+      (start-choice scope form condition yes no false context stack))
+    ((Group 40 (:array {value (Symbol "select")} yes no condition))
+      (start-choice scope form condition yes no true context stack))
+    ((Group 40 (:as (:array (:as {value (Symbol tag)} token) :rest) items))
+      (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
+    (_ (trap))))
+
+; A condition always expects a boolean and cannot inherit a callback contract.
+(fn/private start-choice [(scope Scope) (form reader/Form) (condition reader/Form)
+  (yes reader/Form) (no reader/Form) (eager bool/T) (context ChoiceContext)
+  (stack (list/T ConditionalFrame))] (result/T Expr signature/Error)
   (let/* [
-    (bool-type (builtin scope condition "bool/T"))
-    (test (try/result (infer scope condition (variant _ Some bool-type))))
-    (_ (try/result (require-type scope bool-type test (if eager "argument 3 of 'select'" "argument 1 of 'if'"))))
-    (a (try/result (branch scope yes expected guide :recipient recipient)))
-    (b (try/result (next-arm scope no expected guide (evidence a) eager recipient)))
+    (type (builtin scope condition "bool/T"))
+    (expected (variant (option/T signature/Type) Some type))]
+    (if (nested-choice condition)
+      (conditional scope condition (new ChoiceContext expected (variant _ None) (variant _ None))
+        (list/prepend (variant ConditionalFrame Test context form yes no eager type) stack))
+      (tested-choice scope form yes no eager type context stack (infer scope condition expected)))))
+
+(fn/private tested-choice [(scope Scope) (form reader/Form) (yes reader/Form) (no reader/Form)
+  (eager bool/T) (type signature/Type) (context ChoiceContext) (stack (list/T ConditionalFrame))
+  (result (result/T Expr signature/Error))] (result/T Expr signature/Error)
+  (match result
+    ((Err problem) (finish-choice scope form context stack (variant _ Err problem)))
+    ((Ok test)
+      (do (try/result (require-type scope type test (if eager "argument 3 of 'select'" "argument 1 of 'if'")))
+        (choice-arm scope yes context (variant _ None) eager
+          (list/prepend (variant ConditionalFrame Left form test no eager) stack))))))
+
+(fn/private choice-arm [(scope Scope) (form reader/Form) (context ChoiceContext)
+  (prior (option/T signature/Type)) (eager bool/T) (stack (list/T ConditionalFrame))]
+  (result/T Expr signature/Error)
+  (if (nested-choice form)
+    (conditional scope form context stack)
+    (resume-choice scope context stack
+      (next-arm scope form (get context expected) (get context guide) prior eager (get context recipient)))))
+
+; A nested choice with a missing type can still learn it from its sibling.
+(fn/private finish-choice [(scope Scope) (form reader/Form) (context ChoiceContext)
+  (stack (list/T ConditionalFrame)) (result (result/T Expr signature/Error))]
+  (result/T Expr signature/Error)
+  (match stack
+    ((Empty) result)
+    ((Link (Test outer parent yes no eager type) rest)
+      (tested-choice scope parent yes no eager type outer rest result))
+    (_ (resume-choice scope context stack
+      (branch-result scope form (get context expected) (get context guide) false result)))))
+
+(fn/private resume-choice [(scope Scope) (context ChoiceContext) (stack (list/T ConditionalFrame))
+  (result (result/T Branch signature/Error))] (result/T Expr signature/Error)
+  (match stack
+    ((Link (Left form test no eager) rest)
+      (match result
+        ((Err problem) (finish-choice scope form context rest (variant _ Err problem)))
+        ((Ok first)
+          (choice-arm scope no context (evidence first) eager
+            (list/prepend (variant ConditionalFrame Right form test first eager) rest)))))
+    ((Link (Right form test first eager) rest)
+      (finish-choice scope form context rest
+        (match result
+          ((Err problem) (variant _ Err problem))
+          ((Ok second) (join-choice scope form test first second eager (get context recipient))))))
+    (_ (trap))))
+
+(fn/private join-choice [(scope Scope) (form reader/Form) (test Expr) (a Branch) (b Branch)
+  (eager bool/T) (recipient (option/T signature/Type))] (result/T Expr signature/Error)
+  (let/* [
     (site (if (signature/exits (get test type)) (variant (option/T reader/Form) None) (variant _ Some form)))
     (hint (try/result (sibling-hint (array/literal Branch a b) :site site)))
     (left (try/result (resolve-branch a hint true recipient)))
@@ -4900,19 +4985,10 @@
           (_ (raise (error scope input "call/frequency requires a function or table call"))))))
     ((Group 40 (:array {value (Symbol "call/frequency")} :rest))
       (raise (error scope form "expected (call/frequency byte (function arguments ...))")))
-    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} {value (Keyword "frequency")} hint condition yes no))
-      (do (try/result (check-frequency scope hint))
-        (conditional scope form condition yes no expected guide :recipient recipient)))
-    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} condition yes no))
-      (conditional scope form condition yes no expected guide :recipient recipient))
-    ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "if" "if/likely" "if/unlikely") tag))} token) :rest) items))
-      (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
+    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely" "select"))} :rest))
+      (conditional scope form (new ChoiceContext expected guide recipient) (list/empty)))
     ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest))
       (descend-value scope form expected guide (list/empty) recipient))
-    ((Group 40 (:array {value (Symbol "select")} yes no condition))
-      (conditional scope form condition yes no expected guide true recipient))
-    ((Group 40 (:as (:array (:as {value (Symbol "select")} token) :rest) items))
-      (raise (error scope token (text/format "'select' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:as (:array {value (Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))} :rest) items))
       (match (try/result (target scope token name))
         ((Declared sig) (named-call scope form items name 1 sig expected guide))

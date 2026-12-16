@@ -1925,6 +1925,7 @@
       (variant _ Ok stopped))))
 
 (enum/private BranchStep
+  (Open State body/Expr body/Expr body/Expr bool/T (array/T binary/Value) bool/T)
   (Arm State body/Expr)
   (Else State body/Expr)
   (End bool/T))
@@ -1936,6 +1937,27 @@
     ((Primitive (:or "!=" "i32/!=") (:array value {op (Int 0)})) value)
     (_ test)))
 
+; Restore the enclosing result shape only after the condition has produced its boolean.
+(fn/private open-branch [(state State) (expr body/Expr) (yes body/Expr) (no body/Expr)
+  (tail bool/T) (results (array/T binary/Value)) (discard bool/T) (rest (list/T BranchStep))]
+  (result/T bool/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (inner (nested state))]
+    (do (match (get (get expr form) value)
+      ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
+      ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
+      (_ ()))
+      (instruction-hints state (get expr form))
+      (vector/push out 4)
+      (if discard (vector/push out 64)
+        (if (> (array/length results) 1)
+          (binary/block-results (get (get state plan) heap) out results)
+          (binary/value out (try/result (layout state (get expr type))))))
+      (branch-steps out tail results discard (list/prepend (variant _ Arm inner yes)
+        (list/prepend (variant _ Else inner no)
+          (list/prepend (variant _ End (signature/exits (get expr type))) rest)))))))
+
 ; Keep both arms on the work list so either side can contain a deep conditional.
 ; A local exit skips the rest of its arm while the other arm still needs code.
 (fn/private branch-steps [(out (vector/T i32/T)) (tail bool/T) (results (array/T binary/Value))
@@ -1943,6 +1965,8 @@
   (result/T bool/T signature/Error)
   (match steps
     ((Empty) (variant _ Ok false))
+    ((Link (Open state expr yes no outer values drop) rest)
+      (open-branch state expr yes no outer values drop rest))
     ((Link (Else state expr) rest)
       (do (vector/push out 5)
         (branch-steps out tail results discard (list/prepend (variant _ Arm state expr) rest))))
@@ -1957,22 +1981,20 @@
         ((If test yes no) :when (and discard (demand/harmless yes total) (demand/harmless no total))
           (branch-steps out tail results discard (list/prepend (variant _ Arm state test) rest)))
         ((If test yes no)
-          (if (try/result (strict state (condition-input test) false))
-            (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results discard rest)))
-            (let inner (nested state)
-              (do (match (get (get expr form) value)
-                ((Group 40 (:array {value (Symbol "if/likely")} :rest)) (binary/branch-hint out true))
-                ((Group 40 (:array {value (Symbol "if/unlikely")} :rest)) (binary/branch-hint out false))
-                (_ ()))
-                (instruction-hints state (get expr form))
-                (vector/push out 4)
-                (if discard (vector/push out 64)
-                  (if (> (array/length results) 1)
-                    (binary/block-results (get (get state plan) heap) out results)
-                    (binary/value out (try/result (layout state (get expr type))))))
-                (branch-steps out tail results discard (list/prepend (variant _ Arm inner yes)
-                  (list/prepend (variant _ Else inner no)
-                    (list/prepend (variant _ End (signature/exits (get expr type))) rest))))))))
+          (let input (condition-input test)
+            (match (get input op)
+              ((If _ _ _)
+                ; A folded condition can remove the last reference to a host import.
+                (match (if (get (get state plan) command) (fold/scalar input) (variant _ None))
+                  ((Some value)
+                    (do (constant out value)
+                      (open-branch state expr yes no tail results discard rest)))
+                  (_ (branch-steps out false (array/literal _) false
+                    (list/prepend (variant _ Arm state input)
+                      (list/prepend (variant _ Open state expr yes no tail results discard) rest))))))
+              (_ (if (try/result (strict state input false))
+                (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results discard rest)))
+                (open-branch state expr yes no tail results discard rest))))))
         (_ :when discard
           (let stopped (try/result (local-steps state results
             (list/prepend (variant _ Evaluate expr false) (list/prepend (variant _ Drop) (list/empty)))))
