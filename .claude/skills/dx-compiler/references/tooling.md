@@ -155,7 +155,11 @@ For syntax supported only by the self-hosted compiler, show a callable function 
 Keep a regression test in the compiler suite or a standalone runtime group.
 When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
 
-For a top-level `app/*.dx` example that builds as a module, register it in both `tests/bootstrap.mjs` and the release example loop in `tests/self-host.mjs`.
+Run `node tests/application.mjs FILE.wasm` to build and exercise the selected applications without MoonBit.
+The clean bootstrap passes its existing output directory as the second argument.
+Register top-level module examples in `moduleExamples` in [application.mjs](../../../../tests/application.mjs).
+Use Wasmtime for ordinary command checks and the Node WASI host with `returnOnExit` when checking exit codes above 125.
+Wasmtime 48 rejects higher codes before the test can observe a signal exit such as 143.
 Include any required host adapter in the clean checkout and run the example against the rebuilt module.
 See `supervise` for a timer-driven host check.
 

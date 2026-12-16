@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
+import {moduleExamples} from './application.mjs'
 
 const {values: {candidate, native, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
@@ -38,7 +39,9 @@ function verify() {
   const cwd = join(work, 'checkout')
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
-  const hostChecks = new Set(['editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'rebuild'].map(name => join(repo, 'tests', name + '.mjs')))
+  const hostChecks = new Set([
+    'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'rebuild',
+  ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
   hostChecks.add(join(repo, 'app/supervise.mjs'))
   hostChecks.add(join(repo, 'tests/supervise.mjs'))
@@ -98,9 +101,12 @@ function verify() {
   // Build from the clean tree before the test runner can populate any caches.
   const examples = readdirSync(join(cwd, 'app'))
     .filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx')).sort()
-  for (const [index, name] of examples.entries()) {
-    const output = join(work, 'example-' + index + '.wasm')
-    const flags = name === 'hello.dx' ? ['--source-map'] : ['extension.dx', 'compression.dx', 'supervise.dx'].includes(name) ? ['--module'] : []
+  const directory = join(work, 'examples')
+  mkdirSync(directory)
+  for (const name of examples) {
+    const base = name.slice(0, -3)
+    const output = join(directory, base + '.wasm')
+    const flags = name === 'hello.dx' ? ['--source-map'] : moduleExamples.has(base) ? ['--module'] : []
     run('./dx', 'build', ...flags, join('app', name), '-o', output)
     if (name === 'supervise.dx') run('node', 'tests/supervise.mjs', output)
     if (name === 'hello.dx') {
@@ -109,6 +115,7 @@ function verify() {
     }
   }
   assert.ok(examples.includes('hello.dx'))
+  run('node', 'tests/application.mjs', compiler, directory)
   console.log(`Built ${examples.length} examples without MoonBit`)
   const outline = execFileSync(join(cwd, 'dx'), ['run', '--workspace', cwd, '--target', 'outline'], {
     cwd: join(cwd, 'app/outline'), env, encoding: 'utf8',

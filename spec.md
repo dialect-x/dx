@@ -14,6 +14,10 @@ Both release jobs build the current compiler from the pinned Wasm seed.
 The clean bootstrap runs the [compiler tool checks](tests/compiler-tools.mjs) against that rebuilt command and its import-free adapter.
 The checks cover recovery from diagnostics, JSON conversion, repository search, directory traversal, test reports and source map lookup.
 
+The [application checks](tests/application.mjs) reuse the binaries built by the clean bootstrap.
+They verify command output and exit status, the router’s empty effect set and the extension’s fixed memory boundary.
+The time command runs with simulated clock and process imports.
+
 The signature suite rebuilds the command from the checkout’s seed.
 The standalone graph check discovers declarations from source and compares the types reported through each entry graph with queries on individual files.
 The clean bootstrap compares the command and adapter output for an explicit module with a renamed private function and executes that export.
@@ -1984,9 +1988,10 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the application checks in [self-hosting](tests/self-host.mjs) with the standalone command groups.
-Exercise the clock and process imports with deterministic hosts and the extension’s memory boundary without host imports.
-Reuse built examples from the clean bootstrap where possible and keep independent comparisons in the reference job.
+Move the remaining [test runner checks](tests/self-host-suite.mjs) into the standalone suite.
+Verify the exported test names, seed arity and expression ranges directly in the generated module.
+Check that failed compilations emit no partial bytes and that nested callbacks fail promptly.
+Compare recursively discovered names with actual execution while keeping independent comparisons for shared suites.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -3788,7 +3793,12 @@ The rebuilt command compiles [the test catalog](tools/test-report.dx) from its a
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
 The rebuilt [measure](app/measure.dx) and [greet](app/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
 The rebuilt [scale](app/scale.dx), [in-range](app/in-range.dx) and [json-total](app/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
-The [time command](app/time.dx) runs against deterministic clock and process hosts to check both sides of the time limit.
+The [time command](app/time.dx) measures a deterministic 2.5 ms interval with no real clock or child process.
+A successful child fails the time limit only when the elapsed duration exceeds it.
+A nonzero child status or signal takes precedence over a timeout.
+The process host checks the encoded program and Unicode argument before returning an exit status, signal or error.
+The [extension](app/extension.dx) rejects invalid lengths, malformed UTF-8 and an oversized result without losing the input.
+An encoded result can fill the entire page.
 The release check compiles every example command with the same rebuilt compiler and validates its WasmGC output.
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
