@@ -60,7 +60,8 @@
     (match (get (signature/underlying pattern) head)
       ((Variable _ _) (raise (signature/problem (get impl source) (get impl receiver) "expected a receiver constructor")))
       (_ :when (< count (array/length tokens))
-        (raise (signature/problem (get impl source) (array/get tokens count) "unused receiver parameter")))
+        (raise (signature/problem (get impl source) (array/get tokens count)
+          (text/format "unused receiver parameter '" (get (array/get variables count) name) "'"))))
       (_ (variant _ Ok (new signature/Constructor pattern tokens))))))
 
 ; Match the whole receiver before checking bounds or exposing associated types.

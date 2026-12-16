@@ -123,6 +123,7 @@ A repeated constraint still has to admit a finite type.
 Receiver parameters in `impl` and `trait/view` must be distinct unqualified names.
 They cannot shadow `Self`, `_` or built-in types.
 Omit `:params` when there are no parameters to name.
+An unused receiver parameter diagnostic names the first unused binder and points to its declaration, even when a type alias discards the argument.
 Diagnostics for invalid nullable receivers preserve the written parameter name through aliases.
 
 A closure signature needs a result type, including `unit/T` when it returns unit.
@@ -2073,8 +2074,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit diagnostic coverage in the MoonBit unit tests against the self-hosted checker.
-Prioritize lost source locations, mismatched acceptance and messages that no longer identify the failing operand.
+Audit trait and generic diagnostic coverage in the MoonBit unit tests against the self-hosted checker.
+Check whether errors identify the method, bound or argument that failed and preserve source locations through aliases and imports.
 Keep intentional improvements in dX diagnostics and add focused regressions for any gaps.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.

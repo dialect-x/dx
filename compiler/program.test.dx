@@ -1662,7 +1662,8 @@
       "(impl Read " shape " (type Item A))") error))
     (and
       (rejects "(Box B A) :params [A B]" "3:17: receiver parameters must first appear in :params order")
-      (rejects "(Box text/T i32/T) :params [A]" "3:40: unused receiver parameter")
+      (rejects "(Box text/T i32/T) :params [A]" "3:40: unused receiver parameter 'A'")
+      (rejects "(Box A A) :params [A B]" "3:33: unused receiver parameter 'B'")
       (rejects "(Box A A) :params [A A]" "3:33: duplicate type parameter 'A'"))))
 
 (test "nullable receiver diagnostics preserve the name of the constrained variable"
@@ -1673,7 +1674,7 @@
       "(impl Items (array/T " shape ") :params [K] (type Item K))") message))
     (and
       (rejects "(Pair K)" "5:23: type 'Pair' expects 2 type arguments, got 1")
-      (rejects "(Ignore K)" "5:43: unused receiver parameter")
+      (rejects "(Ignore K)" "5:43: unused receiver parameter 'K'")
       (rejects "(Nullable K)" "5:23: expected a GC reference, got K")
       (rejects "(Nullable (Id K))" "5:23: expected a GC reference, got K")
       (rejects "(Nullable i32/T)" "5:23: expected a GC reference, got i32/T")
