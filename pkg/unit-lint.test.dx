@@ -41,7 +41,7 @@
 (test "fenced examples and detached blocks do not establish a result unit"
   (let unknown (lambda [(doc text/T)]
     (match (check doc "\n; @param-unit delay s\n")
-      ((Ok {unknown 1 checked 0 warnings (:array)}) true)
+      ((Ok {unknown 1 checked 0 warnings (:array) details (:array {slot 1 reason (Unlabeled _)})}) true)
       (_ false)))
     (and (unknown "; ```dx\n; @returns-unit ms\n; ```\n")
       (unknown "; @returns-unit ms\n\n"))))
@@ -258,11 +258,13 @@
 
 (test "branch paths prefer the first shortest witness and keep unknown alternatives"
   (match (unit-lint/try-check (paths) 19)
-    ((Ok {checked 6 unknown 1 exhausted 0 warnings (:array
-      {flow {producer {id 11} consumer {id 10} steps (Link (Read {span {start 198}}) (Link (Then _) (Empty)))}}
-      {flow {producer {id 11} consumer {id 8} steps (Link (Read {span {start 239}}) (Link (Else _) (Empty)))}}
-      {flow {producer {id 7} consumer {id 6} steps (Link (Then _) (Empty))}}
-      {flow {producer {id 2} consumer {id 0} steps (Link (Else _) (Empty))}})}) true)
+    ((Ok {checked 6 unknown 1 exhausted 0
+      details (:array {consumer {id 6} reason (Stopped {reason (Expression) steps (Link (Else _) (Empty))})})
+      warnings (:array
+        {flow {producer {id 11} consumer {id 10} steps (Link (Read {span {start 198}}) (Link (Then _) (Empty)))}}
+        {flow {producer {id 11} consumer {id 8} steps (Link (Read {span {start 239}}) (Link (Else _) (Empty)))}}
+        {flow {producer {id 7} consumer {id 6} steps (Link (Then _) (Empty))}}
+        {flow {producer {id 2} consumer {id 0} steps (Link (Else _) (Empty))}})}) true)
     (_ false)))
 
 (test "only the last expression of do and the body of let forward a value"
@@ -277,7 +279,7 @@
   (let facts (paths)
     (and
       (match (unit-lint/try-check facts 0)
-        ((Ok {checked 0 unknown 0 exhausted 5 warnings (:array)}) true)
+        ((Ok {checked 0 unknown 0 exhausted 5 warnings (:array) details (:array {reason (Budget)} _ _ _ _)}) true)
         (_ false))
       (match (unit-lint/try-check facts 4)
         ((Ok {checked 1 unknown 0 exhausted 4 warnings (:array {flow {consumer {id 10}}})}) true)

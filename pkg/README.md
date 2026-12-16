@@ -100,3 +100,14 @@ Use `pkg/check-unit.dx --budget 1000 units.dx` in the pipeline above to limit th
 The default is 65,536.
 The limit applies to tracing after the snapshot is parsed and indexed.
 An exhausted search keeps earlier findings and counts unfinished inputs separately from unknown values.
+
+Add `--explain` to print a `unit-incomplete` note for each reason an annotated input could not be fully checked.
+For example, a delay of `(if flag elapsed (+ elapsed 1))` can produce a mismatch through `elapsed` and a note pointing to the addition in the other arm.
+The notes include the receiving slot and any known steps from the stopping point.
+A forwarded default argument identifies the omitted slot.
+A call without a known result unit points to its invocation.
+A budget note identifies the unfinished input without guessing its origin.
+
+Library callers can inspect `Report.details` without parsing text.
+Several details can describe one input, so count inputs with `unknown` and `exhausted` instead of counting notes.
+The separate `indirect` count includes all indirect calls in the snapshot, even those outside traced arguments.

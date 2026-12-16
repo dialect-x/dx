@@ -7,7 +7,6 @@
 (import std/array)
 (import std/cli)
 (import std/map)
-(import std/pair)
 (import std/result)
 (import std/text)
 
@@ -28,7 +27,23 @@
     ((Last span) (via "do " span))
     ((Body span) (via "body " span))))
 
-(fn/private run [(paths (array/T text/T)) (budget i32/T)] (result/T unit/T text/T)
+(fn/private detail [(item unit-lint/Detail)] text/T
+  (let/* [
+    (use (get (get item consumer) form))
+    (reason (match (get item reason)
+      ((Budget) "Visit budget exhausted")
+      ((Stopped {span span reason why steps steps})
+        (text/format (match why
+          ((Expression) "Unsupported expression")
+          ((Omitted slot) (text/format "Omitted slot " slot)))
+          " at " (get span start) ".." (get span end) (text/join (array/map (array/of-list steps) describe) "")))
+      ((Unlabeled {producer {form form} steps steps})
+        (text/format "Result without a known unit at " (get form start) ".." (get form end)
+          (text/join (array/map (array/of-list steps) describe) "")))))]
+    (text/format (get use start) ".." (get use end) " note [unit-incomplete] " reason
+      " for slot " (get item slot) ".")))
+
+(fn/private run [(paths (array/T text/T)) (budget i32/T) (explain bool/T)] (result/T unit/T text/T)
   (let/* [
     (sources ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
@@ -45,16 +60,20 @@
           (cli/println (text/format (get (get facts entry) path) ":" (get result start) ".." (get result end)
             " warning [unit-mismatch] Result in " (get item actual) via " reaches slot " (get flow slot)
             " expecting " (get item expected) " at " (get use start) ".." (get use end) ".")))))
+      (if explain
+        (array/for-each (get report details) (lambda [item]
+          (cli/println (text/format (get (get facts entry) path) ":" (detail item)))))
+        ())
       (variant _ Ok (cli/println (text/format "Checked " (get report checked) ", unknown inputs " (get report unknown)
         ", exhausted inputs " (get report exhausted) ", indirect calls " (get report indirect)))))))
 
 ; Opens only explicitly listed files relative to the granted directory.
 (fn main [] unit/T
-  (let [files budget] (cli/parse-as "check-unit" "Check a dx calls snapshot from stdin."
-    (cli/combine
+  (match (cli/parse-as "check-unit" "Check a dx calls snapshot from stdin."
+    (cli/combine3
       (cli/rest "source" "Source paths as named in the report." :required true)
       (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits across annotated inputs.")
-      (lambda [files budget] (pair/make files budget))))
-    (match (run files budget)
-      ((Ok _) ())
-      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))
+      (cli/flag "explain" :help "Show why each incomplete unit check stopped.")
+      run))
+    ((Ok _) ())
+    ((Err why) (do (cli/eprintln why) (cli/exit 1)))))

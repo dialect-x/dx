@@ -14,11 +14,17 @@
 ; Explains a disagreement between a result annotation and a receiving parameter.
 (struct Mismatch [(flow call/Flow) (actual text/T) (expected text/T)])
 
+; Distinguishes a partial trace from a missing label or an unfinished search.
+(enum Reason (Stopped call/Gap) (Unlabeled call/Flow) (Budget))
+
+; Identifies an annotated input whose unit could not be checked completely.
+(struct Detail [(consumer call/Site) (slot i32/T) (reason Reason)])
+
 ; Counts known comparisons, inputs with unknown alternatives and inputs with unfinished searches.
-(struct Report [(warnings (array/T Mismatch)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
+(struct Report [(warnings (array/T Mismatch)) (details (array/T Detail)) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)])
 
 (struct/private Model [(parameters (map/T i32/T text/T)) (mut result (option/T text/T))])
-(struct/private Totals [(mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T) (mut indirect i32/T)])
+(struct/private Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T) (mut indirect i32/T)])
 
 (fn/private parameter [(form reader/Form) (name text/T)] (result/T i32/T text/T)
   (match (get form value)
@@ -82,19 +88,26 @@
 (fn/private expected [(models (map/T i32/T Model)) (consumer call/Site) (slot i32/T)] (option/T text/T)
   (option/and-then (lookup models consumer) (lambda [m] (map/get (get m parameters) slot))))
 
+(fn/private explain [(totals Totals) (input call/Origins) (reason Reason)] unit/T
+  (vector/push (get totals details) (new Detail (get input consumer) (get input slot) reason)))
+
 (fn/private compare [(models (map/T i32/T Model)) (totals Totals) (out (vector/T Mismatch)) (input call/Origins)] unit/T
   (match (expected models (get input consumer) (get input slot))
     ((None) ())
     ((Some wanted)
       (let unknown (array/fold (get input flows) (match (get input unknown) ((Some _) true) (_ false)) (lambda [gap flow]
         (match (option/and-then (lookup models (get flow producer)) (lambda [m] (get m result)))
-          ((None) true)
+          ((None) (do (explain totals input (variant _ Unlabeled flow)) true))
           ((Some actual)
             (do
               (set totals checked (+ 1 (get totals checked)))
               (if (text/= actual wanted) () (vector/push out (new Mismatch flow actual wanted)))
               gap)))))
         (do
+          (match (get input unknown)
+            ((Some gap) (explain totals input (variant _ Stopped gap)))
+            (_ ()))
+          (if (get input exhausted) (explain totals input (variant _ Budget)) ())
           (if unknown (set totals unknown (+ 1 (get totals unknown))) ())
           (if (get input exhausted) (set totals exhausted (+ 1 (get totals exhausted))) ()))))))
 
@@ -104,7 +117,7 @@
   (let/* [
     (returns ((map/create i32/T i32/T)))
     (models ((map/create i32/T Model)))
-    (totals (new Totals 0 0 0 0))
+    (totals (new Totals ((vector/create Detail)) 0 0 0 0))
     (out ((vector/create Mismatch)))
     (_ (try/result (array/try-for-each (get facts sites) (lambda [(site call/Site)] (result/T unit/T text/T)
       (match (get site target)
@@ -116,5 +129,5 @@
     (_ (array/for-each inputs (lambda [input] (compare models totals out input))))
     (warnings (array/sorted-by (array/of-vector out)
       (lambda [item] (get (get (get (get item flow) producer) form) start))))]
-    (variant _ Ok (new Report warnings (get totals checked) (get totals unknown) (get totals exhausted)
+    (variant _ Ok (new Report warnings (array/of-vector (get totals details)) (get totals checked) (get totals unknown) (get totals exhausted)
       (get totals indirect)))))
