@@ -346,6 +346,8 @@ The reader resolves [concrete callback arguments and results](tests/gc-recovery.
 A supported final record or array in an earlier singleton recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
 Import boundaries still require package identity for records.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
+The reader also retains earlier records used only in the callback signature.
+An immutable global initialized with a typed null or named function can seed a mutable cell with an equivalent function signature.
 [Reference global exports](tests/gc-recovery.mjs) preserve the declared heap type, nullability and mutability across module boundaries, including when re-exporting an imported cell.
 When handlers exit, resume directly or construct fresh pairs, the compiler keeps multiple results on the stack through the handler boundary.
 Handlers can transfer multiple payloads and a captured continuation through a block as native Wasm results.
@@ -1884,12 +1886,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a typed function global whose signature takes a record from an earlier singleton group.
-Start with a typed null of type `(Nullable (FnRef Point i32/T))` and an immutable seed for a mutable global.
-Check selected exports, stores of named functions and indirect calls with an independently built client.
-Reject mismatched layouts and preserve existing diagnostics for invalid initializers.
+Recover a record whose field holds an earlier standalone callback that accepts a different record.
+Start with `(struct Holder [(read (FnRef Point i32/T))])` and a separate `Point` declaration.
+Check that selecting only an identity function on `Holder` retains both record types and that the recovered field can be called.
+Cover the same dependency in a mutable array and preserve the limits on nested signatures.
 
 ### Recent progress
+
+[Typed function globals](tests/callback-recovery.mjs) preserve record arguments across module boundaries.
+The tests link original and rebuilt clients against selected and complete providers, replace a named or null callback and reject incompatible record layouts.
 
 [Continuation globals](tests/continuation-recovery.mjs) retain record parameters across imports, exports and typed null initializers.
 The linking tests pair each original and rebuilt provider with both clients.

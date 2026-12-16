@@ -3012,7 +3012,10 @@ export function interfaceFixture(compile) {
       ((Err (UnknownExport _)) (pair/make -1 0))
       (_ (pair/make -3 0)))))
 (fn declarations [(b byte-array/T)] text/T
-  (match (wasm/all-declarations b) ((Ok source) source) (_ (trap))))
+  (match (wasm/all-declarations b)
+    ((Ok source) source)
+    ((Err (Expression (Globals (UnsupportedType _)))) "unsupported global type")
+    (_ (trap))))
 (fn declaration [(b byte-array/T) (key byte-array/T)] text/T
   (let name (match (utf8/decode key) ((Ok s) s) (_ (trap)))
     (match (wasm/declaration b name)

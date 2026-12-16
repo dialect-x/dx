@@ -3379,8 +3379,8 @@
   (result/T CallSignature ExpressionError)
   (signature-layout sig (variant SignatureScope Inside types index 1 (signature-budget) use)))
 
-(fn/private callback-signature [(types TypeSection) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
-  (resolve-signature (module-scope types) ref failure))
+(fn/private callback-signature [(use AggregateUse) (types TypeSection) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
+  (resolve-signature (variant SignatureScope Module types (signature-budget) use) ref failure))
 
 (fn/private resolve-signature [(scope SignatureScope) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
   (let/* [
@@ -3656,13 +3656,13 @@
     ((TypeIndex i) :when (continuation-ref types ref)
       (continuation-slot (module-scope types) types i ref fail))
     (_ :when (gc-slot-type ref) (variant _ Ok (gc-slot ref)))
-    (_ (function-slot types ref fail))))
+    (_ (function-slot (variant _ Unavailable) types ref fail))))
 
-(fn/private function-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
+(fn/private function-slot [(use AggregateUse) (types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (match (get ref heap)
     ((Func) (variant _ Ok (variant _ Erased (get ref nullable))))
-    (_ (let shape (try/result (callback-signature types ref fail))
+    (_ (let shape (try/result (callback-signature use types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))
 
 ; Entry widening is safe on a transfer.
@@ -3835,7 +3835,7 @@
     (match ops
       ((Link (RefFunc i) (Link (End) (Empty)))
         (let source (try/result (function-reference-heap interface i fail))
-          (if (callback-accepts-heap (get interface types) source target)
+          (if (callback-accepts-heap (variant _ Body bindings) (get interface types) source target)
             (table-function-name bindings i element) (variant _ Err fail))))
       ((Link (RefNull heap) (Link (End) (Empty)))
         :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
@@ -3847,7 +3847,7 @@
             ((:or (TypeIndex i) (Exact i)) (try/result (result/of-option (indexed-heap-kind (get interface types) i) fail)))
             (_ heap))
             (abstract-heap-subtype kind target))
-          (callback-accepts-heap (get interface types) heap target)))
+          (callback-accepts-heap (variant _ Body bindings) (get interface types) heap target)))
         ; Active entries are emitted at the destination table's type.
         (variant _ Ok (entry-text (local-default (if (data-table-slot slot) dest slot)))))
       (_ :when (list/any ops (lambda [op] (match op ((:or (AnyConvertExtern) (ExternConvertAny)) true) (_ false))))
@@ -4337,11 +4337,11 @@
       (text/append out "\"") (write-label out (get entry module))
       (text/append out "\" \"") (write-label out (get entry name))
       (text/append out "\" ")
-      (let types (get (get bindings interface) types)
-        (match ty
-          ((Reference ref) :when (indexed-storage types ref)
-            (write-slot-type out (try/result (storage-slot bindings ref (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
-          (_ (try/result (write-import-type out (module-scope types) ty)))))
+      (match ty
+        ((Reference ref)
+          (write-slot-type out (try/result (storage-slot bindings ref
+            (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
+        (_ (try/result (write-import-type out (direct-scope bindings false) ty))))
       (text/append out ")\n")
       (variant result/T Ok ()))))
 
@@ -4821,7 +4821,8 @@
       ((Wide _) (integer-operand (variant AddressType Address64) value position))
       (_ (integer-operand (variant AddressType Address32) value position)))))
 
-(fn/private callback-seed [(reader GlobalReader) (i i32/T) (seed i32/T) (types TypeSection) (ty RefType) (slot SlotType) (failure ExpressionError)]
+(fn/private callback-seed [(use AggregateUse) (reader GlobalReader) (i i32/T) (seed i32/T)
+  (types TypeSection) (ty RefType) (slot SlotType) (failure ExpressionError)]
   (result/T (pair/T GlobalValue RefType) ExpressionError)
   (let/* [
     (entry (match (vector/maybe-get (get reader values) seed)
@@ -4835,10 +4836,10 @@
     (if (and (or (get ty nullable) (! (get ref nullable)))
       (match slot
         ((:or (Erased _) (Callback _)) :when (match (get ref heap) ((NoFunc) true) (_ false)) true)
-        ((Erased _) (accepts-entry types slot (try/result (function-slot types ref failure))))
+        ((Erased _) (accepts-entry types slot (try/result (function-slot use types ref failure))))
         ((Callback cb) (match (get ref heap)
           ((TypeIndex from) (match (get ty heap)
-            ((TypeIndex to) (function-subtype (variant _ Unavailable) types from to (get cb shape))) (_ false)))
+            ((TypeIndex to) (function-subtype use types from to (get cb shape))) (_ false)))
           (_ false)))
         (_ false)))
       (variant result/T Ok (pair/make entry ref))
@@ -4849,13 +4850,13 @@
   (let/* [
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (types (try/result (recovery-types ctx failure)))
-    (slot (try/result (function-slot types ty failure)))]
+    (slot (try/result (function-slot (body-aggregates ctx) types ty failure)))]
     (match value
       ((ImportedCallback _ _) (match (get ctx bindings)
         ((Some _) (variant result/T Ok (variant CallbackInitializer Seed i)))
         ((None) (variant result/T Err (variant ExpressionError Globals (variant GlobalError Imported i))))))
       ((Callback _ _ (Seed seed))
-        (let [entry ref] (try/result (callback-seed reader i seed types ty slot failure))
+        (let [entry ref] (try/result (callback-seed (body-aggregates ctx) reader i seed types ty slot failure))
           (do (match (get ctx bindings) ((Some bindings) (need-global bindings seed)) (_ ()))
             (match (get ref heap)
               ((NoFunc) (variant _ Ok (variant CallbackInitializer Seed seed)))
@@ -4879,9 +4880,11 @@
         (pair/make ty (variant ReferenceValue Function index declared))))
       ((Null heap) :when (get declared nullable) (pair/make heap (variant ReferenceValue Null target)))
       (_ (return (variant result/T Err failure)))))]
-    (if (callback-accepts-heap types source target) (variant result/T Ok (variant Expression Reference value)) (variant result/T Err failure))))
+    (if (callback-accepts-heap (body-aggregates ctx) types source target)
+      (variant result/T Ok (variant Expression Reference value))
+      (variant result/T Err failure))))
 
-(fn/private callback-accepts-heap [(types TypeSection) (source HeapType) (target HeapType)] bool/T
+(fn/private callback-accepts-heap [(use AggregateUse) (types TypeSection) (source HeapType) (target HeapType)] bool/T
   (match target
     ((Func) (match source
       ((:or (Func) (NoFunc)) true)
@@ -4895,8 +4898,8 @@
           ((Exact j) :when (= i j) true)
           ((:or (TypeIndex j) (Exact j)) :when (match target ((TypeIndex _) true) (_ false))
             (or (= i j)
-              (match (callback-layout types i sig (variant _ Unavailable))
-                ((Ok shape) (function-subtype (variant _ Unavailable) types j i shape))
+              (match (callback-layout types i sig use)
+                ((Ok shape) (function-subtype use types j i shape))
                 (_ false))))
           (_ false))))
     (_ false)))
@@ -5240,7 +5243,7 @@
       ((:or (Func) (NoFunc))
         (let/* [
           (types (try/result (recovery-types ctx failure)))
-          (shape (try/result (callback-signature types target failure)))]
+          (shape (try/result (callback-signature (body-aggregates ctx) types target failure)))]
           (variant _ Ok (pair/make target (variant Expression CallbackAnnotation target shape)))))
       (_ (variant _ Err failure)))))
 
@@ -5315,7 +5318,7 @@
               ((Exact _) (and (= i j) (match child ((Exact _) true) (_ false))))
               (_ (let types (try/result (recovery-types ctx (variant ExpressionError UnsupportedOperandType position)))
                 (match p
-                  ((Func) (callback-accepts-heap types child parent))
+                  ((Func) (callback-accepts-heap (body-aggregates ctx) types child parent))
                   (_ (indexed-subtype types i j)))))))
           (_ (match c
             ((None) (match p ((:or (Struct) (Array)) true) (_ false)))
@@ -7475,7 +7478,7 @@
                 (try/result (write-indexed-global bindings reader i ty mutable init)))
               ((Callback ty mutable init)
                 (let/* [
-                  (slot (try/result (function-slot (get (get bindings interface) types) ty
+                  (slot (try/result (storage-slot bindings ty
                     (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))))
                   (expr (match init
                     ((Seed index) (global-reference reader index))
@@ -7640,21 +7643,21 @@
     (interface (get bindings interface))
     (types (get interface types))
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))
-    (slot (try/result (function-slot types ty failure)))]
+    (slot (try/result (storage-slot bindings ty failure)))]
     (do
       (match init
         ((Seed seed)
-          (let [entry ref] (try/result (callback-seed reader index seed types ty slot failure))
+          (let [entry ref] (try/result (callback-seed (variant _ Body bindings) reader index seed types ty slot failure))
             (match entry
               ((Callback _ _ source) :when selected (try/result (check-callback-global reader bindings seed ref source true)))
               (_ ()))))
         ((Named target)
           (let source (try/result (function-reference-heap interface target failure))
-            (if (callback-accepts-heap types source (get ty heap))
+            (if (callback-accepts-heap (variant _ Body bindings) types source (get ty heap))
               (if selected (do (try/result (call-signature bindings target)) ()) ())
               (return (variant result/T Err failure)))))
         ((Null heap)
-          (if (and (get ty nullable) (callback-accepts-heap types heap (get ty heap))) ()
+          (if (and (get ty nullable) (callback-accepts-heap (variant _ Body bindings) types heap (get ty heap))) ()
             (return (variant result/T Err failure)))))
       (variant result/T Ok ()))))
 
@@ -7688,7 +7691,7 @@
         ((:or (Callback ty _ _) (ImportedCallback _ ty)) :when (indexed-storage types ty) ())
         ((Callback ty _ init) (try/result (check-callback-global reader bindings index ty init true)))
         ((ImportedCallback _ ty)
-          (do (try/result (function-slot types ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
+          (do (try/result (storage-slot bindings ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
         ((:or (Allocation _ _ _) (ConvertedGlobal _ _ _) (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
         ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
         (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))

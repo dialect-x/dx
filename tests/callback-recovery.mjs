@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
+  checkCallbackGlobals(compile, assemble, recover, recoverAll)
   const types = `
     (type $step (func (param i64 i32) (result i64)))
     (type $relay (func (param (ref null $step) i32) (result (ref null $step))))
@@ -262,4 +263,59 @@ function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {
   const inputs = '(ref $wide) '.repeat(5) + 'i32 '.repeat(4)
   assert.equal(recover(record(wide, inputs), 'run').match(/i32\/T/g)?.length, 4085)
   assert.equal(recover(record(wide, inputs + 'i32'), 'run'), 'size 4096')
+}
+
+function checkCallbackGlobals(compile, assemble, recover, recoverAll) {
+  const types = `
+    (type $point (struct (field i32)))
+    (type $step (func (param (ref $point)) (result i32)))
+    (type $copy (func (param (ref $point)) (result i32)))`
+  const client = assemble(`(module ${types}
+    (import "host" "slot" (global $slot (mut (ref null $step))))
+    (func $inc (type $copy) local.get 0 struct.get $point 0 i32.const 1 i32.add)
+    (elem declare func $inc)
+    (func (export "set") ref.func $inc global.set $slot)
+    (func (export "run") (result i32)
+      i32.const 41 struct.new $point global.get $slot call_ref $step))`)
+  const clients = [client, compile(recoverAll(client))].map(bytes => new WebAssembly.Module(bytes))
+  const wrong = new WebAssembly.Module(assemble(`(module
+    (type $point (struct (field i64)))
+    (type $step (func (param (ref $point)) (result i32)))
+    (import "host" "slot" (global (mut (ref null $step)))))`))
+  for (const init of ['ref.null $copy', 'ref.func $read']) {
+    const provider = assemble(`(module ${types}
+      (func $read (type $copy) local.get 0 struct.get $point 0)
+      (global $seed (ref null $step) (${init}))
+      (global (export "slot") (mut (ref null $copy)) (global.get $seed))
+      (func (export "other") (result i32) i32.const 0))`)
+    const selected = recover(provider, 'slot')
+    assert.doesNotMatch(selected, /"other"/)
+    for (const bytes of [provider, compile(selected), compile(recoverAll(provider))]) {
+      const module = new WebAssembly.Module(bytes)
+      for (const consumer of clients) {
+        const host = new WebAssembly.Instance(module).exports
+        assert.throws(() => new WebAssembly.Instance(wrong, {host}), WebAssembly.LinkError)
+        const api = new WebAssembly.Instance(consumer, {host}).exports
+        if (init === 'ref.null $copy') assert.throws(() => api.run(), WebAssembly.RuntimeError)
+        else assert.equal(api.run(), 41)
+        api.set()
+        assert.equal(api.run(), 42)
+      }
+    }
+  }
+  for (const decl of [
+    '(global (export "bad") (ref $step) (ref.null $copy))',
+    '(global (export "bad") (ref null $step) (ref.null $wide))',
+    '(global (export "bad") (ref null $step) (ref.func $wrong))',
+    '(global (ref null $wide) (ref.null $wide)) (global (export "bad") (ref null $step) (global.get 0))',
+    '(global (mut (ref null $step)) (ref.null $step)) (global (export "bad") (ref null $step) (global.get 0))',
+  ]) {
+    const invalid = assemble(`(module ${types}
+      (type $other (struct (field i64)))
+      (type $wide (func (param (ref $other)) (result i32)))
+      (func $wrong (type $wide) i32.const 1) ${decl})`)
+    assert.equal(WebAssembly.validate(invalid), false, decl)
+    assert.equal(recover(invalid, 'bad'), 'unsupported global type', decl)
+    assert.equal(recoverAll(invalid), 'unsupported global type', decl)
+  }
 }
