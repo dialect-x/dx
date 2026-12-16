@@ -3027,6 +3027,9 @@ The standard library functions already take the element and accumulator types in
 ```
 
 For a whole constructor, `:params [E]` names its type arguments in order and scopes the names to the associated definitions.
+Use distinct unqualified names and introduce them in order of first occurrence in the receiver pattern.
+A receiver parameter cannot shadow `Self`, `_` or a built-in type.
+Omit `:params` for an empty list.
 For a concrete receiver, write the type directly.
 For example, a trait declaring `(type Item)` and `(first [Self] Item)` can have `(impl First (array/T i32/T) (type Item i32/T) (first first-int))`.
 
@@ -3633,7 +3636,7 @@ See [view tests](../../../../tests/trait-views.test.dx).
 
 Use a type parameter in the view header when several item types need the same interface.
 Give each parameter a distinct unqualified name and use it in the associated type bindings.
-The names `Self` and `_` are reserved.
+The names `Self`, `_` and built-in types are reserved.
 At the pack declaration, `dx type` shows the concrete receiver as `Self` and keeps the written parameter names.
 At a call, it shows the receiver and item types inferred there.
 

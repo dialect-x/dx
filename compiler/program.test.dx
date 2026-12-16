@@ -909,6 +909,97 @@
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
 
+(fn/private receiver-error [(code text/T) (message text/T)] bool/T
+  (match (check code "")
+    ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
+    (_ false)))
+
+(test "receiver binders cannot hide reserved names or qualified types"
+  (let/* [
+    (prefix "(trait Read (type Item))\n(impl Read ")
+    (rejects (lambda [(pattern text/T) (param text/T)]
+      (let code (text/format prefix pattern " :params [" param "] (type Item " param "))")
+        (match (check code "")
+          ((Err problem) (text/= (get problem message) "expected an unqualified receiver parameter name that is not reserved"))
+          (_ false)))))]
+    (and
+      (array/all (array/literal _ "Self" "_" "i32/T" "model/T" "->" "Nullable" "FnRef" "structref") (lambda [name]
+        (and (rejects "array/T" name) (rejects (text/format "(array/T " name ")") name))))
+      (receiver-error (text/format prefix "array/T :params [] (type Item bool/T))")
+        "2:28: expected a nonempty list of receiver parameters"))))
+
+(test "receiver parameters first appear in declaration order and cannot repeat in the binder list"
+  (let rejects (lambda [(shape text/T) (error text/T)]
+    (receiver-error (text/format "(struct (Box K V) [])\n(trait Read (type Item))\n"
+      "(impl Read " shape " (type Item A))") error))
+    (and
+      (rejects "(Box B A) :params [A B]" "3:17: receiver parameters must first appear in :params order")
+      (rejects "(Box text/T i32/T) :params [A]" "3:40: unused receiver parameter")
+      (rejects "(Box A A) :params [A A]" "3:33: duplicate type parameter 'A'"))))
+
+(test "nullable receiver diagnostics preserve the name of the constrained variable"
+  (let rejects (lambda [(shape text/T) (message text/T)]
+    (receiver-error (text/format
+      "(struct (Pair K V) [])\n(type/alias (Ignore A) (Pair bool/T i32/T))\n"
+      "(type/alias (Id A) A)\n(trait Items (type Item))\n"
+      "(impl Items (array/T " shape ") :params [K] (type Item K))") message))
+    (and
+      (rejects "(Pair K)" "5:23: type 'Pair' expects 2 type arguments, got 1")
+      (rejects "(Ignore K)" "5:43: unused receiver parameter")
+      (rejects "(Nullable K)" "5:23: expected a GC reference, got K")
+      (rejects "(Nullable (Id K))" "5:23: expected a GC reference, got K")
+      (rejects "(Nullable i32/T)" "5:23: expected a GC reference, got i32/T")
+      (rejects "(Nullable (Nullable (array/T K)))" "5:23: expected a GC reference, got (Nullable (array/T K))")
+      (rejects "(Nullable)" "5:23: type 'Nullable' expects 1 type argument, got 0"))))
+
+(test "a fixed receiver inherits the bound on its key"
+  (let rejects (lambda [(shape text/T) (key text/T)]
+    (receiver-error (text/format
+      "(struct (Box K V) [(key K) (value V)])\n(trait Valid (check [Self] bool/T))\n"
+      "(trait Checked :extends Valid)\n(fn (check (K Valid) V) [(x (Box K V))] bool/T true)\n"
+      "(impl Valid Box (check check))\n(impl Checked " shape " :params [A])")
+      (text/format "6:7: 'Checked' requires " key " to implement Valid\n  required by Valid for " shape)))
+    (and (rejects "(Box text/T A)" "text/T") (rejects "(Box A text/T)" "A"))))
+
+(test "nested receiver bounds apply to each cell and exclude flat arrays"
+  (let rejects (lambda [(body text/T) (message text/T)]
+    (receiver-error (text/format
+      "(trait Weight (weight [Self] i32/T))\n(trait Total (total [Self] i32/T))\n"
+      "(trait Weighted :extends Total)\n(fn (sum (A Weight)) [(rows (array/T (array/T A)))] i32/T 0)\n"
+      "(impl Total (array/T (array/T A)) :params [A] (total sum))\n" body) message))
+    (and
+      (rejects "(impl Weighted (array/T (array/T X)) :params [X])"
+        "6:7: 'Weighted' requires X to implement Weight\n  required by Total for (array/T (array/T X))")
+      (rejects "(fn run [(m (array/T (array/T bool/T)))] i32/T (method Total total m))"
+        "6:62: method total requires bool/T to implement Weight\n  required by Total for (array/T (array/T bool/T))")
+      (rejects "(fn run [(m (array/T bool/T))] i32/T (method Total total m))"
+        "6:52: method total requires (array/T bool/T) to implement Total")
+      (rejects "(fn (run A) [(m (array/T A))] i32/T (method Total total m))"
+        "6:51: method total requires (array/T A) to implement Total"))))
+
+(test "a repeated slot cannot match two independent parameters"
+  (let rejects (lambda [(suffix text/T) (message text/T)]
+    (receiver-error (text/format "(struct (Box X Y) [])\n(trait Test (ok [Self] bool/T))\n"
+      "(fn (ok A) [(_ (Box A A))] bool/T true)\n(impl Test (Box A A) :params [A] (ok ok))\n" suffix) message))
+    (and
+      (rejects "(fn bad [(b (Box bool/T i32/T))] bool/T (method Test ok b))"
+        "5:54: method ok requires (Box bool/T i32/T) to implement Test")
+      (rejects "(fn (bad X Y) [(b (Box X Y))] bool/T (method Test ok b))"
+        "5:51: method ok requires (Box X Y) to implement Test")
+      (rejects "(trait Child :extends Test) (impl Child Box)" "5:35: 'Child' requires (Box X Y) to implement Test"))))
+
+(test "a nested record constrains the projected value independently of its key"
+  (let code (lambda [(args text/T)]
+    (text/format "(struct (Pair K V) [])\n(trait Flag (check [Self] bool/T))\n"
+      "(fn identity [(b bool/T)] bool/T b)\n(impl Flag bool/T (check identity))\n"
+      "(trait Check (valid [Self] bool/T))\n(fn (run K (V Flag)) [(entries (array/T (Pair K V)))] bool/T true)\n"
+      "(impl Check (array/T (Pair K V)) :params [K V] (valid run))\n"
+      "(fn test-items [(xs (array/T (Pair " args ")))] bool/T (method Check valid xs))"))
+    (and
+      (result/is-ok (check (code "text/T bool/T") ""))
+      (receiver-error (code "bool/T text/T")
+        "8:75: method valid requires text/T to implement Flag\n  required by Check for (array/T (Pair bool/T text/T))"))))
+
 (test "a callable receiver needs a result and a single native result has no brackets"
   (let rejects (lambda [(shape text/T) (message text/T)] bool/T
     (let code (text/format "(trait Read (type Item))(impl Read (array/T " shape ") :params [A] (type Item A))")

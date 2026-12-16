@@ -200,6 +200,48 @@ async function checkImportedViews() {
   }
 }
 
+// Follow each written receiver parameter to its binder as the pattern changes.
+async function checkReceiverPatterns() {
+  const library = '(struct (T A B) [])'
+  writeFileSync(dep, library)
+  for (const [pattern, params, display = pattern] of [
+    ['(p/T text/T V)', 'V'],
+    ['(p/T V V)', 'V'],
+    ['(array/T (p/T K V))', 'K V'],
+    ['(array/T (array/T V))', 'V'],
+    ['(Row V)', 'V', '(Nullable (array/T V))'],
+  ]) {
+    const concrete = shape => shape.replaceAll('K', 'i32/T').replaceAll('V', 'bool/T')
+    const code = `(import dep :as p)
+(type/alias (Row A) (Nullable (array/T A)))
+(trait Read (type Item) (read [Self] Item))
+(fn (load ${params}) [(x ${pattern})] V (trap))
+(impl Read ${pattern} :params [${params}] (type Item V) (read load))
+(fn use [(x ${concrete(pattern)})] bool/T (method Read read x))`
+    writeFileSync(file, code)
+    const baseline = compiler.snapshot({[entry]: code, 'dep.dx': library}).compile(entry, 'use')
+    assert.ifError(baseline.error)
+    await compare(true)
+    for (const [token, type] of [
+      ['read [', '(-> Self (type/of Read Item Self))'],
+      ['Item V', 'V'],
+      ['read load', `(-> ${display} V)`],
+      ['read x', `(-> ${concrete(display)} bool/T)`],
+    ]) {
+      assert.deepEqual(await request('type --offset ' + code.indexOf(token)), {ok: true, type})
+    }
+    const line = code.split('\n')[4]
+    for (const match of pattern.matchAll(/[KV]/g)) {
+      const column = line.indexOf(pattern) + match.index + 1
+      const binder = line.indexOf('[' + params + ']') + params.indexOf(match[0]) + 2
+      assert.deepEqual(await request('definition 5 ' + column), {ok: true, definition: 'app.dx:5:' + binder})
+    }
+    const result = project.compile(entry, 'use')
+    assert.ifError(result.error)
+    assert.deepEqual(result.bytes, baseline.bytes)
+  }
+}
+
 // Preserve the written continuation alias in errors and recover when the result is supplied.
 async function checkCallableResults() {
   for (const kind of ['->', 'FnRef', 'cont/T', 'k/T']) {
@@ -609,6 +651,7 @@ ${use}
   await checkMethodNames()
   await checkFactoryDispatch()
   await checkCallableResults()
+  await checkReceiverPatterns()
   await checkImportedViews()
   await checkItemHints()
   await checkProjectedOperands()

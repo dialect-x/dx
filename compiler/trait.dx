@@ -1,6 +1,7 @@
 (import body)
 (import derive)
 (import inference)
+(import name)
 (import overlap)
 (import std/reader)
 (import function)
@@ -51,7 +52,8 @@
     (params (match (get head value) ((Group _ params) params) (_ (trap))))
     (tokens (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
     (variables (array/map tokens (lambda [token]
-      (signature/make (get impl source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
+      (let label (match (get token value) ((Symbol name) name) (_ "_"))
+        (signature/make (get impl source) token label (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type))))))
     (ctx (try/result (signature/member-context (signature/context index item (get impl owner)) item head variables false)))
     (pattern (try/result (signature/annotation ctx (get impl receiver))))
     (count (try/result (parameter-order pattern tokens 0 ((set/create text/T)))))]
@@ -276,10 +278,24 @@
           (_ (variant _ Ok ()))))))
     (_ (trap))))
 
+(fn/private check-receiver-parameters [(impl symbol/Implementation)] (result/T unit/T signature/Error)
+  (let file (get impl source)
+    (match (get (get impl form) value)
+      ((Group 40 (:array _ _ _ {value (Keyword "params")} (:as {value (Group 91 params)} group) :rest))
+        (if (= (array/length params) 1)
+          (raise (signature/problem file group "expected a nonempty list of receiver parameters"))
+          (iter/try-for-each (iter/range 1 (array/length params)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+            (let token (array/get params i)
+              (match (get token value)
+                ((Symbol key) :when (name/valid-receiver-parameter key) (variant _ Ok ()))
+                (_ (raise (signature/problem file token "expected an unqualified receiver parameter name that is not reserved")))))))))
+      (_ (variant _ Ok ())))))
+
 ; A bare constructor covers every specialization in its family.
 (fn/private receiver-pattern [(index symbol/T) (impl symbol/Implementation)] (result/T signature/Type signature/Error)
   (let/* [
     (site (get impl receiver))
+    (_ (try/result (check-receiver-parameters impl)))
     (item (declaration impl))
     (ctx (signature/for-body (signature/context index item (get impl owner))))]
     (match (get site value)

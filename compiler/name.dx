@@ -153,6 +153,12 @@
       "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ false)))
 
+; Checks a receiver binder before a view or implementation introduces it into scope.
+(fn valid-receiver-parameter [(name text/T)] bool/T
+  (match name
+    ((:or "Self" "_" "->" "FnRef" "Nullable") false)
+    (_ (and (! (text/contains name "/")) (! (primitive name))))))
+
 ; Checks a type declaration before constructor resolution can hide a built-in name.
 (fn valid-type [(owner text/T) (entry text/T) (tag text/T) (name text/T)] bool/T
   (match name

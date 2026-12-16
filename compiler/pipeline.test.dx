@@ -83,7 +83,7 @@
     (view-error (text/format "(trait Source (type Item))\n(trait/view (T " name ") :of (Source (Item " name ")) :pack of)")
       (text/format "app.dx:2:" column ": expected a distinct view parameter")))
     (and (rejects "E E" "18") (rejects "Self" "16") (rejects "_" "16")
-      (rejects "i32/T" "16") (rejects "dep/T" "16"))))
+      (rejects "i32/T" "16") (rejects "dep/T" "16") (rejects "Nullable" "16") (rejects "structref" "16"))))
 
 (test "a view requires exactly one binding per distinct associated type"
   (let rejects (lambda [(members text/T) (extra text/T) (error text/T)] bool/T

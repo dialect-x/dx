@@ -335,6 +335,8 @@
             (variant _ Ok resolved)))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
+    ((Group 40 (:array (:as {value (Symbol "Nullable")} token)))
+      (make-type ctx token "Nullable" (array/literal Type)))
     ((Group 40 (:array (:as {value (Symbol "->")} token)))
       (raise (error ctx token "expected a result type after ->")))
     ((Group 40 (:as (:array (:as {value (Symbol kind)} token) :rest) items))

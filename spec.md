@@ -10,6 +10,11 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+Receiver parameters in `impl` and `trait/view` must be distinct unqualified names.
+They cannot shadow `Self`, `_` or built-in types.
+Omit `:params` when there are no parameters to name.
+Diagnostics for invalid nullable receivers preserve the written parameter name through aliases.
+
 A closure signature needs a result type, including `unit/T` when it returns unit.
 Use `[]` for a native function reference or continuation with no result values.
 A missing result diagnostic names the written constructor, including a local alias for `cont/T`.
@@ -1940,11 +1945,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Apply the same receiver parameter naming rules to `impl` and `trait/view`.
-A written `:params [Self]` or `:params [i32/T]` can currently capture a reserved name in an implementation.
-Keep the written name in diagnostics for invalid patterns such as `(Nullable K)` instead of reporting `_`.
-Check bare families and structured receivers, including aliases that discard parameters, inherited obligations and repeated slots.
-Compare the remaining [fixed](src/fixed-impl_test.mbt), [nested](src/nested-impl_test.mbt), [nominal](src/nominal-impl_test.mbt) and [repeated](src/repeated-impl_test.mbt) receiver checks with the standalone suites.
+Bound repeated work when checking overlapping receiver patterns with shared subterms.
+Reproduce the [depth 40 case](src/receiver-patterns_wbtest.mbt) with both finite and cyclic constraints in both declaration orders.
+Check results against independent concrete substitutions for small receiver shapes.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1953,6 +1956,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Receiver checks](compiler/program.test.dx) distinguish fixed, repeated, nested and independent parameters when checking inherited bounds.
+[Editor checks](tests/editor.mjs) resolve each occurrence to its receiver binder and retain the imported namespace in specialized signatures.
 
 [Overlap checks](compiler/overlap.test.dx) test both declaration orders and locate conflicts on the second receiver.
 [Pipeline tests](compiler/pipeline.test.dx) compare command and module bytes before and after querying reachable callable methods and after adding unused marker implementations.
