@@ -161,6 +161,9 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 The command and Wasm test runners assign each suite a private `DX_CACHE_DIR` under the system temporary directory.
+Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
+To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
+Then block compiler invocation while allowing the guest to run so an accidental rebuild cannot pass as a cache hit.
 When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.
 Test both a cold and warm run under a `TMPDIR` containing spaces and check that the directory is empty after exit.
 

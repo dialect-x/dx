@@ -1895,10 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the launcher cache checks before archiving the reference driver.
-The [standalone launcher tests](tests/launcher.mjs) already exercise transitive edits with restored timestamps, stale compiler content, invalid unused generics and failed builds that preserve the prior output.
-Check two processes rebuilding the same repaired entry concurrently against a fresh compilation and verify that the resulting cache record serves both `build` and `run`.
-Keep tests for speculative MoonBit selection and its intermediate WAT cache with the reference driver.
+Move the signature and function body query checks in [signatures](tests/signatures.mjs) onto the standalone compiler.
+Compare declaration queries with editor answers and keep independent reference comparisons while the bootstrap remains available.
+Distinguish declared types from inferred callback effects in editor results.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1906,6 +1905,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [standalone launcher checks](tests/launcher.mjs) synchronize two cache misses after repairing an invalid transitive dependency.
+Both outputs must match a fresh compilation.
+With further compilation disabled, `build` and `run` must reuse the result while arguments and environment permissions change on each launch.
+Keep speculative MoonBit selection, WAT assembly fallback and their cache formats with the reference driver.
 
 The behavior exercised by [command reachability](tests/command-reachability.mjs) now runs under the standalone `command-references` and `command-exports` groups.
 The latter covers [large literals](tests/literal-array.mjs), [enum derivations](tests/derivation.mjs), [fresh field reads](tests/aggregate.mjs) and [deep bindings](tests/depth.mjs).

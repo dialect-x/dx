@@ -3,18 +3,19 @@ import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession} from '../tools/standalone-session.mjs'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
+import {promisify} from 'node:util'
 import {createInterface} from 'node:readline'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const [, , flag, seed] = process.argv
-if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm')
+const [, , flag, seed, focus] = process.argv
+if (flag !== '--compiler' || !seed || (focus !== undefined && focus !== '--cache') || process.argv.length > 5) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx launcher '))
@@ -205,6 +206,33 @@ function checkEvaluation() {
   ])
 }
 
+// Keep the runtime available so a cache hit must still execute the program.
+const cacheEngine = `#!/bin/bash
+for arg in "$@"; do
+  if [[ $arg == --entry ]]; then
+    if [[ -n $READY ]]; then
+      # Both launchers must miss the cache before either compiler can publish.
+      set -Ce
+      echo ready > "$READY"
+      for ((i=0; i<1000; i++)); do
+        if [[ -f $PEER ]]; then exec "$REAL_ENGINE" "$@"; fi
+        sleep 0.01
+      done
+      echo "second compiler never reached the barrier" >&2
+      exit 1
+    fi
+    if [[ -n $EDIT_AFTER_BUILD ]]; then
+      "$REAL_ENGINE" "$@" || exit 1
+      echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
+      exit
+    fi
+    echo "compiler invoked" >&2
+    exit 1
+  fi
+done
+exec "$REAL_ENGINE" "$@"
+`
+
 function checkCommandCache() {
   const cache = join(checkout, '_build', 'dx-standalone-v1')
   const main = join(app, 'main.dx')
@@ -226,22 +254,7 @@ function checkCommandCache() {
   const engine = join(bin, 'wasmtime')
   env.REAL_ENGINE = realpathSync(engine)
   rmSync(engine)
-  // Keep the runtime available so a cache hit must still execute the program.
-  const shim = `#!/bin/bash
-for arg in "$@"; do
-  if [[ $arg == --entry ]]; then
-    if [[ -n $EDIT_AFTER_BUILD ]]; then
-      "$REAL_ENGINE" "$@" || exit 1
-      echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
-      exit
-    fi
-    echo "compiler invoked" >&2
-    exit 1
-  fi
-done
-exec "$REAL_ENGINE" "$@"
-`
-  writeFileSync(engine, shim, {mode: 0o755, flag: 'wx'})
+  writeFileSync(engine, cacheEngine, {mode: 0o755, flag: 'wx'})
   const miss = (...flags) => assert.match(invoke(['build', ...flags, 'main.dx'], {status: 1}), /compiler invoked/)
   env.DX_CACHE_DIR = 'relative'
   assert.match(invoke(['build', 'main.dx'], {status: 2}), /DX_CACHE_DIR must be an absolute path/)
@@ -281,6 +294,8 @@ exec "$REAL_ENGINE" "$@"
   damaged.artifact.wasm = ''
   writeFileSync(record, JSON.stringify(damaged))
   miss()
+  writeFileSync(record, '{')
+  miss()
   // Change a dependency after compilation but before the launcher can publish its record.
   env.EDIT_AFTER_BUILD = dependency
   assert.equal(invoke(['run', 'main.dx']), '42\n')
@@ -293,7 +308,7 @@ exec "$REAL_ENGINE" "$@"
   writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   rmSync(engine)
-  writeFileSync(engine, shim, {mode: 0o755, flag: 'wx'})
+  writeFileSync(engine, cacheEngine, {mode: 0o755, flag: 'wx'})
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   const lock = join(app, 'dx.lock')
   writeFileSync(lock, 'invalid', {flag: 'wx'})
@@ -312,18 +327,28 @@ exec "$REAL_ENGINE" "$@"
   rmSync(cache)
 }
 
-function checkTransitiveCache() {
+async function checkTransitiveCache() {
   const entry = join(app, 'transitive.dx')
   const leaf = join(app, 'leaf.dx')
   const output = join(app, 'transitive.wasm')
   const build = ['build', 'transitive.dx', '-o', 'transitive.wasm']
-  writeFileSync(entry, '(import wrapper) (import std/cli) (fn main [] unit/T (cli/println (wrapper/value)))', {flag: 'wx'})
+  writeFileSync(entry, `(import wrapper)
+(import std/cli)
+(import std/option)
+(fn main [] unit/T
+  (let args (cli/args)
+    (do
+      (cli/println (wrapper/value))
+      (if (= (array/length args) 0) ()
+        (do
+          (cli/println (option/value-or (cli/env "DX_RUN_SAMPLE") "hidden"))
+          (cli/println (array/get args 0)))))))`, {flag: 'wx'})
   writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (fn value [] i32/T (leaf/number))', {flag: 'wx'})
   const valid = '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x))'
   const timestamp = Math.floor(Date.now() / 1000)
   function update(value, generic = valid, flag = 'w') {
     const source = `(enum (Box T) (Wrap T)) (trait Show (show [Self] i32/T))
-(fn number [] i32/T ${value})
+(fn number [(n i32/T :default ${value})] i32/T n)
 ${generic}`
     writeFileSync(leaf, source, {flag})
     utimesSync(leaf, timestamp, timestamp)
@@ -349,9 +374,42 @@ ${generic}`
     assert.deepEqual(readFileSync(output), previous)
   }
   update(43)
-  invoke(build)
-  assert.deepEqual(readFileSync(output), compileStandalone(compiler, entry, 'build'))
-  assert.equal(invoke(['run', 'transitive.dx']), '43\n')
+  const expected = compileStandalone(compiler, entry, 'build')
+  assert.notDeepEqual(expected, previous)
+  const engine = join(bin, 'wasmtime')
+  env.REAL_ENGINE = realpathSync(engine)
+  rmSync(engine)
+  writeFileSync(engine, cacheEngine, {mode: 0o755, flag: 'wx'})
+  try {
+    const outputs = [output, join(app, 'concurrent.wasm')]
+    const ready = outputs.map(path => path + '.ready')
+    const launch = promisify(execFile)
+    const jobs = outputs.map((path, i) => launch(dx, ['build', 'transitive.dx', '-o', path], {
+      cwd: app, env: {...env, READY: ready[i], PEER: ready[1 - i]}, timeout: 30000,
+    }))
+    for (const job of await Promise.allSettled(jobs)) {
+      if (job.status === 'rejected') throw job.reason
+      assert.equal(job.value.stderr, '')
+    }
+    for (const marker of ready) assert.equal(readFileSync(marker, 'utf8'), 'ready\n')
+    for (const path of outputs) {
+      assert.deepEqual(readFileSync(path), expected)
+      rmSync(path)
+    }
+    // The shim rejects any further compilation but still executes the guest.
+    invoke(build)
+    assert.deepEqual(readFileSync(output), expected)
+    assert.equal(invoke(['run', 'transitive.dx']), '43\n')
+    env.DX_RUN_SAMPLE = 'granted'
+    const literal = '--env=unchanged * 🙂'
+    assert.equal(invoke(['run', '--env', 'DX_RUN_SAMPLE', 'transitive.dx', literal]), `43\ngranted\n${literal}\n`)
+    assert.equal(invoke(['run', 'transitive.dx', 'next']), '43\nhidden\nnext\n')
+  } finally {
+    delete env.DX_RUN_SAMPLE
+    rmSync(engine)
+    symlinkSync(env.REAL_ENGINE, engine)
+    delete env.REAL_ENGINE
+  }
 }
 
 async function checkSession() {
@@ -408,7 +466,7 @@ async function checkSession() {
   }
 }
 
-try {
+async function checkLauncher() {
   for (const dir of [app, provider, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
@@ -421,7 +479,7 @@ try {
   assert.notEqual(duplicate.status, 0)
   assert.match(duplicate.stderr, /EEXIST/)
   cpSync(resolve(seed), compiler, {errorOnExist: true, force: false})
-  for (const tool of ['bash', 'cp', 'git', 'mktemp', 'rm', 'wasmtime']) {
+  for (const tool of ['bash', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
@@ -429,6 +487,17 @@ try {
   const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
+  write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
+  write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
+  invoke(['check', 'main.dx'])
+  invoke(['build', 'main.dx'])
+  assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
+  checkCommandCache()
+  await checkTransitiveCache()
+  if (focus === '--cache') {
+    console.log('Standalone launcher cache checks passed')
+    return
+  }
   const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
   write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
@@ -454,13 +523,6 @@ try {
   const rebuilt = readFileSync(join(app, 'recovered.wasm'))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.answer(), 42)
   assert.match(invoke(['recover', 'answer.wasm'], {status: 2, selected: 'dx.wasm'}), /absolute path/)
-  write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
-  write('answer.test.dx', '(import answer)\n(import std/bool)\n(test "answer" (bool/= (= (answer/get) 42) true))\n')
-  invoke(['check', 'main.dx'])
-  invoke(['build', 'main.dx'])
-  assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
-  checkCommandCache()
-  checkTransitiveCache()
   assert.equal(invoke(['run', 'main.dx']), '42\n')
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
@@ -628,6 +690,10 @@ try {
   assert.equal(invoke(['run', 'client.dx']), '7\n')
   assert.deepEqual(readdirSync(join(checkout, '_build')).sort(), ['dx-modules-v1', 'dx-standalone-v1', 'dx-tests-v1'])
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
+}
+
+try {
+  await checkLauncher()
 } finally {
   rmSync(work, {force: true, recursive: true})
 }
