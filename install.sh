@@ -3,8 +3,19 @@
 install_dx() (
   set -euC -o pipefail
   umask 022
-  [[ ${HOME-} == /* && $(uname -s) == Linux ]] || { echo 'Expected Linux and an absolute HOME.' >&2; exit 1; }
-  for tool in curl tar sha256sum node wasmtime flock; do
+  [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
+  local system tool lock=flock
+  local -a verify
+  system=$(uname -s)
+  case $system in
+    Linux) verify=(sha256sum --check --strict -) ;;
+    Darwin)
+      [[ $(uname -m) == arm64 ]] || { echo 'Expected Apple Silicon on macOS.' >&2; exit 1; }
+      lock=perl
+      verify=(shasum -a 256 -c -) ;;
+    *) echo 'Expected Linux or Apple Silicon macOS.' >&2; exit 1 ;;
+  esac
+  for tool in curl tar node wasmtime "${verify[0]}" "$lock"; do
     command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
   done
   node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
@@ -14,7 +25,12 @@ install_dx() (
   local work stage='' link='' previous='' checksum hash tools
   mkdir -p -- "$base" "${bin%/*}"
   exec 9< "$base"
-  flock -x 9
+  if [[ $system == Darwin ]]; then
+    # The lock stays with the open directory descriptor in this shell.
+    perl -MFcntl=:flock -e 'open my $dir, "<&=9" or die $!; flock $dir, LOCK_EX or die $!'
+  else
+    flock -x 9
+  fi
   if [[ -L $bin ]]; then
     previous=$(readlink -- "$bin")
     [[ $previous == "$base"/release.??????????/launch && -f ${previous%/*}/archive.sha256 ]] ||
@@ -30,31 +46,37 @@ install_dx() (
   }
   fetch_dx "$release/dx-tools.tar.gz.sha256" "$work/checksum"
   checksum=$(cat "$work/checksum")
-  [[ $checksum =~ ^([0-9a-f]{64})"  dx-tools.tar.gz"$ ]] || { echo 'Invalid release checksum.' >&2; exit 1; }
+  local pattern='^([0-9a-f]{64})  dx-tools[.]tar[.]gz$'
+  [[ $checksum =~ $pattern ]] || { echo 'Invalid release checksum.' >&2; exit 1; }
   hash=${BASH_REMATCH[1]}
   if [[ -n $previous && -x $previous && $(cat "${previous%/*}/archive.sha256") == "$hash" ]]; then
     echo "dX is up to date at $bin"
     exit 0
   fi
   fetch_dx "$release/dx-tools.tar.gz" "$work/dx-tools.tar.gz"
-  (cd "$work" && printf '%s\n' "$checksum" | sha256sum --check --strict -)
+  (cd "$work" && printf '%s\n' "$checksum" | "${verify[@]}")
   stage=$(mktemp -d "$base/release.XXXXXXXXXX")
   tar --no-same-owner -xzf "$work/dx-tools.tar.gz" -C "$stage"
   tools=$stage/dx-tools
   [[ -x $tools/dx && -s $tools/lib/dx.wasm && -f $tools/std/array.dx ]] ||
     { echo 'Incomplete dX toolchain.' >&2; exit 1; }
 
-  # The first public release predates offline help.
-  # Remove this block after a milestone ships the documentation reader.
+  # The first public release predates offline help and Apple Silicon support.
+  # Remove this block after a milestone ships both changes.
   if [[ $hash == 2280a7090bb15e8502ea1f54f693a35225d99e8131264542937900a204180fa6 ]]; then
     local source=https://raw.githubusercontent.com/dialect-x/dx/f827c97defa8c3f3f979e974366b0b3110c321e1351af98d98626bba54b5f06f/tools
     fetch_dx "$source/help.mjs" "$tools/tools/help.mjs"
     fetch_dx "$source/documentation.mjs" "$tools/tools/documentation.mjs"
-    (cd "$tools/tools" && sha256sum --strict --check - <<'SUM'
+    (cd "$tools/tools" && "${verify[@]}" <<'SUM'
 10e312bb96badea407a47f111a4856903827858f368616b6624aa0646115da8a  help.mjs
 67ffe36d04ba09ca0db972ab991632aee15db13e3bd5f2da3529186a360a8e47  documentation.mjs
 SUM
     )
+    if [[ $system == Darwin ]]; then
+      # Only this pinned launcher predates Apple Silicon and Bash 3.2 support.
+      perl -pi -e 's/stack-switching=y,//' "$tools/tools/standalone.mjs" "$tools/dx"
+      perl -pi -e 's/^set -eu$/set -e/; s/mapfile -t fields/fields=(); while IFS= read -r field; do fields+=("\$field"); done/' "$tools/dx"
+    fi
     touch "$stage/legacy-help"
     { declare -f install_dx; echo install_dx; } > "$tools/install.sh"
   fi
@@ -88,7 +110,7 @@ LAUNCH
   ln -s -- "$stage/launch" "$link/dx"
   if [[ -n $previous ]]; then
     [[ $(readlink -- "$bin") == "$previous" ]] || exit 1
-    mv -Tf -- "$link/dx" "$bin"
+    node -e 'require("node:fs").renameSync(...process.argv.slice(1))' -- "$link/dx" "$bin"
   else
     ln -s -- "$stage/launch" "$bin"
   fi
