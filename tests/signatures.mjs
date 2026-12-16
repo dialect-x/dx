@@ -1,4 +1,5 @@
 import './reference.mjs'
+import {emissionGroups} from './emission-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
@@ -41,6 +42,10 @@ const focused = new Map([
     checkTypeParams(pack)
     checkSource(pack, read)
   }],
+  ['--text', () => {
+    const {pack, read} = textAdapter()
+    checkTextOperations(-2147483648, 2147483647, pack, read)
+  }],
   ['--arrays', () => {
     const {pack, read} = textAdapter()
     checkReferenceArrays(pack, read)
@@ -51,7 +56,8 @@ const focused = new Map([
 ])
 const standalone = process.argv[2] === '--compiler'
 const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
-const standaloneGroups = ['--types', '--scalar', '--simd', '--memory', '--numeric', '--tables', '--globals']
+const standaloneGroups = ['--types', '--numeric', ...emissionGroups.map(name => '--' + name)]
+for (const name of emissionGroups) assert.ok(focused.has('--' + name), name)
 if (standalone && (!process.argv[3] || process.argv.length > 5 || !standaloneGroups.includes(group))) {
   throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [' + standaloneGroups.join('|') + ']')
 }
@@ -137,7 +143,7 @@ function compareEmission(input, cases, {
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
   const actual = new WebAssembly.Instance(module).exports[name]
-  assert.equal(actual.length, expected?.length ?? cases[0].length)
+  assert.equal(actual.length, expected?.length ?? (cases[0] ?? traps[0]).length)
   for (const [i, args] of cases.entries()) {
     // WasmGC references have no implicit string conversion.
     const value = read(actual(...args))
@@ -365,12 +371,14 @@ function checkFormatting(min, max, pack, read) {
   for (let power = 10; power <= 1e9; power *= 10) {
     for (const n of [power - 1, power, power + 1]) values.push(n, -n)
   }
+  const wide = [-(1n << 63n), -42949672960n, -1n, 0n, 1n, 42949672960n, (1n << 63n) - 1n]
   compare('(fn f [(n i64/T)] text/T (text/format n "/" -1 "/" n))',
-    [-(1n << 63n), -42949672960n, -1n, 0n, 1n, 42949672960n, (1n << 63n) - 1n].map(n => [n]))
-  const numbers = compare('(fn f [(n i32/T)] text/T (text/format n))', values.map(n => [n]))
+    wide.map(n => [n]), {results: wide.map(n => `${n}/-1/${n}`)})
+  const numbers = compare('(fn f [(n i32/T)] text/T (text/format n))', values.map(n => [n]),
+    {results: values.map(String)})
   const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
-  compare('(fn f [] text/T (text/format))', [[]])
+  compare('(fn f [] text/T (text/format))', [[]], {results: ['']})
   compareEmission(`(import std/text)
 (global (mut visits) i32/T 0)
 (struct Count [])
@@ -378,25 +386,28 @@ function checkFormatting(min, max, pack, read) {
   (do (global/set visits (+ 1 (global/get visits))) "one"))
 (impl text/Display Count (display show))
 (fn f [] i32/T
-  (text/format (new Count) (return (global/get visits)) (trap)))`, [[], []], {standard: true})
+  (text/format (new Count) (return (global/get visits)) (trap)))`, [[], []], {standard: true, results: [1, 2]})
   compare(`(global message text/T "hé🙂")
 (global erased (Nullable eq/T) (eq/of-ref (ref/nullable (global/get message))))
-(fn f [] text/T (ref/cast text/T (global/get erased)))`, [[]])
-  compare('(fn f [(s text/T)] text/T (text/format s))', [[pack('abc')], [pack('\ud800')]], {read: x => x})
-  compare('(fn f [(n i32/T) (b bool/T)] text/T (text/format n ":" b () n))', [[min, 0], [max, -1], [0, 2]])
+(fn f [] text/T (ref/cast text/T (global/get erased)))`, [[]], {results: ['hé🙂']})
+  const unchanged = [pack('abc'), pack('\ud800')]
+  compare('(fn f [(s text/T)] text/T (text/format s))', unchanged.map(s => [s]),
+    {read: x => x, results: unchanged})
+  compare('(fn f [(n i32/T) (b bool/T)] text/T (text/format n ":" b () n))', [[min, 0], [max, -1], [0, 2]],
+    {results: [`${min}:false()${min}`, `${max}:true()${max}`, '0:true()0']})
   const joined = compare('(fn f [(s text/T) (t text/T)] text/T (text/format s t))',
     [[pack(''), pack('')], [pack('hello'), pack('🙂')], [pack('\ud83d'), pack('\ude42')]],
-    {traps: [[pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')]]})
+    {results: ['', 'hello🙂', '🙂'], traps: [[pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')]]})
   assert.doesNotMatch(listing(joined), /i32\.(div_s|rem_s)/)
   compare(`(struct Counter [(mut n i32/T)])
     (fn/private next [(c Counter)] i32/T (do (set c n (+ (get c n) 1)) (get c n)))
     (fn f [] text/T
       (let c (new Counter 0)
-        (text/format (next c) (text/format (next c)) (next c) (get c n))))`, [[]])
+        (text/format (next c) (text/format (next c)) (next c) (get c n))))`, [[]], {results: ['1233']})
 }
 
 function checkPropagation() {
-  checkPropagationCases((input, cases) => compareEmission(input, cases, {standard: true}))
+  checkPropagationCases((input, cases, _, results) => compareEmission(input, cases, {standard: true, results}))
 }
 
 function checkSource(pack, read) {
@@ -843,29 +854,29 @@ function checkTypeParams(pack) {
 }
 
 function checkReferenceArrays(pack, read) {
-  for (const body of [
-    '(array/get (mark xs) (return (global/get visits)))',
-    '(array/copy (mark xs) 0 (return (global/get visits)) (trap) 1)',
-    '(array/copy (return (global/get visits)) 0 (mark xs) 0 1)',
-    '(array/fill (mark xs) 0 (return (global/get visits)) (trap))',
-    '(array/set (return (global/get visits)) 0 (trap))',
-    '(byte-array/get (return (global/get visits)) (trap))',
-    '(array/length (array/new-default bool/T (return (global/get visits))))',
-    '(array/new-default bool/T (return 42))',
-    '(array/repeat (array/get (mark xs) 0) (return (global/get visits)))',
-    '(array/literal bool/T (array/get (mark xs) 0) (return (global/get visits)) (trap))',
-    '(array/length (array/literal _ (return 42) true (trap)))',
-    '(array/length (array/repeat (return 42) (trap)))',
-    '(array/length (array/repeat (if (array/get (mark xs) 0) (trap) (return (global/get visits))) (trap)))',
-    '(array/length (array/get (array/literal (array/T bool/T) (return 42)) 0))',
-    '(array/length (array/get (array/literal (array/T bool/T) xs) (return 42)))',
+  for (const [body, results] of [
+    ['(array/get (mark xs) (return (global/get visits)))', [1, 2]],
+    ['(array/copy (mark xs) 0 (return (global/get visits)) (trap) 1)', [1, 2]],
+    ['(array/copy (return (global/get visits)) 0 (mark xs) 0 1)', [0, 0]],
+    ['(array/fill (mark xs) 0 (return (global/get visits)) (trap))', [1, 2]],
+    ['(array/set (return (global/get visits)) 0 (trap))', [0, 0]],
+    ['(byte-array/get (return (global/get visits)) (trap))', [0, 0]],
+    ['(array/length (array/new-default bool/T (return (global/get visits))))', [0, 0]],
+    ['(array/new-default bool/T (return 42))', [42, 42]],
+    ['(array/repeat (array/get (mark xs) 0) (return (global/get visits)))', [1, 2]],
+    ['(array/literal bool/T (array/get (mark xs) 0) (return (global/get visits)) (trap))', [1, 2]],
+    ['(array/length (array/literal _ (return 42) true (trap)))', [42, 42]],
+    ['(array/length (array/repeat (return 42) (trap)))', [42, 42]],
+    ['(array/length (array/repeat (if (array/get (mark xs) 0) (trap) (return (global/get visits))) (trap)))', [1, 2]],
+    ['(array/length (array/get (array/literal (array/T bool/T) (return 42)) 0))', [42, 42]],
+    ['(array/length (array/get (array/literal (array/T bool/T) xs) (return 42)))', [42, 42]],
   ]) {
     compareEmission(`(global (mut visits) i32/T 0)
 (fn/private mark [(xs (array/T bool/T))] (array/T bool/T)
   (do (global/set visits (+ (global/get visits) 1)) xs))
 (fn f [] i32/T
   (let xs (array/literal bool/T false)
-    ${body}))`, [[], []])
+    ${body}))`, [[], []], {results})
   }
   const a = pack('a')
   const b = pack('🙂')
@@ -874,29 +885,66 @@ function checkReferenceArrays(pack, read) {
       (do (array/set xs 1 b)
         (array/fill xs 2 b 2)
         (array/copy xs 1 xs 0 3)
-        (array/get xs i))))`, [0, 1, 2, 3].map(i => [a, b, i]), {traps: [[a, b, -1], [a, b, 4]]})
+        (array/get xs i))))`, [0, 1, 2, 3].map(i => [a, b, i]), {results: [a, a, b, b], traps: [[a, b, -1], [a, b, 4]]})
   compareEmission(`(fn f [(s text/T)] text/T
     (match (array/literal text/T s "tail")
       ((:array "a" x) x)
       ((:array x :rest) x)
-      (_ "")))`, [[a], [b]], {read})
+      (_ "")))`, [[a], [b]], {read, results: ['tail', '🙂']})
   compareEmission(`(struct Node [(children (array/T Node)) (value i32/T)])
     (fn f [(n i32/T)] bool/T
       (let leaf (new Node (array/literal Node) n)
         (let root (new Node (array/literal Node leaf) 0)
-          (match root ({children (:array child)} (ref/same leaf child)) (_ false)))))`, [[42]])
+          (match root ({children (:array child)} (ref/same leaf child)) (_ false)))))`, [[42]], {results: [1]})
   compareEmission(`(fn f [(x text/T)] text/T
-    (let xs (array/literal text/T x ${'x '.repeat(10000)}"last") (array/get xs 10001)))`, [[b]], {read})
+    (let xs (array/literal text/T x ${'x '.repeat(10000)}"last") (array/get xs 10001)))`, [[b]], {read, results: ['last']})
   compareEmission(`(fn f [(b bool/T)] bool/T
     (let xs (array/literal bool/T b false)
-      (match xs ((:array x _) x) (_ false))))`, [[0], [1]])
-  compareEmission('(fn f [] i32/T (array/length (array/literal unit/T () ())))', [[]])
-  compareEmission('(fn f [(x f64/T)] f64/T (array/get (array/literal f64/T x) 0))', [[1.5], [NaN]])
+      (match xs ((:array x _) x) (_ false))))`, [[0], [1]], {results: [0, 1]})
+  compareEmission('(fn f [] i32/T (array/length (array/literal unit/T () ())))', [[]], {results: [2]})
+  compareEmission('(fn f [(x f64/T)] f64/T (array/get (array/literal f64/T x) 0))', [[1.5], [NaN]], {results: [1.5, NaN]})
+}
+
+function checkArrayWrites(pack, read) {
+  const source = `(fn copy [(dst (array/T i32/T)) (i i32/T) (src (array/T i32/T)) (j i32/T) (n i32/T)] unit/T
+  (array/copy dst i src j n))
+(fn fill [(dst (array/T i32/T)) (i i32/T) (n i32/T)] unit/T
+  (array/fill dst i -7 n))`
+  const bytes = query(source, 0, {kind: 'emit', name: ['copy', 'fill']})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const reference = compiler && assemble(compiler.compile(source, '{}'))
+  for (const api of reference ? [actual, reference] : [actual]) {
+    const initial = [1, 2, 3, 4]
+    const other = [5, 6, 7]
+    const edges = [-1, 0, 1, 2, 3, 4, 5, 2147483647]
+    const fits = (xs, i, n) => i >= 0 && n >= 0 && i + n <= xs.length
+    // A failed bounds check must leave the entire destination unchanged.
+    for (const n of edges) for (const i of edges) {
+      const filled = pack(...initial)
+      const expected = initial.slice()
+      if (fits(initial, i, n)) {
+        api.fill(filled, i, n)
+        expected.fill(-7, i, i + n)
+      } else assert.throws(() => api.fill(filled, i, n), WebAssembly.RuntimeError)
+      assert.equal(read(filled), expected.join(','), `fill ${i} ${n}`)
+      for (const from of [initial, other]) for (const j of edges) {
+        const dst = pack(...initial)
+        const src = from === initial ? dst : pack(...from)
+        const result = initial.slice()
+        if (fits(initial, i, n) && fits(from, j, n)) {
+          api.copy(dst, i, src, j, n)
+          result.splice(i, n, ...from.slice(j, j + n))
+        } else assert.throws(() => api.copy(dst, i, src, j, n), WebAssembly.RuntimeError)
+        const label = `copy ${i} ${j} ${n} from ${src === dst ? 'self' : 'other'}`
+        assert.equal(read(dst), result.join(','), label)
+        if (src !== dst) assert.equal(read(src), other.join(','), label)
+      }
+    }
+  }
 }
 
 function checkIntArrays(min, max, readText) {
-  // Read and write the unpacked array with a third module.
-  // Both compilers must agree on its element width, mutability and reference identity.
+  // Build arrays outside dX to check element width, mutability and reference identity across modules.
   const ints = assemble(`(module
     (type $a (array (mut i32)))
     (func (export "make") (param i32) (result (ref $a)) (array.new_default $a (local.get 0)))
@@ -912,54 +960,69 @@ function checkIntArrays(min, max, readText) {
     return Array.from({length: ints.len(value)}, (_, i) => ints.get(value, i)).join(',')
   }
 
+  const library = {standard: true, results: [42]}
+  assert.deepEqual(compareEmission('(import std/vector) (fn f [] i32/T 42)', [[]], library),
+    compareEmission('(fn f [] i32/T 42)', [[]], {results: [42]}))
+  compareEmission(`(import std/vector :as v)
+    (fn f [(i i32/T)] i32/T
+      (let xs ((v/create i32/T))
+        (do (v/push xs 10) (v/push xs 20) (v/push xs 30) (v/push xs 40)
+          (match (v/maybe-get xs i) ((Some n) n) ((None) -1)))))`,
+    [[min], [-1], [0], [1], [2], [3], [4], [max]], {standard: true, results: [-1, -1, 10, 20, 30, 40, -1, -1]})
+  checkArrayWrites(pack, read)
   const samples = [[], [1], [1, 2], [0, 3, 9], [4, 0, 7], [5, 6, 7], [0, 0, 8, 9]]
-  const matchArray = arms => compareEmission(
-    '(fn f [(a (array/T i32/T))] i32/T (match a ' + arms + '))', samples.map(xs => [pack(...xs)]))
-  matchArray('((:array) 50) ((:array x) x) ((:array (:range 1 5) y :rest) y) (_ 0)')
-  matchArray('((:or (:array 0 x y :rest) (:array y 0 x :rest)) :when (> y 0) (- x y)) (_ 99)')
-  matchArray('((:or (:as (:array 1 :rest) all) (:as (:array 4 :rest) all)) (array/length all)) (_ 0)')
+  const matchArray = (arms, results) => compareEmission(
+    '(fn f [(a (array/T i32/T))] i32/T (match a ' + arms + '))', samples.map(xs => [pack(...xs)]), {results})
+  matchArray('((:array) 50) ((:array x) x) ((:array (:range 1 5) y :rest) y) (_ 0)',
+    [50, 1, 2, 0, 0, 6, 0])
+  matchArray('((:or (:array 0 x y :rest) (:array y 0 x :rest)) :when (> y 0) (- x y)) (_ 99)',
+    [99, 99, 99, -6, 3, 99, -8])
+  matchArray('((:or (:as (:array 1 :rest) all) (:as (:array 4 :rest) all)) (array/length all)) (_ 0)',
+    [0, 1, 2, 0, 3, 0, 0])
   compareEmission('(fn/private (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) ' +
-    '(fn f [] (array/T i32/T) ((empty i32/T)))', [[]], {read})
+    '(fn f [] (array/T i32/T) ((empty i32/T)))', [[]], {read, results: ['']})
   const xs = pack(min, 1, max)
   const empty = pack()
   const bytes = compareEmission('(fn/private (id A) [(x A)] A x) ' +
-    '(fn f [(a (array/T i32/T))] (array/T i32/T) (id a))', [[xs], [empty]])
+    '(fn f [(a (array/T i32/T))] (array/T i32/T) (id a))', [[xs], [empty]], {results: [xs, empty]})
   const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.match(wat, /\(array \(mut i32\)\)/)
   assert.doesNotMatch(wat, /\bi16\b/)
-  compareEmission('(fn f [(a (array/T i32/T))] i32/T (array/length a))', [[xs], [empty]])
+  compareEmission('(fn f [(a (array/T i32/T))] i32/T (array/length a))', [[xs], [empty]], {results: [3, 0]})
   compareEmission('(fn f [(a (array/T i32/T)) (i i32/T)] i32/T (array/get a i))',
-    [[xs, 0], [xs, 2]], {traps: [[xs, -1], [xs, 3], [empty, 0]]})
+    [[xs, 0], [xs, 2]], {results: [min, max], traps: [[xs, -1], [xs, 3], [empty, 0]]})
   compareEmission('(fn f [(x i32/T)] (array/T i32/T) (array/literal i32/T 7 x (+ x 1)))',
-    [[min], [max]], {read})
+    [[min], [max]], {read, results: [`7,${min},${min + 1}`, `7,${max},${min}`]})
   // Cross the engine's array.new_fixed limit with a dynamic initializer.
   compareEmission(`(fn f [(x i32/T)] (array/T i32/T) (array/literal i32/T x ${'0 '.repeat(10000)}9))`,
-    [[max]], {read})
+    [[max]], {read, results: [max + ',' + '0,'.repeat(10000) + '9']})
   compareEmission('(fn f [(n i32/T)] (array/T i32/T) (array/repeat -9 n))',
-    [[0], [1], [129]], {read, traps: [[-1]]})
-  compareEmission('(fn f [] bool/T (ref/same (array/literal i32/T) (array/literal i32/T)))', [[]])
+    [[0], [1], [129]], {read, results: ['', '-9', Array(129).fill(-9).join(',')], traps: [[-1]]})
+  compareEmission('(fn f [] bool/T (ref/same (array/literal i32/T) (array/literal i32/T)))', [[]], {results: [0]})
   compareEmission('(fn f [(i i32/T)] (array/T i32/T) ' +
     '(let a (array/repeat 0 3) (do (array/set a i 99) a)))',
-    [[0], [2]], {read, traps: [[-1], [3]]})
+    [[0], [2]], {read, results: ['99,0,0', '0,0,99'], traps: [[-1], [3]]})
   compareEmission('(fn f [(i i32/T) (n i32/T)] (array/T i32/T) ' +
     '(let a (array/literal i32/T 1 2 3 4) (do (array/fill a i -7 n) a)))',
-    [[0, 4], [1, 2], [4, 0]], {read, traps: [[-1, 1], [1, 4], [5, 0]]})
+    [[0, 4], [1, 2], [4, 0]], {read, results: ['-7,-7,-7,-7', '1,-7,-7,4', '1,2,3,4'],
+      traps: [[-1, 1], [1, 4], [5, 0]]})
   compareEmission('(fn f [(i i32/T) (j i32/T) (n i32/T)] (array/T i32/T) ' +
     '(let a (array/literal i32/T 1 2 3 4) (do (array/copy a i a j n) a)))',
-    [[0, 1, 3], [1, 0, 3], [4, 4, 0]], {read, traps: [[0, 1, 4], [1, 0, 4], [0, 0, -1]]})
+    [[0, 1, 3], [1, 0, 3], [4, 4, 0]], {read, results: ['2,3,4,4', '1,1,2,3', '1,2,3,4'],
+      traps: [[0, 1, 4], [1, 0, 4], [0, 0, -1]]})
 
   // Validate only the selected range, before packing each unit into i16.
   const units = pack(-1, 65, 0xd83d, 0xde42, 0xffff, 0x10000)
   compareEmission('(fn f [(a (array/T i32/T)) (lo i32/T) (hi i32/T)] text/T ' +
     '(text/from-code-units a lo hi))',
     [[units, 1, 5], [units, 2, 4], [units, 3, 3], [empty, 0, 0]], {
-      read: readText,
+      read: readText, results: ['A🙂\uffff', '🙂', '', ''],
       traps: [[units, 0, 1], [units, 5, 6], [units, 2, 3], [units, 3, 4],
         [units, -1, 0], [units, 4, 2], [units, 6, 7], [pack(0xd800, 65), 0, 2]],
     })
   compareEmission('(fn f [(a (array/T i32/T))] text/T ' +
     '(if (= (array/length a) 0) "empty" (text/from-code-units a 0 (array/length a))))',
-    [[empty], [pack(65, 66)]], {read: readText})
+    [[empty], [pack(65, 66)]], {read: readText, results: ['empty', 'AB']})
 }
 
 function textAdapter() {
@@ -982,13 +1045,7 @@ function textAdapter() {
 }
 
 function checkTextEmission(min, max, pack, read) {
-  checkFormatting(min, max, pack, read)
   checkPropagation()
-  compareEmission(`(fn/private (choose A) [(x A) (y A) (b bool/T)] A
-    (match b (true x) (false y)))
-    (fn f [(x f64/T) (b bool/T)] f64/T
-      (let n (if b x (f64/from-i32 2)) (choose :b b :y x :x n)))`,
-    [[NaN, 1], [-0, 1], [0.25, 0], [Infinity, 1]])
   checkCallbacks(pack, read)
   checkTypeParams(pack)
   checkReferenceArrays(pack, read)
@@ -997,24 +1054,16 @@ function checkTextEmission(min, max, pack, read) {
   checkNominalTypes()
   checkEnums(read)
   checkRecords(read)
+  checkIntArrays(min, max, read)
+  checkTextOperations(min, max, pack, read)
+}
+
+function checkTextOperations(min, max, pack, read) {
+  checkFormatting(min, max, pack, read)
   compareEmission(`(import std/f32) (fn f [(s text/T)] i32/T
     (match (f32/of-text s) ((Some n) (i32/reinterpret-f32 n)) ((None) -1)))`,
     ['-0', '1.5', '5e-10', '1e38', '3.4028234663852886e38', '1e39', '1e-45', 'bad'].map(s => [pack(s)]),
-    {standard: true})
-  const library = {standard: true}
-  assert.deepEqual(compareEmission('(import std/vector) (fn f [] i32/T 42)', [[]], library),
-    compareEmission('(fn f [] i32/T 42)', [[]]))
-  compareEmission(`(import std/vector :as v)
-    (fn f [(i i32/T)] i32/T
-      (let xs ((v/create i32/T))
-        (do (v/push xs 10) (v/push xs 20) (v/push xs 30) (v/push xs 40)
-          (match (v/maybe-get xs i) ((Some n) n) ((None) -1)))))`,
-    [[min], [-1], [0], [1], [2], [3], [4], [max]], library)
-  for (const op of ['less', 'greater', 'less-equal', 'greater-equal']) {
-    compareEmission(`(fn f [(x i32/T) (y i32/T)] bool/T (i32/${op}-unsigned x y))`,
-      [[min, max], [0, -1], [0, 0], [-1, -1], [-1, 1]])
-  }
-  checkIntArrays(min, max, read)
+    {standard: true, results: [-2147483648, 1069547520, 805924959, 2123789977, 2139095039, -1, 1, -1]})
   const a = pack('A🙂B')
   const b = pack('A🙂B')
   const c = pack('A🙂C')
@@ -1026,36 +1075,41 @@ function checkTextEmission(min, max, pack, read) {
     '(fn/private size [(s text/T)] i32/T (text/code-unit-length s))',
     '(fn/private pick [(x text/T) (index i32/T)] i32/T (text/code-unit-at x index))',
     '(fn f [(s text/T) (i i32/T)] i32/T',
-    '  (let/* [(t (id s)) (n (size t)) (u (if (< i n) t s))]',
+    '  (let/* [',
+    '    (t (id s))',
+    '    (n (size t))',
+    '    (u (if (< i n) t s))]',
     '    (pick :index (id i) :x u)))',
-  ].join('\n'), [[a, 0], [a, 1], [a, 2], [a, 3]], {traps: [[a, -1], [a, 4], [empty, 0]]})
+  ].join('\n'), [[a, 0], [a, 1], [a, 2], [a, 3]], {results: [65, 0xd83d, 0xde42, 66], traps: [[a, -1], [a, 4], [empty, 0]]})
   compareEmission('(fn f [(x text/T) (y text/T) (b bool/T)] text/T (if b x y))',
-    [[a, b, -1], [a, b, 0]])
+    [[a, b, -1], [a, b, 0]], {results: [a, b]})
   // Bottom can inhabit text even in a reordered spill or an unreachable local.
   for (const input of [
     '(fn/private g [(s text/T) (n i32/T)] text/T s) (fn f [] text/T (g :n 1 :s (trap)))',
     '(fn f [] text/T (let x (trap) x))',
     '(fn f [] text/T (if true (trap) (trap)))',
     '(fn f [] text/T (match true (true (trap)) (false (trap))))',
-  ]) compareEmission(input, [], {traps: [[]]})
-  compareEmission('(fn f [(x unit/T)] unit/T x)', [[-1], [0], [2]])
+  ]) compareEmission(input, [], {results: [], traps: [[]]})
+  compareEmission('(fn f [(x unit/T)] unit/T x)', [[-1], [0], [2]], {results: [0, 0, 0]})
   compareEmission('(fn/private g [(s text/T :default "abc")] text/T s) ' +
-    '(fn f [(i i32/T)] text/T (match i (0 (g)) (_ "xyz")))', [[0], [1]], {read})
+    '(fn f [(i i32/T)] text/T (match i (0 (g)) (_ "xyz")))', [[0], [1]], {read, results: ['abc', 'xyz']})
   const pairs = [[a, a], [a, b], [a, c], [a, empty], [empty, pack('')]]
   for (const op of ['text/=', 'ref/same']) {
-    compareEmission(`(fn f [(x text/T) (y text/T)] bool/T (${op} x y))`, pairs)
+    compareEmission(`(fn f [(x text/T) (y text/T)] bool/T (${op} x y))`, pairs,
+      {results: op === 'text/=' ? [1, 1, 0, 0, 1] : [1, 0, 0, 0, 0]})
   }
   compareEmission('(fn f [(s text/T)] i32/T (match s ("A🙂B" 1) ("" 2) (_ 3)))',
-    [[a], [b], [c], [empty]])
+    [[a], [b], [c], [empty]], {results: [1, 1, 3, 2]})
   compareEmission('(fn f [(s text/T) (lo i32/T) (hi i32/T)] text/T (text/slice s lo hi))',
     [[a, 0, 4], [a, 1, 3], [a, 2, 2], [empty, 0, 0]], {
-      read, traps: [[a, -1, 1], [a, 3, 1], [a, 0, 5], [a, 1, 2], [a, 2, 3], [pack('\udc00'), 0, 1]],
+      read, results: ['A🙂B', '🙂', '', ''],
+      traps: [[a, -1, 1], [a, 3, 1], [a, 0, 5], [a, 1, 2], [a, 2, 3], [pack('\udc00'), 0, 1]],
     })
   const literal = '🙂a'.repeat(4000)
-  const bytes = compareEmission(`(fn f [] text/T "${literal}")`, [[]], {read})
+  const bytes = compareEmission(`(fn f [] text/T "${literal}")`, [[]], {read, results: [literal]})
   const f = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.f
   assert.equal(f(), f())
-  compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]])
+  compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]], {results: [1]})
 }
 
 function checkScalarOperators() {
@@ -1151,6 +1205,17 @@ function checkNumericConversions() {
 }
 
 function checkScalarEmission() {
+  compareEmission(`(fn/private (choose A) [(x A) (y A) (b bool/T)] A
+    (match b (true x) (false y)))
+    (fn f [(x f64/T) (b bool/T)] f64/T
+      (let n (if b x (f64/from-i32 2)) (choose :b b :y x :x n)))`,
+    [[NaN, 1], [-0, 1], [0.25, 0], [Infinity, 1]], {results: [NaN, -0, 0.25, Infinity]})
+  const min = -2147483648, max = 2147483647
+  const pairs = [[min, max], [0, -1], [0, 0], [-1, -1], [-1, 1]]
+  for (const op of ['less', 'greater', 'less-equal', 'greater-equal']) {
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] bool/T (i32/${op}-unsigned x y))`,
+      pairs, {results: pairs.map(([x, y]) => scalarResult('i32', op + '-unsigned', x, y))})
+  }
   checkWideIntegers()
   checkScalarOperators()
   // Keep NaN payloads in Wasm until both words have been inspected.

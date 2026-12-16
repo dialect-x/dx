@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [array emission comparisons](tests/signatures.mjs) to the standalone compiler.
-Exercise reference identity, overlapping copies, mutation order and bounds traps with independently constructed WasmGC arrays.
-Check returned contents through the host adapter and keep assertions about emitted instructions.
+Move the [callback emission checks](tests/signatures.mjs) to the standalone compiler.
+Pass closures between separately compiled modules and verify capture, mutation and rejection of incompatible function types.
+Keep independent assertions about the closure representation at module boundaries.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [standalone emission groups](tests/emission-group.mjs) include `arrays-emission`, `text-emission` and `propagation-emission`.
+The array checks read back independently allocated WasmGC arrays after successful and trapping operations.
+The text checks distinguish equal contents from shared references and exercise formatting, UTF-16 ranges and invalid surrogate pairs.
+Propagation checks cover both success and early return for options and results.
 
 The standalone [command suite](tests/commands.mjs) checks SIMD and wide arithmetic with `simd-emission` and linear memory with `memory-emission`.
 The [vector fixtures](tests/vector-emission.mjs) compare both halves of each vector operation with explicit Wasm instructions on the same engine.

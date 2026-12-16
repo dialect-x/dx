@@ -77,7 +77,8 @@ When a step repeatedly dominates iteration time, measure it, share setup or isol
 For scalar arithmetic and conversions, run `tests/commands.sh --compiler FILE.wasm scalar-emission` with a current compiler.
 Use `simd-emission` for vector and wide arithmetic, `memory-emission` for linear memory, `tables-emission` for indirect calls and `globals-emission` for global state.
 Run `node tests/signatures.mjs --numeric --quick` to compare scalar, SIMD and memory checks with the reference compiler.
-For standalone array operations, use `node tests/signatures.mjs --arrays --quick`.
+Use `arrays-emission` for array operations, `text-emission` for text and formatting and `propagation-emission` for option and result propagation.
+Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
 Run `tests/commands.sh signatures` at integration to include the self-built compiler comparison.
 

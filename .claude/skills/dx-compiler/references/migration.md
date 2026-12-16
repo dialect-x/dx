@@ -640,6 +640,15 @@ When replacing generated cases, compare the previous function bodies and input l
 Run `tests/commands.sh --compiler FILE.wasm tables-emission globals-emission` for indirect calls, traps and stateful globals.
 Keep a single instance for ordered calls that observe earlier writes.
 
+Run `tests/commands.sh --compiler FILE.wasm arrays-emission text-emission propagation-emission` for arrays, text and early returns.
+Compare raw WasmGC references when identity matters and use a separate module to read back contents when testing mutation.
+After a trapping fill or copy, verify the entire destination still matches its initial contents.
+Use distinct source and destination arrays as well as overlapping ranges on one array.
+
+Add each standalone group to [the emission group list](../../../../tests/emission-group.mjs) and its matching `--NAME` entry to `focused` in [the comparison suite](../../../../tests/signatures.mjs).
+Run the new group with `command-runner` to check registration and the isolated driver fixture.
+When the driver imports a new local file, include that dependency in the fixture.
+
 For focused reference checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables`, `--globals` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
 Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.

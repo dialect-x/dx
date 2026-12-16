@@ -11,7 +11,7 @@ export function checkPropagation(emit) {
   function compare(expected, source, result = 'i32/T') {
     const input = '(import std/result :as r) ' + source
     const cases = expected.length === 1 ? [[]] : [[0], [1]]
-    const bytes = emit(input, cases, cases[0].length ? `(-> bool/T ${result})` : `(-> ${result})`)
+    const bytes = emit(input, cases, cases[0].length ? `(-> bool/T ${result})` : `(-> ${result})`, expected)
     const module = new WebAssembly.Module(bytes)
     assert.deepEqual(WebAssembly.Module.imports(module), [])
     assert.deepEqual(WebAssembly.Module.exports(module), [{name: 'f', kind: 'function'}])

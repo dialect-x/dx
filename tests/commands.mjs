@@ -1,4 +1,5 @@
 import './reference.mjs'
+import {emissionGroups} from './emission-group.mjs'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
@@ -37,7 +38,7 @@ if (comparison) {
   groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
   groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER])
-  for (const name of ['scalar', 'simd', 'memory', 'tables', 'globals']) {
+  for (const name of emissionGroups) {
     groups.set(name + '-emission', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER, '--' + name])
   }
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])

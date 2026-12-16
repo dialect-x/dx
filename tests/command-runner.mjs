@@ -1,6 +1,7 @@
 // Exercise the suite driver against small stand-ins, including a silent failure and a second job that completes before the first one.
 import assert from 'node:assert/strict'
 import {checkPhases} from './self-host-phases.mjs'
+import {emissionGroups} from './emission-group.mjs'
 import {spawn, spawnSync} from 'node:child_process'
 import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -10,7 +11,9 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx suite driver-'))
 try {
   const dir = join(cwd, 'tests/commands')
   mkdirSync(dir, {recursive: true})
-  for (const name of ['commands.mjs', 'reference.mjs']) copyFileSync(new URL(name, import.meta.url), join(cwd, 'tests', name))
+  for (const name of ['commands.mjs', 'reference.mjs', 'emission-group.mjs']) {
+    copyFileSync(new URL(name, import.meta.url), join(cwd, 'tests', name))
+  }
   writeFileSync(join(dir, 'paths.sh'), 'sleep 0.1\necho first\necho diagnostic >&2\n')
   writeFileSync(join(dir, 'lines.sh'), 'exit 7\n')
   writeFileSync(join(dir, 'display.sh'), 'echo last\n')
@@ -41,6 +44,7 @@ esac
   assert.ok(available.includes('command-runner'))
   assert.ok(available.includes('environment'))
   assert.ok(available.includes('run-map'))
+  for (const name of emissionGroups) assert.ok(available.includes(name + '-emission'), name)
   for (const group of ['process-host', 'capabilities']) {
     assert.ok(!available.includes(group))
     assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
