@@ -49,6 +49,11 @@ Use `signature/problem` with the offending written token when a lookup fails.
 Preserve any more specific location already supplied by a nested check.
 Check the full diagnostic with an emoji before the error to catch confusion between UTF-16 offsets and displayed columns.
 
+For self-contained negative examples, use `rejects` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) and check the original column and message.
+Use `node tests/check-session.mjs --compiler FILE.wasm --names` for examples that depend on the real standard library.
+When migrating a rejection, compare the reason and token even when both compilers reject the source.
+For fixed-arity operations with a named resource, test an incomplete call with an unknown name and a complete call with the same name.
+
 For diagnostic tests that assert a source location, use `@dx.compile_source_with_loader` with the original source.
 Passing parsed forms directly to `@dx.compile_wat` can yield the unlocated error instead.
 For reader sugar, anchor a distinct source form and retain the original through rewriting.

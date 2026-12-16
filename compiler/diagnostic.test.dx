@@ -1,0 +1,1089 @@
+(import pipeline)
+(import source)
+(import std/text)
+
+; Checks the same source coordinates and messages as a standalone module.
+(fn/private rejects [(input text/T) (column i32/T) (message text/T)] bool/T
+  (let/* [
+    (loaded (source/load "main.dx" (lambda [path]
+      (match path
+        ("main.dx" (variant _ Ok input))
+        ("bridge.dx" (variant _ Ok "(import hidden/source) (fn ok [] i32/T 1)"))
+        ("hidden/source.dx" (variant _ Ok "(fn inc [(n i32/T)] i32/T (+ n 1))"))
+        ("other.dx" (variant _ Ok "(fn/private boot [] unit/T ())"))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
+        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
+        (_ (variant _ Err path)))) :standard true))
+    (expected (text/format "main.dx:1:" column ": " message))]
+    (match loaded
+      ((Err problem) (text/= (source/format-error problem) expected))
+      ((Ok graph)
+        (match (pipeline/prepare graph "function" "")
+          ((Err problem) (text/= problem expected))
+          ((Ok prepared)
+            (match (pipeline/check prepared)
+              ((Err problem) (text/= problem expected))
+              (_ false))))))))
+
+(fn/private nested [(code text/T) (column i32/T) (message text/T)] bool/T
+  (let prefix (text/format
+    "(enum (Outcome T) (Ok T) (Err i32/T)) (enum (Maybe T) (None) (Some T)) "
+    "(enum Bit (Zero) (One)) (enum Grid (Cell Bit Bit) (Void)) "
+    "(fn/private bit [(n i32/T)] Bit (if (= n 0) (variant Bit Zero) (variant Bit One))) ")
+    (rejects (text/format prefix code) (+ (text/code-unit-length prefix) column) message)))
+
+(test "default methods must implement the full trait signature"
+  (and
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) "
+      44 "'fallback' cannot implement 'read' of trait 'Measure': unknown function")
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (fn fallback [(x i32/T)] i32/T x)"
+      44 "'fallback' cannot implement 'read' of trait 'Measure': expected 1 type parameter, got 0")
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (trait Other (f [Self] i32/T)) (fn (fallback (T Other)) [(x T)] i32/T 0)"
+      44 "'fallback' cannot implement 'read' of trait 'Measure': trait 'Measure' does not imply required bound 'Other'")
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (fn (fallback T) [(x T)] bool/T true)"
+      44 "'fallback' cannot implement 'read' of trait 'Measure': expected result i32/T, got bool/T")
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (fn (fallback T) [(x T) (y T)] i32/T 0)"
+      44 "'fallback' cannot implement 'read' of trait 'Measure': expected 1 parameter, got 2")))
+
+(test "trait defaults must exist and cannot expand recursively"
+  (and
+    (rejects "(trait Measure (read [Self] i32/T :default 7))" 44 "expected a default method function")
+    (rejects "(trait Measure (read [Self] i32/T) (calc [Self] i32/T :default fallback)) (fn (fallback (T Measure)) [(x T)] i32/T 0) (impl Measure i32/T)"
+      119 "missing method 'read'")
+    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) (fn (fallback (T Measure)) [(x T)] i32/T (method Measure read (new Box x))) (fn start-here [] i32/T (method Measure read 0))"
+      161 "expanding generic method is unsupported")))
+
+(test "inherited methods require unambiguous evidence from every parent"
+  (and
+    (rejects "(trait A (code [Self] i32/T)) (trait B (code [Self] i32/T)) (trait Both :extends A B) (fn (f (T Both)) [(x T)] i32/T (method Both code x))"
+      131 "method 'code' is ambiguous in trait 'Both'")
+    (rejects "(trait A (code [Self] i32/T)) (trait B (code [Self] i32/T)) (trait Both :extends A B) (impl Both i32/T) (impl A i32/T (code n)) (fn n [(x i32/T)] i32/T x)"
+      93 "'Both' requires i32/T to implement B")
+    (rejects "(trait A (code [Self] i32/T)) (trait B (code [Self] i32/T)) (trait Both :extends A B) (struct (Box T) [(x T)]) (fn (a T) [(x (Box T))] i32/T 1) (impl A Box (code a)) (fn (b (T B)) [(x (Box T))] i32/T 2) (impl B Box (code b)) (impl Both Box)"
+      232 "'Both' requires T to implement B\n  required by B for Box")))
+
+(test "parent lists reject duplicates, cycles and unknown bounds"
+  (and
+    (rejects "(trait A (f [Self] i32/T)) (trait B :extends A A)" 48 "duplicate trait bound 'A'")
+    (rejects "(trait A (f [Self] i32/T)) (trait B :extends A B)" 48 "cyclic trait requirement: B")
+    (rejects "(trait A (f [Self] i32/T)) (trait B :extends A Missing)" 48 "unknown trait 'Missing'")
+    (rejects "(trait Bad :extends Bad)" 21 "cyclic trait requirement: Bad")
+    (rejects "(trait Bad :extends Missing)" 21 "unknown trait 'Missing'")
+    (rejects "(trait Bad :extends 1)" 12 "expected a parent trait")))
+
+(test "child implementations cannot assume stronger bounds than their receivers"
+  (and
+    (rejects "(trait Base (f [Self] i32/T)) (trait Child :extends Base (g [Self] i32/T)) (fn id [(x i32/T)] i32/T x) (impl Child i32/T (g id))"
+      110 "'Child' requires i32/T to implement Base")
+    (rejects "(trait Base (f [Self] i32/T)) (trait Child :extends Base (g [Self] i32/T)) (fn (bad (T Base)) [(x T)] i32/T (method Child f x))"
+      123 "method f requires T to implement Child")
+    (rejects "(trait Base (f [Self] i32/T)) (trait Child :extends Base (g [Self] i32/T)) (struct (Box T) [(x T)]) (fn (base (T Base)) [(x (Box T))] i32/T 0) (impl Base Box (f base)) (fn (child T) [(x (Box T))] i32/T 0) (impl Child Box (g child))"
+      212 "'Child' requires T to implement Base\n  required by Base for Box")
+    (rejects "(trait Base (f [Self] i32/T)) (trait Child :extends Base (g [Self] i32/T)) (struct (Box T) [(x T)]) (fn (base (T Base)) [(x (Box T))] i32/T 0) (impl Base Box (f base)) (fn child [(x (Box bool/T))] i32/T 0) (impl Child (Box bool/T) (g child))"
+      213 "'Child' requires bool/T to implement Base\n  required by Base for (Box bool/T)")))
+
+(test "alias cycles and arity errors identify the written application"
+  (and
+    (rejects "(type/alias A (array/T A))" 24 "cyclic type alias: A -> A")
+    (rejects "(type/alias (Pair A A) A)" 21 "duplicate type parameter 'A'")
+    (rejects "(type/alias (Items A) (array/T A)) (fn f [(x Items)] unit/T ())"
+      46 "type alias 'Items' expects 1 type argument, got 0")
+    (rejects "(type/alias (Items A) (array/T A)) (type/alias X (Items i32/T bool/T))"
+      51 "type alias 'Items' expects 1 type argument, got 2")
+    (rejects "(type/alias (Bad T) (array/T (Bad (array/T T))))" 31 "cyclic type alias: Bad -> Bad")))
+
+(test "alias expansion checks unused arguments and rejects growing layouts"
+  (and
+    (rejects "(type/alias (Bad T) Missing)" 21 "unknown type 'Missing'")
+    (rejects "(type/alias (Wrap T) (Grow (array/T T))) (struct (Grow X) [(x (Wrap X))])"
+      23 "expanding generic layout for 'Grow'")
+    (rejects "(type/alias (Keep A) i32/T) (type/alias Bad (Keep Missing))" 51 "unknown type 'Missing'")
+    (rejects "(type/alias (Id A) A) (type/alias (Bad T) (Nullable (Id T)))"
+      44 "expected a GC reference, got T")))
+
+(test "parenthesized declaration names require type parameters"
+  (and
+    (rejects "(type/alias (Box) i32/T)" 13 "expected type parameters after 'Box' or use the bare name")
+    (rejects "(struct (Box) [])" 9 "expected type parameters after 'Box' or use the bare name")
+    (rejects "(enum (Box) (Item))" 7 "expected type parameters after 'Box' or use the bare name")
+    (rejects "(fn (f) [] i32/T 0)" 5 "expected type parameters after 'f' or use the bare name")))
+
+(test "alias names share the type namespace and respect visibility"
+  (and
+    (rejects "(type/alias A Missing)" 15 "unknown type 'Missing'")
+    (rejects "(type/alias A i32/T) (type/alias A bool/T)" 34 "duplicate name A")
+    (rejects "(type/alias bool/T i32/T)" 13 "invalid declaration name 'bool/T'")
+    (rejects "(type/alias A i32/T) (struct A [])" 30 "duplicate name A")
+    (rejects "(enum A (Unit)) (type/alias A i32/T)" 29 "duplicate name A")
+    (rejects "(struct/private S []) (type/alias A (array/T S))" 46 "private type in public signature: S")
+    (rejects "(type/alias A i32/T) (type/alias X (A bool/T))"
+      37 "type alias 'A' expects 0 type arguments, got 1")))
+
+(test "atomic operations enforce operand widths and valid opcode families"
+  (and
+    (rejects "(memory m 1 2 :shared) (fn f [] i32/T (memory/atomic-wait-i32 m 0 0 0))"
+      69 "argument 3 of 'memory/atomic-wait-i32' expects i64/T, got i32/T")
+    (rejects "(memory m i64/T 1 2 :shared) (fn f [] i32/T (memory/atomic-notify m 0 1))"
+      69 "argument 1 of 'memory/atomic-notify' expects i64/T, got i32/T")
+    (rejects "(atomic/fence 0)" 2 "'atomic/fence' expects 0 arguments, got 1")
+    (rejects "(memory m 1 1 :shared) (fn f [] i64/T (memory/atomic-add-u8-as-i64 m 0 1))"
+      72 "argument 2 of 'memory/atomic-add-u8-as-i64' expects i64/T, got i32/T")
+    (rejects "(memory m 1 1 :shared) (fn f [] i32/T (memory/atomic-add-u32-as-i32 m 0 1))"
+      40 "unbound name 'memory/atomic-add-u32-as-i32'")))
+
+(test "atomic updates check arity, address width and both exchange operands"
+  (and
+    (rejects "(memory m 1 2 :shared) (fn f [(n i32/T)] i64/T (memory/atomic-exchange-i64 m 0 n))"
+      80 "argument 2 of 'memory/atomic-exchange-i64' expects i64/T, got i32/T")
+    (rejects "(memory m 1 2 :shared) (fn f [] i32/T (memory/atomic-xor-i32 m 0))"
+      40 "'memory/atomic-xor-i32' expects 3 arguments, got 2")
+    (rejects "(memory m i64/T 1 1 :shared) (fn f [] i32/T (memory/atomic-add-i32 m 0 1))"
+      70 "argument 1 of 'memory/atomic-add-i32' expects i64/T, got i32/T")
+    (rejects "(memory m 1 1 :shared) (fn f [(n i64/T)] i64/T (memory/atomic-compare-exchange-i64 m 0 n 1))"
+      90 "argument 3 of 'memory/atomic-compare-exchange-i64' expects i64/T, got i32/T")))
+
+(test "shared memory requires an explicit maximum and typed accesses"
+  (and
+    (rejects "(memory m 1 :shared) (fn f [] unit/T ())" 11 "shared memory requires a maximum")
+    (rejects "(import/memory m \"env\" \"heap\" i64/T 1 :shared) (fn f [] unit/T ())"
+      37 "shared memory requires a maximum")
+    (rejects "(memory m i64/T 1 2 :shared) (fn f [] i32/T (memory/atomic-load-i32 m 0))"
+      71 "argument 1 of 'memory/atomic-load-i32' expects i64/T, got i32/T")
+    (rejects "(memory m 1 2 :shared) (fn f [] unit/T (memory/atomic-store-i64 m 0 1))"
+      69 "argument 2 of 'memory/atomic-store-i64' expects i64/T, got i32/T")))
+
+(test "mixed-width memory operations distinguish source and destination indices"
+  (and
+    (rejects "(memory w i64/T 1) (fn f [] i32/T (memory/load-byte w 0))"
+      55 "argument 1 of 'memory/load-byte' expects i64/T, got i32/T")
+    (rejects "(memory w i64/T 1) (memory s 1) (fn f [(p i64/T)] unit/T (memory/copy w s p p 1))"
+      77 "argument 2 of 'memory/copy' expects i32/T, got i64/T")
+    (rejects "(memory w i64/T 1) (memory s 1) (fn f [(p i64/T)] unit/T (memory/copy s w 0 p p))"
+      79 "argument 3 of 'memory/copy' expects i32/T, got i64/T")
+    (rejects "(memory w i64/T 1) (passive-data d [1]) (fn f [(p i64/T)] unit/T (memory/init w d p 0 p))"
+      87 "argument 3 of 'memory/init' expects i32/T, got i64/T")
+    (rejects "(memory w i64/T 281474976710657) (fn f [] unit/T ())" 17 "invalid memory page count")))
+
+(test "function references preserve visibility and callable signatures"
+  (and
+    (rejects "(import std/pair) (import/values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))"
+      115 "function result expects (FnRef (pair/T i32/T i32/T)), got non-null-funcref")
+    (rejects "(struct/private Hidden []) (fn/private read [(x Hidden)] i32/T 0) (table callbacks (FnRef Hidden i32/T) 1 :init (ref/func read))"
+      91 "private type in public signature: Hidden")
+    (rejects "(fn f [] i32/T 1) (fn bad [(f i32/T)] i32/T (f))" 46 "expected a function, got i32/T")
+    (rejects "(fn bad [(step (-> bool/T i32/T))] i32/T (step 9))"
+      48 "argument 1 of 'step' expects bool/T, got i32/T")
+    (rejects "(fn bad [(step (-> bool/T i32/T))] i32/T (step))" 43 "'step' expects 1 argument, got 0")))
+
+(test "higher-order arguments require inferable types and accessible definitions"
+  (and
+    (rejects "(fn (id T) [(x T)] T x) (fn bad [] i32/T (let untyped id (do untyped 1)))"
+      62 "cannot infer type argument 'T' for 'untyped'")
+    (rejects "(fn (id T) [(x T)] T x) (fn bad [] (-> bool/T i32/T) id)"
+      54 "function result expects (-> bool/T i32/T), got (-> bool/T bool/T)")
+    (rejects "(fn (grow T) [] (-> (array/T T) i32/T) next) (fn (next U) [(x U)] i32/T (do ((grow U)) 1))"
+      40 "expanding generic call is unsupported")
+    (rejects "(import bridge) (apply hidden/source/inc 1)" 24 "unbound name 'hidden/source/inc'")
+    (rejects "(import other) (apply other/boot)" 23 "unbound name 'other/boot'")
+    (rejects "(fn f [(n i32/T)] i32/T n) (fn bad [] (-> bool/T bool/T) f)"
+      58 "function result expects (-> bool/T bool/T), got (-> i32/T i32/T)")))
+
+(test "guarded alternatives preserve coverage and detect redundant branches"
+  (and
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A 1 _) (A 1 true)) :when false 0) (_ 1)))"
+      93 "unreachable match pattern")
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A _ true) (A _ false)) 1)))"
+      71 "match on Item is missing case B")
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A _ true) (B true _)) 1) ((A _ false) 2)))"
+      71 "match on bool/T is missing case false")
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A _ true) (B true _)) 1) ((B true _) 2) (_ 3)))"
+      112 "unreachable match pattern")))
+
+(test "alternative patterns must agree on names and binding types"
+  (and
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A x _) (B _ _)) 0)))"
+      93 "alternative does not bind 'x'")
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A _ _) (B _ x)) 0)))"
+      93 "alternative introduces extra binding 'x'")
+    (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A x _) (B x _)) 0)))"
+      96 "pattern binding 'x' has type bool/T, expected i32/T from the first alternative")))
+
+(test "case alternatives check each constructor before testing coverage"
+  (and
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((:or (Second) (Third)) 1)))"
+      72 "match on Choice is missing case First")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((:or (Second) (Other)) 1) (_ 0)))"
+      96 "unknown case 'Other' for Choice")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((:or (Second) (Second)) :when true 1) (_ 0)))"
+      95 "unreachable match pattern")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((:or (First) (Second)) 1) (_ 0)))"
+      87 "'First' expects 1 argument, got 0")))
+
+(test "guards neither complete a match nor introduce bindings in later arms"
+  (and
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((First n) :when true n) ((Second) 2) ((Third) 3)))"
+      72 "match on Choice is missing case First")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v (_ :when true 1)))"
+      72 "match on Choice is missing case First")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((First n) :when n 1) (_ 0)))"
+      97 ":when guard expects bool/T, got i32/T")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((First n) :when true n) (_ n)))"
+      108 "unbound name 'n'")
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (One) _) 1) ((Cell (One) _) :when true 2) (_ 3)))"
+      53 "unreachable match pattern")))
+
+(test "guarded literal patterns require unguarded coverage"
+  (and
+    (rejects "(match true (true :when true 1) (false 0))" 2 "match on bool/T is missing case true")
+    (rejects "(match true (_ :when true 1) (true 1))" 2 "match on bool/T is missing case false")
+    (rejects "(match true (false 0) (true 1) (_ :when true 3))" 33 "unreachable match pattern")
+    (rejects "(match true (true 1) (true :when false 2) (false 3))" 23 "unreachable match pattern")
+    (rejects "(match 1 (1 :when true 0) (_ :when true 1))" 2 "match on i32/T is missing case _")))
+
+(test "literal guards require a valid pattern and a boolean condition"
+  (and
+    (rejects "(match 0 (-0 1) (0 :when true 2) (_ 3))" 18 "unreachable match pattern")
+    (rejects "(match 1 (1.25 :when true 1) (_ 3))" 11 "expected an i32/T literal")
+    (rejects "(match true (false :when 1 3) (_ 2))" 26 ":when guard expects bool/T, got i32/T")
+    (rejects "(match 1 (_ :when 0 1) (_ 2))" 19 ":when guard expects bool/T, got i32/T")))
+
+(test "nested option patterns track the payload type and prior coverage"
+  (and
+    (rejects "(import std/option) (fn f [(v (option/T bool/T))] i32/T (match v ((Some true) :when true 1) ((Some false) 2) ((None) 3)))"
+      58 "match on bool/T is missing case true")
+    (rejects "(import std/option) (fn f [(v (option/T bool/T))] i32/T (match v ((Some true) 1) ((Some true) 2) (_ 3)))"
+      83 "unreachable match pattern")
+    (rejects "(import std/option) (fn f [(v (option/T i32/T))] i32/T (match v ((Some true) 1) (_ 2)))"
+      72 "unsupported match pattern")))
+
+(test "vector loads require integer addresses and produce vectors"
+  (and
+    (rejects "(memory m 1) (fn f [] i32/T (memory/load32-zero m 0))"
+      29 "function result expects i32/T, got v128/T")
+    (rejects "(memory m 1) (fn f [] v128/T (memory/load16-splat m false))"
+      53 "argument 1 of 'memory/load16-splat' expects i32/T, got bool/T")
+    (rejects "(memory m 1) (fn f [] i64/T (memory/load32x2-unsigned m 0))"
+      29 "function result expects i64/T, got v128/T")
+    (rejects "(memory m 1) (fn f [] v128/T (memory/load16x4-signed m false))"
+      56 "argument 1 of 'memory/load16x4-signed' expects i32/T, got bool/T")))
+
+(test "narrowing and pseudo-minimum instructions check vector operands"
+  (and
+    (rejects "(fn f [(v v128/T)] v128/T (i8x16/narrow v))" 28 "'i8x16/narrow' expects 2 arguments, got 1")
+    (rejects "(fn f [(v v128/T)] v128/T (i16x8/narrow-unsigned v 1))"
+      52 "argument 2 of 'i16x8/narrow-unsigned' expects v128/T, got i32/T")
+    (rejects "(fn f [] v128/T (i32x4/widen-add-pairwise-unsigned false))"
+      52 "argument 1 of 'i32x4/widen-add-pairwise-unsigned' expects v128/T, got bool/T")
+    (rejects "(fn f [(a v128/T)] v128/T (f64x2/pseudo-min a 1))"
+      47 "argument 2 of 'f64x2/pseudo-min' expects v128/T, got i32/T")))
+
+(test "relaxed extrema and multiply-add instructions check lane families and arity"
+  (and
+    (rejects "(fn f [(a v128/T)] v128/T (f64x2/relaxed-min 1 a))"
+      46 "argument 1 of 'f64x2/relaxed-min' expects v128/T, got i32/T")
+    (rejects "(fn f [(a v128/T)] v128/T (f32x4/relaxed-max a 1))"
+      48 "argument 2 of 'f32x4/relaxed-max' expects v128/T, got i32/T")
+    (rejects "(fn f [(a v128/T)] v128/T (f32x4/relaxed-min a))"
+      28 "'f32x4/relaxed-min' expects 2 arguments, got 1")
+    (rejects "(fn f [(a v128/T)] v128/T (i32x4/relaxed-max a a))" 28 "unbound name 'i32x4/relaxed-max'")
+    (rejects "(fn f [(a v128/T)] v128/T (f64x2/relaxed-neg-mul-add a a 1))"
+      58 "argument 3 of 'f64x2/relaxed-neg-mul-add' expects v128/T, got i32/T")
+    (rejects "(fn f [(a v128/T)] v128/T (f32x4/relaxed-mul-add a a))"
+      28 "'f32x4/relaxed-mul-add' expects 3 arguments, got 2")))
+
+(test "relaxed conversions and dot products check the complete operand list"
+  (and
+    (rejects "(fn f [] v128/T (i32x4/relaxed-truncate-f32x4 1))"
+      47 "argument 1 of 'i32x4/relaxed-truncate-f32x4' expects v128/T, got i32/T")
+    (rejects "(fn f [] v128/T (i32x4/relaxed-truncate-f64x2-unsigned-zero))"
+      18 "'i32x4/relaxed-truncate-f64x2-unsigned-zero' expects 1 argument, got 0")
+    (rejects "(fn f [(v v128/T)] v128/T (i16x8/relaxed-mul-q15-rounded 1 v))"
+      58 "argument 1 of 'i16x8/relaxed-mul-q15-rounded' expects v128/T, got i32/T")
+    (rejects "(fn f [(v v128/T)] v128/T (i16x8/relaxed-dot v 1))"
+      48 "argument 2 of 'i16x8/relaxed-dot' expects v128/T, got i32/T")
+    (rejects "(fn f [(v v128/T)] v128/T (i32x4/relaxed-dot-add v v))"
+      28 "'i32x4/relaxed-dot-add' expects 3 arguments, got 2")))
+
+(test "boolean negation and vector operations enforce operand counts and types"
+  (and
+    (rejects "(fn f [] bool/T (! 1))" 20 "argument 1 of '!' expects bool/T, got i32/T")
+    (rejects "(fn f [] bool/T (! true false))" 18 "'!' expects 1 argument, got 2")
+    (rejects "(fn f [(a v128/T)] v128/T (f32x4/max a))" 28 "'f32x4/max' expects 2 arguments, got 1")
+    (rejects "(fn f [] v128/T (i32x4/truncate-saturating-f64x2-zero 1))"
+      55 "argument 1 of 'i32x4/truncate-saturating-f64x2-zero' expects v128/T, got i32/T")
+    (rejects "(fn f [] v128/T (f64x2/from-low-i32x4))" 18 "'f64x2/from-low-i32x4' expects 1 argument, got 0")
+    (rejects "(fn f [] v128/T (i64x2/abs 1))" 28 "argument 1 of 'i64x2/abs' expects v128/T, got i32/T")
+    (rejects "(fn f [(v v128/T)] v128/T (i8x16/neg v v))" 28 "'i8x16/neg' expects 1 argument, got 2")))
+
+(test "lane operations reject unsupported widths and element kinds"
+  (and
+    (rejects "(fn f [(v v128/T)] v128/T (f64x2/relaxed-lane-select v v v))"
+      28 "unbound name 'f64x2/relaxed-lane-select'")
+    (rejects "(fn f [(v v128/T)] v128/T (i16x8/count-ones v))" 28 "unbound name 'i16x8/count-ones'")
+    (rejects "(fn f [(v v128/T)] v128/T (i32x4/average-unsigned v v))"
+      28 "unbound name 'i32x4/average-unsigned'")
+    (rejects "(fn f [(v v128/T)] v128/T (i8x16/mul-q15-rounded-saturating v v))"
+      28 "unbound name 'i8x16/mul-q15-rounded-saturating'")
+    (rejects "(fn f [(a v128/T)] v128/T (i64x2/min a a))" 28 "unbound name 'i64x2/min'")))
+
+(test "rounding and widening operations reject invalid shapes"
+  (and
+    (rejects "(fn f [(a v128/T)] v128/T (i8x16/min-unsigned false a))"
+      47 "argument 1 of 'i8x16/min-unsigned' expects v128/T, got bool/T")
+    (rejects "(fn f [] v128/T (f32x4/nearest 1))"
+      32 "argument 1 of 'f32x4/nearest' expects v128/T, got i32/T")
+    (rejects "(fn f [] v128/T (f64x2/truncate))" 18 "'f64x2/truncate' expects 1 argument, got 0")
+    (rejects "(fn f [(v v128/T)] v128/T (i32x4/dot v))" 28 "'i32x4/dot' expects 2 arguments, got 1")
+    (rejects "(fn f [(v v128/T)] v128/T (i64x2/widen-add-pairwise v))"
+      28 "unbound name 'i64x2/widen-add-pairwise'")
+    (rejects "(fn f [(v v128/T)] v128/T (i16x8/widen-low 1))"
+      44 "argument 1 of 'i16x8/widen-low' expects v128/T, got i32/T")
+    (rejects "(fn f [(v v128/T)] v128/T (i64x2/widen-mul-high v))"
+      28 "'i64x2/widen-mul-high' expects 2 arguments, got 1")
+    (rejects "(fn f [(v v128/T)] v128/T (i8x16/widen-high v))" 28 "unbound name 'i8x16/widen-high'")
+    (rejects "(fn f [(v v128/T)] v128/T (f64x2/widen-low-unsigned v))"
+      28 "unbound name 'f64x2/widen-low-unsigned'")))
+
+(test "boolean patterns reject missing and shadowed cases"
+  (and
+    (rejects "(match true)" 2 "match on bool/T is missing case false")
+    (rejects "(match true (true 0))" 2 "match on bool/T is missing case false")
+    (rejects "(match true (false 0))" 2 "match on bool/T is missing case true")
+    (rejects "(match false (false 0) (false 1))" 25 "unreachable match pattern")
+    (rejects "(match true (false 1) (true 2) (_ 0))" 33 "unreachable match pattern")
+    (rejects "(match true (_ 0) (true 1))" 20 "unreachable match pattern")))
+
+(test "boolean patterns constrain the scrutinee and all arm results"
+  (and
+    (rejects "(match true (false 0) (1 1))" 24 "unsupported match pattern")
+    (rejects "(match true (0 1) (_ 0))" 14 "unsupported match pattern")
+    (rejects "(match true (false 1) (true false))" 29 "match arm 2 expects i32/T, got bool/T")))
+
+(test "integer coverage compares values across spellings and requires a fallback"
+  (and
+    (rejects "(match 1 (1 5))" 2 "match on i32/T is missing case _")
+    (rejects "(match 1 (1 5) (1e0 6) (_ 0))" 17 "unreachable match pattern")
+    (rejects "(match 0 (-0 5) (0 6) (_ 0))" 18 "unreachable match pattern")
+    (rejects "(match 0 (_ 5) (1 0))" 17 "unreachable match pattern")))
+
+(test "integer patterns require exact signed values and compatible results"
+  (and
+    (rejects "(match 0 (2147483648 5) (_ 0))" 11 "expected an i32/T literal")
+    (rejects "(match 0 (-2147483649 5) (_ 0))" 11 "expected an i32/T literal")
+    (rejects "(match 0 (0.5 5) (_ 0))" 11 "expected an i32/T literal")
+    (rejects "(match 0 (0 5) (_ false))" 19 "match arm 2 expects i32/T, got bool/T")))
+
+(test "nested patterns diagnose missing rows and repeated bindings"
+  (and
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (One) _) 1)))" 25 "match on Grid is missing case Void")
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell _ _) 1) ((Cell (Zero) _) 2) (_ 3)))"
+      49 "unreachable match pattern")
+    (nested "(enum Pair (Both (Outcome i32/T) i32/T)) (fn f [(v Pair)] i32/T (match v ((Both (Ok x) x) 1) (_ 0)))"
+      88 "duplicate binding 'x'")
+    (nested "(fn f [(v (Maybe (Outcome i32/T)))] i32/T (match v ((None) 0) ((Some (Ok x)) x)))"
+      44 "match on (Outcome i32/T) is missing case Err")))
+
+(test "nested coverage tracks redundant rows and validates constructor names"
+  (and
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (Zero) _) 1) ((Cell _ (Zero)) 2) ((Cell (Zero) (One)) 3) (_ 4)))"
+      74 "unreachable match pattern")
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (Zero) _) 1) ((Cell (One) _) 2) ((Cell _ _) 3) (_ 4)))"
+      73 "unreachable match pattern")
+    (nested "(fn f [(v (Maybe i32/T))] i32/T (match v ((Some (Ok x)) x) (_ 0)))"
+      50 "expected an enum, got i32/T")
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (Typo) _) 1) (_ 2)))" 41 "unknown case 'Typo' for Bit")))
+
+(test "constructor arity and result constraints survive nested matches"
+  (and
+    (nested "(fn f [(v Grid)] i32/T (match v ((Cell (One x) _) 1) (_ 2)))"
+      41 "'One' expects 0 arguments, got 1")
+    (nested "(fn f [(v (Maybe (Outcome bool/T)))] i32/T (match v ((Some (Ok x)) x) (_ 0)))"
+      74 "match arm 2 expects bool/T, got i32/T")))
+
+(test "enum match arms share a result type without leaking bindings"
+  (and
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v (_ 1) ((Second) 2)))"
+      87 "unreachable match pattern")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((First x) x) ((Second) 2) ((Third) 3) (_ 4)))"
+      120 "unreachable match pattern")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((Second) 2)))"
+      72 "match on Choice is missing case First")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((Second) 2) (_ false)))"
+      96 "match arm 2 expects i32/T, got bool/T")
+    (rejects "(enum Choice (First i32/T) (Second) (Third)) (fn f [(v Choice)] i32/T (match v ((First x) x) (_ x)))"
+      97 "unbound name 'x'")
+    (rejects "(enum E (A) (B) (C)) (fn f [(x E)] i32/T (match x ((A) (return 1)) ((B) true) (_ 0)))"
+      82 "match arm 3 expects bool/T, got i32/T")))
+
+(test "exiting operands cannot suppress later type errors or unbound names"
+  (and
+    (rejects "(fn f [] i64/T (if true (return (i64/literal \"1\")) 1))"
+      16 "function result expects i64/T, got i32/T")
+    (rejects "(fn f [] i32/T (do (return 1) (i64/from-i32 false)))"
+      45 "argument 1 of 'i64/from-i32' expects i32/T, got bool/T")
+    (rejects "(fn f [(a i64/T) (b bool/T)] bool/T b) (fn bad [] bool/T (f (return true) 1))"
+      75 "argument 2 of 'f' expects bool/T, got i32/T")
+    (rejects "(fn f [(a i64/T) (b i64/T)] i64/T a) (fn bad [] bool/T (f (return true) missing))"
+      73 "unbound name 'missing'")))
+
+(test "early returns do not supply missing generic arguments"
+  (and
+    (rejects "(fn (id T) [(x T)] T x) (fn bad [] bool/T (do (id (return true)) false))"
+      48 "cannot infer type argument 'T' for 'id'")
+    (rejects "(fn (pick T) [(x T) (y T)] T x) (fn bad [] bool/T ((pick bool/T) (return true) 2))"
+      80 "argument 2 of 'pick' expects bool/T, got i32/T")
+    (rejects "(fn f [(g (-> i64/T bool/T bool/T))] i32/T (apply g (return 1) 3))"
+      64 "argument 2 of 'apply' expects bool/T, got i32/T")))
+
+(test "arithmetic checks both operands even when one returns"
+  (and
+    (rejects "(fn bad [] bool/T (+ (return false) true))" 37 "argument 2 of '+' expects i32/T, got bool/T")
+    (rejects "(fn bad [] bool/T (+ false (return false)))" 22 "argument 1 of '+' expects i32/T, got bool/T")
+    (rejects "(fn bad [] bool/T (+ (return true) (+)))" 37 "'+' expects 2 arguments, got 0")
+    (rejects "(fn bad [] bool/T (f32/min (return true) (f64/literal 1)))"
+      42 "argument 2 of 'f32/min' expects f32/T, got f64/T")
+    (rejects "(fn bad [] bool/T (i64/from-bits (return true) missing))" 48 "unbound name 'missing'")))
+
+(test "short-circuit expressions check unreachable operands and branch types"
+  (and
+    (rejects "(fn f [] i32/T (and (return 7) true 1))" 37 "argument 3 of 'and' expects bool/T, got i32/T")
+    (rejects "(fn f [] i32/T (or false (return 7) missing))" 37 "unbound name 'missing'")
+    (rejects "(fn f [(b bool/T)] i32/T (and b (return 7)))" 26 "function result expects i32/T, got bool/T")
+    (rejects "(fn f [] i32/T (if (return 7) 0 false))" 33 "argument 3 of 'if' expects i32/T, got bool/T")
+    (rejects "(fn f [] i32/T (while (return 7) 1))" 34 "argument 2 of 'while' expects unit/T, got i32/T")))
+
+(test "traps and returns have fixed arity and reserved names"
+  (and
+    (rejects "(trap 1)" 2 "'trap' expects 0 arguments, got 1")
+    (rejects "(fn trap [] unit/T ())" 5 "invalid declaration name 'trap'")
+    (rejects "(fn bad [] f64/T (do (trap) missing))" 29 "unbound name 'missing'")
+    (rejects "(return)" 2 "'return' expects 1 argument, got 0")
+    (rejects "(return 1 2)" 2 "'return' expects 1 argument, got 2")
+    (rejects "(fn return [] unit/T ())" 5 "invalid declaration name 'return'")))
+
+(test "returns use the immediately enclosing function or lambda"
+  (and
+    (rejects "(fn bad [] bool/T (do (return 0) true))" 31 "argument 1 of 'return' expects bool/T, got i32/T")
+    (rejects "(fn bad [] i32/T (do (apply (lambda [] bool/T (do (return 1) true))) 2))"
+      59 "lambda result expects bool/T, got i32/T")
+    (rejects "(fn bad [] i32/T (do (return 1) missing))" 33 "unbound name 'missing'")))
+
+(test "break requires a loop in the current function and a valid label"
+  (and
+    (rejects "(break)" 2 "'break' outside a loop")
+    (rejects "(while (do (break) true) ())" 13 "'break' outside a loop")
+    (rejects "(while true (apply (lambda [] unit/T (break))))" 39 "'break' outside a loop")
+    (rejects "(while true (break 1))" 20 "expected a loop label")
+    (rejects "(fn break [] unit/T ())" 5 "invalid declaration name 'break'")
+    (rejects "(while true (do (break) missing))" 25 "unbound name 'missing'")))
+
+(test "continue requires a loop in the current function and a valid label"
+  (and
+    (rejects "(continue)" 2 "'continue' outside a loop")
+    (rejects "(while (do (continue) true) ())" 13 "'continue' outside a loop")
+    (rejects "(while true (apply (lambda [] unit/T (continue))))" 39 "'continue' outside a loop")
+    (rejects "(while true (continue 1))" 23 "expected a loop label")
+    (rejects "(fn continue [] unit/T ())" 5 "invalid declaration name 'continue'")
+    (rejects "(while true (do (continue) missing))" 28 "unbound name 'missing'")))
+
+(test "integer bit counts check width and reserve primitive names"
+  (and
+    (rejects "(i32/count-leading-zeros)" 2 "'i32/count-leading-zeros' expects 1 argument, got 0")
+    (rejects "(i64/count-ones 1 2)" 2 "'i64/count-ones' expects 1 argument, got 2")
+    (rejects "(i64/count-trailing-zeros 0)"
+      27 "argument 1 of 'i64/count-trailing-zeros' expects i64/T, got i32/T")
+    (rejects "(fn bad [] bool/T (i32/count-ones -1))" 19 "function result expects bool/T, got i32/T")
+    (rejects "(fn i64/count-leading-zeros [] i32/T 0)" 5 "invalid declaration name 'i64/count-leading-zeros'")))
+
+(test "integer conversions check source width and result context"
+  (and
+    (rejects "(i32/is-zero)" 2 "'i32/is-zero' expects 1 argument, got 0")
+    (rejects "(i64/from-i32)" 2 "'i64/from-i32' expects 1 argument, got 0")
+    (rejects "(i64/from-i32-unsigned 1 2)" 2 "'i64/from-i32-unsigned' expects 1 argument, got 2")
+    (rejects "(i64/from-i32 (i64/literal \"0\"))" 15 "argument 1 of 'i64/from-i32' expects i32/T, got i64/T")
+    (rejects "(fn bad [] i32/T (i64/from-i32-unsigned -1))" 18 "function result expects i32/T, got i64/T")))
+
+(test "wide operations and comparisons distinguish boolean and integer results"
+  (and
+    (rejects "(fn bad [(x i64/T) (y i32/T)] i64/T (i64/add x y))"
+      48 "argument 2 of 'i64/add' expects i64/T, got i32/T")
+    (rejects "(fn i64/from-i32 [] i64/T (i64/literal \"0\"))" 5 "invalid declaration name 'i64/from-i32'")
+    (rejects "(i64/is-zero 1 2)" 2 "'i64/is-zero' expects 1 argument, got 2")
+    (rejects "(i64/is-zero 0)" 14 "argument 1 of 'i64/is-zero' expects i64/T, got i32/T")
+    (rejects "(i32/greater-equal 1)" 2 "'i32/greater-equal' expects 2 arguments, got 1")
+    (rejects "(i64/greater-unsigned (i64/literal \"1\") 2)"
+      41 "argument 2 of 'i64/greater-unsigned' expects i64/T, got i32/T")
+    (rejects "(fn f [] i32/T (i32/not-equal 1 2))" 16 "function result expects i32/T, got bool/T")))
+
+(test "comparison names cannot be redefined"
+  (and
+    (rejects "(fn i64/less-equal-unsigned [] i32/T 1)" 5 "invalid declaration name 'i64/less-equal-unsigned'")
+    (rejects "(fn i32/is-zero [] bool/T true)" 5 "invalid declaration name 'i32/is-zero'")))
+
+(test "raise checks the immediate result context and error payload"
+  (and
+    (rejects "(raise)" 2 "'raise' expects 1 argument, got 0")
+    (rejects "(raise 1 2)" 2 "'raise' expects 1 argument, got 2")
+    (rejects "(raise 1)" 2 "'raise' requires a function or lambda returning result/T, got i32/T")
+    (rejects "(import std/result) (fn f [] (result/T i32/T bool/T) (raise 1))"
+      61 "argument 1 of 'raise' expects bool/T, got i32/T")
+    (rejects "(import std/result) (fn f [] (result/T i32/T bool/T) (raise (apply (lambda [] bool/T (raise true)))))"
+      87 "'raise' requires a function or lambda returning result/T, got bool/T")
+    (rejects "(enum (result/T A B) (Ok A) (Err B)) (fn f [] (result/T i32/T bool/T) (raise true))"
+      72 "'raise' requires a function or lambda returning result/T, got (result/T i32/T bool/T)")
+    (rejects "(fn raise [] unit/T ())" 5 "invalid declaration name 'raise'")))
+
+(test "option propagation requires the standard type and a compatible return scope"
+  (and
+    (rejects "(try/option)" 2 "'try/option' expects 1 argument, got 0")
+    (rejects "(fn try/option [] i32/T 0)" 5 "invalid declaration name 'try/option'")
+    (rejects "(import std/option) (try/option 1)" 33 "argument 1 of 'try/option' expects option/T, got i32/T")
+    (rejects "(enum (option/T A) (None) (Some A)) (fn f [(v (option/T i32/T))] (option/T i32/T) (try/option v))"
+      95 "argument 1 of 'try/option' expects option/T, got (option/T i32/T)")
+    (rejects "(import std/option) (fn f [(v (option/T i32/T))] (option/T i32/T) (variant option/T Some (apply (lambda [] i32/T (try/option v)))))"
+      115 "'try/option' requires a function or lambda returning option/T, got i32/T")
+    (rejects "(import std/option) (fn f [(v (option/T i32/T))] (option/T bool/T) (variant option/T Some (try/option v)))"
+      91 "argument 1 of 'Some' expects bool/T, got i32/T")))
+
+(test "result propagation checks the error slot and the nearest return scope"
+  (and
+    (rejects "(try/result)" 2 "'try/result' expects 1 argument, got 0")
+    (rejects "(import std/result) (try/result 1)" 33 "argument 1 of 'try/result' expects result/T, got i32/T")
+    (rejects "(import std/result) (try/result (variant (result/T i32/T bool/T) Ok 7))"
+      22 "'try/result' requires a function or lambda returning result/T, got i32/T")
+    (rejects "(import std/result) (fn (bad T) [(r (result/T T bool/T))] (result/T T i32/T) (variant (result/T T i32/T) Ok (try/result r)))"
+      121 "'try/result' cannot propagate bool/T because this function returns errors of type i32/T")
+    (rejects "(import std/result) (fn f [(r (result/T i32/T bool/T))] (result/T i32/T bool/T) (variant (result/T i32/T bool/T) Ok (apply (lambda [] i32/T (try/result r)))))"
+      142 "'try/result' requires a function or lambda returning result/T, got i32/T")
+    (rejects "(enum (result/T A B) (Err) (Ok)) (fn f [(r (result/T bool/T i32/T))] (result/T bool/T i32/T) (try/result r))"
+      106 "argument 1 of 'try/result' expects result/T, got (result/T bool/T i32/T)")
+    (rejects "(fn try/result [] i32/T 0)" 5 "invalid declaration name 'try/result'")))
+
+(test "host types and table operands follow aliases to their underlying types"
+  (and
+    (rejects "(struct Local []) (type/alias Buffer (array/T (-> text/T Local))) (import/fn f \"env\" \"f\" [Buffer] i32/T)"
+      91 "invalid host function type")
+    (rejects "(type/alias Flag bool/T) (import/fn f \"env\" \"f\" [] Flag) (fn run [] i32/T (f))"
+      75 "function result expects i32/T, got bool/T")
+    (rejects "(type/alias Done unit/T) (import/fn f \"env\" \"f\" [Done] unit/T)"
+      50 "invalid host function type")
+    (rejects "(import std/pair) (type/alias P (pair/T i64/T unit/T)) (import/values f \"env\" \"f\" [] P)"
+      47 "invalid native result slot")
+    (rejects "(type/alias Message text/T) (tag t [Message]) (fn bad [] unit/T (throw t 42))"
+      74 "argument 1 of 'throw' expects text/T, got i32/T")
+    (rejects "(type/alias Flag bool/T) (table t funcref 1) (fn f [] unit/T (table/call t 0 [Flag] unit/T 1))"
+      92 "argument 1 of 'table/call' expects bool/T, got i32/T")
+    (rejects "(type/alias Flag bool/T) (global x Flag 1)" 41 "global initializer expects bool/T, got i32/T")
+    (rejects "(type/alias N i32/T) (table t funcref 1) (fn (f N) [] unit/T (table/call t 0 [N] unit/T 7))"
+      79 "invalid table call parameter")))
+
+(test "host functions check names, arity and argument types"
+  (and
+    (rejects "(import/fn)" 1 "expected a function name")
+    (rejects "(import/fn f \"env\" \"f\" [bool/T] i32/T) (fn run [] i32/T (f 1))"
+      60 "argument 1 of 'f' expects bool/T, got i32/T")
+    (rejects "(import/fn f \"env\" \"f\" [] bool/T) (fn run [] bool/T (f true))"
+      54 "'f' expects 0 arguments, got 1")
+    (rejects "(import/fn f env \"f\" [] i32/T)" 12 "invalid host function import")
+    (rejects "(import/fn f \"env\" \"f\" [i32/T] i32/T) (fn run [] i32/T (f true))"
+      59 "argument 1 of 'f' expects i32/T, got bool/T")
+    (rejects "(import/fn f \"env\" \"f\" [] i32/T) (fn run [] i32/T (f 1))"
+      52 "'f' expects 0 arguments, got 1")))
+
+(test "imported functions share names with local functions and preserve numeric widths"
+  (and
+    (rejects "(import/fn f \"env\" \"f\" [] i32/T) (fn f [] i32/T 0)" 38 "duplicate name f")
+    (rejects "(fn/private f [] i32/T 0) (import/fn f \"\" \"\" [] i32/T)" 38 "duplicate name f")
+    (rejects "(import/fn f \"m\" \"f\" [i64/T] f32/T) (fn run [] f32/T (f 7))"
+      57 "argument 1 of 'f' expects i64/T, got i32/T")
+    (rejects "(import/fn f \"m\" \"f\" [] f32/T) (fn run [] f64/T (f))"
+      49 "function result expects f64/T, got f32/T")
+    (rejects "(import/fn send \"m\" \"f\" [] unit/T) (fn run [] i32/T (+ 1 (send)))"
+      58 "argument 2 of '+' expects i32/T, got unit/T")
+    (rejects "(import/fn f \"m\" \"f\" [unit/T] unit/T)" 23 "invalid host function type")))
+
+(test "generic records reject invalid fields and expanding layouts"
+  (and
+    (rejects "(struct (Box T) [(v T)]) (fn run [] (Box bool/T) (new (Box bool/T) 1))"
+      68 "field 'v' of record '(Box bool/T)' expects bool/T, got i32/T")
+    (rejects "(struct (Box T) [(v T)]) (fn run [] i32/T (get (new (Box i32/T bool/T) 1) v))"
+      54 "type 'Box' expects 1 type argument, got 2")
+    (rejects "(struct (Box T) [(v T)]) (fn run [] unit/T (set (new (Box i32/T) 1) v 2))"
+      69 "field 'v' of record '(Box i32/T)' is immutable")
+    (rejects "(struct (Bad T) [(mut value (Bad (array/T T)))])" 30 "expanding generic layout for 'Bad'")
+    (rejects "(struct (Leaky T) [(hidden Secret)]) (struct/private Secret [])"
+      28 "private type in public signature: Secret")
+    (rejects "(struct (Box T) [(v T)]) (fn (grow T) [(v T)] unit/T (grow (new (Box T) v)))"
+      54 "expanding generic call is unsupported")
+    (rejects "(struct (Box T) [(v T)]) (fn run [] (Box i32/T) (new (Box bool/T) true))"
+      49 "function result expects (Box i32/T), got (Box bool/T)")
+    (rejects "(struct (Box T) [(v T) (mut v i32/T)])" 29 "duplicate field 'v'")))
+
+(test "imported globals validate mutability and share names with local globals"
+  (and
+    (rejects "(import/global (mut) \"m\" \"x\" i32/T)" 1 "invalid global declaration")
+    (rejects "(import/global x m \"x\" i32/T)" 16 "invalid global declaration")
+    (rejects "(import/global x \"m\" \"x\" i32/T) (fn write [] unit/T (global/set x 1))"
+      65 "cannot write an immutable global")
+    (rejects "(global x i32/T 0) (import/global x \"m\" \"x\" i32/T)" 35 "duplicate name x")
+    (rejects "(import/global x \"m\" \"x\" i32/T) (global (mut x) i32/T 0)" 46 "duplicate name x")))
+
+(test "imported tables validate host names, element types and limits"
+  (and
+    (rejects "(import/table t env \"callbacks\" funcref 0)" 1 "invalid table declaration")
+    (rejects "(import/table t \"env\" callbacks funcref 0)" 1 "invalid table declaration")
+    (rejects "(import/table t \"env\" \"callbacks\" externref 0)" 35 "unknown type 'externref'")
+    (rejects "(import/table t \"env\" \"callbacks\" funcref 2 1)" 43 "invalid table limits")
+    (rejects "(table t funcref 0) (import/table t \"env\" \"callbacks\" funcref 0)" 35 "duplicate name t")))
+
+(test "table initializers require a known monomorphic constant"
+  (and
+    (rejects "(table t funcref 0 :init (ref/func missing))" 36 "unbound name 'missing'")
+    (rejects "(table t funcref 1 :init (ref/func id)) (fn (id T) [(v T)] T v)"
+      26 "cannot infer type argument 'T' for 'id'")
+    (rejects "(import/table t \"env\" \"t\" funcref 1 :init (ref/func f))" 1 "invalid table declaration")
+    (rejects "(table t funcref 2 1 :init (ref/func f))" 18 "invalid table limits")
+    (rejects "(table t funcref 1 :init 42)" 26 "expected a constant table initializer")))
+
+(test "table bounds are ordered unsigned 32-bit integers"
+  (and
+    (rejects "(table t externref 1)" 10 "unknown type 'externref'")
+    (rejects "(table t funcref)" 1 "invalid table declaration")
+    (rejects "(table t funcref -1)" 18 "invalid table limits")
+    (rejects "(table t funcref 1.5)" 18 "invalid table limits")
+    (rejects "(table t funcref 2 1)" 18 "invalid table limits")
+    (rejects "(table t funcref 4294967296)" 18 "invalid table limits")
+    (rejects "(table t funcref 2147483648 2147483647)" 18 "invalid table limits")
+    (rejects "(table t funcref 0) (table t funcref 0)" 28 "duplicate name t")))
+
+(test "table exports use a single target and a unique external name"
+  (and
+    (rejects "(export \"t\" (table missing))" 20 "unknown table missing")
+    (rejects "(table t funcref 0) (export/values \"wrong\" (table t))" 44 "invalid export")
+    (rejects "(export \"bad\" (table t 1))" 15 "invalid export")
+    (rejects "(table t funcref 0) (fn e [] i32/T 0) (export \"e\" (table t))" 47 "duplicate export e")
+    (rejects "(table t funcref 0) (export \"e\" (table t)) (export \"e\" (table t))" 52 "duplicate export e")))
+
+(test "native table results and function references respect host signatures"
+  (and
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call-values t 0 [] i32/T))"
+      62 "table/call-values requires unit/T or a result pair")
+    (rejects "(import std/pair) (table t funcref 0) (fn f [] (pair/T unit/T i32/T) (table/call-values t 0 [] (pair/T unit/T i32/T)))"
+      104 "invalid native result slot")
+    (rejects "(import std/pair) (table t funcref 0) (fn f [] (pair/T i32/T i64/T) (table/call-values t 0 [i64/T] (pair/T i32/T i64/T) 1))"
+      121 "argument 1 of 'table/call-values' expects i64/T, got i32/T")
+    (rejects "(import/fn save \"env\" \"save\" [funcref] unit/T) (fn bad [] unit/T (save (lambda [] i32/T 1)))"
+      72 "argument 1 of 'save' expects funcref, got (-> i32/T)")
+    (rejects "(import/fn lookup \"env\" \"lookup\" [] funcref) (fn bad [] i32/T (lookup))"
+      63 "function result expects i32/T, got funcref")))
+
+(test "segment offsets check nested operations before folding constants"
+  (and
+    (rejects "(memory m 1) (data m (+ 1 (global/get missing)) [])" 39 "unknown global missing")
+    (rejects "(table t funcref 0) (elements t (+ 0 (global/get g)) []) (global (mut g) i32/T 0)"
+      50 "expected an immutable i32/T offset")
+    (rejects "(memory m 1) (data m (* 0 4294967296) [])" 27 "invalid Wasm32 offset")
+    (rejects "(table t funcref 0) (elements t (- 0 -2147483649) [])" 38 "invalid Wasm32 offset")
+    (rejects "(memory m 1) (data m (+ 1) [])" 22 "expected a constant i32/T offset")
+    (rejects "(memory m 1) (data m (i32/div 0 1) [])" 22 "invalid offset operation")))
+
+(test "segment offsets require an immutable integer global"
+  (and
+    (rejects "(memory m 1) (data m (global/get missing) [])" 34 "unknown global missing")
+    (rejects "(table t funcref 0) (elements t (global/get g) []) (global (mut g) i32/T 0)"
+      45 "expected an immutable i32/T offset")
+    (rejects "(memory m 1) (data m (global/get g) []) (global g i64/T (i64/literal \"0\"))"
+      34 "expected an immutable i32/T offset")
+    (rejects "(table t funcref 0) (elements t (global/get) [])" 33 "expected a constant i32/T offset")
+    (rejects "(memory m 1) (data m (global/get 1) [])" 34 "expected a global name")))
+
+(test "global initializers can only read earlier immutable globals of the right type"
+  (and
+    (rejects "(global g i32/T (global/get g))" 17 "expected an earlier global in this namespace")
+    (rejects "(global g i32/T (global/get later)) (global later i32/T 7)"
+      17 "expected an earlier global in this namespace")
+    (rejects "(import/global (mut src) \"m\" \"src\" i32/T) (global g i32/T (global/get src))"
+      59 "global initializer reads a mutable global")
+    (rejects "(global (mut src) i32/T 1) (global g i32/T (global/get src))"
+      44 "global initializer reads a mutable global")
+    (rejects "(import/global src \"m\" \"src\" i32/T) (global g f32/T (global/get src))"
+      53 "global initializer expects f32/T, got i32/T")
+    (rejects "(global g i32/T (global/get 0))" 29 "expected a global name")))
+
+(test "function reference globals preserve their initializer and write restrictions"
+  (and
+    (rejects "(global g funcref (ref/null-func 0))" 20 "'ref/null-func' expects 0 arguments, got 1")
+    (rejects "(global g funcref (ref/func missing))" 29 "unbound name 'missing'")
+    (rejects "(global g funcref (ref/func id)) (fn/private (id T) [(x T)] T x)"
+      19 "cannot infer type argument 'T' for 'id'")
+    (rejects "(global g funcref (ref/null-func)) (fn f [] unit/T (global/set g (ref/null-func)))"
+      64 "cannot write an immutable global")
+    (rejects "(global (mut g) funcref (ref/null-func)) (fn f [] unit/T (global/set g 0))"
+      72 "argument 2 of 'global/set' expects funcref, got i32/T")))
+
+(test "function references check names and type arguments even in unused bodies"
+  (and
+    (rejects "(ref/func)" 2 "'ref/func' expects 1 argument, got 0")
+    (rejects "(ref/func 1)" 11 "expected a function name")
+    (rejects "(ref/values f g)" 2 "'ref/values' expects 1 argument, got 2")
+    (rejects "(ref/func missing)" 11 "unbound name 'missing'")
+    (rejects "(fn/private (id T) [(x T)] T x) (fn take [] funcref (ref/func id))"
+      53 "cannot infer type argument 'T' for 'id'")
+    (rejects "(fn (unused T) [(x T)] funcref (ref/func missing))" 42 "unbound name 'missing'")
+    (rejects "(ref/null-func 1)" 2 "'ref/null-func' expects 0 arguments, got 1")))
+
+(test "table fill and growth check arity before lookup and operands after exits"
+  (and
+    (rejects "(table/fill t 0 0)" 2 "'table/fill' expects 4 arguments, got 3")
+    (rejects "(table/grow t 0)" 2 "'table/grow' expects 3 arguments, got 2")
+    (rejects "(table/fill missing 0 (ref/null-func) 0)" 13 "unknown table missing")
+    (rejects "(table/grow 0 (ref/null-func) 0)" 13 "expected a table name")
+    (rejects "(table t funcref 0) (fn f [] unit/T (table/fill t true (ref/null-func) 0))"
+      51 "argument 1 of 'table/fill' expects i32/T, got bool/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/fill t (return 42) 0 0))"
+      62 "argument 2 of 'table/fill' expects funcref, got i32/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/grow t (return 42) false))"
+      62 "argument 2 of 'table/grow' expects i32/T, got bool/T")))
+
+(test "table writes and reads distinguish missing tables from invalid indices"
+  (and
+    (rejects "(table/set t 0)" 2 "'table/set' expects 3 arguments, got 2")
+    (rejects "(table/set missing 0 (ref/null-func))" 12 "unknown table missing")
+    (rejects "(table/set 1 0 (ref/null-func))" 12 "expected a table name")
+    (rejects "(table t funcref 0) (fn f [] unit/T (table/set t false (ref/null-func)))"
+      50 "argument 1 of 'table/set' expects i32/T, got bool/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/set t (return 0) true))"
+      60 "argument 2 of 'table/set' expects funcref, got bool/T")
+    (rejects "(table/get missing 0)" 12 "unknown table missing")
+    (rejects "(table/get t)" 2 "'table/get' expects 2 arguments, got 1")
+    (rejects "(table t funcref 1) (fn f [] funcref (table/get t))"
+      39 "'table/get' expects 2 arguments, got 1")
+    (rejects "(table t funcref 0) (fn f [] funcref (table/get t false))"
+      51 "argument 1 of 'table/get' expects i32/T, got bool/T")))
+
+(test "nullable references, closures and function references are distinct"
+  (and
+    (rejects "(ref/is-null 0)" 14 "expected a nullable reference, got i32/T")
+    (rejects "(fn f [] funcref (lambda [(x i32/T)] i32/T x))"
+      18 "function result expects funcref, got (-> i32/T i32/T)")
+    (rejects "(struct funcref [])" 9 "invalid declaration name 'funcref'")))
+
+(test "indirect calls check the table element and the written signature"
+  (and
+    (rejects "(table/call absent 0 [] i32/T)" 13 "unknown table absent")
+    (rejects "(table t funcref 1) (fn f [(cb (FnRef bool/T i32/T))] i32/T (table/call t 0 [(FnRef i32/T i32/T)] i32/T cb))"
+      105 "argument 1 of 'table/call' expects (FnRef i32/T i32/T), got (FnRef bool/T i32/T)")
+    (rejects "(type/alias Step (FnRef i32/T i32/T)) (table t funcref 1) (fn f [] Step (table/call t 0 [] (Nullable Step)))"
+      73 "function result expects (FnRef i32/T i32/T), got (Nullable (FnRef i32/T i32/T))")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t 0 [bool/T] i32/T 1))"
+      67 "argument 1 of 'table/call' expects bool/T, got i32/T")
+    (rejects "(table t funcref 0) (fn f [] unit/T (table/call t 0 [unit/T] unit/T ()))"
+      54 "invalid table call parameter")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t 0 [] unit/T))"
+      36 "function result expects i32/T, got unit/T")))
+
+(test "indirect calls check the slot separately from the call arguments"
+  (and
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t false [] i32/T))"
+      50 "table index expects i32/T, got bool/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t 0 [i64/T] i32/T 1))"
+      66 "argument 1 of 'table/call' expects i64/T, got i32/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t (return 1) [i64/T] i32/T 1))"
+      75 "argument 1 of 'table/call' expects i64/T, got i32/T")
+    (rejects "(table t funcref 0) (fn f [] i32/T (table/call t 0 [i32/T] i32/T))"
+      37 "'table/call' expects 1 argument, got 0")
+    (rejects "(table/call missing 0 [i32/T] unit/T)" 2 "'table/call' expects 1 argument, got 0")
+    (rejects "(table/call-values missing 0 [] unit/T 1)" 2 "'table/call-values' expects 0 arguments, got 1")
+    (rejects "(table/call missing 0 i32/T)" 1 "expected a table, slot, parameter types and result")))
+
+(test "passive elements require distinct names and known functions"
+  (and
+    (rejects "(passive-elements s []) (passive-elements s [])" 43 "duplicate name s")
+    (rejects "(passive-elements s [missing])" 22 "unbound name 'missing'")
+    (rejects "(elements/drop gone)" 16 "unknown element segment gone")
+    (rejects "(elements/drop 1)" 16 "expected an element segment name")
+    (rejects "(table t funcref 0) (fn f [] unit/T (table/init t missing 0 0 0))"
+      51 "unknown element segment missing")
+    (rejects "(table t funcref 0) (passive-elements s []) (fn f [] unit/T (table/init t s 0 true 0))"
+      79 "argument 2 of 'table/init' expects i32/T, got bool/T")
+    (rejects "(table/init t s 0 0)" 2 "'table/init' expects 5 arguments, got 4")))
+
+(test "active elements check the table, offset and every entry"
+  (and
+    (rejects "(elements missing 0 [])" 11 "unknown table missing")
+    (rejects "(table t funcref 0) (elements t -1 [])" 33 "invalid Wasm32 offset")
+    (rejects "(table t funcref 0) (elements t 4294967296 [])" 33 "invalid Wasm32 offset")
+    (rejects "(table t funcref 0) (elements t 0 [1])" 36 "expected a constant table initializer")
+    (rejects "(table t funcref 0) (elements t 0 [nope])" 36 "unbound name 'nope'")
+    (rejects "(table t funcref 1) (fn/private (id T) [(x T)] T x) (elements t 0 [id])"
+      68 "cannot infer type argument 'T' for 'id'")))
+
+(test "table copies resolve both tables and check the final length after an exit"
+  (and
+    (rejects "(table/copy t t 0 0)" 2 "'table/copy' expects 5 arguments, got 4")
+    (rejects "(table/copy 1 t 0 0 0)" 13 "expected a table name")
+    (rejects "(table/copy dst src 0 0 0)" 13 "unknown table dst")
+    (rejects "(table dst funcref 0) (fn f [] unit/T (table/copy dst src 0 0 0))" 55 "unknown table src")
+    (rejects "(table t funcref 0) (fn f [] i32/T (do (table/copy t t (return 3) 0 false) 0))"
+      69 "argument 3 of 'table/copy' expects i32/T, got bool/T")))
+
+(test "table size requires one named table"
+  (and
+    (rejects "(table/size missing)" 13 "unknown table missing")
+    (rejects "(table/size)" 2 "'table/size' expects 1 argument, got 0")
+    (rejects "(table/size 1)" 13 "expected a table name")))
+
+(test "imported memories check host names, limits and collisions"
+  (and
+    (rejects "(import/memory heap env \"x\" 0)" 1 "unsupported memory declaration")
+    (rejects "(import/memory heap \"env\" 1 0)" 1 "unsupported memory declaration")
+    (rejects "(import/memory 3 \"env\" \"x\" 0)" 1 "invalid memory declaration")
+    (rejects "(import/memory heap \"env\" \"x\")" 2 "expected memory limits")
+    (rejects "(import/memory heap \"env\" \"x\" 0 65537)" 33 "invalid memory page count")
+    (rejects "(import/memory heap \"env\" \"x\" 2 1)" 33 "memory maximum below minimum")
+    (rejects "(import/memory heap \"env\" \"x\" -1)" 31 "invalid memory immediate")
+    (rejects "(import/memory heap \"env\" \"x\" 0) (memory heap 1)" 42 "duplicate name heap")))
+
+(test "passive data segments require byte contents and distinct names"
+  (and
+    (rejects "(passive-data seed [256])" 21 "expected a byte in 0 through 255")
+    (rejects "(passive-data seed 1)" 1 "invalid data segment")
+    (rejects "(passive-data seed []) (passive-data seed [])" 38 "duplicate name seed")
+    (rejects "(data/drop unknown)" 12 "unknown data segment unknown")
+    (rejects "(data/drop)" 2 "'data/drop' expects 1 argument, got 0")))
+
+(test "memory initialization resolves the segment and memory before checking operands"
+  (and
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/init heap bad 0 0 0))" 51 "unknown data segment bad")
+    (rejects "(passive-data s []) (fn f [] unit/T (memory/init bad s 0 0 0))" 50 "unknown memory bad")
+    (rejects "(memory heap 1) (passive-data s []) (fn f [] i32/T (memory/init heap s (return 1) 0 false))"
+      85 "argument 3 of 'memory/init' expects i32/T, got bool/T")))
+
+(test "active data segments use a known memory and unsigned offsets"
+  (and
+    (rejects "(data other 0 []) (memory heap 1)" 7 "unknown memory other")
+    (rejects "(memory heap 1) (data heap -1 [])" 28 "invalid Wasm32 offset")
+    (rejects "(memory heap 1) (data heap 4294967296 [])" 28 "invalid Wasm32 offset")
+    (rejects "(memory heap 1) (data heap 0.5 [])" 28 "invalid Wasm32 offset")))
+
+(test "data segments reject non-byte values at their source location"
+  (and
+    (rejects "(memory heap 1) (data heap 0 [0 256])" 33 "expected a byte in 0 through 255")
+    (rejects "(memory heap 1) (data heap 0 [1.5])" 31 "expected a byte in 0 through 255")
+    (rejects "(memory heap 1) (data heap 0 [-1])" 31 "expected a byte in 0 through 255")
+    (rejects "(memory heap 1) (data heap 0 [true])" 31 "expected a byte, text literal or typed data run")
+    (rejects "(memory heap 1) (data heap 0 \"abc\")" 17 "invalid data segment")))
+
+(test "memory declarations check page counts and limit order"
+  (and
+    (rejects "(memory heap)" 2 "expected memory limits")
+    (rejects "(memory \"heap\" 0)" 1 "invalid memory declaration")
+    (rejects "(memory heap -1)" 14 "invalid memory immediate")
+    (rejects "(memory heap 65537)" 14 "invalid memory page count")
+    (rejects "(memory heap 0 65537)" 16 "invalid memory page count")
+    (rejects "(memory heap 2 1)" 16 "memory maximum below minimum")
+    (rejects "(memory heap 0 0.5)" 16 "invalid memory immediate")
+    (rejects "(memory heap 0 1 2)" 18 "invalid memory limits or options")
+    (rejects "(memory heap 0) (memory heap 1)" 25 "duplicate name heap")))
+
+(test "floating memory accesses check address, value and result widths"
+  (and
+    (rejects "(memory heap 1) (fn f [(p f32/T)] f32/T (memory/load-f32 heap p))"
+      63 "argument 1 of 'memory/load-f32' expects i32/T, got f32/T")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/store-f32 heap 0 (f64/literal 1)))"
+      58 "argument 2 of 'memory/store-f32' expects f32/T, got f64/T")
+    (rejects "(memory heap 1) (fn f [(x f32/T)] unit/T (memory/store-f64 heap 0 x))"
+      67 "argument 2 of 'memory/store-f64' expects f64/T, got f32/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-f64 heap (return 3) 0))"
+      66 "argument 2 of 'memory/store-f64' expects f64/T, got i32/T")
+    (rejects "(memory heap 1) (fn f [] f32/T (memory/load-f64 heap 0))"
+      32 "function result expects f32/T, got f64/T")))
+
+(test "bulk memory operations check every operand even after a return"
+  (and
+    (rejects "(memory/copy unknown unknown 0 1 2)" 14 "unknown memory unknown")
+    (rejects "(memory/fill heap 0 1)" 2 "'memory/fill' expects 4 arguments, got 3")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/copy heap heap false 0 0))"
+      56 "argument 1 of 'memory/copy' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/copy heap heap (return 1) false 0))"
+      66 "argument 2 of 'memory/copy' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/fill heap 0 (return 1) false))"
+      63 "argument 3 of 'memory/fill' expects i32/T, got bool/T")))
+
+(test "wide integer loads and stores distinguish addresses from stored values"
+  (and
+    (rejects "(memory/load-i64 heap 0)" 18 "unknown memory heap")
+    (rejects "(memory/store-i64 heap 0)" 2 "'memory/store-i64' expects 3 arguments, got 2")
+    (rejects "(memory heap 1) (fn f [] i64/T (memory/load-i64 heap (i64/from-i32 0)))"
+      54 "argument 1 of 'memory/load-i64' expects i32/T, got i64/T")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/store-i64 heap (i64/from-i32 0) (i64/from-i32 0)))"
+      56 "argument 1 of 'memory/store-i64' expects i32/T, got i64/T")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/store-i64 heap 0 0))"
+      58 "argument 2 of 'memory/store-i64' expects i64/T, got i32/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-i64 heap (return 3) 0))"
+      66 "argument 2 of 'memory/store-i64' expects i64/T, got i32/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/load-i64 heap 0))"
+      32 "function result expects i32/T, got i64/T")))
+
+(test "integer stores check narrow and full-width operands after exits"
+  (and
+    (rejects "(memory/load-i32 heap 1)" 18 "unknown memory heap")
+    (rejects "(memory/store-i32 heap 1)" 2 "'memory/store-i32' expects 3 arguments, got 2")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/load-i32 heap true))"
+      54 "argument 1 of 'memory/load-i32' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/store-i32 heap 0 (i64/from-i32 1)))"
+      58 "argument 2 of 'memory/store-i32' expects i32/T, got i64/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-i32 heap (return 2) false))"
+      66 "argument 2 of 'memory/store-i32' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/load-i16 heap true))"
+      54 "argument 1 of 'memory/load-i16' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-i16 heap (return 1) (i64/from-i32 1)))"
+      66 "argument 2 of 'memory/store-i16' expects i32/T, got i64/T")))
+
+(test "packed and vector memory operations retain their operand types"
+  (and
+    (rejects "(memory m 1) (fn f [(p i64/T)] i64/T (memory/load-u32-as-i64 m p))"
+      64 "argument 1 of 'memory/load-u32-as-i64' expects i32/T, got i64/T")
+    (rejects "(memory m 1) (fn f [] unit/T (memory/store-i64-as-i8 m 0 1))"
+      58 "argument 2 of 'memory/store-i64-as-i8' expects i64/T, got i32/T")
+    (rejects "(memory m 1) (fn f [(p i64/T)] v128/T (memory/load-v128 m p))"
+      59 "argument 1 of 'memory/load-v128' expects i32/T, got i64/T")
+    (rejects "(memory m 1) (fn f [] unit/T (memory/store-v128 m 0 1))"
+      53 "argument 2 of 'memory/store-v128' expects v128/T, got i32/T")))
+
+(test "byte accesses check the memory name, argument count and value type"
+  (and
+    (rejects "(memory/load-byte heap 0)" 19 "unknown memory heap")
+    (rejects "(memory/load-byte heap)" 2 "'memory/load-byte' expects 2 arguments, got 1")
+    (rejects "(memory/store-byte heap 0)" 2 "'memory/store-byte' expects 3 arguments, got 2")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/load-byte heap true))"
+      55 "argument 1 of 'memory/load-byte' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] unit/T (memory/store-byte heap false 0))"
+      57 "argument 1 of 'memory/store-byte' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-byte heap (return 0) true))"
+      67 "argument 2 of 'memory/store-byte' expects i32/T, got bool/T")
+    (rejects "(memory heap 1) (fn f [] i32/T (memory/store-byte heap 0 1))"
+      32 "function result expects i32/T, got unit/T")))
+
+(test "memory growth counts the memory name and one page delta"
+  (and
+    (rejects "(memory/grow heap 1)" 14 "unknown memory heap")
+    (rejects "(memory heap 0) (fn f [] i32/T (memory/grow other 1))" 45 "unknown memory other")
+    (rejects "(memory/grow 0 1)" 14 "expected a memory name")
+    (rejects "(memory/grow heap)" 2 "'memory/grow' expects 2 arguments, got 1")
+    (rejects "(memory/grow heap 1 1)" 2 "'memory/grow' expects 2 arguments, got 3")
+    (rejects "(memory heap 0) (fn f [] i32/T (memory/grow heap true))"
+      50 "argument 1 of 'memory/grow' expects i32/T, got bool/T")))
+
+(test "memory size requires exactly one memory name"
+  (and
+    (rejects "(memory/size heap)" 14 "unknown memory heap")
+    (rejects "(memory a 0) (fn f [] i32/T (memory/size b))" 42 "unknown memory b")
+    (rejects "(memory/size 0)" 14 "expected a memory name")
+    (rejects "(memory/size)" 2 "'memory/size' expects 1 argument, got 0")
+    (rejects "(memory/size a b)" 2 "'memory/size' expects 1 argument, got 2")
+    (rejects "(memory m 1) (fn f [] i32/T (memory/size m 0))" 30 "'memory/size' expects 1 argument, got 2")))
+
+(test "integer globals enforce signed literal bounds and typed writes"
+  (and
+    (rejects "(global x)" 9 "invalid global declaration")
+    (rejects "(global x i64/T 7)" 17 "global initializer expects i64/T, got i32/T")
+    (rejects "(global x i64/T (i64/literal \"9223372036854775808\"))"
+      30 "expected a signed decimal i64/T literal")
+    (rejects "(global x i64/T (i64/literal \"-9223372036854775809\"))"
+      30 "expected a signed decimal i64/T literal")
+    (rejects "(global x i64/T (i64/literal))" 18 "'i64/literal' expects 1 argument, got 0")
+    (rejects "(import/global (mut x) \"m\" \"x\" i64/T) (fn bad [] unit/T (global/set x 7))"
+      71 "argument 2 of 'global/set' expects i64/T, got i32/T")
+    (rejects "(global x i64/T (i64/literal \"0\")) (fn bad [] i32/T (global/get x))"
+      53 "function result expects i32/T, got i64/T")))
+
+(test "floating globals require a literal of the declared width"
+  (and
+    (rejects "(global x f32/T (f32/literal 1))" 30 "expected a decimal f32/T string literal")
+    (rejects "(global x f32/T (f64/literal 1))" 17 "global initializer expects f32/T, got f64/T")
+    (rejects "(global x f64/T (f64/literal \"1\"))" 30 "expected a number literal")
+    (rejects "(global x f64/T (f64/literal 1 2))" 18 "'f64/literal' expects 1 argument, got 2")
+    (rejects "(import/global (mut x) \"m\" \"x\" f32/T) (fn bad [(v f64/T)] unit/T (global/set x v))"
+      80 "argument 2 of 'global/set' expects f32/T, got f64/T")))
+
+(test "constant integer expressions validate nested literals and global reads"
+  (and
+    (rejects "(global x i32/T false)" 17 "global initializer expects i32/T, got bool/T")
+    (rejects "(global x i32/T (+ 1 2147483648))" 22 "expected an i32/T literal")
+    (rejects "(global x i32/T (* 0 (+ 1 (global/get x))))" 27 "expected an earlier global in this namespace")
+    (rejects "(global x i32/T (- (global/get later) 1)) (global later i32/T 9)"
+      20 "expected an earlier global in this namespace")
+    (rejects "(global (mut x) i32/T 1) (global y i32/T (+ 0 (global/get x)))"
+      47 "global initializer reads a mutable global")
+    (rejects "(global x i64/T (i64/literal \"9\")) (global y i32/T (* 0 (global/get x)))"
+      57 "argument 2 of '*' expects i32/T, got i64/T")))
+
+(test "wide constant operations validate each operand before folding"
+  (and
+    (rejects "(global x i64/T (i64/+ 1 (i64/literal \"2\")))"
+      24 "argument 1 of 'i64/+' expects i64/T, got i32/T")
+    (rejects "(global x i32/T 1) (global y i64/T (i64/* (global/get x) (i64/literal \"2\")))"
+      43 "argument 1 of 'i64/*' expects i64/T, got i32/T")
+    (rejects "(global x i64/T (i64/- (i64/literal \"1\") (global/get x)))"
+      42 "expected an earlier global in this namespace")
+    (rejects "(global x i64/T (i64/+ (i64/literal \"9223372036854775808\") (i64/literal \"1\")))"
+      37 "expected a signed decimal i64/T literal")))
+
+(test "integer global initializers check arithmetic arity and literal range"
+  (and
+    (rejects "(global x i32/T (+ 1))" 18 "'+' expects 2 arguments, got 1")
+    (rejects "(global x i32/T (+ 0 (i32/div 4 2)))" 22 "expected a constant global initializer")
+    (rejects "(global x i32/T 2147483648)" 17 "expected an i32/T literal")
+    (rejects "(global x i32/T 0.5)" 17 "expected an i32/T literal")
+    (rejects "(global x i32/T 1) (global x i32/T 2)" 28 "duplicate name x")))
+
+(test "global reads require one name and retain the declared type in generic functions"
+  (and
+    (rejects "(global/get missing)" 13 "unknown global missing")
+    (rejects "(global/get)" 2 "'global/get' expects 1 argument, got 0")
+    (rejects "(global/get 1)" 13 "expected a global name")
+    (rejects "(global x i32/T 1) (fn (bad T) [(v T)] bool/T (global/get x))"
+      47 "function result expects bool/T, got i32/T")))
+
+(test "mutable global declarations require one distinct name"
+  (and
+    (rejects "(global (mut) i32/T 1)" 1 "invalid global declaration")
+    (rejects "(global (mut x y) i32/T 1)" 1 "invalid global declaration")
+    (rejects "(global (other x) i32/T 1)" 1 "invalid global declaration")
+    (rejects "(global (mut x) i32/T 1) (global x i32/T 1)" 34 "duplicate name x")))
+
+(test "global writes require a mutable destination and return unit"
+  (and
+    (rejects "(global x i32/T 1) (fn run [] unit/T (global/set x 2))" 50 "cannot write an immutable global")
+    (rejects "(global (mut x) i32/T 1) (fn (bad T) [(v T)] unit/T (global/set x true))"
+      67 "argument 2 of 'global/set' expects i32/T, got bool/T")
+    (rejects "(global (mut x) i32/T 1) (fn run [] i32/T (global/set x 1))"
+      43 "function result expects i32/T, got unit/T")
+    (rejects "(global/set x 2)" 13 "unknown global x")
+    (rejects "(global/set x)" 2 "'global/set' expects 2 arguments, got 1")))
+
+(test "memory exports validate the target kind and name"
+  (and
+    (rejects "(export \"m\" (memory missing))" 21 "unknown memory missing")
+    (rejects "(memory heap 1) (export \"m\" (memory other))" 37 "unknown memory other")
+    (rejects "(memory heap 1) (export \"m\" (memory))" 29 "invalid export")
+    (rejects "(memory heap 1) (export \"m\" (memory heap heap))" 29 "invalid export")
+    (rejects "(memory heap 1) (export/values \"m\" (memory heap))" 36 "invalid export")))
+
+(test "memory exports share their external name with functions and globals"
+  (and
+    (rejects "(export \"f\" (memory heap)) (memory heap 1) (fn f [] i32/T 0)" 9 "duplicate export f")
+    (rejects "(memory heap 1) (global x i32/T 0) (export \"x\" (global x)) (export \"x\" (memory heap))"
+      68 "duplicate export x")
+    (rejects "(memory heap 1) (export \"x\" (memory heap)) (export \"x\" (memory heap))"
+      52 "duplicate export x")))
+
+(test "global exports validate the target and cannot duplicate a function export"
+  (and
+    (rejects "(export \"cell\" (global missing))" 24 "unknown global missing")
+    (rejects "(export \"cell\" (global))" 16 "invalid export")
+    (rejects "(export \"read\" (global v)) (global v i32/T 1) (fn read [] i32/T 0)" 9 "duplicate export read")
+    (rejects "(export \"same\" (global v)) (export \"same\" f) (global v i32/T 1) (fn/private f [] i32/T 2)"
+      36 "duplicate export same")))

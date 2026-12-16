@@ -3,6 +3,10 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+The checker validates argument counts before resolving names for table operations, `memory/size`, `memory/grow` and named function references.
+Indirect calls count the arguments after the signature against its parameter list.
+Parenthesized declaration names require type parameters.
+
 Named calls to compatible `import/fn` declarations use the host slot directly, including calls nested inside other operands.
 The emitter keeps adapters for boolean normalization, unit conversion and packing native results into pairs.
 It emits a counted loop for [derived enumeration](bench/README.md#derived-enumeration) above eight cases.
@@ -2078,13 +2082,18 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the reference checker sessions and diagnostics for behavior missing from the standalone tests.
-Start with [session edits](tests/session-edits.mjs) and [diagnostic cases](src/diagnostics_test.mbt).
+Audit the source-location tests after the first table of [reference diagnostics](src/diagnostics_test.mbt).
+Start with imported aliases, record fields and lambda annotations across [session edits](tests/session-edits.mjs).
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [diagnostic suite](compiler/diagnostic.test.dx) checks exact columns and messages through the self-hosted pipeline.
+The [checker session](tests/check-session.mjs) exercises cases that need the installed standard library as imports change.
+Together with the [initializer tests](compiler/program.test.dx), these cover the first table of reference diagnostics.
+Three historical rejections are valid boolean global declarations in dX.
 
 The release bundle and clean bootstrap omit the MoonBit compiler, assembler and session adapters.
 The [release checks](tests/release.sh) recover a module with the installed launcher and rebuild it byte for byte.

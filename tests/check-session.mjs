@@ -3906,6 +3906,50 @@ ${wrappers.join('\n')}
 }
 
 async function checkDiagnosticNames() {
+  if (standalone && !reference) {
+    // Reuse one session as the standard imports and their inferred types change.
+    for (const [source, diagnostic] of [
+      ["(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) (import std/array) (fn f [(xs (array/T i32/T))] (array/T i32/T) (array/sorted-by xs (lambda [x] (new OnlyEq))))",
+        ":1:123: 'array/sorted-by' requires OnlyEq to implement order/Ord"],
+      ["(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) (import std/array) (fn f [] (array/T OnlyEq) (array/sorted (array/literal OnlyEq (new OnlyEq))))",
+        ":1:104: 'array/sorted' requires OnlyEq to implement order/Ord"],
+      ["(import std/iter) (fn bad [(items (iter/T i32/T))] (iter/T i32/T) (iter/take items true))",
+        ":1:84: argument 2 of 'iter/take' expects i32/T, got bool/T"],
+      ["(import std/iter) (fn bad [(xs (iter/T i32/T))] bool/T (iter/fold xs true (lambda [acc item] item)))",
+        ":1:94: lambda result expects bool/T, got i32/T"],
+      ["(import std/iter) (import std/option) (fn bad [(xs (iter/T i32/T))] (-> (option/T i32/T)) (get xs pull))",
+        ":1:99: opaque record '(iter/T i32/T)'"],
+      ["(import std/pair) (import std/hash) (struct Key []) (fn bad [] i32/T (hash/of (pair/make 1 (new Key))))",
+        ":1:71: 'hash/of' requires Key to implement hash/Hash\n  required by hash/Hash for (pair/T i32/T Key) (field second)"],
+      ["(import std/set) (struct Key []) (fn bad [(xs (set/T Key))] (array/T Key) (set/values xs))",
+        ":1:76: 'set/values' requires Key to implement order/Ord"],
+      ["(import std/set) (fn bad [(xs (set/T text/T))] (set/T text/T) (set/union xs true))",
+        ":1:77: argument 2 of 'set/union' expects (set/T text/T), got bool/T"],
+      ["(import std/set) (fn bad [(s (set/T text/T))] bool/T (get s members))",
+        ":1:61: opaque record '(set/T text/T)'"],
+      ["(import std/set) (fn bad [(s (set/T text/T))] bool/T (set/insert s 42))",
+        ":1:68: argument 2 of 'set/insert' expects text/T, got i32/T"],
+      ["(import std/list) (import std/equal) (struct Missing []) (fn bad [(xs (list/T Missing))] bool/T (equal/same xs xs))",
+        ":1:98: 'equal/same' requires Missing to implement equal/Eq\n  required by equal/Eq for (list/T Missing)"],
+      ["(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) (import std/list) (import std/order) (fn bad [(xs (list/T OnlyEq))] order/T (order/compare xs xs))",
+        ":1:135: 'order/compare' requires OnlyEq to implement order/Ord\n  required by order/Ord for (list/T OnlyEq)"],
+      ["(import std/equal) (struct Missing []) (fn f [] (-> Missing Missing bool/T) equal/same)",
+        ":1:77: 'equal/same' requires Missing to implement equal/Eq"],
+      ["(import std/list) (fn bad [] (list/T bool/T) (list/filter-map ((list/empty i32/T)) (lambda [x] x)))",
+        ":1:96: lambda result expects (option/T bool/T), got i32/T"],
+      ["(import std/list) (list/partition ((list/empty i32/T)) (lambda [n] (+ n 1)))",
+        ":1:68: lambda result expects bool/T, got i32/T"],
+      ["(import std/result) (fn f [] (result/T i32/T bool/T) (result/and-then (variant (result/T i32/T bool/T) Err false) (lambda [(n i32/T)] (result/T i32/T i32/T) (variant (result/T i32/T i32/T) Ok n))))",
+        ":1:135: lambda result expects (result/T i32/T bool/T), got (result/T i32/T i32/T)"],
+      ["(import std/result) (fn f [] (result/T i32/T bool/T) (result/map-error (variant (result/T i32/T bool/T) Ok 1) (lambda [(n text/T)] bool/T true)))",
+        ":1:123: expected bool/T for lambda parameter 1, got text/T"],
+      ["(import std/result) (fn gather [(xs (array/T (result/T text/T bool/T)))] (result/T (array/T text/T) i32/T) (result/collect xs))",
+        ":1:108: function result expects (result/T (array/T text/T) i32/T), got (result/T (array/T text/T) bool/T)"],
+    ]) {
+      writeFileSync(file, source)
+      assert.deepEqual(await request(), {ok: false, diagnostic: file + diagnostic})
+    }
+  }
   writeFileSync(dep, [
     '(import std/option :as inner)',
     '(struct (Entry A) [(value (inner/T A))])',

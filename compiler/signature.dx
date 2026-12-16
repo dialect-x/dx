@@ -548,7 +548,9 @@
                       (variable ctx binder name (array/filter (array/of-vector out) (lambda [bound] (ref/same binder (get bound binder)))))))
                   (_ (raise (error ctx token "unsupported generic parameter")))))
               (_ (variable ctx token (try/result (parameter-name ctx token)) (array/literal Bound))))))))
-    (_ (raise (error ctx header "invalid function header")))))
+    ((Group 40 (:array {value (Symbol name)}))
+      (raise (error ctx header (text/format "expected type parameters after '" name "' or use the bare name"))))
+    (_ (raise (error ctx header "invalid declaration header")))))
 
 ; Inspects a declaration before specialization.
 ; Creates a child scope with its own type variables and visibility rules.

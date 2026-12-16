@@ -2930,49 +2930,62 @@
           (variant _ Ok (signature/make (get scope source) form "FnRef" (variant _ Builtin) expected))))
       (_ (raise (error scope form "expected a function table"))))))
 
+; Checks the written argument count before resolving a table or its initializer.
+(fn/private table-target [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (start i32/T) (count i32/T)] (result/T Table signature/Error)
+  (do
+    (try/result (check-count scope items start name count))
+    (if (get scope in-table) (raise (error scope form "expected a constant table initializer")) ())
+    (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 1))))
+
+(fn/private table-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (match items
+    ((:array _ _ position {value (Group 91 params)} written :rest)
+      (let/* [
+        (count (- (array/length params) 1))
+        (target (try/result (table-target scope form items name 5 count)))
+        (type (get target type))
+        (index (builtin scope form "i32/T"))
+        (slot (try/result (infer scope position (variant _ Some index))))
+        (_ (try/result (require-type scope index slot "table index")))
+        (ctx (get scope context))
+        (result (try/result (signature/annotation ctx written)))
+        (parts (try/result (array/try-init (+ count 1) (lambda [i]
+          (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
+        (callback (try/result (table-signature scope written type parts (text/= name "table/call-values"))))
+        (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))
+        (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
+        (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))
+    (_ (raise (error scope form "expected a table, slot, parameter types and result")))))
+
 (fn/private table-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
-    (_ (if (< (array/length items) 2) (raise (error scope form "expected a table name")) ()))
-    ; Stop recursive lookups before resolving a nested initializer.
-    (_ (if (get scope in-table) (raise (error scope form "expected a constant table initializer")) ()))
-    (target (try/result (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 1))))
+    (count (match name
+      ("table/size" 1)
+      ("table/get" 2)
+      ((:or "table/set" "table/grow") 3)
+      ("table/fill" 4)
+      (_ 5)))
+    (target (try/result (table-target scope form items name 1 count)))
     (type (get target type))
     (index (builtin scope form "i32/T"))]
     (match name
       ("table/init"
         (let/* [
-          (_ (try/result (check-count scope items 1 name 5)))
           (segment (try/result (element-source scope (array/get items 2))))
           (_ (try/result (compatible scope (array/get items 2) segment type)))
           (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableInit target segment args) args))))
       ("table/copy"
         (let/* [
-          (_ (try/result (check-count scope items 1 name 5)))
           (from (try/result (resolve-table (get scope index) (get scope owner) (get scope source) (array/get items 2))))
           (_ (if (reference/can-copy (get from type) type) () (raise (error scope form "incompatible table elements"))))
           (args (try/result (arguments scope items 3 name 3 (lambda [_] index))))]
           (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op TableCopy target from args) args))))
-      ((:or "table/call" "table/call-values")
-        (match items
-          ((:array _ _ position {value (Group 91 params)} written :rest)
-            (let/* [
-              (slot (try/result (infer scope position (variant _ Some index))))
-              (_ (try/result (require-type scope index slot "table index")))
-              (ctx (get scope context))
-              (result (try/result (signature/annotation ctx written)))
-              (count (- (array/length params) 1))
-              (parts (try/result (array/try-init (+ count 1) (lambda [i]
-                (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
-              (callback (try/result (table-signature scope written type parts (text/= name "table/call-values"))))
-              (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))
-              (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
-              (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))
-          (_ (raise (error scope form "expected a table, slot, parameter types and result")))))
       (_ (let/* [
-        (count (match name ("table/size" 0) ("table/get" 1) ("table/fill" 3) (_ 2)))
-        (args (try/result (arguments scope items 2 name count (lambda [i]
+        (args (try/result (arguments scope items 2 name (- count 1) (lambda [i]
           (if (= i (if (text/= name "table/grow") 0 1)) type index)))))
         (result (match name ((:or "table/size" "table/grow") index) ("table/get" type) (_ (builtin scope form "unit/T"))))]
         (variant _ Ok (strict-operation form result (variant Op TableAccess target name args) args)))))))
@@ -3151,7 +3164,8 @@
     (trailing (if (> limit 0) 1 0))
     (arity (+ count trailing))
     (start (- (array/length items) arity))
-    (_ (if (< start 2) (try/result (check-count scope items 1 name (+ 1 arity))) ()))
+    (_ (if (or (< start 2) (match (get operation kind) ((Indexed) true) (_ false)))
+      (try/result (check-count scope items 1 name (+ 1 arity))) ()))
     (memory (try/result (memory-name scope (array/get items 1))))
     (lane (if (> limit 0) (try/result (lane-index scope (array/get items (+ start count)) limit)) 0))
     (address (try/result (memory/address-type (get scope index) memory)))
@@ -4943,10 +4957,12 @@
         (do (try/result (check-count scope items 1 name 0))
           (variant _ Ok (literal scope form "funcref" (variant Op Primitive "ref/null" (array/literal Expr))))))
       ((:or "ref/func" "ref/values")
-        (match items
-          ((:array _ (:as {value (Symbol id)} token))
-            (named-reference scope form token id expected guide (text/= name "ref/values")))
-          (_ (raise (error scope form "expected a function name")))))
+        (let/* [
+          (_ (try/result (check-count scope items 1 name 1)))
+          (token (array/get items 1))]
+          (match (get token value)
+            ((Symbol id) (named-reference scope form token id expected guide (text/= name "ref/values")))
+            (_ (raise (error scope token "expected a function name"))))))
       ("cont/switch" (switch-to scope form items))
       ("cont/suspend" (suspend scope form items))
       ("cont/new" (new-continuation scope form items expected guide))
@@ -5053,7 +5069,8 @@
         (do (try/result (check-count scope items 1 name 1))
           (let segment (try/result (element-source scope (array/get items 1)))
             (variant _ Ok (literal scope form "unit/T" (variant Op DropElements segment))))))
-      ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
+      ((:or "table/call" "table/call-values") (table-call scope form items name))
+      ((:or "table/init" "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
       ((:or "array/from-data" "immutable-array/from-data" "byte-array/from-data" "u16-array/from-data" "immutable-byte-array/from-data" "immutable-u16-array/from-data") (from-data scope form items name))
       ((:or "array/from-elements" "immutable-array/from-elements") (from-elements scope form items name))
