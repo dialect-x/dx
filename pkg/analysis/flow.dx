@@ -27,7 +27,7 @@
 (struct/private Policy [(models (map/T i32/T Model)) (returns (map/T i32/T i32/T))])
 
 ; Keeps a shared call index with separate return summaries for each rule.
-(struct/opaque T [(index call/Index) (units Policy) (encoding Policy) (mut indirect i32/T)])
+(struct/opaque T [(files (array/T call/File)) (index call/Index) (units Policy) (encoding Policy) (mut indirect i32/T)])
 
 (struct/private Totals [(details (vector/T Detail)) (mut unknown i32/T) (mut exhausted i32/T) (mut checked i32/T)])
 
@@ -92,7 +92,7 @@
 ; Validates annotations once per referenced declaration and indexes the calls for both rules.
 (fn try-prepare [(facts call/T) (annotations (-> call/Declaration (result/T (array/T Annotation) text/T)))] (result/T T text/T)
   (let/* [
-    (state (new T (call/index facts) (new Policy (map/create) (map/create)) (new Policy (map/create) (map/create)) 0))
+    (state (new T (get facts files) (call/index facts) (new Policy (map/create) (map/create)) (new Policy (map/create) (map/create)) 0))
     (_ (try/result (array/try-for-each (get facts sites) (lambda [(site call/Site)] (result/T unit/T text/T)
       (match (get site target)
         ((Indirect _) (variant _ Ok (set state indirect (+ 1 (get state indirect)))))
@@ -152,6 +152,9 @@
       (lambda [item] (get (get (get (get item flow) producer) form) start))))]
     (new Report warnings (array/of-vector (get totals details)) (get totals checked) (get totals unknown) (get totals exhausted)
       (get state indirect))))
+
+; Lists the entry and referenced files whose revisions determined these annotations.
+(fn files [(state T)] (array/T call/File) (array/clone (get state files)))
 
 ; Compares declared result units with the receiving parameter units.
 (fn units [(state T) (budget i32/T)] Report

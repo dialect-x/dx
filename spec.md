@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make [flow diagnostics](pkg/README.md#running-the-flow-rules) consumable by dX tools without parsing human-readable output.
-Emit a versioned S-expression with source revision, rule ID, severity, spans and ordered explanation steps.
-Test a reader against both complete and partial traces and reject stale source revisions.
+Extend [flow summaries](pkg/analysis/README.md#checking-typed-annotations) to recognize a parameter returned through immutable local aliases in the entry file.
+Use checked binding identities from `dx calls --bindings` and keep the summary specific to a parameter slot at each invocation.
+Test shadowing, reordered arguments, independent calls and explicit result annotations.
+Keep transformed values and missing binding information unknown.
 
 ### Recent progress
+
+The [flow diagnostic reader](pkg/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
+Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
 
 The [flow rules](pkg/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
 The [command](pkg/check-flow.dx) checks both unit mismatches and repeated encoding with separate visit budgets.

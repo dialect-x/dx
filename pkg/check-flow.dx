@@ -3,6 +3,7 @@
 
 (import analysis/binding)
 (import analysis/call)
+(import analysis/diagnostic)
 (import analysis/flow)
 (import flow-tag)
 (import std/array)
@@ -29,62 +30,59 @@
     ((Last span) (via "do " span))
     ((Body span) (via "body " span))))
 
-(fn/private detail [(item flow/Detail) (rule text/T)] text/T
+(fn/private location [(s binding/Span)] text/T
+  (text/format (get s start) ".." (get s end)))
+
+(fn/private describe-note [(item diagnostic/Finding) (rule text/T) (steps text/T)] text/T
   (let/* [
-    (use (get (get item consumer) form))
-    (reason (match (get item reason)
+    (at (text/format " at " (location (get item primary)) steps))
+    (reason (match (get item kind)
       ((Budget) "Visit budget exhausted")
-      ((Stopped {span span reason why steps steps})
-        (text/format (match why
-          ((Expression) "Unsupported expression")
-          ((Omitted slot) (text/format "Omitted slot " slot)))
-          " at " (get span start) ".." (get span end) (text/join (array/map (array/of-list steps) describe) "")))
-      ((OtherCodec {producer {form form} steps steps} codec)
-        (text/format "Different codec " codec " at " (get form start) ".." (get form end)
-          (text/join (array/map (array/of-list steps) describe) "")))
-      ((Unlabeled {producer {form form} steps steps})
-        (text/format "Result without a known " rule " at " (get form start) ".." (get form end)
-          (text/join (array/map (array/of-list steps) describe) "")))))]
-    (text/format (get use start) ".." (get use end) " note [" rule "-incomplete] " reason
-      " for slot " (get item slot) ".")))
+      ((Expression) (text/format "Unsupported expression" at))
+      ((Omitted slot) (text/format "Omitted slot " slot at))
+      ((OtherCodec codec) (text/format "Different codec " codec at))
+      ((Unlabeled) (text/format "Result without a known " rule at))
+      (_ (trap))))]
+    (text/format reason " for slot " (get item slot))))
 
-(fn/private display [(path text/T) (rule text/T) (report flow/Report) (explain bool/T)] unit/T
-  (do
-    (array/for-each (get report warnings) (lambda [item]
-      (let/* [
-        (flow (get item flow))
-        (result (get (get flow producer) form))
-        (use (get (get flow consumer) form))
-        (via (text/join (array/map (array/of-list (get flow steps)) describe) ""))
-        (message (if (text/= rule "unit")
-          (text/format "[unit-mismatch] Result in " (get item actual) via " reaches slot " (get flow slot)
-            " expecting " (get item expected))
-          (text/format "[double-encoding] Result encoded with " (get item actual) via
-            " reaches slot " (get flow slot) " of another " (get item expected) " encoder")))]
-        (cli/println (text/format path ":" (get result start) ".." (get result end)
-          " warning " message " at " (get use start) ".." (get use end) ".")))))
-    (if explain
-      (array/for-each (get report details) (lambda [item]
-        (cli/println (text/format path ":" (detail item rule)))))
-      ())
-    (cli/println (text/format rule " checked " (get report checked) ", unknown inputs " (get report unknown)
-      ", exhausted inputs " (get report exhausted) ", indirect calls " (get report indirect)))))
+(fn/private display [(path text/T) (group diagnostic/Group) (explain bool/T)] unit/T
+  (let rule (get group rule)
+    (do
+      (array/for-each (get group findings) (lambda [item]
+        (let/* [
+          (kind (get item kind))
+          (level (diagnostic/severity kind))
+          (note (text/= level "note"))]
+          (if (and note (! explain)) ()
+            (let/* [
+              (use (location (get item consumer)))
+              (steps (text/join (array/map (get item steps) describe) ""))
+              (message (match kind
+                ((UnitMismatch actual expected)
+                  (text/format "Result in " actual steps " reaches slot " (get item slot) " expecting " expected " at " use))
+                ((DoubleEncoding codec)
+                  (text/format "Result encoded with " codec steps " reaches slot " (get item slot) " of another " codec " encoder at " use))
+                (_ (describe-note item (diagnostic/name rule) steps))))]
+              (cli/println (text/format path ":" (if note use (location (get item primary))) " " level
+                " [" (diagnostic/id rule kind) "] " message ".")))))))
+      (cli/println (text/format (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
+        ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
-(fn/private run [(paths (array/T text/T)) (budget i32/T) (explain bool/T) (rule (option/T text/T))] (result/T unit/T text/T)
+(struct/private Output [(explain bool/T) (sexp bool/T)])
+
+(fn/private run [(paths (array/T text/T)) (budget i32/T) (output Output) (rule (option/T diagnostic/Rule))]
+  (result/T unit/T text/T)
   (let/* [
     (sources ((map/create text/T text/T)))
     (_ (try/result (array/try-for-each paths (lambda [path] (load sources path)))))
     (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
     (facts (try/result (call/try-parse sources input)))
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))
-    (path (get (get facts entry) path))]
-    (variant _ Ok (do
-      (match rule
-        ((Some "encoding") ())
-        (_ (display path "unit" (flow/units state budget) explain)))
-      (match rule
-        ((Some "unit") ())
-        (_ (display path "encoding" (flow/encoding state budget) explain)))))))
+    (report (diagnostic/collect state budget rule))]
+    (variant _ Ok (if (get output sexp)
+      (cli/println (diagnostic/write report))
+      (array/for-each (get report groups) (lambda [item]
+        (display (get (get facts entry) path) item (get output explain))))))))
 
 ; Opens only explicitly listed files relative to the granted directory.
 (fn main [] unit/T
@@ -92,8 +90,11 @@
     (cli/combine4
       (cli/rest "source" "Source paths as named in the report." :required true)
       (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
-      (cli/flag "explain" :help "Show why each incomplete check stopped.")
-      (cli/choice "rule" (array/literal text/T "unit" "encoding") (lambda [s] s)
+      (cli/combine
+        (cli/flag "explain" :help "Show why each incomplete check stopped.")
+        (cli/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
+        (lambda [explain sexp] (new Output explain sexp)))
+      (cli/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
         :help "Run one rule after validating all annotations.")
       run))
     ((Ok _) ())

@@ -1,5 +1,6 @@
 (library "analysis"
   (expose binding)
   (expose call)
+  (expose diagnostic)
   (expose flow)
   (expose lint))

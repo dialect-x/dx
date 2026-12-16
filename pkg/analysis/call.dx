@@ -32,7 +32,7 @@
 (struct Site [(id i32/T) (form reader/Form) (target Target) (inputs (array/T Input))])
 
 ; Collects checked call sites in the entry file.
-(struct T [(entry File) (sites (array/T Site)) (bindings (option/T binding/T))])
+(struct T [(entry File) (files (array/T File)) (sites (array/T Site)) (bindings (option/T binding/T))])
 
 ; Describes how a source expression forwards a value toward an argument.
 (enum Step (Read binding/Read) (Returned binding/Span i32/T) (Then binding/Span) (Else binding/Span) (Arm binding/Span) (Last binding/Span) (Body binding/Span))
@@ -203,7 +203,9 @@
     (starts ((set/create i32/T)))
     (sites (try/result (array/try-map (array/of-vector (get rows calls))
       (lambda [row] (site entry targets ids starts row)))))]
-    (variant _ Ok (new T file sites locals))))
+    (variant _ Ok (new T file (array/sorted-by
+      (array/map (array/of-vector (get rows files)) (lambda [source] (get source file)))
+      (lambda [item] (get item id))) sites locals))))
 
 (struct/private Link [(read binding/Read) (value reader/Form)])
 

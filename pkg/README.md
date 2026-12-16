@@ -126,6 +126,16 @@ The [command](check-flow.dx) opens only files named on its command line.
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
 Warnings leave the exit status at zero.
 
+Add `--sexp` for a [versioned report](analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
+The `--explain` flag affects only human-readable output.
+For example, use this pipeline while the unit fixture above is still on disk.
+
+```sh
+./dx calls --bindings "$dir/units.dx" |
+  ./dx run --read-dir "$dir" pkg/check-flow.dx --sexp units.dx |
+  ./dx select --forms '(form warning unit-mismatch)' -
+```
+
 The checker reads leading top-level documentation and skips fenced examples and tail comments.
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.

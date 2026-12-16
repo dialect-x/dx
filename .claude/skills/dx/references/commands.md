@@ -992,6 +992,7 @@ The query covers checked function invocations before optimization, including nes
 Primitive operations, trait dispatch and expressions interrupted before invocation are outside this report.
 Recheck after edits and verify every referenced revision before joining results to other data.
 Use [`call/try-parse`](../../../../pkg/analysis#linking-nested-results-to-parameters) for these checks and [`pkg/check-flow.dx`](../../../../pkg/README.md#running-the-flow-rules) to check unit labels and repeated encoding on one snapshot.
+Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form warning unit-mismatch)' -` to extract warnings or use [the typed reader](../../../../pkg/analysis/README.md#reading-flow-diagnostics) to verify revisions before displaying paths.
 
 ### Binding snapshots
 

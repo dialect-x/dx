@@ -1,0 +1,293 @@
+; @module
+; Exchanges flow findings and ordered explanations for one verified set of source revisions.
+
+(import binding)
+(import call)
+(import flow)
+(import snapshot)
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Selects the interpretation of a flow report.
+(enum Rule (Unit) (Encoding))
+
+; Describes a warning or the reason an input could not be checked completely.
+(enum Kind (UnitMismatch text/T text/T) (DoubleEncoding text/T)
+  (Expression) (Omitted i32/T) (Unlabeled) (OtherCodec text/T) (Budget))
+
+; Locates a producer or gap and follows its steps to the receiving call and parameter slot.
+; Budget notes point to the consumer because the search has no known stopping form.
+(struct Finding [(kind Kind) (primary binding/Span) (consumer binding/Span) (slot i32/T) (steps (array/T call/Step))])
+
+; Keeps rule totals separate because several notes can describe one input.
+(struct Group [(rule Rule) (checked i32/T) (unknown i32/T) (exhausted i32/T) (indirect i32/T)
+  (findings (array/T Finding))])
+
+; Groups rule results by snapshot with the entry file first.
+(struct T [(files (array/T call/File)) (groups (array/T Group))])
+
+; Names a rule as used in the command and wire format.
+(fn name [(rule Rule)] text/T
+  (match rule ((Unit) "unit") ((Encoding) "encoding")))
+
+; Returns the stable identifier shared by both output formats.
+(fn id [(rule Rule) (kind Kind)] text/T
+  (match kind
+    ((UnitMismatch _ _) "unit-mismatch")
+    ((DoubleEncoding _) "double-encoding")
+    (_ (text/format (name rule) "-incomplete"))))
+
+; Distinguishes a known violation from incomplete coverage.
+(fn severity [(kind Kind)] text/T
+  (match kind ((:or (UnitMismatch _ _) (DoubleEncoding _)) "warning") (_ "note")))
+
+(fn/private site [(item call/Site)] binding/Span
+  (new binding/Span (get (get item form) start) (get (get item form) end)))
+
+(fn/private origin [(kind Kind) (path call/Flow)] Finding
+  (new Finding kind (site (get path producer)) (site (get path consumer)) (get path slot) (array/of-list (get path steps))))
+
+(fn/private note [(item flow/Detail)] Finding
+  (let consumer (site (get item consumer))
+    (match (get item reason)
+      ((Budget) (new Finding (variant _ Budget) consumer consumer (get item slot) (array/literal call/Step)))
+      ((Unlabeled path) (origin (variant _ Unlabeled) path))
+      ((OtherCodec path label) (origin (variant _ OtherCodec label) path))
+      ((Stopped gap)
+        (let kind (match (get gap reason)
+          ((Expression) (variant Kind Expression))
+          ((Omitted slot) (variant Kind Omitted slot)))
+          (new Finding kind (get gap span) consumer (get item slot) (array/of-list (get gap steps))))))))
+
+(fn/private group [(state flow/T) (budget i32/T) (rule Rule)] Group
+  (let/* [
+    (report (match rule ((Unit) (flow/units state budget)) ((Encoding) (flow/encoding state budget))))
+    (warnings (get report warnings))
+    (count (array/length warnings))
+    (details (get report details))
+    (items (array/init (+ count (array/length details)) (lambda [i]
+      (if (>= i count) (note (array/get details (- i count)))
+        (let item (array/get warnings i)
+          (origin (match rule
+            ((Unit) (variant _ UnitMismatch (get item actual) (get item expected)))
+            ((Encoding) (variant _ DoubleEncoding (get item actual)))) (get item flow)))))))]
+    (new Group rule (get report checked) (get report unknown) (get report exhausted) (get report indirect) items)))
+
+; Collects all warnings and notes with a fresh visit budget for each selected rule.
+(fn collect [(state flow/T) (budget i32/T) (rule (option/T Rule) :default (variant _ None))] T
+  (let rules (match rule
+    ((Some selected) (array/literal Rule selected))
+    (_ (array/literal Rule (variant _ Unit) (variant _ Encoding))))
+    (new T (flow/files state) (array/map rules (lambda [item] (group state budget item))))))
+
+(fn/private span [(s binding/Span)] text/T
+  (text/format (get s start) " " (get s end)))
+
+(fn/private step [(item call/Step)] text/T
+  (match item
+    ((Read use) (text/format " (read " (span (get use span)) " " (get use id) ")"))
+    ((Returned s slot) (text/format " (returned " (span s) " " slot ")"))
+    ((Then s) (text/format " (then " (span s) ")"))
+    ((Else s) (text/format " (else " (span s) ")"))
+    ((Arm s) (text/format " (arm " (span s) ")"))
+    ((Last s) (text/format " (last " (span s) ")"))
+    ((Body s) (text/format " (body " (span s) ")"))))
+
+(fn/private payload [(kind Kind)] text/T
+  (match kind
+    ((UnitMismatch actual expected) (text/format (json/quote actual) " " (json/quote expected)))
+    ((DoubleEncoding codec) (json/quote codec))
+    ((Expression) "expression")
+    ((Omitted slot) (text/format "omitted " slot))
+    ((Unlabeled) "unlabeled")
+    ((OtherCodec codec) (text/format "other-codec " (json/quote codec)))
+    ((Budget) "budget")))
+
+(fn/private finding [(rule Rule) (item Finding)] text/T
+  (let kind (get item kind)
+    (text/format " (" (severity kind) " " (id rule kind) " (at " (span (get item primary))
+      ") (input " (span (get item consumer)) " " (get item slot) ") (via"
+      (text/join (array/map (get item steps) step) "") ") " (payload kind) ")")))
+
+(fn/private section [(item Group)] text/T
+  (let rule (get item rule)
+    (text/format " (" (name rule) " (counts " (get item checked) " " (get item unknown) " "
+      (get item exhausted) " " (get item indirect) ")"
+      (text/join (array/map (get item findings) (lambda [row] (finding rule row))) "") ")")))
+
+; Writes one versioned S-expression including every incomplete trace.
+(fn write [(report T)] text/T
+  (text/format "(diagnostics 1 (files"
+    (text/join (array/map (get report files) (lambda [file]
+      (text/format " (file " (get file id) " " (json/quote (get file path)) " " (json/quote (get file revision)) ")"))) "")
+    ")" (text/join (array/map (get report groups) section) "") ")"))
+
+(fn/private (rows A) [(parts (array/T reader/Form)) (start i32/T)
+  (parse (-> reader/Form (result/T A text/T)))] (result/T (array/T A) text/T)
+  (array/try-init (- (array/length parts) start) (lambda [i] (apply parse (array/get parts (+ i start))))))
+
+(fn/private revisions [(sources (map/T text/T text/T)) (form reader/Form)] (result/T (array/T call/File) text/T)
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "files")} _ :rest) parts))
+      (let/* [
+        (ids ((set/create i32/T)))
+        (paths ((set/create text/T)))
+        (files (try/result (rows parts 1 (lambda [(row reader/Form)] (result/T call/File text/T)
+          (match (get row value)
+            ((Group 40 (:array {value (Symbol "file")} key {value (Text path)} {value (Text revision)}))
+              (let/* [
+                (id (try/result (snapshot/number key)))
+                (_ (if (and (set/insert ids id) (set/insert paths path)) () (raise "duplicate diagnostic file")))
+                (source (match (map/get sources path)
+                  ((Some value) value)
+                  (_ (raise (text/format "missing source " path)))))
+                (_ (try/result (snapshot/verify source revision) :map-error (lambda [why] (text/format path ": " why))))]
+                (variant _ Ok (new call/File id path revision))))
+            (_ (raise "invalid diagnostic file")))))))]
+        (if (= (get (array/get files 0) id) 0) (variant _ Ok files) (raise "expected entry file first"))))
+    (_ (raise "expected diagnostic files"))))
+
+(enum/private Shape (Any) (Call) (Name))
+
+(fn/private range [(tokens (map/T i32/T reader/Form)) (lo reader/Form) (hi reader/Form) (shape Shape)]
+  (result/T binding/Span text/T)
+  (let/* [
+    (start (try/result (snapshot/number lo)))
+    (end (try/result (snapshot/number hi)))]
+    (match (map/get tokens start)
+      ((Some form) :when (and (= (get form end) end)
+        (match shape
+          ((Any) true)
+          ((Call) (match (get form value) ((Group 40 _) true) (_ false)))
+          ((Name) (match (get form value) ((:or (Symbol _) (Keyword _)) true) (_ false)))))
+        (variant _ Ok (new binding/Span start end)))
+      (_ (raise (text/format "invalid diagnostic span " start ".." end))))))
+
+(fn/private read-step [(tokens (map/T i32/T reader/Form)) (form reader/Form)] (result/T call/Step text/T)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "read")} lo hi key))
+      (variant _ Ok (variant _ Read (new binding/Read (try/result (snapshot/number key))
+        (try/result (range tokens lo hi (variant _ Name)))))))
+    ((Group 40 (:array {value (Symbol "returned")} lo hi slot))
+      (variant _ Ok (variant _ Returned (try/result (range tokens lo hi (variant _ Call))) (try/result (snapshot/number slot)))))
+    ((Group 40 (:array {value (Symbol tag)} lo hi))
+      (let s (try/result (range tokens lo hi (variant _ Call)))
+        (variant _ Ok (match tag
+          ("then" (variant _ Then s))
+          ("else" (variant _ Else s))
+          ("body" (variant _ Body s))
+          ("last" (variant _ Last s))
+          ("arm" (variant _ Arm s))
+          (_ (raise "unknown explanation step"))))))
+    (_ (raise "invalid explanation step"))))
+
+(fn/private read-kind [(rule Rule) (parts (array/T reader/Form))] (result/T Kind text/T)
+  (match parts
+    ((:array {value (Symbol "warning")} _ _ _ _ {value (Text actual)} {value (Text expected)})
+      :when (and (match rule ((Unit) true) (_ false)) (! (text/= expected actual)))
+      (variant _ Ok (variant _ UnitMismatch actual expected)))
+    ((:array {value (Symbol "warning")} _ _ _ _ {value (Text codec)})
+      :when (match rule ((Encoding) true) (_ false))
+      (variant _ Ok (variant _ DoubleEncoding codec)))
+    ((:array {value (Symbol "note")} _ _ _ _ {value (Symbol "other-codec")} {value (Text codec)})
+      :when (match rule ((Encoding) true) (_ false))
+      (variant _ Ok (variant _ OtherCodec codec)))
+    ((:array {value (Symbol "note")} _ _ _ _ {value (Symbol "omitted")} slot)
+      (variant _ Ok (variant _ Omitted (try/result (snapshot/number slot)))))
+    ((:array {value (Symbol "note")} _ _ _ _ {value (Symbol reason)})
+      (variant _ Ok (match reason
+        ("budget" (variant _ Budget))
+        ("expression" (variant _ Expression))
+        ("unlabeled" (variant _ Unlabeled))
+        (_ (raise "unknown coverage gap")))))
+    (_ (raise "invalid diagnostic payload"))))
+
+(fn/private encloses [(outer binding/Span) (inner binding/Span)] bool/T
+  (and (< (get outer start) (get inner start)) (> (get outer end) (get inner end))))
+
+; An alias moves from its initializer to a later read while other steps wrap the prior value.
+(fn/private advance [(prior binding/Span) (item call/Step)] (result/T binding/Span text/T)
+  (match item
+    ((Read use)
+      (let s (get use span)
+        (if (<= (get prior end) (get s start)) (variant _ Ok s) (raise "out of order diagnostic read"))))
+    ((:or (Returned s _) (Then s) (Else s) (Body s) (Last s) (Arm s))
+      (if (encloses s prior) (variant _ Ok s) (raise "out of order diagnostic step")))))
+
+(fn/private read-finding [(tokens (map/T i32/T reader/Form)) (rule Rule) (form reader/Form)] (result/T Finding text/T)
+  (match (get form value)
+    ((Group 40 (:as (:array _ {value (Symbol code)}
+      {value (Group 40 (:array {value (Symbol "at")} lo hi))}
+      {value (Group 40 (:array {value (Symbol "input")} start end key))}
+      {value (Group 40 (:as (:array {value (Symbol "via")} :rest) path))} :rest) parts))
+      (let/* [
+        (kind (try/result (read-kind rule parts)))
+        (_ (if (text/= code (id rule kind)) () (raise "unexpected diagnostic ID")))
+        (primary (try/result (range tokens lo hi (match kind ((Expression) (variant Shape Any)) (_ (variant Shape Call))))))
+        (consumer (try/result (range tokens start end (variant _ Call))))
+        (slot (try/result (snapshot/number key)))
+        (steps (try/result (rows path 1 (lambda [item] (read-step tokens item)))))]
+        (do
+          (match kind
+            ((Budget)
+              (if (or (!= (array/length steps) 0) (!= (get primary start) (get consumer start)))
+                (raise "budget note must identify only the consumer") ()))
+            (_
+              (if (encloses consumer (try/result (array/try-fold steps primary advance))) ()
+                (raise "diagnostic path does not reach its consumer"))))
+          (variant _ Ok (new Finding kind primary consumer slot steps)))))
+    (_ (raise "invalid diagnostic finding"))))
+
+; Several unknown paths can belong to one input but it can exhaust its budget only once.
+(fn/private verify-counts [(section Group)] (result/T unit/T text/T)
+  (let/* [
+    (unknown ((set/create text/T)))
+    (exhausted ((set/create text/T)))
+    (warnings (try/result (array/try-fold (get section findings) 0 (lambda [(count i32/T) (row Finding)] (result/T i32/T text/T)
+      (let key (text/format (get (get row consumer) start) "/" (get row slot))
+        (match (get row kind)
+          ((:or (UnitMismatch _ _) (DoubleEncoding _)) (variant _ Ok (+ count 1)))
+          ((Budget) (if (set/insert exhausted key) (variant _ Ok count) (raise "duplicate budget note")))
+          (_ (do (set/insert unknown key) (variant _ Ok count)))))))))]
+    (if (and (<= warnings (get section checked)) (= (set/size unknown) (get section unknown))
+      (= (set/size exhausted) (get section exhausted)))
+      (variant _ Ok ()) (raise "inconsistent diagnostic counts"))))
+
+(fn/private read-group [(tokens (map/T i32/T reader/Form)) (form reader/Form)] (result/T Group text/T)
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol label)}
+      {value (Group 40 (:array {value (Symbol "counts")} checked unknown exhausted indirect))} :rest) parts))
+      (let/* [
+        (rule (match label
+          ("unit" (variant Rule Unit))
+          ("encoding" (variant Rule Encoding))
+          (_ (raise "unknown flow rule"))))
+        (items (try/result (rows parts 2 (lambda [row] (read-finding tokens rule row)))))
+        (section (new Group rule (try/result (snapshot/number checked)) (try/result (snapshot/number unknown))
+          (try/result (snapshot/number exhausted)) (try/result (snapshot/number indirect)) items))]
+        (do (try/result (verify-counts section)) (variant _ Ok section))))
+    (_ (raise "invalid diagnostic group"))))
+
+; Verifies all referenced sources and exact entry spans before returning a version 1 report.
+; The caller supplies the source map and remains responsible for trusting the report producer.
+(fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
+  (match (try/result (reader/read-one report) :map-error (lambda [_] "invalid diagnostic syntax"))
+    ((Some {value (Group 40 (:as (:array {value (Symbol "diagnostics")} {value (Number "1" _)} header _ :rest) parts))})
+      (let/* [
+        (files (try/result (revisions sources header)))
+        (source (match (map/get sources (get (array/get files 0) path)) ((Some value) value) (_ (trap))))
+        (tokens (try/result (snapshot/tokens source)))
+        (groups (try/result (rows parts 3 (lambda [part] (read-group tokens part)))))]
+        (match groups
+          ((:array _) (variant _ Ok (new T files groups)))
+          ((:array a b) :when (and (! (text/= (name (get a rule)) (name (get b rule))))
+            (= (get a indirect) (get b indirect)))
+            (variant _ Ok (new T files groups)))
+          (_ (raise "duplicate rules or inconsistent indirect count")))))
+    (_ (raise "expected a diagnostics version 1 report"))))

@@ -1,4 +1,5 @@
 (import analysis/call)
+(import analysis/diagnostic)
 (import analysis/flow)
 (import flow-tag)
 (import std/map)
@@ -419,20 +420,23 @@
       (_ false))))
 
 ; The decoder labels in this fixture have equal widths so all call and binding ranges stay valid.
+(fn/private codec-source [(label text/T)] text/T
+  (text/format
+    "; @returns-unit ms\n"
+    "; @decode url\n"
+    "(fn raw [] i32/T 0)\n"
+    "; @param-unit x s\n"
+    "; @encode x url\n"
+    "(fn escape [(x i32/T)] i32/T x)\n"
+    "; @decode " label "\n"
+    "(fn undo [(x i32/T)] i32/T x)\n"
+    "(fn demo [(flag bool/T)] i32/T\n"
+    "  (let once (escape (raw))\n"
+    "    (escape (if flag once (undo once)))))\n"))
+
 (fn/private codec [(label text/T)] (result/T flow/T text/T)
   (let/* [
-    (source (text/format
-      "; @returns-unit ms\n"
-      "; @decode url\n"
-      "(fn raw [] i32/T 0)\n"
-      "; @param-unit x s\n"
-      "; @encode x url\n"
-      "(fn escape [(x i32/T)] i32/T x)\n"
-      "; @decode " label "\n"
-      "(fn undo [(x i32/T)] i32/T x)\n"
-      "(fn demo [(flag bool/T)] i32/T\n"
-      "  (let once (escape (raw))\n"
-      "    (escape (if flag once (undo once)))))\n"))
+    (source (codec-source label))
     (digest (sha256/hex (try/result (utf8/encode source) :map-error (lambda [_] "encoding failure"))))
     (snapshot (text/format
       "(calls 1 (file 0 \"codec.dx\" \"sha256:" digest "\")"
@@ -488,4 +492,39 @@
         (match (flow/encoding state 0) ({exhausted 2 checked 0} true) (_ false))
         (match (flow/units state 100) ({exhausted 0 checked 2} true) (_ false))
         (match (flow/encoding state 100) ({exhausted 0 checked 3} true) (_ false))))
+    (_ false)))
+
+(fn/private roundtrip [(budget i32/T)] (result/T diagnostic/T text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "codec.dx" (codec-source "hex")))
+    (wire (diagnostic/write (diagnostic/collect (try/result (codec "hex")) budget :rule (variant _ Some (variant _ Encoding)))))
+    (parsed (try/result (diagnostic/try-parse sources wire)))]
+    (if (text/= wire (diagnostic/write parsed)) (variant _ Ok parsed) (raise "diagnostic changed"))))
+
+(test "diagnostic paths keep branch order and separate known violations from incomplete alternatives"
+  (match (roundtrip 100)
+    ((Ok {groups (:array {rule (Encoding) checked 2 unknown 1 findings (:array
+      {kind (DoubleEncoding "url") primary {start 206 end 220} consumer {start 225 end 260} slot 0
+        steps (:array (Read {span {start 242}}) (Then {start 233}))}
+      {kind (OtherCodec "hex") steps (:array (Else _))})})}) true)
+    (_ false)))
+
+(test "budget notes have no invented producer or path"
+  (match (roundtrip 0)
+    ((Ok {groups (:array {checked 0 unknown 0 exhausted 2 findings (:array
+      {kind (Budget) steps (:array)} {kind (Budget) steps (:array)})})}) true)
+    (_ false)))
+
+(test "valid source spans in reverse flow order cannot explain a warning"
+  (match (roundtrip 100)
+    ((Ok parsed)
+      (let/* [
+        (sources ((map/create text/T text/T)))
+        (_ (map/put sources "codec.dx" (codec-source "hex")))
+        (wire (text/replace (diagnostic/write parsed)
+          "(read 242 246 3) (then 233 259)" "(then 233 259) (read 242 246 3)"))]
+        (match (diagnostic/try-parse sources wire)
+          ((Err "out of order diagnostic step") true)
+          (_ false))))
     (_ false)))

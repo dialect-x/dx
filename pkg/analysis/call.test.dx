@@ -1,4 +1,5 @@
 (import call)
+(import diagnostic)
 (import flow)
 (import std/array)
 (import std/iter)
@@ -72,6 +73,12 @@
               (_ false)))))))
     (_ false)))
 
+(fn/private annotations [(id i32/T)] (array/T flow/Annotation)
+  (match id
+    (0 (array/literal flow/Annotation (variant _ Encode "value" "url")))
+    (1 (array/literal flow/Annotation (variant _ Decode "url") (variant _ ResultUnit "ms")))
+    (_ (array/literal flow/Annotation (variant _ ParameterUnit "delay" "s")))))
+
 (test "typed annotations are loaded once for each direct target and used by both rules"
   (let/* [
     (seen ((map/create i32/T bool/T)))
@@ -79,10 +86,7 @@
       (let id (get item id)
         (do
           (if (map/contains seen id) (raise "requested a declaration twice") (map/put seen id true))
-          (variant _ Ok (match id
-            (0 (array/literal flow/Annotation (variant _ Encode "value" "url")))
-            (1 (array/literal flow/Annotation (variant _ Decode "url") (variant _ ResultUnit "ms")))
-            (_ (array/literal flow/Annotation (variant _ ParameterUnit "delay" "s")))))))))]
+          (variant _ Ok (annotations id))))))]
     (match (call/try-parse (sources) (report))
       ((Ok facts)
         (match (flow/try-prepare facts load)
@@ -163,3 +167,40 @@
     (rejects "arg 1 63 70" "arg 1 86 93")
     (rejects "indirect 142 145" "indirect 141 146")
     (rejects "call 1 86 93" "call 1 63 70")))
+
+(fn/private diagnostics [] text/T
+  (match (call/try-parse (sources) (report))
+    ((Ok facts)
+      (match (flow/try-prepare facts (lambda [item] (variant _ Ok (annotations (get item id)))))
+        ((Ok state) (diagnostic/write (diagnostic/collect state 100)))
+        (_ (trap))))
+    (_ (trap))))
+
+(test "diagnostics preserve imported revisions, parameter slots and partial coverage"
+  (let wire (diagnostics)
+    (match (diagnostic/try-parse (sources) wire)
+      ((Ok (:as {files (:array {path "example.dx"} {path "time.dx"})
+        groups (:array
+          {rule (Unit) findings (:array {kind (UnitMismatch "ms" "s") primary {start 63 end 70} slot 1})}
+          {rule (Encoding) indirect 1 findings (:array {kind (Unlabeled)} {kind (Expression)})})} parsed))
+        (text/= wire (diagnostic/write parsed)))
+      (_ false))))
+
+(test "a changed dependency invalidates a diagnostic even with identical entry text"
+  (let files (sources)
+    (do
+      (map/put files "time.dx" (text/replace (dependency) "@returns-unit ms" "@returns-unit ns"))
+      (match (diagnostic/try-parse files (diagnostics)) ((Err _) true) (_ false)))))
+
+(test "diagnostics reject invalid versions, spans, rule IDs and counts"
+  (let/* [
+    (wire (diagnostics))
+    (bad (lambda [(before text/T) (after text/T)] bool/T
+      (match (diagnostic/try-parse (sources) (text/replace wire before after)) ((Err _) true) (_ false))))]
+    (and
+      (apply bad "(diagnostics 1" "(diagnostics 2")
+      (apply bad "(at 63 70)" "(at 63 69)")
+      (apply bad "(warning unit-mismatch" "(warning double-encoding")
+      (apply bad "(counts 1 2 0 1)" "(counts 1 1 0 1)")
+      (apply bad "(counts 1 0 0 1)" "(counts 0 0 0 1)")
+      (apply bad "(file 1" "(file 0"))))

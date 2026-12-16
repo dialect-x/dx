@@ -139,3 +139,44 @@ A unit mismatch has different actual and expected labels.
 A repeated encoding has the same codec in both fields.
 Inspect `Report.details` for a stopped trace, an unlabeled producer, a different codec or budget exhaustion.
 Treat a report with unknown or exhausted inputs as incomplete even when it has no warnings.
+
+## Reading flow diagnostics
+
+Import `diagnostic` to collect findings with `(diagnostic/collect state budget)` and serialize them with `diagnostic/write`.
+Pass `:rule (variant _ Some (variant _ Unit))` or select `Encoding` to run just one rule.
+Use `(diagnostic/try-parse sources wire)` to read a report against a map from source paths to current text.
+Supply the entry and all referenced files, since a dependency edit can invalidate a finding without moving its spans.
+
+The [unit example](../README.md#checking-unit-annotations) produces this report with `--sexp --rule unit`.
+
+```lisp
+(diagnostics 1
+  (files (file 0 "units.dx" "sha256:a2b5e988cdfd8aadaf52a867d593d456e073996cde6b0dfd314421cdc0f9fbd4"))
+  (unit
+    (counts 1 0 0 0)
+    (warning unit-mismatch (at 144 149) (input 150 177 1)
+      (via (read 163 170 2)) "ms" "s")))
+```
+
+The entry is file zero and all spans are half-open UTF-16 offsets in that file.
+Each `unit` or `encoding` group counts checked comparisons, unknown inputs, exhausted inputs and indirect calls in that order.
+One input can contribute both a warning and a note.
+
+Each finding starts with its severity and ID.
+The `at` span locates the producer or the place where tracing stopped.
+The `input` span covers the receiving call and the final number identifies its zero-based parameter slot.
+The `via` list runs from producer to use.
+Each step has a start and end followed by a binding ID for `read` or a forwarded parameter slot for `returned`.
+The other steps are `then`, `else`, `arm`, `last` and `body`.
+
+| Severity | ID | Payload after the path |
+| --- | --- | --- |
+| warning | `unit-mismatch` | Actual and expected unit strings |
+| warning | `double-encoding` | Codec string |
+| note | `unit-incomplete` or `encoding-incomplete` | `expression`, `unlabeled`, `omitted SLOT` or `budget` |
+| note | `encoding-incomplete` | `other-codec "LABEL"` |
+
+A budget note points at the consumer and has an empty path.
+The reader verifies the listed revisions, form boundaries, path ordering and consistency of the reported notes with the counts.
+Use a trusted producer for binding identities, parameter slots and rule decisions.
+Reading the report does not rerun the compiler or the rules.
