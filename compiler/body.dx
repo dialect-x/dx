@@ -3598,6 +3598,27 @@
     (pattern (input-pattern (get frame kind) i))]
     (collect-input state pattern site (generic-argument scope site state pattern))))
 
+; Written holes can use declaration parameters as binders.
+; Follow the original arguments so aliases keep their written order and source locations.
+(fn/private report-constructor-argument [(ctx signature/Context) (state inference/T) (type signature/Type)] unit/T
+  (match (get type head)
+    ((Variable _ _)
+      (match (get (get type token) value)
+        ((Symbol "_") (signature/report ctx (get type token) (inference/substitute state type)))
+        (_ ())))
+    (_ (array/for-each (get type args) (lambda [arg] (report-constructor-argument ctx state arg))))))
+
+(fn/private constructor-result [(scope Scope) (head reader/Form) (ctor signature/Constructor) (state inference/T)] signature/Type
+  (let result (inference/substitute state (get ctor type))
+    (do
+      (if (symbol/wants-type (get scope index))
+        (match (get head value)
+          ((Symbol "_") (signature/report (get scope context) head result))
+          ((Group 40 _) :when (> (array/length (get ctor variables)) 0)
+            (report-constructor-argument (get scope context) state (get ctor type)))
+          (_ ())) ())
+      result)))
+
 (fn/private finish-constructor [(scope Scope) (frame ConstructorFrame)] (result/T Expr signature/Error)
   (let/* [
     (form (get frame form))
@@ -3612,7 +3633,7 @@
           (_ (try/result (inference/finish state) :map-error (lambda [variable]
             (missing-type scope (get ctor type) head variable))))
           (fields (try/result (initializers scope plan state values label false guide)))
-          (result (inference/substitute state (get ctor type)))]
+          (result (constructor-result scope head ctor state))]
           (variant _ Ok (new Expr form result (variant Op New fields)))))
       ((Case _ start token item)
         (let/* [
@@ -3632,7 +3653,7 @@
           (_ (try/result (validate scope operation payload args 0)))
           (_ (if (> (array/length (get item checked)) 0) (set (get scope caller) contracts true) ()))
           (resolved (with item {:payload}))
-          (result (inference/substitute state (get ctor type)))]
+          (result (constructor-result scope head ctor state))]
           (variant _ Ok (new Expr form result (variant Op Variant token resolved args))))))))
 
 ; A child can contribute partial type information even when it needs a later sibling.
@@ -3746,7 +3767,7 @@
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
       (missing-type scope (get ctor type) head variable))))
     (payload (array/map types (lambda [type] (inference/substitute state type))))
-    (result (inference/substitute state (get ctor type)))
+    (result (constructor-result scope head ctor state))
     (value (constructor-closure scope form token (with item {:payload}) result))]
     (do
       (if (and (! binding) (> (array/length (get item checked)) 0))

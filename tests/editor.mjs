@@ -163,6 +163,27 @@ async function checkArrayCopies() {
   }
 }
 
+// Change one exit while keeping both owner holes and the other exit unchanged.
+async function checkConstructorHoles() {
+  for (const [value, type] of [['false', 'bool/T'], ['42', 'i32/T'], ['false', 'bool/T']]) {
+    const code = `(enum (R A E) (Ok A) (Err E))
+(fn (read A) [(x A)] unit/T
+  (let f (lambda [(ok bool/T)] (R _ _)
+    (if ok (return (variant _ Ok x)) (variant _ Err ${value})))
+    (do (f true) ())))`
+    writeFileSync(file, code)
+    await compare(true)
+    const owner = `(R A ${type})`
+    const types = ['A', type, owner, owner]
+    const offsets = [...code.matchAll(/_/g)].map(match => match.index)
+    assert.deepEqual(await request('type --select (atom _)'), {ok: true, matches:
+      offsets.map((start, i) => ({start, end: start + 1, type: types[i]}))})
+    assert.deepEqual(await request('type --offsets ' + offsets.join(' ')), {ok: true, types})
+    assert.deepEqual(await request('definition 4 29'), {ok: true, definition: null})
+    assert.deepEqual(await request('definition 4 31'), {ok: true, definition: 'app.dx:1:16'})
+  }
+}
+
 // Switch the same field from a scalar to a callback and back without changing the use.
 async function checkDelayedFields() {
   for (const body of ['(f (new Box {:f}))', '(let g f (let h g (h (new Box {:f}))))']) {
@@ -403,6 +424,7 @@ ${use}
   await checkCallbackEdits(file, dep, compare, request)
   await checkProjectionEdits()
   await checkArrayCopies()
+  await checkConstructorHoles()
   await checkDelayedFields()
   // Only the imported declaration supplies evidence for the earlier callback.
   writeFileSync(file, `(import dep :as d)

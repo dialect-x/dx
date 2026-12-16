@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+Type queries on `(variant _ Ok x)` show the inferred enum type at `_`.
+In a constructor such as `(new (Box _) x)`, the same query shows the inferred argument of `Box`.
+
 Record construction and `with` updates report a delayed function at the incompatible field once the field type is known.
 An identity function without a concrete input is displayed as `(-> T0 T0)`.
 A later field can still supply a missing callback signature.
@@ -1197,7 +1200,10 @@ On an inherited call, the trait name leads to the requested trait and the method
 Implementation and default function references lead to the functions they name.
 A method signature in a trait retains `Self` and its associated types.
 The same method in an implementation shows the receiver and associated types with the method’s own generic parameters still open.
-Type queries on written `_` annotations show the inferred type in private results, local bindings, lambdas and array literals.
+Type queries on written `_` annotations show the inferred type in private results, local bindings, lambdas, array literals and record or enum constructors.
+Constructor arguments follow the written order even when a type alias reverses them.
+An inferred enum owner has no definition link of its own.
+The case name links to its declaration.
 A shorthand record label and its local can occupy the same source range.
 Definition queries on the shorthand select the field while later uses select the local binder.
 
@@ -1908,11 +1914,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [lambda results](src/lambda-results_test.mbt) through early returns and generic callback arguments.
-Check both written element holes when an empty array shares its element type with another exit or a fallback.
-Two diagnostics differ from the reference.
-The current checker points to the conflicting array element after an early return and to the later fallback when a callback already supplies the element type.
-Compare both argument orders and explicit annotations before choosing which location best explains the conflict.
+Audit [associated type inference](src/item-inference_test.mbt) against the existing `--items` checks in [checker sessions](tests/check-session.mjs).
+Check both argument orders when an independent value conflicts with the receiver's associated type.
+Verify that a known item type cannot select a receiver on its own and that constraints on compound types leave no partial bindings after a mismatch.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1921,6 +1925,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Constructor queries](compiler/position.test.dx) cover nested record arguments, reordered enum aliases and case functions.
+[Editor revisions](tests/editor.mjs) change one lambda exit and query the updated result and both enum owners by selector and offset.
+[Array result diagnostics](compiler/body.test.dx) point to the conflicting element after an early return or in the later argument of a generic call.
+An explicit result type can identify a conflict in the first element instead.
 
 [Guarded matches](tests/lambda-inputs.test.dx) can shadow a sibling callback or its captured variable within an arm.
 [Position queries](compiler/position.test.dx) distinguish these bindings and follow callback inputs through array, record and enum constructors, repeated aliases and 1,024 nested initializers.

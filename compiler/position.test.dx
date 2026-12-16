@@ -385,6 +385,61 @@
       (at code 5 10 "(-> (array/T eq/T) (array/T i31/T) unit/T)" false)
       (at code 5 21 "(-> (array/T i31/T) (array/T eq/T) unit/T)" false))))
 
+(test "a partial lambda result reports each slot and both inferred enum owners"
+  (let code (text/format
+    "(enum (R A E) (Ok A) (Err E))\n"
+    "(fn (read A) [(x A)] (R A bool/T)\n"
+    "  (let f (lambda [(ok bool/T)] (R _ _)\n"
+    "    (if ok (return (variant _ Ok x)) (variant _ Err false)))\n"
+    "    (f true)))")
+    (and
+      (at code 3 35 "A" false)
+      (at code 3 37 "bool/T" false)
+      (at code 4 29 "(R A bool/T)" false)
+      (at code 4 47 "(R A bool/T)" false)
+      (at code 4 29 "")
+      (at code 4 31 "sample.dx:1:16"))))
+
+(test "constructor holes follow written alias order and nested record arguments"
+  (let code (text/format
+    "(enum (Pair A B) (Both A B))\n"
+    "(type/alias (Swap A B) (Pair B A))\n"
+    "(fn f [] (Pair i32/T bool/T) (variant (Swap _ _) Both 1 true))\n"
+    "(fn g [] (Pair i32/T bool/T) (apply (variant/fn (Pair _ _) Both) 1 true))\n"
+    "(fn h [] (-> i32/T bool/T (Pair i32/T bool/T)) (variant/fn _ Both))\n"
+    "(struct (Box A) [(n A)])\n"
+    "(fn box [] (Box (array/T i32/T)) (new (Box (array/T _)) (array/literal _ 42)))")
+    (and
+      (at code 3 45 "bool/T" false)
+      (at code 3 47 "i32/T" false)
+      (at code 4 55 "i32/T" false)
+      (at code 4 57 "bool/T" false)
+      (at code 5 60 "(Pair i32/T bool/T)" false)
+      (at code 7 53 "i32/T" false)
+      (at code 7 72 "i32/T" false))))
+
+(test "both array exits retain the captured type or the type supplied by a sibling"
+  (let/* [
+    (local (text/format
+      "(fn (run A) [(x A)] i32/T\n"
+      "  (let f (lambda [(flag bool/T)]\n"
+      "    (if flag (return (array/literal _)) (array/literal _ x)))\n"
+      "    (array/length (f true))))"))
+    (generic (text/format
+      "(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
+      "(fn (count A) [(x A)] i32/T\n"
+      "  (let xs (run\n"
+      "    (lambda [flag]\n"
+      "      (if flag (return (array/literal _)) (array/literal _)))\n"
+      "    (array/literal _ x))\n"
+      "    (array/length xs)))"))]
+    (and
+      (at local 3 37 "A" false)
+      (at local 3 56 "A" false)
+      (at generic 5 39 "A" false)
+      (at generic 5 58 "A" false)
+      (at generic 6 20 "A" false))))
+
 (test "array literals report their inferred element at the written hole"
   (let code (text/format
     "(fn run [] bool/T\n"

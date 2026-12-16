@@ -287,6 +287,60 @@
             (_ false))))
       (_ false))))
 
+(test "an early array return guides the final element unless the lambda fixes its type"
+  (let check (lambda [(annotation text/T) (expected text/T)]
+    (reports (text/format
+      "(fn f [] unit/T\n"
+      "  (let make (lambda [(flag bool/T)]" annotation "\n"
+      "    (if flag (return (array/literal _ true)) (array/literal _ 42)))\n"
+      "    ()))")
+      (text/format "input.dx:3:" expected) true))
+    (and
+      (array/all (array/literal _ "" " _" " (array/T _)" " (array/T bool/T)") (lambda [annotation]
+        (check annotation "63: in array element 1, expected bool/T, got i32/T")))
+      (check " (array/T i32/T)" "39: in array element 1, expected i32/T, got bool/T"))))
+
+(test "an unresolved lambda result points to its annotation or the first empty array"
+  (let/* [
+    (check (lambda [(annotation text/T) (tail text/T) (expected text/T)]
+      (reports (text/format
+        "(fn f [] unit/T\n"
+        "  (let g (lambda [(flag bool/T)]" annotation "\n"
+        "    (if flag (return (array/literal _)) " tail "))\n"
+        "    ()))")
+        (text/format "input.dx:" expected) true)))
+    (empty "(array/literal _)")
+    (missing "3:37: cannot infer array element type, replace '_' with an element type")
+    (result "cannot infer the lambda result type. Write the result type between the parameter list and the body")]
+    (and
+      (check "" empty missing)
+      (check "" "(let inner (lambda [] (array/literal _ 42)) (array/literal _))" missing)
+      (check " _" empty (text/format "2:34: " result))
+      (check " (array/T _)" empty (text/format "2:43: " result)))))
+
+(test "a generic fallback and callback report array conflicts in written order"
+  (let check (lambda [(annotation text/T) (item text/T) (fallback text/T) (reverse bool/T) (expected text/T)]
+    (let callback (text/format
+      "(lambda [flag]" annotation "\n"
+      "      (if flag (return (array/literal _)) (array/literal _" item ")))")
+      (reports (text/format
+        "(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))\n"
+        "(fn f [] unit/T\n"
+        "  (let xs (run\n"
+        (if reverse (text/format "    :fallback " fallback "\n    :get " callback)
+          (text/format "    " callback "\n    " fallback))
+        ")\n    ()))")
+        (text/format "input.dx:" expected) true)))
+    (and
+      (array/all (array/literal _ "" " (array/T _)") (lambda [annotation]
+        (and
+          (check annotation " 42" "(array/literal _ true)" false "6:22: in array element 1, expected i32/T, got bool/T")
+          (check annotation " 42" "(array/literal _ true)" true "6:60: in array element 1, expected bool/T, got i32/T"))))
+      (check " (array/T bool/T)" " 42" "(array/literal _ true)" false "5:60: in array element 1, expected bool/T, got i32/T")
+      (check " (array/T i32/T)" " 42" "(array/literal _ true)" true "5:25: lambda result expects (array/T bool/T), got (array/T i32/T)")
+      (check "" "" "(array/literal _)" false "5:39: cannot infer array element type, replace '_' with an element type")
+      (check "" "" "42" false "5:25: expected i32/T, got an array literal"))))
+
 (test "an inferred lambda result specializes its enclosing generic call"
   (let index (index-of "(fn (g A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
     (match (body/check index (signature index "f"))

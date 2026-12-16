@@ -743,6 +743,9 @@ When that check succeeds, retry a call if the sibling fills an open slot in its 
 Use the syntax checks in `gains-evidence` only for expressions that have no partial result yet.
 Follow `signature/open-type` and `annotated` for holes in local annotations and `as` expressions.
 Each written hole has its own token even when an alias reorders or discards arguments.
+For constructor queries, follow `constructor-result` in `compiler/body.dx`.
+The binder can belong to the declaration, so report the type at the original argument token before expanding aliases.
+Check the whole owner and individual arguments separately with `type --select (atom _)` in a checker session.
 
 An immediate `apply` of `variant/fn` uses `make-variant` with the payload starting at slot two.
 Direct `variant` starts at slot three.
