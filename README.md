@@ -7,7 +7,7 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 
 ## Quick install
 
-On Linux with Bash, Node.js 26 and Wasmtime 48, install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user.
+On Linux or Apple Silicon macOS with Bash, Node.js 26 and [Wasmtime 48](#quick-start), install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash
@@ -1073,7 +1073,9 @@ Pass a Markdown path explicitly to run its named examples, as in `./dx test --co
 
 ### Use dX outside the checkout
 
-The [quick installer](#quick-install) requires curl, tar, gzip, sha256sum and flock in addition to the runtime prerequisites.
+The [quick installer](#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
+It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
+On Apple Silicon, use the quick installer for v0.1.0 so it can adapt that release’s launcher for macOS.
 It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
 Unset `DX_COMPILER` to use the bundled compiler.
