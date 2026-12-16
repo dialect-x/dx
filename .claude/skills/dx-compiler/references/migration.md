@@ -148,7 +148,7 @@ Use `optionalHelperRows` to compare inline and named helpers with and without a 
 For `resultHelperRows`, keep concrete cases intact until invocation and check the opposite payload with `function/row-data` before delegating a result callback.
 Use `effect/result-input-targets` for input rows and keep `try/result` on `success-targets`.
 Check the marked payload in `dx type` after moving a binder between `Ok` and `Err` in the same session.
-Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks or `tests/commands.sh check-session` for the default compiler.
+Run `tests/commands.sh --compiler FILE.wasm check-edits callback-edits pattern-edits project-edits` for standalone session checks or `tests/commands.sh --reference check-session` for MoonBit.
 For native callbacks, use `function/callback-data` for written and inferred rows so every native result slot is checked.
 Compare `dx type` with valid source for empty and multiple results because the internal result marker has no children in the empty case.
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
@@ -545,7 +545,7 @@ For fast local iterations, build `compiler/adapter.dx` as a module and run `test
 Rebuild the adapter after compiler edits.
 Keep a fresh source table per fixture and verify a missing import immediately after a fixture that supplied it.
 Use the standalone command for file loading and permission checks.
-Omit both flags for the bootstrap and its additional encoding checks.
+Use `tests/run-wasm.sh --runtime --reference` for MoonBit and its additional encoding checks.
 Use `wasm-tools parse` for shared WAT fixtures.
 Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
 Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
@@ -564,7 +564,7 @@ Tree shaking can remove earlier entries without changing the result.
 Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
 Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
 The standalone runner executes the emitted bytes and the bootstrap also compares its encoders.
-Run `tests/commands.sh self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
+Run `tests/commands.sh --reference self-host` to exercise the supported groups and the separate `--modules` fixtures against a newly rebuilt compiler.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --cross` for a focused check of module boundaries in both directions.
 Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links without MoonBit.
 Enable only the Wasm features the test host accepts in `verify/fixture.mjs`.
@@ -650,7 +650,7 @@ If the construct is now valid, test the accepted form alongside the closest malf
 For example, an array pattern can bind a suffix with `:rest tail` but rejects a second name after it.
 Check the message and offending token in [program tests](../../../../compiler/program.test.dx) and inspect emitted instructions separately for code generation guarantees.
 
-For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signatures`.
+For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh --reference signatures`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
@@ -724,7 +724,7 @@ The reference checks parameter order in these cases.
 
 Run `node tests/signatures.mjs --cross --types` for independent diagnostic comparisons and signature and body queries.
 This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
-Run `tests/commands.sh signatures` for all of those checks before integration.
+Run `tests/commands.sh --reference signatures` for all of those checks before integration.
 Include shadowed names and a call through an import alias.
 Check binder identity directly because a wrong reference can still produce the expected result type.
 For generic calls, compare resolved types with `signature/same` and inspect the ordered type arguments on the `Function` node.
@@ -888,17 +888,17 @@ Keep routine commits untagged.
 Use manual dispatch of [Compiler milestone](../../../../.github/workflows/compiler-release.yml) to rehearse a release without publishing.
 Reserve version tags for explicitly selected milestones.
 
-Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
+Run `tests/commands.sh --reference self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.
 When running just this group with multiple workers and `flock`, overlap the runtime checks with the command checks against the same verified compiler.
 With three or more workers the [test runner comparison](../../../../tests/self-host-suite.mjs) also runs alongside those checks.
 Once both the test runner and launcher checks finish, reuse the test runner worker for the in-memory seed and session checks.
 Start the command comparisons before synchronous session work so the two can overlap.
-Use the total from `tests/commands.sh --jobs 3 --timings self-host` when measuring wall time because overlapping phase timings cannot be added.
+Use the total from `tests/commands.sh --reference --jobs 3 --timings self-host` when measuring wall time because overlapping phase timings cannot be added.
 Give each check its own fixtures outside the checkout so recursive discovery sees only the project’s suites.
 Wait for every started check before removing the compiler, including on failure.
-Use `tests/commands.sh --jobs 2 --timings self-host` to measure the cost of running the test runner comparison separately.
+Use `tests/commands.sh --reference --jobs 2 --timings self-host` to measure the cost of running the test runner comparison separately.
 Run `tests/commands.sh command-runner` after changing phase ordering or failure handling.
 Run `node tests/self-host.mjs` separately for comparisons with the MoonBit reference compiler.
 The full runtime suite uses Wasmtime to prepare the selected compiler once in the suite’s temporary directory.
@@ -958,7 +958,7 @@ An entry’s local declarations and the same declarations imported from elsewher
 Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend.
 Run `node tests/signatures.mjs --emit` during lowering edits.
 It compares execution and traps with independently assembled bootstrap WAT.
-Run `tests/commands.sh signatures` at integration to check the emitter’s own source as well.
+Run `tests/commands.sh --reference signatures` at integration to check the emitter’s own source as well.
 
 Reserve function indices on discovery so recursive calls see a stable target.
 Test both a deep tail cycle and a non-tail recursive call with pending arithmetic.

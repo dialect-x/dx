@@ -6,7 +6,7 @@ Use [contextual variants](types.md#inferring-the-enum-name) when the enum is cle
 Pass a [constructor function](types.md#constructor-functions) directly when a callback only wraps its input.
 When changing inference, test both branch orders and payload evaluation order.
 Keep the original case token through deferred checking so type queries and diagnostics agree.
-Run `./dx test tests/contextual-variants.test.dx tests/variant-functions.test.dx` and `tests/commands.sh check-session type-query`.
+Run `./dx test tests/contextual-variants.test.dx tests/variant-functions.test.dx` and `tests/commands.sh callback-edits type-query`.
 
 Use [try/option](types.md#option-propagation) to propagate absence and [try/result](types.md#result-propagation-and-inference) to propagate errors.
 When testing an early return, vary the enclosing payload type, count operand evaluations and observe that the next operation was skipped.
@@ -20,7 +20,7 @@ Use [partial type arguments](types.md#partial-type-arguments) when a direct call
 Test nested holes with two different inferred types, an incompatible fixed component and an absent payload.
 Check conflicts in a direct call and a bare constructor inside a branch.
 Branch evidence can reject a field before final unification.
-Compare the location through an imported alias with `tests/commands.sh check-session`.
+Compare the location through an imported alias with `tests/commands.sh callback-edits project-edits`.
 A check after inference alone cannot supply the missing payload type.
 For [constructor aliases](types.md#constructor-aliases), test contextual payloads both directly and inside a branch of `try/result`.
 Propagated error types must reach the payload before checking it.
@@ -37,7 +37,7 @@ Check that ordered omissions lower to the same Wasm as explicit literals.
 For opaque enum defaults, check that omission succeeds across a namespace boundary while an explicit use of the hidden case fails.
 Put a record before its enum and reorder two supplied fields around different defaults to distinguish operand order from storage order.
 For generic defaults, test diagnostic locations separately for invalid declarations, omissions with missing type evidence and explicit literals.
-Run `moon test --filter '*empty array defaults*'` and `tests/commands.sh check-session` after changing inference.
+Run `moon test --filter '*empty array defaults*'` and `tests/commands.sh project-edits` after changing inference.
 Use [optional parameters](language.md#optional-parameters) and [optional fields](types.md#optional-fields) to distinguish omission from an explicit empty value.
 When expanding aliases, test a type parameter that shadows a concrete name inside the alias.
 Only substituted arguments should pick up caller bindings.

@@ -1,48 +1,59 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset DX_COMPILER
-export DX_MOONBIT=1
+unset DX_COMPILER DX_MOONBIT
+mode=full
+case ${1-} in
+  --abi|--runtime|--modules) mode=${1#--}; shift ;;
+esac
+compiler=
+selection=()
+usage() {
+  echo 'Usage: tests/run-wasm.sh [--modules | --runtime | --abi] [--reference | --compiler FILE.wasm] [--list | GROUP ... | --cross]' >&2
+  exit 2
+}
+case ${1-} in
+  --reference) export DX_MOONBIT=1; shift ;;
+  --compiler)
+    [[ -n ${2-} && -f $2 ]] || usage
+    compiler=$2
+    shift 2 ;;
+  --adapter)
+    [[ $mode == runtime && $# == 2 && -f $2 ]] || usage
+    selection=(--adapter "$2")
+    shift 2 ;;
+  --list)
+    [[ $mode == full && $# == 1 ]] || usage
+    exec node tests/focused.mjs --list ;;
+  *)
+    compiler=$(node tools/local-compiler.mjs) ;;
+esac
+if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
+case ${1-} in
+  --reference|--compiler|--adapter) usage ;;
+  --cross) [[ -n $compiler && $# == 1 && ( $mode == full || $mode == abi ) ]] || usage ;;
+esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export DX_CACHE_DIR="$work/cache"
-modules_only=false
-compiler=
-selection=()
 verify_abi() {
   local suite
   for suite in nominal-records nominal-enums generic-records native-callbacks scalar-arrays; do
     node "verify/$suite.mjs" "$@"
   done
 }
-if [[ ${1-} == --abi ]]; then
-  shift
-  verify_abi "$@"
-  exit 0
-elif [[ ${1-} == --runtime ]]; then
-  shift
-  node tests/runtime.mjs "$work" "$@"
-  exit 0
-elif [[ ${1-} == --modules ]]; then
-  modules_only=true
-  shift
-  if [[ $# == 2 && $1 == --compiler && -n $2 ]]; then
-    compiler=$2
-  elif (( $# )); then
-    echo 'Usage: tests/run-wasm.sh --modules [--compiler FILE.wasm]' >&2
-    exit 2
-  fi
-else
-  if [[ ${1-} == --compiler && -n ${2-} && ( $# == 2 || ( $# == 3 && $3 == --cross ) ) ]]; then
-    compiler=$2
-    selection=(--compiler "$compiler")
-  elif (( $# )); then
-    node tests/focused.mjs "$@"
-    exit 0
-  fi
-  node tools/indent-dx.mjs --check
-  node tools/check-docs.mjs
-fi
+case $mode in
+  abi) verify_abi "${selection[@]}" "$@"; exit 0 ;;
+  runtime) node tests/runtime.mjs "$work" "${selection[@]}" "$@"; exit 0 ;;
+  modules) (( $# == 0 )) || usage ;;
+  full)
+    if (( $# )) && [[ $1 != --cross ]]; then
+      node tests/focused.mjs "${selection[@]}" "$@"
+      exit 0
+    fi
+    node tools/indent-dx.mjs --check
+    node tools/check-docs.mjs ;;
+esac
 # Run identical module sources and host assertions against either compiler.
 compile_fixture_module() {
   local name=$1 source=$2
@@ -585,7 +596,7 @@ assert.equal(choose(0, 13, 4), 4)
 assert.equal(difference(7, 2), 5)
 assert.equal(difference(-2147483648, 1), 2147483647)
 JS
-if $modules_only; then
+if [[ $mode == modules ]]; then
   echo 'Wasm module fixtures passed'
   exit 0
 fi
@@ -602,4 +613,4 @@ wait "$cli_pid" || status=$?
 wait "$runtime_pid" || status=$?
 if (( status )); then exit "$status"; fi
 
-verify_abi "$@"
+verify_abi "${selection[@]}" "$@"

@@ -2,7 +2,8 @@
 
 ## WasmGC module boundaries
 
-Run `tests/run-wasm.sh --abi` for the bootstrap checks, including optimized providers.
+Run `tests/run-wasm.sh --abi` to check the local dX compiler.
+Use `tests/run-wasm.sh --abi --reference` for the MoonBit checks, including optimized providers.
 Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
 Append `--cross` to test both directions between compilers in addition to standalone pairs.
 Alternatively, run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.

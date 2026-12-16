@@ -49,7 +49,7 @@ function verify() {
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
-  const files = ['dx', 'LICENSE', 'AUTHORS.md', 'README.md']
+  const files = ['dx', 'install.sh', 'LICENSE', 'AUTHORS.md', 'README.md']
   for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
     cpSync(join(repo, path), join(cwd, path), {
       recursive: true, errorOnExist: true, force: false,

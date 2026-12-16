@@ -61,18 +61,22 @@ Follow the [standard library policy](spec.md#standard-library-policy) when addin
 Prefer clear contracts over pre-release compatibility aliases and migrate callers in the same change.
 Measure tree shaking on a standalone dX build because the reference compiler can retain unused library code.
 Run `tests/run-wasm.sh` for executable WasmGC checks.
+Both `tests/run-wasm.sh` and `tests/commands.sh` build the current dX compiler from the checkout seed by default.
+Pass `--compiler FILE.wasm` to test a specific build or `--reference` for MoonBit.
+Put the selection after `--modules`, `--runtime` or `--abi` when using those Wasm modes.
 Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root.
 Keep the generated package interface in sync with public API changes.
 For the WasmGC-only session package, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`.
 Copy the generated interface after reviewing differences because the default backend skips this package.
 
 Treat developer feedback time as a standing engineering goal.
-Start with the affected test group and a relevant `moon test --filter '…'`.
+Start with the affected test group and use `moon test --filter '…'` for reference changes.
 For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float round trips.
 Use `base64` for canonical Base64, `arrays` for array identity, sorting and binary search, `packed-refs` for text and byte reference interop, `bytes` for packed fields, `websocket` for frames, `jsonrpc` for protocol messages, `stdin` for stream and line reads, `directory` for directory pages, `utf8` for incremental decoding, `csv` for CSV streams, `text` for text operations, `wasm-sections` for module metadata and debug names, `gc-recovery` for GC references, records, arrays and function tables, `callback-recovery` for nested typed function references, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector round trips and `wasm-bodies` or `wasm-interface` for function reader changes.
 Pass several groups to run them together.
 Run the full suite at integration milestones and for broad compiler or ABI changes.
-Keep compiler sources stable during the full run.
+Keep compiler sources and runner scripts stable during the full run.
+Bash can read later commands from a modified file at the old byte offset.
 Later CLI checks rebuild from the working tree, so overlapping edits can mix compiler versions.
 When a step repeatedly dominates iteration time, measure it, share setup or isolate the relevant assertions, then verify the same behavior and diagnostics.
 
@@ -87,7 +91,7 @@ Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for all standalone e
 Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
 Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter without MoonBit.
-For an independent MoonBit comparison, add `--cross` before the group flag or run `tests/commands.sh signatures` at integration.
+For an independent MoonBit comparison, add `--cross` before the group flag or run `tests/commands.sh --reference signatures` at integration.
 
 For standalone module changes, reuse the bootstrap host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
@@ -103,7 +107,7 @@ Run `tests/commands.sh test-report` to check that the lists agree.
 
 Use `tests/commands.sh --list` for focused command checks.
 Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.
-For example, `tests/commands.sh check-session command-cache` covers checker and launcher caching.
+For example, `tests/commands.sh check-edits launcher` covers checker and launcher caching.
 Use `tests/commands.sh --native --timings` for full integration with native packaging.
 See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) for serial execution and test isolation.
 
@@ -118,7 +122,7 @@ Keep host-level checks for CLI output, process status, foreign interfaces and in
 Use a unique system temporary directory for disposable logs, builds, test copies and probes.
 Respect `TMPDIR` so each job can isolate its own files.
 For ad hoc jobs with temporary inputs, set `DX_CACHE_DIR` to an absolute path inside the job’s private temporary directory.
-The command and Wasm test runners already isolate their dX caches.
+The command and Wasm test runners reuse the checkout compiler cache and isolate test artifacts in temporary directories.
 Keep disposable files out of `_build` and reserve it for reusable build products and dependency snapshots.
 When publishing an output by atomic rename, stage it beside its destination so the rename stays on one filesystem.
 Prefer automatic cleanup such as Python’s `tempfile.TemporaryDirectory` or a `finally` block around Node’s `mkdtempSync`.

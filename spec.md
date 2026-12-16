@@ -1395,14 +1395,14 @@ Two declarations that request the same host field perform separate lookups, even
 When the native signature needs no conversion, re-exports and function references preserve the imported function's identity.
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
-Run `tests/run-wasm.sh --modules` with the bootstrap or add `--compiler FILE.wasm` to exercise the same fixtures with a standalone compiler.
+Run `tests/run-wasm.sh --modules` with the checkout compiler or `tests/run-wasm.sh --modules --reference` for MoonBit.
 Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks without MoonBit.
 Append `--cross` to also link against bootstrap modules in both directions and check rejection of incompatible providers.
 
 Run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to exercise the [shared module groups](tests/module-group.mjs) and the broader runtime suite with a rebuilt compiler.
 Use `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` with a module built from `compiler/adapter.dx` for faster local checks.
 The adapter shares one compiler instance and standard library across the suite and gives each fixture its own files.
-Omit both flags to run the bootstrap with additional checks for its binary encoding.
+Use `tests/run-wasm.sh --runtime --reference` for MoonBit and its additional binary encoding checks.
 The self-hosting check runs CLI imports, diagnostics and Wasm recovery separately.
 All focused groups in `tests/run-wasm.sh --list` accept `--compiler FILE.wasm`.
 Use `wasm-interface` for cross-module calls and `cli-recovery` for file and command round trips.
@@ -2076,9 +2076,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Make the command and Wasm test runners select the self-hosted compiler by default.
-Keep explicit compiler selection and require an explicit request for the MoonBit reference.
-Check the group inventories and the documented focused commands with MoonBit absent from the tool path.
+Separate the remaining reference-only compiler helpers from the distributed toolchain.
+Start with the host tools that import the MoonBit assembler or compiler session unconditionally.
+Exercise a clean packaged installation with no reference files and keep the independent checks available in the checkout.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2086,6 +2086,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [command runner](tests/commands.mjs) and [Wasm runner](tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
+Both reuse the compiled command across runs and isolate each suite’s test artifacts in a private temporary directory.
+Use `--list` without a seed to see the default groups.
+Pass `--compiler FILE.wasm` for a particular build or `--reference` for MoonBit.
 
 The [integer proofs](verify/README.md#integer-widening-proof) check the standalone compiler's Wasm directly.
 The two-word proof also supports an optional optimized run with `wasm-opt`.
@@ -3863,9 +3868,9 @@ Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts wi
 The [script checks](tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
 The reference job compares the same position queries with MoonBit.
 
-Run `tests/commands.sh --timings self-host` from the repository root to see each phase’s duration.
+Run `tests/commands.sh --reference --timings self-host` from the repository root to see each phase’s duration.
 With multiple workers and `flock`, this group runs runtime checks alongside command checks when selected alone.
-Use `tests/commands.sh --jobs 1 self-host` to run the phases in sequence.
+Use `tests/commands.sh --reference --jobs 1 self-host` to run the phases in sequence.
 The [test](tests/self-host.mjs) starts from the trusted command at `lib/dx.wasm`.
 The first build can differ from later builds when the seed predates a change to the emitter.
 The second and third commands must match byte for byte.
@@ -4025,7 +4030,7 @@ It keeps the original use and declaration tokens and expands aliases in their de
 It checks the requested header only.
 Scalar and vector defaults share the literal reader used by ordinary expressions.
 A continuation signature shares its input and native result syntax with `FnRef` and has a distinct heap type.
-Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
+Run `./dx test compiler` and `tests/commands.sh --reference signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
 It retains binder and declaration identity through shadowing, imports and aliases.

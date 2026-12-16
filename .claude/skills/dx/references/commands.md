@@ -88,7 +88,7 @@ Changes to a command’s arguments or its directory grants take effect at launch
 For a cached run or build with jq and GNU sha256sum, the shell reads the record once and verifies the module and source hashes against the compiler selected by Moon.
 The reader also detects clock and process imports from that same WAT.
 Only use those flags after verifying the module digest.
-Test changes with `tests/commands.sh --native clock process-host run-cache`.
+Test changes with `tests/commands.sh --reference --native clock process-host run-cache`.
 The clock group exercises both imports together with Node fallback disabled and grants changing between launches.
 
 Source checks and hashing a private copy of the previous compiler overlap Moon's build.
@@ -96,7 +96,7 @@ Moon selects the release compiler on every invocation.
 Keep the build flags and predicted path in `dx` aligned with `tools/compile-command.mjs`, the test wrappers and `bench/warm-run.mjs`.
 When [comparing compiler profiles](../../../../bench/README.md#release-compiler-for-scripts), give each profile its own warmed command records.
 The launcher compares the copy byte for byte with that selection before reusing its hash.
-Run `tests/commands.sh run-compiler run-cache` to exercise edits during the build, failed builds, alternate compiler paths and differently formatted build replies.
+Run `tests/commands.sh --reference run-compiler run-cache` to exercise edits during the build, failed builds, alternate compiler paths and differently formatted build replies.
 Compare launchers with [alternating warm runs](../../../../bench/README.md#verified-warm-runs) on an idle checkout.
 Use `node bench/warm-run.mjs --runs-only 11` for a quick comparison and append a baseline launcher path for paired measurements.
 Timed shell launches reject Node fallback after warmup.
@@ -955,7 +955,7 @@ The MoonBit checker rereads the entry and dependencies before reusing any of the
 This includes misses.
 Edits invalidate the whole set.
 A subsequent edit can recover in the same process.
-Test with `tests/commands.sh type-query check-session`.
+Test with `tests/commands.sh type-query check-edits project-edits`.
 
 ### Resident analysis
 

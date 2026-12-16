@@ -677,7 +677,7 @@ Directory listing improved by 37% and process capture by 30%.
 The ordinary scripts use the Wasmtime CLI and showed little change.
 Moon lookup took 56.9 ms and SHA-256 took 40.2 ms in isolation.
 These stages overlap.
-Run `tests/commands.sh --native directory process-host run-cache run-compiler` to check grant changes, module reuse and compiler invalidation.
+Run `tests/commands.sh --reference --native directory process-host run-cache run-compiler` to check grant changes, module reuse and compiler invalidation.
 
 ### Verified warm runs
 
@@ -768,7 +768,7 @@ Standalone compiler lookup took 72.5 ms and SHA-256 took 38.2 ms.
 The benchmark checks the digest against Node's crypto implementation.
 The copy adds temporary I/O proportional to the compiler size (3.1 MiB here).
 Measure again on disk-backed temporary directories before assuming the same benefit.
-Run `tests/commands.sh run-compiler run-cache` to check concurrent rebuilds and cache integrity.
+Run `tests/commands.sh --reference run-compiler run-cache` to check concurrent rebuilds and cache integrity.
 
 ### Work after the compiler build
 
@@ -788,7 +788,7 @@ Both launchers ran from the same checkout on Linux x64, Intel Core i9-9980HK, No
 Compiler lookup alone took 59.4 ms and hashing took 34.2 ms.
 They overlap.
 Reaching 50 ms on this machine requires reducing the cost of compiler selection itself.
-Keep testing a compiler change during startup with `tests/commands.sh run-compiler run-cache`.
+Keep testing a compiler change during startup with `tests/commands.sh --reference run-compiler run-cache`.
 
 ### Shared validation for runs and builds
 
@@ -1114,7 +1114,7 @@ The compiler chooses a segment when the estimated saving exceeds that cost.
 The estimate ignores sharing and changes to section length encodings.
 For two or more copies of one byte, `array.new` needs only a value and a count.
 
-Run `tests/commands.sh command-reachability` for byte-by-byte checks across startup, mutation and user segment drops.
+Run `tests/commands.sh --reference command-reachability` for byte-by-byte checks across startup, mutation and user segment drops.
 The command also compares discarded literals, lengths and constant reads with the equivalent minimal binaries.
 
 ## Direct binary emission for fixtures

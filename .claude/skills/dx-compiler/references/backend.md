@@ -64,7 +64,7 @@ When rebuilding a body, test two distinct handlers and a normal result so a trav
 Follow these edges in [command reachability](../../../../src/command-reachability.mbt).
 For a new heap symbol, include it in [type roots](../../../../src/heap-groups.mbt).
 Test a use reachable only through that edge and a dead sibling.
-Run `tests/commands.sh command-reachability proposals source-map` and `node bench/command-size.mjs`.
+Run `tests/commands.sh --reference command-reachability proposals source-map` and `node bench/command-size.mjs`.
 
 ## Aggregates and multiple results
 
@@ -84,7 +84,7 @@ A temporary pair created by the emitter can introduce a nominal type absent from
 For a recovered conditional, compare bytes after the first and second rebuilds.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm command-results closures` for host results, signature inference and closure behavior.
-Use `tests/commands.sh command-reachability` to exercise the same fixtures with the reference compiler.
+Use `tests/commands.sh --reference command-reachability` to exercise the same fixtures with the reference compiler.
 When inlining differs, compare return values, host call order and traps on both compilers and keep byte comparisons specific to the optimizer that promises them.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
@@ -110,7 +110,7 @@ Check an unread field with a trapping initializer in a command build.
 When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime.
 V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them.
 Run `node tests/command-exports.mjs --compiler FILE.wasm literal-arrays derivations aggregates binding-depth` for chunk boundaries, large enum tags, field access and nested binding effects.
-Use `tests/commands.sh command-reachability` for the reference path.
+Use `tests/commands.sh --reference command-reachability` for the reference path.
 When optimizing an immediate literal read, compare against the constant command before requesting an array layout.
 Test a later operand that mutates the selected input and another that traps.
 
@@ -180,7 +180,7 @@ Check that direct dX calls still use the original body and that result counts ma
 
 ## Command size and reachability
 
-Run `tests/commands.sh command-reachability --timings` for command optimization changes.
+Run `tests/commands.sh --reference command-reachability --timings` for command optimization changes.
 The repeated binary fixtures share a compiler session.
 After changing command assembly or the session driver, use `node tests/command-reachability.mjs --verify-cli` to compare each binary byte for byte with `dx build`.
 The source-map fixtures always use the launcher.

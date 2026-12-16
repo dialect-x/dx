@@ -16,7 +16,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
   Port one existing behavior and compare it with the bootstrap.
   The dX compiler can rebuild both its [standalone command](references/lookup.md#building-a-wasi-command) and its in-memory `compile` entry point.
   Keep the [in-memory compiler](../../../README.md#compile-dx-in-memory) independent of CLI imports.
-  Run `tests/commands.sh self-host` after changes affecting compiler behavior.
+  Run `tests/commands.sh --reference self-host` after changes affecting compiler behavior.
   Unset `DX_COMPILER` and `DX_MOONBIT` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.

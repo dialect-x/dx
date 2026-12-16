@@ -113,7 +113,7 @@ Keep `memory/access` and `memory/bulk` limited to one Wasm instruction so the em
 Include a nonzero memory index, a multibyte offset and a lane immediate when checking memory instruction boundaries.
 Inspect the bytes at the runtime offset because printed WAT can substitute a symbolic name.
 Check every encoded byte and the next instruction with `dx locate`.
-Run `tests/commands.sh --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.
+Run `tests/commands.sh --reference --native arithmetic-map source-map run-map run-cache` and keep unmapped builds byte-identical.
 When changing function order, check a module containing a zero-result or multi-result export, an argument adapter and a lambda.
 Count each emitted body once, leave generated adapters unmapped and verify the lambda still resolves to its own source.
 The Wasm name section uses absolute function indices including imports, while source maps use defined body ordinals.
@@ -128,7 +128,7 @@ Verify the final unmapped segment directly as one field.
 Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset.
 Give the independent Node reader a line terminator and pass the original mappings to dX.
 
-For runtime annotations, run `tests/commands.sh --native run-map run-cache`.
+For runtime annotations, run `tests/commands.sh --reference --native run-map run-cache`.
 Compare a real trap with an ordinary run on each host and separately check a valid, intentional nonzero exit.
 Keep caller arguments, stdin and guest stderr intact, including output that resembles a backtrace.
 
@@ -171,7 +171,10 @@ See `supervise` for a timer-driven host check.
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
-The command and Wasm test runners assign each suite a private `DX_CACHE_DIR` under the system temporary directory.
+Both runners select the checkout compiler before assigning each suite a private `DX_CACHE_DIR` under the system temporary directory.
+Use `--reference` to opt into MoonBit or `--compiler FILE.wasm` to bypass the checkout build.
+The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
+Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
 To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
 Then block compiler invocation while allowing the guest to run so an accidental rebuild cannot pass as a cache hit.
@@ -188,6 +191,7 @@ The self-hosting script runs a command with `--allow-clock`, which exercises the
 In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the developer’s home directory.
 Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands without MoonBit on Linux x86-64.
 To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
+When changing distribution inputs, run this check to catch files missing from the clean checkout before publishing.
 Omit group names to replay all native command groups.
 This skips the compiler rebuild, example builds and runtime checks.
 When distribution inputs change, include them in the clean checkout and verify the installed files with the launcher group.
@@ -210,11 +214,11 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 
 | Change | Focused command |
 | --- | --- |
-| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
+| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-edits` |
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
 | Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
-| Reference compiler cache and diagnostics | `tests/commands.sh check-session command-cache run-cache` |
+| Reference compiler cache and diagnostics | `tests/commands.sh --reference check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
@@ -233,7 +237,7 @@ The default uses up to four available workers.
 Reference runs fall back to one when `flock` is unavailable.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
-Use `tests/commands.sh --timings self-host` to see phase durations after the group exits.
+Use `tests/commands.sh --reference --timings self-host` to see phase durations after the group exits.
 Use `--jobs 1 self-host` to serialize the phases while retaining each nested suite’s own worker settings.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.

@@ -879,7 +879,7 @@ See the [extension contract and limits](.claude/skills/dx/references/wasm-intero
 
 ## Compiler usage
 
-Run `tests/commands.sh self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
+Run `tests/commands.sh --reference self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
 The bootstrap builds a compiler command that rebuilds itself byte for byte in Wasmtime.
 The rebuilt command then emits a single WasmGC module containing the compiler and its in-memory host interface.
 The test supplies that module with a snapshot of the compiler and standard library sources.
@@ -1137,7 +1137,7 @@ For a reproducible build, use the pinned seed from the [quick start](#quick-star
 
 Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
 Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite without MoonBit.
-Run `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)"` from the checkout for the standalone module, CLI, runtime and ABI suites.
+Run `tests/run-wasm.sh` from the checkout for the standalone module, CLI, runtime and ABI suites.
 Add `--cross` to compare the ABI with the MoonBit compiler.
 
 For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
@@ -1151,17 +1151,19 @@ The [standard library](std) is written in dX.
 For example, `(import std/list) (import std/option) (option/value-or (list/head (list/prepend 42 (list/empty))) 0)` compiles a program that returns 42.
 
 For a short feedback loop, run `./dx test --filter "test name" FILE.test.dx` and a focused WasmGC group.
-For example, `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)" iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite.
+For example, `tests/run-wasm.sh iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite.
 Use `gc-recovery` for GC references, records, arrays and function tables, `callback-recovery` for nested typed function references, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
 
 Run `tests/commands.sh --list` to find command checks.
-Pass one or more groups to focus on a change, for example `tests/commands.sh check-session command-cache`.
+Pass one or more groups to focus on a change, for example `tests/commands.sh check-edits launcher`.
 Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings.
-Use `tests/commands.sh --compiler FILE.wasm --native --list` to see which groups can run directly against a standalone compiler.
+Both runners use the current dX sources and reuse the compiler until its inputs change.
+Pass `--compiler FILE.wasm` to select a particular build.
+Use `tests/commands.sh --reference --list` for MoonBit checks.
 Use `--jobs 1` to run serially.
 [Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
 
-For the independent reference compiler, run `moon test` for reader and compiler tests and `tests/run-wasm.sh` for runtime checks with Node, Wasmtime, wasm-tools and MoonBit’s bundled moon-wasm-opt.
+For the independent reference compiler, run `moon test` for reader and compiler tests and `tests/run-wasm.sh --reference` for runtime checks with Node, Wasmtime, wasm-tools and MoonBit’s bundled moon-wasm-opt.
 The `csv` test group uses Python 3’s standard CSV reader as an independent check.
 The runtime suite uses wasm-tools to assemble native table initializers and moon-wasm-opt for its Binaryen byte fixtures.
 The reference CLI reads files with `moonbitlang/x/fs`.

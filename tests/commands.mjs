@@ -1,4 +1,3 @@
-import './reference.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
@@ -11,19 +10,23 @@ import {parseArgs} from 'node:util'
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
-  list: {type: 'boolean'}, compiler: {type: 'string'}, compare: {type: 'string'},
+  list: {type: 'boolean'}, reference: {type: 'boolean'}, compiler: {type: 'string'}, compare: {type: 'string'},
 }})
 const groups = new Map()
-const standalone = values.compiler !== undefined
 const comparison = values.compare !== undefined
-if (comparison && (standalone || values.native)) {
-  console.error('Use --compare FILE.wasm separately from --compiler and --native.')
+const standalone = !comparison && !values.reference
+if ((values.reference && (comparison || values.compiler !== undefined)) ||
+    (comparison && (values.compiler !== undefined || values.native))) {
+  console.error('Choose one of --reference, --compiler FILE.wasm or --compare FILE.wasm. Comparison excludes --native.')
   process.exit(2)
 }
-if ((comparison || standalone) && !statSync(values.compare ?? values.compiler, {throwIfNoEntry: false})?.isFile()) {
+if ((comparison || values.compiler !== undefined) &&
+    !statSync(values.compare ?? values.compiler, {throwIfNoEntry: false})?.isFile()) {
   console.error(`${comparison ? '--compare' : '--compiler'} requires a standalone compiler file`)
   process.exit(2)
 }
+// Resolve the checkout compiler only after listing and argument validation.
+const command = Symbol('selected compiler')
 if (comparison) {
   // Keep the bootstrap as the default for each independent reference run.
   const candidate = resolve(values.compare)
@@ -32,23 +35,21 @@ if (comparison) {
   }
   groups.set('acceptance', [process.execPath, 'tests/check-session.mjs', '--compare-acceptance', candidate])
 } else if (standalone) {
-  delete process.env.DX_MOONBIT
-  process.env.DX_COMPILER = resolve(values.compiler)
   groups.set('component', [process.execPath, 'tests/component.mjs'])
   groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
-  groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
+  groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])
   groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
-  groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER])
+  groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', command])
   for (const name of emissionGroups) {
-    groups.set(name + '-emission', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER, '--' + name])
+    groups.set(name + '-emission', [process.execPath, 'tests/signatures.mjs', '--compiler', command, '--' + name])
   }
   for (const [name, checks] of Object.entries(standaloneEditGroups)) {
-    groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER,
+    groups.set(name, [process.execPath, 'tests/check-session.mjs', '--compiler', command,
       ...checks.map(check => '--' + check)])
   }
   for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
-    groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])
+    groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', command])
   }
 } else {
   for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host']) {
@@ -103,6 +104,22 @@ if (jobs > 1 && names.length > 1 && !canLock) {
 const parallelSelfHost = names.length === 1 && names[0] === 'self-host' && jobs > 1 && canLock
 if (parallelSelfHost) groups.get('self-host').push('--jobs', String(Math.min(3, jobs)))
 if (values.timings && names.includes('self-host')) groups.get('self-host').push('--timings')
+if (standalone) {
+  delete process.env.DX_MOONBIT
+  delete process.env.DX_COMPILER
+  const compiler = values.compiler ? resolve(values.compiler) : (await import('../tools/local-compiler.mjs')).localCompiler()
+  if (!compiler) {
+    console.error('Missing compiler seed. Run node tools/seed.mjs or pass --compiler FILE.wasm.')
+    process.exit(1)
+  }
+  process.env.DX_COMPILER = compiler
+  for (const args of groups.values()) {
+    const slot = args.indexOf(command)
+    if (slot !== -1) args[slot] = compiler
+  }
+} else {
+  await import('./reference.mjs')
+}
 const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
 const env = {...process.env, DX_CACHE_DIR: join(work, 'cache')}
 const start = performance.now()

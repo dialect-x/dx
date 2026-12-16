@@ -61,7 +61,7 @@ Redirect stdout to a new Wasm file and check the exit status before using it.
 The `build` query accepts no names or `--from`.
 It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
-Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
+Use `tests/commands.sh --reference self-host` to exercise the command and the in-memory compiler together.
 
 The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
 Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.
@@ -320,7 +320,7 @@ Keep `emit/failure-tag` aligned with `comparison` in `tools/test.mjs`.
 Run `tests/commands.sh --compiler FILE.wasm dx-test` to exercise full JSON paths, aliased calls and lookalike comparisons with the standalone compiler.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Assert expected output independently so a shared failure in both runners cannot pass as agreement.
-Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
+Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh --reference self-host`.
 
 ## Looking up declarations
 
@@ -458,7 +458,7 @@ printf '%s\n' '(fn answer [] i32/T 42)' | wasmtime run dx.wasm module | wasm-too
 ```
 
 Run `tests/run-wasm.sh --modules --compiler dx.wasm` to exercise module linking, aliases and exports without functions.
-Omit `--compiler dx.wasm` to run the same checks against the bootstrap.
+Use `tests/run-wasm.sh --modules --reference` for the same checks against MoonBit.
 
 ### Emitting an executable function
 
@@ -638,7 +638,7 @@ The nested `byte-array/length` case in `tests/array-data.mjs` checks this path.
 
 The module imports `search.hit` and exports the scratch memory.
 Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.
-Run `tests/commands.sh self-host` to exercise both modules with the rebuilt compiler.
+Run `tests/commands.sh --reference self-host` to exercise both modules with the rebuilt compiler.
 Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.
 
 ### Checking one function body
@@ -861,7 +861,7 @@ Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte compa
 For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
-Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-reachability` for byte comparisons and effect traces.
+Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh --reference command-reachability` for byte comparisons and effect traces.
 
 For a call through a local, follow `demand/callee` in both the read analysis and the emitter.
 Resolve immutable targets in binding order before walking reads backwards.
@@ -1075,7 +1075,7 @@ The local step stack can discard a literal callback after processing any enclosi
 For a fresh failure, `propagate-failure` constructs the destination variant and emits an exit at the current depth.
 Use `strict` when the parent can discard its remaining work on an unconditional exit.
 Use `expression` at a conditional arm or callback boundary so a local exit cannot suppress the caller’s continuation.
-Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches errors` and `tests/commands.sh command-reachability` to check the same payloads and conditional arms.
+Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches errors` and `tests/commands.sh --reference command-reachability` to check the same payloads and conditional arms.
 Compare each compiler’s output with its own direct payload and instantiate without an unused handler import.
 When adding many builds of the same entry, use a resident session and keep a cold CLI comparison.
 Verify that the same fixtures return identical bytes through both paths before switching.
@@ -1120,7 +1120,7 @@ The record decoder resolves helpers inside `std/json`.
 Generated forms that access opaque fields or cases use the declaration's import alias.
 When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.
 Run `node tests/signatures.mjs --items` for round trips, recursive payloads, error paths and opaque records.
-Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
+Use `tests/commands.sh --reference self-host` to compare the rebuilt location command with the production version.
 
 The `check` query validates local functions and entry-file tests without executing them.
 Keep test validation out of ordinary builds and imported files.

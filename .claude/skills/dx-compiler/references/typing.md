@@ -198,7 +198,7 @@ When generalizing [local lambdas](../../dx/references/types.md#function-values),
 Check an escaping use separately.
 For reordered calls, include a three-way rotation with distinct types.
 A swap is its own inverse and cannot expose a reversed mapping.
-Compare the binding and call types after a body-only edit with `tests/commands.sh check-session`.
+Compare the binding and call types after a body-only edit with `tests/commands.sh callback-edits`.
 Keep the decision about which uses refer to a binding independent of whether the surrounding operation supplies an inference hint.
 For a lambda that returns a parameter directly, check the call in both arms of a conditional with an incompatible sibling.
 The conflict belongs to the conditional even when the enclosing function fixes the result type.
@@ -232,7 +232,7 @@ For [callback inference benchmarks](../../../../bench/README.md#callback-inputs-
 Optimized execution can hide stack growth.
 Test a flat chain of bodies and a chain nested in initializer position.
 Interleave bindings with effectful `do` prefixes to expose recursion between checker paths.
-Run `tests/commands.sh command-reachability` to verify order and early exit.
+Run `tests/commands.sh --reference command-reachability` to verify order and early exit.
 
 When inferring callback dependencies, collect evidence from checked arms in their lexical scopes.
 Test a pattern variable shadowing a global and verify that checking order preserves runtime argument order.
@@ -285,7 +285,7 @@ Run `moon test src/local-projection_test.mbt` and `./dx test tests/lambda-inputs
 
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
-Check library and command queries in `src/local-projection_test.mbt` and edits with `tests/commands.sh check-session`.
+Check library and command queries in `src/local-projection_test.mbt` and edits with `tests/commands.sh callback-edits`.
 
 When specializing named record construction, test two constructors of the same type and arity that omit different fields.
 Include a positional constructor in the same module.

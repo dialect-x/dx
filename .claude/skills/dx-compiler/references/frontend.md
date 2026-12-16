@@ -28,7 +28,7 @@ Use `compile_wat_with_modules(forms, modules)` with a map from module names to s
 For [pinned Git libraries](../../dx/references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph` and `moon test --filter '*Git library*'`.
 Verify a locked reinstall with an empty cache, keep providers unavailable during offline assertions and check warm cache hits after editing the snapshot.
 
-When changing [local library resolution](../../dx/references/language.md#local-libraries), run `tests/commands.sh libraries command-cache run-cache check-session dx-test`.
+When changing [local library resolution](../../dx/references/language.md#local-libraries), run `tests/commands.sh libraries launcher check-edits dx-test`.
 Exercise optional file creation and deletion after both a cached success and a cached diagnostic.
 Track existence checks even when resolution stops before reading the file.
 For import changes, redirect a binding between two already loaded providers while keeping source content and order fixed.
@@ -116,7 +116,7 @@ Compare it byte for byte with an ordinary build, especially for generic types th
 Preserve the reader's original identifier object when rewriting binders.
 For cached queries, select two tokens in the same file in one compiler session.
 Include an inline namespace or a standard library entry, since a function with a namespace can still belong to the edited document.
-Test shadowed names and warm generic queries with `tests/commands.sh type-query check-session`.
+Test shadowed names and warm generic queries with `tests/commands.sh type-query callback-edits project-edits`.
 For launcher paths that can exit before loading the compiler, validate arguments before starting a background build.
 Exercise help under parallel command checks to catch broken pipes.
 

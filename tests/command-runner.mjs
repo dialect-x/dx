@@ -32,6 +32,7 @@ esac
   function run(...args) {
     return spawnSync(process.execPath, ['tests/commands.mjs', ...args], {cwd, env, encoding: 'utf8'})
   }
+  const reference = (...args) => run('--reference', ...args)
   const listing = run('--list')
   assert.equal(listing.status, 0, listing.stderr)
   assert.equal(run('--jobs', '0').status, 2)
@@ -55,6 +56,11 @@ esac
     assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
   }
   assert.ok(!available.includes('command-cache'))
+  assert.deepEqual(listing.stdout.trim().split('\n'), available)
+  assert.ok(reference('--list').stdout.split('\n').includes('command-cache'))
+  assert.equal(reference(...selected, '--list').status, 2)
+  assert.equal(reference('--compare', 'compiler file.wasm', '--list').status, 2)
+  assert.equal(run('self-host').status, 2)
   // A complete run builds one adapter that every emission worker can read.
   mkdirSync(join(cwd, 'tools'))
   writeFileSync(join(cwd, 'tools/bootstrap.mjs'), `
@@ -71,7 +77,50 @@ esac
     console.log(JSON.stringify(args))
   `, {flag: 'wx'})
   const compiler = join(cwd, 'compiler file.wasm')
-  assert.deepEqual(JSON.parse(run('signatures').stdout.split('\n')[0]), ['--cross'])
+  // An inherited reference selection must not silently change either runner's default.
+  env.DX_MOONBIT = '1'
+  env.DX_COMPILER = 'stale.wasm'
+  writeFileSync(join(cwd, 'tools/local-compiler.mjs'), `
+    export function localCompiler() {
+      if (process.env.DX_MOONBIT || process.env.DX_COMPILER) throw new Error('inherited selection')
+      if (process.env.NO_SEED) return
+      return process.cwd() + '/compiler file.wasm'
+    }
+    if (import.meta.main) {
+      const compiler = localCompiler()
+      if (!compiler) process.exit(1)
+      console.log(compiler)
+    }
+  `, {flag: 'wx'})
+  assert.equal(run('environment').stdout, compiler + '\ndX command checks passed\n')
+  assert.deepEqual(JSON.parse(run('core-emission').stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
+  copyFileSync(new URL('run-wasm.sh', import.meta.url), join(cwd, 'tests/run-wasm.sh'))
+  writeFileSync(join(cwd, 'tests/focused.mjs'), `
+    console.log(JSON.stringify([process.env.DX_MOONBIT, ...process.argv.slice(2)]))
+  `, {flag: 'wx'})
+  function wasm(...args) {
+    return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
+  }
+  assert.deepEqual(JSON.parse(wasm('text').stdout), [null, '--compiler', compiler, 'text'])
+  assert.deepEqual(JSON.parse(wasm(...selected, 'text').stdout), [null, ...selected, 'text'])
+  assert.deepEqual(JSON.parse(wasm('--reference', 'text').stdout), ['1', 'text'])
+  assert.equal(wasm('--reference', ...selected, 'text').status, 2)
+  assert.equal(wasm(...selected, '--reference').status, 2)
+  writeFileSync(join(cwd, 'tests/runtime.mjs'), `
+    console.log(JSON.stringify([process.env.DX_MOONBIT, ...process.argv.slice(3)]))
+  `, {flag: 'wx'})
+  assert.deepEqual(JSON.parse(wasm('--runtime').stdout), [null, '--compiler', compiler])
+  assert.deepEqual(JSON.parse(wasm('--runtime', '--reference').stdout), ['1'])
+  const adapterArgs = ['--adapter', compiler]
+  assert.equal(wasm('--runtime', '--reference', ...adapterArgs).status, 2)
+  env.NO_SEED = '1'
+  assert.deepEqual(JSON.parse(wasm('--runtime', ...adapterArgs).stdout), [null, ...adapterArgs])
+  assert.deepEqual(JSON.parse(wasm('--list').stdout), [null, '--list'])
+  assert.equal(wasm('text').status, 1)
+  assert.equal(run('--list').stdout, listing.stdout)
+  assert.match(run('environment').stderr, /node tools\/seed\.mjs/)
+  delete env.NO_SEED
+  assert.deepEqual(JSON.parse(reference('signatures').stdout.split('\n')[0]), ['--cross'])
   const focused = run(...selected, 'core-emission')
   assert.deepEqual(JSON.parse(focused.stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
   assert.ok(!existsSync(join(cwd, 'built')))
@@ -94,7 +143,7 @@ esac
   }
   const parallel = spawnSync('bash', ['-c', 'command -v flock']).status === 0
   for (const jobs of parallel ? ['1', '2'] : ['1']) {
-    const result = run('--jobs', jobs, 'paths', 'lines', 'display', 'paths', 'formats')
+    const result = reference('--jobs', jobs, 'paths', 'lines', 'display', 'paths', 'formats')
     assert.equal(result.status, 1)
     assert.equal(result.stdout, 'first\nlast\n')
     assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
@@ -159,13 +208,13 @@ esac
 if (process.argv.includes('--jobs') && !process.env.DX_TEST_LOCK) process.exit(1)
 console.log(process.argv.slice(2).join(' '))
 `, {flag: 'wx'})
-  assert.equal(run('--jobs', '1', 'self-host').stdout, '\ndX command checks passed\n')
+  assert.equal(reference('--jobs', '1', 'self-host').stdout, '\ndX command checks passed\n')
   if (parallel) {
-    const single = run('--jobs', '2', '--timings', 'self-host')
+    const single = reference('--jobs', '2', '--timings', 'self-host')
     assert.equal(single.status, 0, single.stderr)
     assert.match(single.stdout, /^--jobs 2 --timings\n/)
-    assert.equal(run('--jobs', '4', 'self-host').stdout, '--jobs 3\ndX command checks passed\n')
-    assert.equal(run('--jobs', '2', 'self-host', 'display').stdout, '\nlast\ndX command checks passed\n')
+    assert.equal(reference('--jobs', '4', 'self-host').stdout, '--jobs 3\ndX command checks passed\n')
+    assert.equal(reference('--jobs', '2', 'self-host', 'display').stdout, '\nlast\ndX command checks passed\n')
     // The longer job can finish only once the driver reports the shorter job's failure.
     writeFileSync(join(dir, 'clock.sh'), `for i in {1..100}; do
   if test -f released; then exit 0; fi
