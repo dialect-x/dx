@@ -2056,9 +2056,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [command caching](tests/command-cache.mjs) against the [standalone launcher checks](tests/launcher.mjs).
-Compare warm and cold builds after dependency edits, failed builds and repairs.
-Keep checks specific to speculative MoonBit selection with the historical driver.
+Compare the [driver tests](src/internal/driver) with the standalone dependency, Git and resident checker suites.
+Check local library rebinding, visibility after loading a namespace and rejection of unlisted files in pinned snapshots.
+Keep the tests that exercise filesystem access at the CLI boundary.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2175,7 +2175,12 @@ Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` to che
 The first group compares declared types with editor answers and the second checks inferred effects.
 When labeled arguments conflict, dX checks them in written order and reports the first mismatch at its source location.
 
-The [standalone launcher checks](tests/launcher.mjs) synchronize two cache misses after repairing an invalid transitive dependency.
+The [standalone launcher checks](tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.
+Failed builds preserve the last successful output and restoring its inputs reuses the cached bytes.
+Even a complete compiler reply cannot populate the cache if the process exits unsuccessfully.
+Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for a focused check.
+
+The launcher tests synchronize two cache misses after repairing an invalid transitive dependency.
 Both outputs must match a fresh compilation.
 With further compilation disabled, `build` and `run` must reuse the result while arguments and environment permissions change on each launch.
 Keep speculative MoonBit selection, WAT assembly fallback and their cache formats with the reference driver.

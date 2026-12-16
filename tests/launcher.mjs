@@ -27,8 +27,10 @@ const bin = join(work, 'bin')
 const compiler = join(work, 'trusted compiler.wasm')
 const env = {PATH: bin, DX_COMPILER: compiler, HOME: work, GIT_CONFIG_NOSYSTEM: '1'}
 
-function invoke(args, {status = 0, input, selected = compiler, timeout} = {}) {
-  const result = spawnSync(dx, args, {cwd: app, input, timeout, encoding: 'utf8', env: {...env, DX_COMPILER: selected}})
+function invoke(args, {status = 0, input, selected = compiler, timeout, cold = false} = {}) {
+  const child = {...env, DX_COMPILER: selected}
+  if (cold) child.DX_CACHE_DIR = mkdtempSync(join(work, 'empty cache '))
+  const result = spawnSync(dx, args, {cwd: app, input, timeout, encoding: 'utf8', env: child})
   assert.equal(result.status, status, args.join(' ') + '\n' + result.stdout + result.stderr)
   if (status) assert.equal(result.stdout, '')
   else assert.equal(result.stderr, '')
@@ -221,6 +223,11 @@ for arg in "$@"; do
       echo "second compiler never reached the barrier" >&2
       exit 1
     fi
+    if [[ -n $FAIL_AFTER_BUILD ]]; then
+      "$REAL_ENGINE" "$@" || exit 1
+      echo "compiler failed after emitting bytes" >&2
+      exit 72
+    fi
     if [[ -n $EDIT_AFTER_BUILD ]]; then
       "$REAL_ENGINE" "$@" || exit 1
       echo '(fn get [] i32/T 43)' > "$EDIT_AFTER_BUILD"
@@ -346,6 +353,7 @@ async function checkTransitiveCache() {
   writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (fn value [] i32/T (leaf/number))', {flag: 'wx'})
   const valid = '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x))'
   const timestamp = Math.floor(Date.now() / 1000)
+  utimesSync(entry, timestamp, timestamp)
   function update(value, generic = valid, flag = 'w') {
     const source = `(enum (Box T) (Wrap T)) (trait Show (show [Self] i32/T))
 (fn number [(n i32/T :default ${value})] i32/T n)
@@ -358,9 +366,22 @@ ${generic}`
   assert.equal(invoke(['run', 'transitive.dx']), '41\n')
   update(42)
   assert.equal(invoke(['run', 'transitive.dx']), '42\n')
+  const source = readFileSync(entry, 'utf8')
+  for (const fallback of ['masked', 'hidden']) {
+    writeFileSync(entry, source.replace('"hidden"', '"' + fallback + '"'))
+    utimesSync(entry, timestamp, timestamp)
+    assert.equal(invoke(['run', 'transitive.dx', 'arg']), `42\n${fallback}\narg\n`)
+  }
   invoke(build)
   const previous = readFileSync(output)
   assert.deepEqual(previous, compileStandalone(compiler, entry, 'build'))
+  function failedBuild() {
+    const diagnostic = invoke(build, {status: 1})
+    assert.deepEqual(readFileSync(output), previous)
+    assert.equal(invoke(build, {status: 1, cold: true}), diagnostic)
+    assert.deepEqual(readFileSync(output), previous)
+    return diagnostic
+  }
   // An invalid unused declaration must invalidate a warm build without replacing its output.
   for (const [generic, message] of [
     [valid.replace('A x)', 'A 42)'), '3:22: function result expects A, got i32/T'],
@@ -369,18 +390,33 @@ ${generic}`
   ]) {
     update(42, generic)
     const diagnostic = leaf + ':' + message + '\n'
-    assert.equal(invoke(build, {status: 1}), diagnostic)
+    assert.equal(failedBuild(), diagnostic)
     assert.equal(invoke(['run', 'transitive.dx'], {status: 1}), diagnostic)
-    assert.deepEqual(readFileSync(output), previous)
   }
-  update(43)
-  const expected = compileStandalone(compiler, entry, 'build')
-  assert.notDeepEqual(expected, previous)
+  rmSync(leaf)
+  assert.match(failedBuild(), /leaf/)
+  update(42, valid, 'wx')
+  const unrelated = join(app, 'unrelated.dx')
+  writeFileSync(unrelated, '(', {flag: 'wx'})
   const engine = join(bin, 'wasmtime')
   env.REAL_ENGINE = realpathSync(engine)
   rmSync(engine)
   writeFileSync(engine, cacheEngine, {mode: 0o755, flag: 'wx'})
+  // Restoring the last good inputs must reuse the record even beside a broken unrelated file.
+  rmSync(output)
+  invoke(build)
+  assert.deepEqual(readFileSync(output), previous)
+  rmSync(unrelated)
+  update(43)
+  const expected = compileStandalone(compiler, entry, 'build')
+  assert.notDeepEqual(expected, previous)
   try {
+    // A complete reply followed by a failed exit must publish neither the output nor the cache entry.
+    env.FAIL_AFTER_BUILD = '1'
+    assert.equal(invoke(build, {status: 1}), 'compiler failed after emitting bytes\n')
+    delete env.FAIL_AFTER_BUILD
+    assert.deepEqual(readFileSync(output), previous)
+    assert.match(invoke(build, {status: 1}), /compiler invoked/)
     const outputs = [output, join(app, 'concurrent.wasm')]
     const ready = outputs.map(path => path + '.ready')
     const launch = promisify(execFile)
@@ -397,9 +433,16 @@ ${generic}`
       rmSync(path)
     }
     // The shim rejects any further compilation but still executes the guest.
-    invoke(build)
+    const reads = await Promise.allSettled([
+      launch(dx, build, {cwd: app, env}),
+      launch(dx, ['run', 'transitive.dx'], {cwd: app, env}),
+    ])
+    for (const job of reads) {
+      if (job.status === 'rejected') throw job.reason
+      assert.equal(job.value.stderr, '')
+    }
+    assert.equal(reads[1].value.stdout, '43\n')
     assert.deepEqual(readFileSync(output), expected)
-    assert.equal(invoke(['run', 'transitive.dx']), '43\n')
     env.DX_RUN_SAMPLE = 'granted'
     const literal = '--env=unchanged * 🙂'
     assert.equal(invoke(['run', '--env', 'DX_RUN_SAMPLE', 'transitive.dx', literal]), `43\ngranted\n${literal}\n`)
