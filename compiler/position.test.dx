@@ -1070,17 +1070,30 @@
       "(-> i32/T) i32/T :effects [log (row 1) (row 2)])"))]
     (at code 2 5 expected false)))
 
-(fn/private option-query [(code text/T)] (-> i32/T i32/T text/T)
+(fn/private wrapper-query [(code text/T)] (-> i32/T i32/T text/T)
   (let/* [
     (loaded (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok code))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
         (_ (variant _ Err path)))) :standard true))
     (input (match loaded ((Ok graph) graph) (_ (trap))))
     (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
     (lambda [(line i32/T) (column i32/T)] text/T
       (match (position/query input index line column false) ((Ok answer) answer) (_ (trap))))))
+
+(test "split result callbacks expose independent slots on declarations and references"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result)\n"
+      "(import/fn setup \"env\" \"setup\" [] i32/T)\n"
+      "(fn make [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] (result/T (-> i32/T) (-> i32/T))\n"
+      "  (do (setup) (if flag (variant _ Ok (lambda [] (x))) (variant _ Err (lambda [] (y))))))\n"
+      "(fn run [] i32/T (let _ (make true setup setup) 0))")))
+    (slots "(-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)])")
+    (expected (text/format "(-> bool/T " slots " (result/T " slots ") :effects [setup])"))]
+    (and (text/= (query 3 5) expected) (text/= (query 5 26) expected))))
 
 (test "optional labels show storage while named constructor inputs take the payload"
   (let/* [
@@ -1088,13 +1101,13 @@
       "(import std/option :as o)\n"
       "(struct (Entry A) [(value (o/T A) :optional)])\n"
       "(fn run [] (Entry i32/T)\n"))
-    (named (option-query (text/format prefix
+    (named (wrapper-query (text/format prefix
       "  (let wrap (lambda [x] (new Entry {value x}))\n"
       "    (let _ (wrap true) (wrap 42))))")))
-    (shorthand (option-query (text/format prefix
+    (shorthand (wrapper-query (text/format prefix
       "  (let wrap (lambda [value] (new Entry {:value}))\n"
       "    (let _ (wrap true) (wrap 42))))")))
-    (positional (option-query (text/format prefix
+    (positional (wrapper-query (text/format prefix
       "  (let wrap (lambda [x] (new Entry x))\n"
       "    (let _ (wrap (variant (o/T bool/T) Some true)) (wrap (variant (o/T i32/T) Some 42)))))")))]
     (and (text/= (named 4 8) "(-> A (Entry A))")
@@ -1119,7 +1132,7 @@
       "  (match f ((Some g) (g)) ((None) 0)))\n"
       "(fn higher [(f (o/T (-> (-> i32/T) i32/T))" marker ")] i32/T\n"
       "  (match f ((Some g) (g read)) ((None) 0)))"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (and
       (text/= (query 3 5) "(-> (-> i32/T :effects [(row 0)]) (o/T (-> i32/T :effects [(row 1)])) i32/T :effects [read (row 0) (row 1)])")
       (text/= (query 5 5) "(-> (o/T (FnRef i32/T :effects [(row 0)])) i32/T :effects [(row 0)])")
@@ -1132,7 +1145,7 @@
       "(type/alias (Hook A) (-> A :effects [read]))\n"
       "(type/alias (Maybe A) (o/T (Hook A)))\n"
       "(fn use [(hook (Maybe i32/T) :optional)] i32/T 0)"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (and
       (text/= (query 4 29) "(-> A :effects [read])")
       (text/= (query 5 17) "(o/T (-> i32/T :effects [read]))")
@@ -1144,7 +1157,7 @@
       "(type/alias (Hook A) (-> A :effects [read]))\n"
       "(struct Hooks [(run (Hook i32/T))])\n"
       "(enum Event (Run (o/T (Hook i32/T))))"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (and
       (text/= (query 4 22) "(-> i32/T :effects [read])")
       (text/= (query 5 24) "(-> i32/T :effects [read])"))))
@@ -1157,7 +1170,7 @@
     (code (text/format "(import std/option :as o)\n"
       "(fn later [(hook (o/T (-> i32/T :effects [(row E)])) :optional)] (-> i32/T :effects [(row E)])\n"
       "  :effects [] (lambda [] (match hook ((Some f) (f)) ((None) 0))))"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (text/= (query 2 5) "(-> (o/T (-> i32/T :effects [(row 0)])) (-> i32/T :effects [(row 0)]) :effects [])")))
 
 (fn/private enum-row [(cases text/T) (expected text/T)] bool/T
@@ -1167,7 +1180,7 @@
       "(enum Event (Ready) " cases ")\n"
       "(fn report [(event Event) (f (o/T (-> Event unit/T)) :optional)] unit/T\n"
       "  (match f ((Some g) (g event)) ((None) ())))"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (text/= (query 3 5) expected)))
 
 (test "optional host rows inspect all enum cases without traversing recursive payloads"
@@ -1196,7 +1209,7 @@
       "  (do (invoke 42 false :f first) (invoke true 1 :f second)))\n"
       "(fn maybe [(n (o/T i32/T)) (f (o/T (-> (o/T i32/T) unit/T)) :optional)] unit/T\n"
       "  (match f ((Some g) (g n)) ((None) ())))\n"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (and
       (text/= (query 3 6) "(-> A B (o/T (-> (Event A B) unit/T)) unit/T)")
       (text/= (query 8 8) "(-> i32/T bool/T (o/T (-> (Event i32/T bool/T) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])")
@@ -1213,7 +1226,7 @@
           "(struct (Event A) [" fields "])\n"
           "(fn report [(x " event ") (f (o/T (-> " event " unit/T)) :optional)] unit/T\n"
           "  (match f ((Some g) (g x)) ((None) ())))"))
-        (query (option-query code))
+        (query (wrapper-query code))
         (row (if eligible " :effects [(row 1)]" ""))]
         (text/= (query 3 5) (text/format "(-> " event " (o/T (-> " event " unit/T" row ")) unit/T" row ")")))))]
     (and
@@ -1237,7 +1250,7 @@
       decl "\n"
       "(fn report [(x Event) (f (o/T (-> Event unit/T)) :optional)] unit/T\n"
       "  (match f ((Some g) (g x)) ((None) ())))"))
-    (query (option-query code))
+    (query (wrapper-query code))
     (row (if eligible " :effects [(row 1)]" ""))]
     (text/= (query 3 5) (text/format "(-> Event (o/T (-> Event unit/T" row ")) unit/T" row ")"))))
 
@@ -1266,7 +1279,7 @@
       "(enum (Event A) (Ready) " extra ")\n"
       "(fn report [(f (o/T (-> " event " unit/T)) :optional)] unit/T\n"
       "  (match f ((Some g) (g (variant " event " Ready))) ((None) ())))"))
-    (query (option-query code))]
+    (query (wrapper-query code))]
     (text/= (query 3 5) (text/format "(-> (o/T (-> " event " unit/T)) unit/T)"))))
 
 (test "optional host rows reject recursive cases, hidden callbacks and non-scalar phantom arguments"
@@ -1291,7 +1304,7 @@
       "  (match f ((Some g) (g p)) ((None) p)))\n"
       "(fn run [(p Point)] Point (change p))\n"
       "(fn keep [(j Job)] Job (change j))"))
-    (query (option-query code))
+    (query (wrapper-query code))
     (row "(-> Point (o/T (-> Point Point :effects [(row 1)])) Point :effects [(row 1)])")]
     (and
       (text/= (query 4 5) row)
@@ -1316,7 +1329,7 @@
       "(fn (unwrap A) [(otherwise A) (f (o/T A) :optional)] A\n"
       "  (match f ((Some g) g) ((None) otherwise)))\n"
       "(fn plain [] (-> i32/T i32/T) (unwrap inc :f inc))\n"))
-    (query (option-query code))
+    (query (wrapper-query code))
     (boolean "(-> bool/T (o/T (-> bool/T bool/T :effects [(row 1)])) bool/T :effects [(row 1)])")]
     (and
       (text/= (query 2 6) "(-> A (o/T (-> A A)) A)")
@@ -1435,7 +1448,7 @@
       (see "(do (if flag (return f) ()) (make))"))))
 
 (test "optional native rows specialize each generic use independently"
-  (let query (option-query (text/format
+  (let query (wrapper-query (text/format
     "(import std/option :as o)\n"
     "(fn (invoke A) [(n A) (f (o/T (FnRef A A)) :optional)] A\n"
     "  (match f ((Some g) (apply g n)) ((None) n)))\n"

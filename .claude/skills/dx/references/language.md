@@ -503,6 +503,13 @@ Matching the option does not call its payload.
 Invoking the extracted function requires its host permissions.
 A `None` branch can still perform setup before returning.
 
+A factory can also return `(result/T (-> i32/T) (-> i32/T))` with a different invocation row for each case.
+For example, `(do (setup) (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] (tick)))))` requires only `setup` when the caller discards the result.
+Calling only the `Ok` callback adds `read` and calling only the `Err` callback adds `tick`.
+A lambda that forwards its arguments to a callback parameter carries that parameter’s row.
+This inference requires two unbounded closure types and direct result constructors with forwarding lambdas on every final path.
+Early returns and more complex lambda bodies keep the conservative construction check.
+
 For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.

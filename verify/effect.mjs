@@ -2974,6 +2974,40 @@ function* mappedResults() {
   }
 }
 
+// Track each result arm separately, including when a helper forwards an argument.
+function* splitResults() {
+  for (const ok of targets) for (const err of targets) {
+    for (const forward of [false, true]) for (const setup of [false, true]) {
+      for (const use of ['Ok', 'Err', 'both', 'discard']) {
+        const params = forward ? ' (x (-> i32/T)) (y (-> i32/T))' : ''
+        const args = forward ? ` ${ok} ${err}` : ''
+        const body = `(if flag (variant _ Ok (lambda [] (${forward ? 'x' : ok}))) (variant _ Err (lambda [] (${forward ? 'y' : err}))))`
+        const called = tag => tag === use || use === 'both'
+        const action = tag => called(tag) ? '(f)' : '0'
+        const text = `(import std/result)
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 3)
+(fn make [(flag bool/T)${params}] (result/T (-> i32/T) (-> i32/T))
+  ${setup ? `(do (tick) ${body})` : body})
+(fn root [(flag bool/T)] i32/T :effects [tick]
+  (match (make flag${args}) ((Ok f) ${action('Ok')}) ((Err f) ${action('Err')})))`
+        const runs = [err, ok].map((target, input) => {
+          const used = called(input ? 'Ok' : 'Err')
+          const calls = Number(used && target === 'read')
+          return {input, calls, ticks: Number(setup), result: used ? (calls ? 7 : 3) : 0}
+        })
+        const row = (target, slot) => `(-> i32/T :effects [${forward ? `(row ${slot})` : target === 'read' ? 'read' : ''}])`
+        const results = `${row(ok, 1)} ${row(err, 2)}`
+        const type = `(-> bool/T${forward ? ' ' + results : ''} (result/T ${results}) :effects [${setup ? 'tick' : ''}])`
+        const witness = runs.find(run => run.calls)
+        yield {text, runs, expected: !!witness, input: witness?.input,
+          queries: [['5 5', type]], replay: text.replace(' :effects [tick]', '')}
+      }
+    }
+  }
+}
+
 // Each early failure can independently produce the callback invoked by the caller.
 // An intermediate success carrying read never escapes through the final Ok.
 function* failureResults() {
@@ -3569,6 +3603,8 @@ const models = [
   [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args)', '()'],
   [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view errors))',
     '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view errors))'],
+  [splitResults, 64, '((Some entry) (project-slots scope expected parts (get entry slots) partial))',
+    '((Some entry) (if (text/= (get expected name) "Err") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) (project-slots scope expected parts (get entry slots) partial)))'],
   [failureResults, 24, '(set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))', '()'],
   [genericResults, 60, '(signature/same-types (get view types) types)', 'true'],
   [enumResults, 256, '(variant _ Direct (success-targets value))',
@@ -3896,7 +3932,7 @@ async function verify(args, source, count, mutation = null, evidence) {
         } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === raisedErrors || source === payloadResults || source === propagatedResults) {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
+        } else if (source === splitResults || source === resultChoices || source === enumResults || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (source === openRows || source === rowChoices) {
           const fixed = source === rowChoices ? ' tick' : ''
@@ -3950,7 +3986,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, eventRows, optionalRows, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

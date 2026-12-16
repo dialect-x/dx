@@ -31,7 +31,7 @@
 (enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
+  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
@@ -2159,23 +2159,47 @@
     ((Lambda params value) (restore-result uses (forwarding-lambda expr params value) parents))
     (_ (restore-result uses expr parents))))
 
+; Both payloads must expose their own targets before either closure can be deferred.
+; Keep the ordinary eager walk for an unsupported branch or an early exit.
+(fn/private direct-result [(expr body/Expr)] bool/T
+  (match (get expr op)
+    ((Variant _ {name (:or "Ok" "Err")} (:array {op (Lambda params value)}))
+      (match (forwarding-target params value) ((Some _) true) (_ false)))
+    ((If _ yes no) (and (direct-result yes) (direct-result no)))
+    ((Let _ body) (direct-result body))
+    ((Do steps) :when (> (array/length steps) 0)
+      (direct-result (array/get steps (- (array/length steps) 1))))
+    (_ false)))
+
+(fn/private split-result [(checked body/Function)] bool/T
+  (match (propagation/parts (get (get checked signature) result))
+    ((Some {success success failure failure})
+      (let plain (lambda [(type signature/Type)] bool/T
+        (match (signature/underlying type)
+          ({head (Builtin) name "->" permissions (None)} true)
+          (_ false)))
+        (and (plain success) (plain failure)
+          (match (get checked body)
+            ((Some expr) (and (direct-result expr) (single-exit expr)))
+            (_ false)))))
+    (_ false)))
+
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
-(fn/private effect-body [(checked body/Function) (output signature/Type)] body/Function
-  (match output
-    ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
-      (match (get checked body)
-        ((Some expr)
-          (let/* [
-            (fallback (and (propagation/error-callback (get (get checked signature) result))
-              (single-exit expr :allow-error true)))
-            (value (forwarding-result (demand/result-uses expr :fallback fallback) expr (list/empty)))]
-            (if (ref/same expr value) checked
-              ; When every arm returns, the original expression has the exit type.
-              (let result (if (signature/exits (get value type))
-                (with value {type (get (get checked signature) result)}) value)
-                (with checked {body (variant _ Some result)})))))
-        (_ checked)))
+(fn/private effect-body [(checked body/Function) (output signature/Type) (split bool/T)] body/Function
+  (match (get checked body)
+    ((Some expr) :when (or split (match output
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+      (_ false)))
+      (let/* [
+        (fallback (and (propagation/error-callback (get (get checked signature) result))
+          (single-exit expr :allow-error true)))
+        (value (forwarding-result (demand/result-uses expr :fallback fallback) expr (list/empty)))]
+        (if (ref/same expr value) checked
+          ; When every arm returns, the original expression has the exit type.
+          (let result (if (signature/exits (get value type))
+            (with value {type (get (get checked signature) result)}) value)
+            (with checked {body (variant _ Some result)})))))
     (_ checked)))
 
 ; Resolve a closed dispatcher against each invocation’s arguments.
@@ -2207,8 +2231,9 @@
       (_
         (let/* [
           (output (output-type sig types))
-          (checked (effect-body original output))
-          (view (new View types checked output (dispatcher checked output) (variant _ None) (list/empty) (map/create)))]
+          (split (split-result original))
+          (checked (effect-body original output split))
+          (view (new View types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create)))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -2434,8 +2459,11 @@
       (vector/push values expr)
       (array/of-vector values))))
 
-; Separates the effects of a call from those of invoking its returned callback.
-(struct Rows [(call (option/T Row)) (result (option/T Row))])
+; Describes the independent invocation requirements of Ok and Err callbacks.
+(struct CaseRows [(success Row) (failure Row)])
+
+; Separates construction from invocation of a single callback or two case-specific callbacks.
+(struct Rows [(call (option/T Row)) (result (option/T Row)) (cases (option/T CaseRows))])
 
 ; Infers display rows without changing checked types or the concrete call graph.
 (fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
@@ -2449,9 +2477,18 @@
     (call (try/result (infer index cache owner root resolve true actual)))
     (result (match (get view output)
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
-        (try/result (infer index cache owner root resolve true actual :invocation true)))
-      (_ (variant _ None))))]
-    (variant _ Ok (new Rows call result))))
+        (try/result (infer index cache owner root resolve true actual
+          :invocation (result-callback-case (get (get (get view checked) signature) result)))))
+      (_ (variant _ None))))
+    (cases (if (get view split)
+      (let/* [
+        (ok (try/result (infer index cache owner root resolve true actual :invocation "Ok")))
+        (err (try/result (infer index cache owner root resolve true actual :invocation "Err")))]
+        (match ok
+          ((Some row) (option/map err (lambda [other] (new CaseRows row other))))
+          (_ (variant _ None))))
+      (variant (option/T CaseRows) None)))]
+    (variant _ Ok (new Rows call result cases))))
 
 (fn/private result-callback-case [(type signature/Type)] text/T
   (if (propagation/error-callback type) "Err" "Ok"))
@@ -2476,7 +2513,7 @@
 
 ; Give each possible result the same abstract inputs and accumulate all its reachable imports.
 (fn/private infer-invocation [(index symbol/T) (cache Bodies) (checked body/Function) (resolve Resolver)
-  (out Inference) (calls Callbacks) (types (array/T signature/Type))] (result/T unit/T signature/Error)
+  (out Inference) (calls Callbacks) (types (array/T signature/Type)) (tag text/T)] (result/T unit/T signature/Error)
   (match checked
     ({signature sig body (Some expr)}
       (let/* [
@@ -2497,7 +2534,7 @@
         (do
           (array/for-each values (lambda [value]
             (invoke search work (if (propagation/is-result result)
-              (case-targets (resume-value bindings scope parents (known-value bindings scope value)) (result-callback-case result))
+              (case-targets (resume-value bindings scope parents (known-value bindings scope value)) tag)
               (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))
     (_ (do (set out complete false) (variant _ Ok ())))))
@@ -2516,7 +2553,7 @@
 
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
-  (compose bool/T) (types (array/T signature/Type)) (invocation bool/T :default false)]
+  (compose bool/T) (types (array/T signature/Type)) (invocation (option/T text/T) :optional)]
   (result/T (option/T Row) signature/Error)
   (let/* [
     (checked (get (try/result (checked-body index cache root resolve types)) checked))
@@ -2525,15 +2562,16 @@
     (bindings (substitutions sig types))
     (out (new Inference params (vector/create) (set/create) compose true))
     (calls (inputs sig owner))
-    (_ (try/result (if invocation (infer-invocation index cache checked resolve out calls types)
-      (walk index cache (map/create) root (variant _ Infer out) calls resolve types))))
+    (_ (try/result (match invocation
+      ((Some tag) (infer-invocation index cache checked resolve out calls types tag))
+      (_ (walk index cache (map/create) root (variant _ Infer out) calls resolve types)))))
     (slots (set/values (get out slots)))]
     (variant _ Ok
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
             ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
-              :when invocation (row-parameter sig type))
+              :when (match invocation ((Some _) true) (_ false)) (row-parameter sig type))
             ((:as _ param) :when (and
               (or (function/row-data (get sig body-context) (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (wrapped-row-input sig param bindings)) true)

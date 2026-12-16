@@ -1923,6 +1923,9 @@ A choice saved in an immutable local keeps those invocation effects when returne
 A branch that returns early bypasses later calls to the saved local.
 It also follows the payload of `Some` when the result is a standard option of a callback.
 An absent case adds no invocation effects, while an unknown payload prevents inference of a complete result row.
+For `result/T` with two unbounded closure types, infer a row per case when each final path constructs a variant with a forwarding lambda and there are no early exits.
+Keep setup in the call row and charge the caller for each callback it may invoke.
+
 For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
 Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the opposite payload.
@@ -2180,13 +2183,14 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Distinguish construction effects from invocation effects when a factory returns a callback in both cases of `result/T`.
-Start with two directly constructed closures that call different host imports.
-Discarding that result currently requires permissions for calls the program never makes.
-Keep eager setup effects on the factory and require only the selected payload’s permissions when its callback runs.
-Check type queries, rejected calls and runtime behavior before extending inference to forwarded callbacks.
+Infer separate callback rows when a factory returns early with `(return (variant _ Err (lambda [] (tick))))` and ends with an `Ok` callback.
+The checker currently charges `tick` to construction even when the caller invokes only the success callback.
+Track setup on every reachable path and verify both outcomes before extending the rule to propagation.
 
 ### Recent progress
+
+A factory that directly wraps forwarding lambdas in both cases of `result/T` now exposes separate construction, success and failure rows.
+The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 64 programs.
 
 The CLI and JSON-RPC handler now compile structural patches with `selector/try-parse-patch`.
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
@@ -3711,7 +3715,7 @@ It substitutes each call independently and merges imports by declaration identit
 Two declarations targeting the same host field still require distinct permissions.
 This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
 These values cannot carry a callback across a call.
-A required closure or native function reference can supply a row, as can one standard option or the success case of one standard result containing an unbounded callback.
+A required closure or native function reference can supply a row, as can an unbounded callback inside one standard option or either case of one standard result whose other payload contains only data.
 The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 The same data check applies to generic arguments after substitution.

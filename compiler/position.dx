@@ -182,6 +182,17 @@
             (array/literal _ marked failure))}))
         (_ marked))))))
 
+(fn/private row-bound [(row effect/Row)] signature/Effects
+  (new signature/Effects (get row imports) (get row slots) (array/literal _)))
+
+(fn/private mark-cases [(type signature/Type) (rows effect/CaseRows)] signature/Type
+  (match (propagation/parts type)
+    ((Some {type base success success failure failure})
+      (with base {args (array/literal _
+        (with-row success (row-bound (get rows success)))
+        (with-row failure (row-bound (get rows failure))))}))
+    (_ type)))
+
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
@@ -194,28 +205,35 @@
       (match (signature/underlying input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (_ (if (array/any inputs (lambda [input] (apply candidate (row-type input)))) ()
+    (dual (match (propagation/parts result)
+      ((Some {success success failure failure}) (and (candidate success) (candidate failure)))
+      (_ false)))
+    (_ (if (or dual (array/any inputs (lambda [input] (apply candidate (row-type input))))) ()
       (return (arrow q inputs result))))
     (rows (match (effect/infer-rows (get q index) (get q items) (get q owner) item program/check-definition types)
       ((Ok rows) rows)
-      (_ (new effect/Rows (variant _ None) (variant _ None)))))
+      (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None)))))
+    (supported (lambda [(row effect/Row)] bool/T
+      (array/all (get row slots) (lambda [slot]
+        (and (< slot (array/length inputs)) (apply candidate (row-type (array/get inputs slot))))))))
     (inferred (option/filter (get rows result) (lambda [row]
-      (and (> (array/length (get row slots)) 0)
-        (array/all (get row slots) (lambda [slot]
-          (and (< slot (array/length inputs)) (apply candidate (row-type (array/get inputs slot))))))))))
+      (and (> (array/length (get row slots)) 0) (supported row)))))
+    (cases (option/filter (get rows cases) (lambda [pair]
+      (and (supported (get pair success)) (supported (get pair failure))))))
     (slots (match inferred ((Some row) (get row slots)) (_ written)))
-    (output (match inferred
-      ((Some row)
-        (let bound (new signature/Effects (get row imports) slots (array/literal _))
-          (with-row result bound)))
-      (_ result)))
+    (output (match cases
+      ((Some pair) (mark-cases result pair))
+      (_ (match inferred ((Some row) (with-row result (row-bound row))) (_ result)))))
     (call (option/filter (get rows call) (lambda [row]
-      (and (or (> (array/length slots) 0) (> (array/length (get row slots)) 0))
-        (array/all (get row slots) (lambda [i]
-          (and (< i (array/length inputs)) (apply candidate (row-type (array/get inputs i))))))))))
+      (and (or (match cases ((Some _) true) (_ false)) (> (array/length slots) 0) (> (array/length (get row slots)) 0))
+        (supported row)))))
     (marked (array/init (array/length inputs) (lambda [i]
       (let input (array/get inputs i)
         (if (or (array/any slots (lambda [slot] (= i slot)))
+          (match cases
+            ((Some pair) (or (array/any (get (get pair success) slots) (lambda [slot] (= i slot)))
+              (array/any (get (get pair failure) slots) (lambda [slot] (= i slot)))))
+            (_ false))
           (match call ((Some row) (array/any (get row slots) (lambda [slot] (= i slot)))) (_ false)))
           (with-row input (new signature/Effects (array/literal _) (array/literal _ i) (array/literal _))) input)))))]
     (match call

@@ -6454,6 +6454,37 @@
         ((Err {message message}) (text/contains message "run -> read -> env.read"))
         (_ false)))))
 
+(test "split result callbacks charge setup on discard and only the invoked arm on use"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T)) "
+      "  (do (setup) (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] (tick)))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [setup] (let _ (make flag) 0))"))
+    (use (text/replace code "(let _ (make flag) 0)" "(match (make flag) ((Ok f) (f)) ((Err f) 0))"))
+    (both (text/replace use "((Err f) 0)" "((Err f) (f))"))]
+    (and
+      (result/is-ok (check code ""))
+      (match (check (text/replace code "[setup]" "[]") "")
+        ((Err {message message}) (text/contains message "run -> make -> setup -> env.setup"))
+        (_ false))
+      (result/is-ok (check (text/replace use "[setup]" "[setup read]") ""))
+      (match (check (text/replace both "[setup]" "[setup read]") "")
+        ((Err {message message}) (text/contains message "run -> tick -> env.tick"))
+        (_ false))
+      (result/is-ok (check (text/replace both "[setup]" "[setup read tick]") "")))))
+
+(test "split result callbacks keep a nonforwarding sibling conservative"
+  (let code (text/format
+    "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn make [(flag bool/T)] (result/T (-> i32/T) (-> i32/T)) "
+    "  (if flag (variant _ Ok (lambda [] (read))) (variant _ Err (lambda [] 1)))) "
+    "(fn run [(flag bool/T)] i32/T :effects [] (let _ (make flag) 0))")
+    (match (check code "")
+      ((Err {message message}) (text/contains message "run -> make -> read -> env.read"))
+      (_ false))))
+
 (test "inferred optional results isolate callback aliases and preserve eager setup"
   (let input (text/format
     "(import std/option :as o) "
