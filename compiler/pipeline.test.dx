@@ -1,7 +1,10 @@
 (import pipeline)
 (import position)
 (import source)
+(import std/byte-array)
 (import std/equal)
+(import std/list)
+(import std/wasm)
 (import std/option)
 (import std/text)
 
@@ -168,6 +171,53 @@
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
+
+(fn/private data-payload [(bytes byte-array/T)] byte-array/T
+  (let/* [
+    (sections (match (wasm/sections bytes) ((Ok items) items) (_ (trap))))
+    (data (list/find sections (lambda [section] (= (get section id) 11))))]
+    (match data
+      ((None) (byte-array/literal))
+      ((Some section)
+        (let start (get section payload-offset)
+          (match (byte-array/slice bytes start (+ start (get section length)))
+            ((Some payload) payload)
+            (_ (trap))))))))
+
+(test "live byte literals share passive low bytes independently of user data and text"
+  (let/* [
+    (prepared (editor (text/format
+      "(module/exports explicit)\n"
+      "(passive-data seed [42])\n"
+      "(fn a [] byte-array/T (byte-array/literal -128 -127 -126 -125 -124 -123 -122))\n"
+      "(fn b [] byte-array/T (byte-array/literal 128 129 130 131 132 133 134))\n"
+      "(fn c [] byte-array/T (byte-array/literal 134 133 132 131 130 129 128))\n"
+      "(fn dead [] byte-array/T (byte-array/literal 64 65 66 67 68 69 70))\n"
+      "(fn label [] text/T \"x\")\n"
+      "(export \"a\" a) (export \"b\" b) (export \"c\" c) (export \"label\" label)\n"
+      "(fn main [] unit/T ())")))
+    (expected (byte-array/literal 4 1 1 42
+      1 7 128 129 130 131 132 133 134
+      1 7 134 133 132 131 130 129 128
+      1 2 120 0))]
+    (and
+      (equal/same (data-payload (output prepared false)) expected)
+      (equal/same (data-payload (output prepared true)) expected))))
+
+(test "byte storage weighs signed immediates and skips dynamic or uniform literals"
+  (let size (lambda [(values text/T)] i32/T
+    (let prepared (editor (text/format
+      "(fn buffer [(x i32/T)] byte-array/T (byte-array/literal " values "))"))
+      (byte-array/length (data-payload (output prepared false)))))
+    (and
+      (= (size "0 1 2 3 4 5 6 7 8 9 10 11") 0)
+      (= (size "0 1 2 3 4 5 6 7 8 9 10 11 12") 16)
+      (= (size "64 65 66 67 68 69") 0)
+      (= (size "64 65 66 67 68 69 70") 10)
+      (= (size "-64 63 192 319 0 1 2 3 4 5 6 7") 0)
+      (= (size "-65 63 192 319 0 1 2 3 4 5 6 7") 15)
+      (= (size "0 1 2 3 4 5 6 7 8 9 10 11 x") 0)
+      (= (size "-1 255 511 -1 255 511 -1 255 511 -1 255 511 -1") 0))))
 
 (test "extracting an aliased namespace preserves both outputs and moves its private definitions"
   (let/* [

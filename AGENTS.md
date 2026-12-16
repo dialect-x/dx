@@ -91,6 +91,8 @@ Run `tests/commands.sh signatures` at integration to include the self-built comp
 For standalone module changes, reuse the bootstrap host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
+For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
+Keep the command run for filesystem, CLI and ABI coverage.
 Use `tests/run-wasm.sh --compiler FILE.wasm` for full standalone Wasm checks or add `--cross` for ABI comparisons with MoonBit.
 
 Register shared Wasm checks in `tests/module-group.mjs` so the focused runner and both runtime suites exercise them.

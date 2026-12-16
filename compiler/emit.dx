@@ -49,7 +49,7 @@
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
-  (native-output (option/T (array/T binary/Value)))])
+  (native-output (option/T (array/T binary/Value))) (initializer bool/T)])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
@@ -335,7 +335,7 @@
           (code ((vector/create i32/T)))
           (_ (try/result (match (get expr op)
             ((GlobalGet source) (read-global state source code))
-            (_ (expression (with state {out code}) expr false)))))
+            (_ (expression (with state {out code initializer true}) expr false)))))
           (index (vector/length globals))]
           (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
             (variant _ Ok index)))))))
@@ -1064,6 +1064,44 @@
         (_ :when signed (vector/push out (if (= mask 255) 192 193)))
         (_ (do (constant out mask) (vector/push out 113))))))))
 
+; Count the signed immediate bytes saved after replacing each i32.const opcode with one payload byte.
+; Use the shortest representative of each low byte even when the source uses a wider integer.
+(fn/private byte-cost [(args (array/T body/Expr)) (first i32/T) (i i32/T) (cost i32/T) (uniform bool/T)] i32/T
+  (if (= i (array/length args)) (if uniform 0 cost)
+    (match (get (array/get args i) op)
+      ((Int n)
+        (let b (i32/sign-extend-8 n)
+          (byte-cost args first (+ i 1) (+ cost (if (and (>= b -64) (< b 64)) 1 2))
+            (and uniform (= b first)))))
+      (_ -1))))
+
+; A constant expression can allocate arrays but cannot read a passive data segment.
+(fn/private constant-bytes [(state State) (index i32/T) (args (array/T body/Expr))] bool/T
+  (match (get (array/get args 0) op)
+    ((Int n)
+      (let/* [
+        (out (get state out))
+        (count (array/length args))
+        (first (i32/sign-extend-8 n))
+        (cost (byte-cost args first 0 0 true))
+        (value (lambda [(arg body/Expr)] i32/T
+          (match (get arg op) ((Int x) (i32/sign-extend-8 x)) (_ (trap)))))]
+        (if (< cost 0) false
+          (do
+            ; Budget twelve bytes for the data and count sections, segment header and extra operands.
+            (if (= cost 0)
+              (do (constant out first) (constant out count) (gc out 6 index))
+              (if (and (> cost 12) (! (get state initializer)))
+                (let/* [
+                  (bytes (byte-array/repeat 0 count))
+                  (_ (array/fold args 0 (lambda [i arg] (do (byte-array/set bytes i (value arg)) (+ i 1)))))
+                  (slot (memory/literal-slot (get (get state plan) memories) bytes))]
+                  (do (constant out 0) (constant out count) (gc out 9 index) (binary/unsigned out slot)))
+                (do (array/for-each args (lambda [arg] (constant out (value arg))))
+                  (gc out 8 index) (binary/unsigned out count))))
+            true))))
+    (_ false)))
+
 (fn/private array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -1073,7 +1111,11 @@
       (_ (get (array/get args 0) type))))
     (index (try/result (array-index state type)))
     (source (if (or (text/= name "array/copy") (text/= name "packed-array/copy"))
-      (try/result (array-index state (get (array/get args 2) type))) index))]
+      (try/result (array-index state (get (array/get args 2) type))) index))
+    (_ (if (and (text/= name "packed-array/literal") (> (array/length args) 1)
+      (= (array-type/packed-limit (get (signature/underlying type) name)) 255)
+      (constant-bytes state index args))
+      (return (variant _ Ok ())) ()))]
     (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (> (array/length args) 10000))
       (large-array state type index args)
       (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -1412,7 +1454,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None)))
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty) (variant _ None) false))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -1469,7 +1511,7 @@
 
 (fn/private constant-code [(state State) (value body/Expr)] (result/T (array/T i32/T) signature/Error)
   (let out ((vector/create i32/T))
-    (do (try/result (expression (with state {out out}) value false))
+    (do (try/result (expression (with state {out out initializer true}) value false))
       (variant _ Ok (array/of-vector out)))))
 
 (fn/private element-slot [(state State) (target body/Passive) (i i32/T)] (result/T i32/T signature/Error)
@@ -2625,7 +2667,7 @@
 (fn/private initial-state [(plan Plan) (origin specialization/T) (file source/Source)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty) (variant _ None)))
+    (vector/create) (vector/create) (list/empty) (variant _ None) false))
 
 (fn/private native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))
@@ -3143,7 +3185,7 @@
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots data
+      (memory/layouts (get plan memories)) command indices startup slots (memory/with-literals (get plan memories) data)
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping

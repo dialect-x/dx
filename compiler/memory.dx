@@ -6,6 +6,7 @@
 (import source)
 (import std/array)
 (import std/byte-array)
+(import std/equal)
 (import std/f32)
 (import std/f64)
 (import std/iter)
@@ -20,14 +21,30 @@
 
 ; Assigns memory indices as functions become reachable.
 ; Retains each declaration once and reserves export names across all index spaces.
-(struct/opaque T [(segments (array/T Segment)) (definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
+(struct/opaque T [(segments (array/T Segment)) (literals (vector/T byte-array/T))
+  (definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
 ; Starts lowering a module with the names reserved by other export kinds.
 ; Reserves their names before assigning memory exports.
 (fn create [(names (array/T text/T)) (segments (array/T Segment))] T
   (let seen ((set/create text/T))
     (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
-      (new T segments (vector/create) (vector/create) seen))))
+      (new T segments (vector/create) (vector/create) (vector/create) seen))))
+
+; Assigns a reusable passive segment after all user segments, which can be dropped independently.
+(fn literal-slot [(state T) (bytes byte-array/T)] i32/T
+  (let pool (get state literals)
+    (+ (array/length (get state segments))
+      (match (vector/find-index pool (lambda [item] (equal/same item bytes)))
+        ((Some i) i)
+        ((None) (let i (vector/length pool) (do (vector/push pool bytes) i)))))))
+
+; Appends reachable byte literals in first-use order before the text pool.
+(fn with-literals [(state T) (data (array/T binary/Data))] (array/T binary/Data)
+  (let pool (get state literals)
+    (if (= (vector/length pool) 0) data
+      (array/of-iter (iter/chain (iter/of-array data)
+        (iter/map (iter/of-vector pool) (lambda [bytes] (variant binary/Data Passive bytes))))))))
 
 (struct/private Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
 

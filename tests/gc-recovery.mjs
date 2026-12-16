@@ -241,6 +241,12 @@ function checkRecordInitializers(compile, recover, recoverAll) {
 }
 
 function checkArrayInitializers(compile, recover, recoverAll) {
+  // A nonuniform byte literal must remain a constant expression even when pooling would save space.
+  const fixed = compile(`(global items byte-array/T (byte-array/literal 64 65 66 67 68 69 70))
+    (fn last [] i32/T (byte-array/get (global/get items) 6))`)
+  for (const bytes of [fixed, compile(recover(fixed, 'last'))]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.last(), 70)
+  }
   for (const [type, literal, length] of [
     ['(array/T i32/T)', 'array/literal i32/T', 'array/length'],
     ['byte-array/T', 'byte-array/literal', 'byte-array/length'],

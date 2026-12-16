@@ -44,6 +44,11 @@ Extracting an aliased inline namespace into its own file preserves the Wasm byte
 The [editor checks](tests/check-session.mjs) keep the caller in place while the definition moves between files and changes lines.
 Returning to the inline form drops diagnostics from the unused file.
 
+The emitter packs constant byte literals by their low eight bits and uses a single fill for uniform values.
+Larger payloads share passive data across reachable functions while every evaluation allocates a fresh array.
+Global and table initializers use only constant instructions.
+The [runtime checks](tests/literal-array.mjs) exercise large literals, mutation, dropped user data and evaluation order.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -2037,9 +2042,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit [large literals](src/large-literals_test.mbt) in the standalone emitter.
-Check the fixed array size boundary and whether live byte literals share passive data segments.
-Keep behavioral checks independent of the reference compiler’s choice of instructions.
+Audit [command reachability](src/command-reachability_test.mbt) against the standalone compiler.
+Check that unreachable globals and callback cycles leave no startup work or host imports.
+Verify that the checker still diagnoses invalid initializers before pruning.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.

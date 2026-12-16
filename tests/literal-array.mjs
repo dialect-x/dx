@@ -35,6 +35,8 @@ async function checkLargeLiterals(build) {
 (export "read" read)
 (export "change" change)
 (fn main [] unit/T ())`)
+    // Allow room for the host interface while excluding a second payload or per-byte stores.
+    assert.ok(program.length < count + 2048, `large byte command grew to ${program.length} bytes`)
     const api = (await WebAssembly.instantiate(program)).instance.exports
     assert.equal(api.saved(), 42 + 255)
     assert.throws(() => api.load(), WebAssembly.RuntimeError)
