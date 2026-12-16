@@ -1895,9 +1895,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check partial lambda parameter types with the standalone compiler.
-Compare inferred inputs with explicit annotations in both editor queries and generated modules.
-Preserve diagnostics for conflicting and unresolved components.
+Exercise local function calls with shadowed names, unreachable arguments and conflicting uses.
+Compare reported locations at the declaration and call sites with and without a resident editor session.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1904,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+A call to a lambda with a fully annotated parameter now reports a type conflict on the supplied argument.
+Direct calls and `apply` preserve the declared type as the expected type.
+The clean bootstrap compares inferred and explicit lambda inputs in editor queries, module builds and command builds.
 
 The [frontend suite](tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.
 It checks all six reader errors, scalar columns at UTF-16 offsets, declaration locations, visibility and invalid names.

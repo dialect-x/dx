@@ -125,6 +125,15 @@
     (reports "(fn f [] i32/T (let make (if true (do 1 (lambda [(n bool/T)] (array/literal _)))\n  (lambda [(n i32/T)] (array/literal _))) 0))"
       "input.dx:2:15: expected bool/T for lambda parameter 1, got i32/T" true)))
 
+(test "a declared lambda input blames the conflicting argument at its call"
+  (and
+    (reports "(fn f [] i32/T (let g (lambda [x (y i32/T)] x) (g 1\n  false)))"
+      "input.dx:2:3: argument 2 of 'g' expects i32/T, got bool/T" true)
+    (reports "(fn f [] i32/T (let g (lambda [x (y i32/T)] x) (apply g 1\n  false)))"
+      "input.dx:2:3: argument 2 of 'apply' expects i32/T, got bool/T" true)
+    (reports "(fn f [] i32/T (apply (lambda [(x i32/T)] x)\n  false))"
+      "input.dx:2:3: argument 1 of 'apply' expects i32/T, got bool/T" true)))
+
 (test "nested callback conflicts point to the written second parameter even without a result"
   (reports "(fn f [] i32/T (let make (if true (lambda [(x bool/T) (n i32/T)] (array/literal _)) (let/* [(a 1) (b a)] (do b (let c b\n  (lambda [(x bool/T) (n bool/T)] (array/literal _)))))) 0))"
     "input.dx:2:26: expected i32/T for lambda parameter 2, got bool/T" true))

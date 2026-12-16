@@ -123,10 +123,88 @@ function checkReader(compiler) {
   }
 }
 
+function checkLambdaInputs(compiler) {
+  const path = 'callback.dx'
+  const snapshot = input => compiler.snapshot({[path]: input})
+  function compare(input, explicit, queries) {
+    const project = snapshot(input)
+    const annotated = snapshot(explicit)
+    for (const [row, column, type] of queries) {
+      assert.deepEqual(project.typeAt(path, row, column), {ok: true, type}, input)
+    }
+    for (const method of ['compile', 'buildCommand']) {
+      const actual = project[method](path)
+      const expected = annotated[method](path)
+      assert.ifError(actual.error)
+      assert.ifError(expected.error)
+      assert.deepEqual(actual.bytes, expected.bytes, method + ' for ' + input)
+    }
+    return emit(project, path, 'answer').answer
+  }
+
+  const generic = `(import std/pair)
+(fn (pick A) [(a A)] A
+  (apply (lambda [([ok x] (pair/T _ _)) (y _)] (if ok x y))
+    (pair/make true a) a))
+(fn answer [] i32/T (if (pick false) 0 (pick 42)))
+(fn main [] unit/T (do (answer) ()))`
+  const pick = compare(generic, generic.replace('(pair/T _ _)', '(pair/T bool/T A)').replace('(y _)', '(y A)'),
+    [[3, 35, 'bool/T'], [3, 37, 'A'], [3, 44, 'A']])
+  assert.equal(pick(), 42)
+
+  const local = `(fn answer [] i32/T
+  (let add (lambda [x] (+ x 1))
+    (add 41)))
+(fn main [] unit/T (do (answer) ()))`
+  const add = compare(local, local.replace('[x]', '[(x i32/T)]'),
+    [[2, 8, '(-> i32/T i32/T)'], [2, 21, 'i32/T'], [3, 6, '(-> i32/T i32/T)']])
+  assert.equal(add(), 42)
+
+  for (const call of ['step', 'apply step']) {
+    for (const [input, whenFalse, whenTrue] of [
+      ['(if flag 41 0)', 1, 42],
+      ['(if/likely flag (return 7) 41)', 42, 7],
+      ['(if/unlikely flag 41 (trap))', null, 42],
+      ['(select 41 0 flag)', 1, 42],
+      ['(do () (let step 41 step))', 42, 42],
+      ['(match flag (true 41) (false 0))', 1, 42],
+      ['(if flag (let x (return 7) false) 41)', 42, 7],
+      ['(id (if flag 41 0))', 1, 42],
+    ]) {
+      const source = `(fn (id A) [(x A)] A x)
+(fn answer [(flag bool/T)] i32/T
+  (let step (lambda [n] (+ n 1))
+    (+ 0 (${call} ${input}))))
+(fn main [] unit/T (do (answer true) ()))`
+      const run = compare(source, source.replace('[n]', '[(n i32/T)]'), [[3, 22, 'i32/T']])
+      assert.equal(run(1), whenTrue)
+      if (whenFalse === null) assert.throws(() => run(0), WebAssembly.RuntimeError)
+      else assert.equal(run(0), whenFalse)
+    }
+  }
+
+  const missing = "cannot infer '_' in lambda parameter type. Replace it with an explicit type"
+  for (const [body, column, message] of [
+    ['(let f (lambda [(x (option/T _))] x) ())', 48, missing],
+    ['(apply (lambda [(_ (option/T _))] ()) (variant _ None))', 48, missing],
+    ['(apply (lambda [(_ (option/T _))] ()) (trap))', 48, missing],
+    ['(apply (lambda [(_ (array/T _))] ()) (array/literal _))', 71,
+      "cannot infer array element type, replace '_' with an element type"],
+    ['(apply (lambda [(_ (pair/T _ bool/T))] ()) (pair/make true 1))', 39,
+      'lambda parameter 1 expects (pair/T bool/T bool/T), got (pair/T bool/T i32/T)'],
+  ]) {
+    const project = snapshot('(import std/option) (import std/pair)\n(fn run [] unit/T ' + body + ')')
+    const diagnostic = path + ':2:' + column + ': ' + message
+    assert.deepEqual(project.check(path), {ok: false, diagnostic})
+    assert.equal(project.compile(path).error, diagnostic)
+  }
+}
+
 if (import.meta.main) {
   const module = new WebAssembly.Module(readFileSync(process.argv[2]))
   const compiler = createCompiler(module, moduleSnapshot('std'))
+  checkLambdaInputs(compiler)
   checkReader(compiler)
   checkSymbols(compiler, new WebAssembly.Instance(module).exports)
-  console.log('Checked reader diagnostics and symbol lookup across independent modules')
+  console.log('Checked lambda inputs, reader diagnostics and symbol lookup across independent modules')
 }

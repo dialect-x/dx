@@ -1638,7 +1638,7 @@
 
 ; Arguments are checked in the caller before the lambda parameters enter scope.
 ; A written parameter can guide an argument that would have no type on its own.
-(fn/private applied-input [(scope Scope) (param reader/Form) (arg reader/Form)
+(fn/private applied-input [(scope Scope) (name text/T) (i i32/T) (param reader/Form) (arg reader/Form)
   (context inference/T) (hint (option/T signature/Type))] (result/T Expr signature/Error)
   (match (get param value)
     ((Group 40 (:array _ written))
@@ -1653,7 +1653,11 @@
           ((Err (:as {token token demand (Partial site _)} problem))
             :when (and (ref/same arg site) (array/any (get plan variables) (lambda [hole] (ref/same hole token))))
             (raise (with (lambda-type/missing-type (get scope context) token false) {demand (get problem demand)})))
-          ((Ok value) (variant _ Ok value))
+          ((Ok value)
+            ; A fully written parameter constrains the argument at the call site.
+            (do (if (= (array/length (get plan variables)) 0)
+              (try/result (check-argument scope name i pattern value)) ())
+              (variant _ Ok value)))
           ((Err problem) (raise problem)))))
     (_ (match hint
       ((Some type) (generic-argument scope arg context type))
@@ -1715,7 +1719,7 @@
       (_ (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
         (let/* [
           (hint (apply slot i))
-          (arg (try/result (applied-input scope (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
+          (arg (try/result (applied-input scope name i (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
           (do (match hint
             ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
             (_ ()))
