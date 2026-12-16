@@ -792,6 +792,39 @@
       (and (text/= name token) (text/contains message detail)))
     (_ false)))
 
+(fn/private item-visibility [(visibility text/T) (receiver text/T) (item text/T)] text/T
+  (text/format
+    "(struct/private Hidden [])\n"
+    "(struct/opaque Open [])\n"
+    "(struct (Box A) [(x A)])\n"
+    "(type/alias/private Alias i32/T)\n"
+    "(type/alias/private Secret Hidden)\n"
+    "(" visibility " Source (type Item))\n"
+    "(impl Source " receiver " (type Item " item "))"))
+
+(test "public implementations reject private associated types even without a caller"
+  (and
+    (array/all (array/literal _ "i32/T" "Open" "Alias" "(array/T i32/T)" "array/T :params [A]")
+      (lambda [receiver]
+        (rejects-declaration (item-visibility "trait" receiver "(array/T Hidden)")
+          "Hidden" "private type in public signature: Hidden")))
+    (rejects-declaration (item-visibility "trait" "i32/T" "Secret")
+      "Secret" "private type in public signature: Secret")
+    (match (check "(import dep) (fn leak [] (type/of dep/Source Item i32/T) (trap))"
+      (item-visibility "trait" "i32/T" "Hidden"))
+      ((Err problem) (text/= (signature/format-error problem)
+        "dep.dx:7:31: private type in public signature: Hidden"))
+      (_ false))))
+
+(test "a private trait or receiver can keep its associated type private"
+  (let accepts (lambda [(visibility text/T) (receiver text/T)]
+    (result/is-ok (check "(import dep) (fn f [] unit/T ())"
+      (item-visibility visibility receiver "Hidden"))))
+    (and
+      (accepts "trait/private" "i32/T")
+      (array/all (array/literal _ "Hidden" "Secret" "(array/T Hidden)" "(Box Hidden)")
+        (lambda [receiver] (accepts "trait" receiver))))))
+
 (test "derivations require a nonempty trait list and reject overlapping explicit implementations"
   (and
     (! (result/is-ok (check "(struct Row [] :derive [])" "")))

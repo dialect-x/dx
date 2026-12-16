@@ -3035,6 +3035,9 @@ Each implementation must define each one exactly once.
 Method signatures can use them before their declaration.
 Inherited methods use the definitions of their declaring trait.
 A public trait on a public receiver cannot expose a private type.
+This includes private types nested in an associated type such as `(array/T Hidden)`.
+A private trait or a receiver containing a private type can keep its associated types private.
+A private alias for a public receiver leaves the implementation public.
 
 In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`.
 A child trait may use an inherited `Item` in its own method signatures, including inside callback types.

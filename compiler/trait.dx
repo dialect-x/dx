@@ -458,14 +458,15 @@
 
 ; The trait and its implementation may import the same type under different names.
 ; Resolve the implementation in its own namespace with the receiver arguments in parameter order.
-(fn/private definitions [(index symbol/T) (impl symbol/Implementation) (args (array/T signature/Type))] (result/T (array/T signature/Associated) signature/Error)
+(fn/private definitions [(index symbol/T) (impl symbol/Implementation) (args (array/T signature/Type))
+  (public-interface bool/T :default false)] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
     (form (get impl form))
     (source (get impl source))
     (item (declaration impl))
     (parts (match (get form value) ((Group 40 parts) parts) (_ (trap))))
     (ctx (try/result (signature/member-context (signature/context index item (get impl owner))
-      item (header impl) args false)))
+      item (header impl) args public-interface)))
     (_ (try/result (validate source parts (variant _ Some (get impl trait)))))
     (out ((vector/create signature/Associated)))]
     (do
@@ -809,6 +810,14 @@
             (_ (trap)))))))
       (variant _ Ok (new Members self (array/of-vector out) (array/literal signature/Type) parents)))))
 
+; Only a private component of the actual receiver restricts access to the implementation.
+; A private alias for a public type still allows callers to use that public type.
+(fn/private private-receiver [(receiver signature/Type)] bool/T
+  (let type (signature/underlying receiver)
+    (match (get type head)
+      ((Named item) :when (get item private) true)
+      (_ (array/any (get type args) private-receiver)))))
+
 ; Resolves an implementation even when no call in the program selects it.
 (fn implementation-members [(index symbol/T) (impl symbol/Implementation)] (result/T Members signature/Error)
   (let/* [
@@ -828,7 +837,8 @@
     (implicit (and (= (array/length tokens) 0) (match (get site value) ((Symbol _) true) (_ false))))
     (receiver (if implicit (try/result (receiver-pattern index impl)) (try/result (signature/annotation ctx written))))
     (prefix (if implicit (get receiver args) args))
-    (direct (try/result (definitions index impl args)))
+    (public-interface (and (! (get (get impl trait) private)) (! (private-receiver receiver))))
+    (direct (try/result (definitions index impl args public-interface)))
     (parents (try/result (signature/parents index (get impl trait))))
     (out (vector/of-iter (iter/of-array direct)))]
     (do

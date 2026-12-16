@@ -196,6 +196,23 @@ async function checkMethodNames() {
   }
 }
 
+// Changing only the visibility of an imported item invalidates the projected result.
+async function checkItemVisibility() {
+  writeFileSync(file, '(import dep)\n(fn read [] (type/of dep/Source Item i32/T) (trap))')
+  for (const visibility of ['struct', 'struct/private', 'struct/opaque']) {
+    writeFileSync(dep, `(${visibility} Data [])
+(trait Source (type Item))
+(impl Source i32/T (type Item Data))`)
+    if (visibility === 'struct/private') {
+      const diagnostic = 'dep.dx:3:31: private type in public signature: Data'
+      for (const query of ['check', 'type 2 5']) assert.deepEqual(await request(query), {ok: false, diagnostic})
+    } else {
+      await compare(true)
+      assert.deepEqual(await request('type 2 5'), {ok: true, type: '(-> dep/Data)'})
+    }
+  }
+}
+
 // A result hint guides the callback while a generic wrapper keeps its projection.
 async function checkItemHints() {
   writeFileSync(dep, `(trait Source (type Item) (read [Self] Item))
@@ -491,6 +508,7 @@ ${use}
   await checkArrayCopies()
   await checkMethodNames()
   await checkItemHints()
+  await checkItemVisibility()
   await checkConstructorHoles()
   await checkDelayedFields()
   // Only the imported declaration supplies evidence for the earlier callback.

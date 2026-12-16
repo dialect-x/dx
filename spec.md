@@ -10,6 +10,9 @@ The installer verifies the release command against the SHA-256 digest recorded i
 A seed can be older than the source it builds.
 Passing the seed directly via `--compiler` skips that build and may reject newer programs.
 
+A public trait implementation on a public receiver rejects private associated types even when no method is called.
+The checker reports the private type where the implementation defines it.
+
 An implementation query distinguishes a receiver parameter `A` from an independent method parameter `A'`.
 It reserves the written names of all parameters before choosing an unused display name.
 
@@ -1920,11 +1923,11 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check the visibility of [associated types](src/associated-types_test.mbt) in public implementations.
-The standalone checker accepts `(struct/private Hidden []) (trait Read (type Item)) (impl Read i32/T (type Item Hidden))`.
-Reject private types exposed by a public trait on a public receiver, including nested annotations.
-Keep private traits and private receivers usable inside their namespace.
-Check both unused declarations and projections from another file.
+Let a later receiver guide an earlier array literal or callback whose result contains an [associated type projection](tests/projections.test.dx).
+For a receiver whose item is `structref`, the checker currently accepts `(take :r 0 :x (array/literal _ (new Box 42)))` but rejects `(take (array/literal _ (new Box 42)) 0)` when `x` expects `(array/T (type/of Read Item T))`.
+The same difference occurs for `(lambda [] (new Box 42))` when `x` expects `(-> (type/of Read Item T))`.
+Check both orders and preserve evaluation order, explicit element annotations and mutable array invariance.
+Report incompatible elements and callback results at the conflicting expression.
 Track byte equality with inlined code separately from language behavior.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
@@ -1933,6 +1936,9 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+[Implementation checks](compiler/program.test.dx) reject private types nested inside public associated definitions.
+[Editor checks](tests/editor.mjs) change an imported record from public to private to opaque and recheck the same projection.
 
 [Method queries](compiler/position.test.dx) distinguish receiver and method parameters in static and instance signatures and preserve item ownership through a diamond.
 [Editor checks](tests/editor.mjs) rename the imported method parameter, follow both definition links and compare emitted Wasm before and after the queries.
