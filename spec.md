@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Preserve instruction frequencies on surviving Wasm loops.
-Keep the label used by `break` and `continue` attached to the same loop.
-Check nested loops, branch targets and byte identity for unannotated programs.
+Preserve instruction frequency and branch direction independently on a single Wasm `if`.
+Check both section offsets after local spills and remove both hints when a constant condition eliminates the instruction.
+Keep the unannotated form and its type inference unchanged.
 
 ### Recent progress
+
+The self-hosted compiler emits and recovers [loop frequencies](.claude/skills/dx/references/wasm-interop.md#loop-frequency) on `while`.
+Nested loops retain separate hints and transfers still resolve to the intended label.
+A hint on the block type following the opcode is ignored.
 
 The self-hosted compiler emits and recovers [call frequency hints](.claude/skills/dx/references/wasm-interop.md#call-frequency) for `call` and `return_call`.
 The same annotation covers `call_ref`, `return_call_ref`, `call_indirect` and `return_call_indirect`.

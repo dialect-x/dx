@@ -122,6 +122,18 @@
       (! (accept "(fn run [(f (-> i32/T))] i32/T :effects [] (call/frequency 0 (f)))"))
       (! (accept "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T :effects [] (call/frequency 0 (read)))")))))
 
+(test "loop frequencies preserve labels and reject invalid bytes"
+  (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
+    (and
+      (accept "(fn f [] unit/T (while :frequency 0 true (break)))")
+      (accept "(fn f [] unit/T (while :frequency true (break :frequency)))")
+      (accept "(fn f [] unit/T (while :outer :frequency 255 true (while true (continue :outer))))")
+      (! (accept "(fn f [] unit/T (while :frequency 1 true (break :frequency)))"))
+      (! (accept "(fn f [] unit/T (while :frequency 256 true (break)))"))
+      (! (accept "(fn f [] unit/T (while :outer :frequency -1 true (break)))"))
+      (! (accept "(fn f [] unit/T (while :frequency 1.5 true (break)))"))
+      (! (accept "(fn f [] unit/T (while :frequency 1 :frequency 2 true (break)))")))))
+
 (test "compilation priorities check unsigned words and retain effect bounds"
   (let accept (lambda [(input text/T)] (result/is-ok (check input "")))
     (and

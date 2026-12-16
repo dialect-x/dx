@@ -325,6 +325,8 @@
       ((:or (Break target) (Continue target))
         (if (and (get q definition) (contains q form))
           (match (get target value)
+            ((Group 40 (:array (:as {value (Symbol "while")} head) {value (Keyword "frequency")} _ _ _))
+              (answer q (get q source) head type))
             ((Group 40 (:array _ (:as {value (Keyword _)} label) :rest))
               (answer q (get q source) label type))
             ((Group 40 (:array head :rest)) (answer q (get q source) head type))

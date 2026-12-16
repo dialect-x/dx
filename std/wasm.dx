@@ -1039,7 +1039,7 @@
   (F32Load MemoryArgument) (F64Load MemoryArgument) (F32Store MemoryArgument) (F64Store MemoryArgument)
   (I64Load8S MemoryArgument) (I64Load8U MemoryArgument) (I64Load16S MemoryArgument) (I64Load16U MemoryArgument) (I64Load32S MemoryArgument) (I64Load32U MemoryArgument) (I64Store MemoryArgument)
   (I64Store8 MemoryArgument) (I64Store16 MemoryArgument) (I64Store32 MemoryArgument)
-  (I32Load8S MemoryArgument) (I32Load8U MemoryArgument) (I32Load16S MemoryArgument) (I32Load16U MemoryArgument) (I32Store8 MemoryArgument) (I32Store16 MemoryArgument) (Br i32/T) (BrIf i32/T i32/T) (BrOnNull i32/T i32/T) (BrOnNonNull i32/T i32/T) (BrTable (list/T i32/T) i32/T) (Block BlockType (list/T Instruction)) (Loop BlockType (list/T Instruction))
+  (I32Load8S MemoryArgument) (I32Load8U MemoryArgument) (I32Load16S MemoryArgument) (I32Load16U MemoryArgument) (I32Store8 MemoryArgument) (I32Store16 MemoryArgument) (Br i32/T) (BrIf i32/T i32/T) (BrOnNull i32/T i32/T) (BrOnNonNull i32/T i32/T) (BrTable (list/T i32/T) i32/T) (Block BlockType (list/T Instruction)) (Loop i32/T BlockType (list/T Instruction))
   (If i32/T BlockType (list/T Instruction) (option/T (list/T Instruction))) (Call i32/T i32/T) (ReturnCall i32/T i32/T) (CallRef i32/T i32/T) (ReturnCallRef i32/T i32/T) (CallIndirect i32/T i32/T i32/T) (ReturnCallIndirect i32/T i32/T i32/T) (Unreachable) (Throw i32/T) (ThrowRef) (Nop) (Return) (Drop) (Select) (TypedSelect ValueType) (LocalGet i32/T) (LocalSet i32/T) (LocalTee i32/T) (GlobalGet i32/T) (GlobalSet i32/T) (TableGet i32/T) (TableSet i32/T) (I32Const i32/T) (I64Const i64/T) (F32Const i32/T) (F64Const i64/T) (V128Const byte-array/T) (F32Eq) (F32Ne) (F32Lt) (F32Gt) (F32Le) (F32Ge) (F32Abs) (F32Neg) (F32Ceil) (F32Floor) (F32Trunc) (F32Nearest) (F32Sqrt) (F32Add) (F32Sub) (F32Mul) (F32Div) (F32Min) (F32Max) (F32CopySign) (F64Eq) (F64Ne) (F64Lt) (F64Gt) (F64Le) (F64Ge) (F64Abs) (F64Neg) (F64Ceil) (F64Floor) (F64Trunc) (F64Nearest) (F64Sqrt) (F64Add) (F64Sub) (F64Mul) (F64Div) (F64Min) (F64Max) (F64CopySign) (F32ConvertI32S) (F32ConvertI32U) (F32ConvertI64S) (F32ConvertI64U) (F32DemoteF64) (F64ConvertI32S) (F64ConvertI32U) (F64ConvertI64S) (F64ConvertI64U) (F64PromoteF32) (I32ReinterpretF32) (I64ReinterpretF64) (F32ReinterpretI32) (F64ReinterpretI64) (I32WrapI64) (I32TruncSatF32S) (I32TruncSatF32U) (I32TruncSatF64S) (I32TruncSatF64U) (I64TruncSatF32S) (I64TruncSatF32U) (I64TruncSatF64S) (I64TruncSatF64U) (I32TruncF32S) (I32TruncF32U) (I32TruncF64S) (I32TruncF64U) (I64ExtendI32S) (I64ExtendI32U) (I64TruncF32S) (I64TruncF32U) (I64TruncF64S) (I64TruncF64U)
   (I64Eqz) (I64Eq) (I64Ne) (I64LtS) (I64LtU) (I64GtS) (I64GtU) (I64LeS) (I64LeU) (I64GeS) (I64GeU)
   (I32Eqz) (I32Eq) (I32Ne) (I32LtS) (I32LtU) (I32GtS) (I32GtU)
@@ -1566,7 +1566,7 @@
               (op (match (get frame kind)
                 ((Try clauses) (variant Instruction TryTable (get frame type) clauses arm))
                 ((Block) (variant Instruction Block (get frame type) arm))
-                ((Loop) (variant Instruction Loop (get frame type) arm))
+                ((Loop) (variant Instruction Loop (get frame offset) (get frame type) arm))
                 ((Then) (variant Instruction If (get frame offset) (get frame type) arm (variant option/T None)))
                 ((Else yes) (variant Instruction If (get frame offset) (get frame type) yes (variant option/T Some arm)))))]
               (read-instructions bytes next end rest (list/prepend op (get frame parent)))))))
@@ -2568,7 +2568,7 @@
           (scan-branches rest pending info)))
       ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
         (scan-branches body (list/prepend rest pending) info)))
-      ((:or (Block _ body) (Loop _ body)) (scan-branches body (list/prepend rest pending) info))
+      ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (list/prepend rest pending) info))
       ((If _ _ yes no) (scan-branches yes (match no
         ((None) (list/prepend rest pending))
         ((Some arm) (list/prepend arm (list/prepend rest pending)))) info))
@@ -2599,12 +2599,12 @@
       (Link (GlobalGet _) _) (Link (RefFunc _) _) (Link (RefNull _) _) (Link (TableGet _) _) (Link (TableSet _) _) (Link (TableSize _) _) (Link (TableGrow _) _) (Link (TableFill _) _) (Link (TableCopy _ _) _) (Link (TableInit _ _) _) (Link (ElemDrop _) _) (Link (MemorySize _) _) (Link (MemoryGrow _) _) (Link (MemoryCopy _ _) _) (Link (MemoryFill _) _) (Link (DataDrop _) _) (Link (MemoryInit _ _) _) (Link (I32Load8S _) _) (Link (I32Load8U _) _) (Link (I32Load16S _) _) (Link (I32Load16U _) _) (Link (I32Store8 _) _) (Link (I32Store16 _) _) (Link (I32Load _) _) (Link (I32Store _) _) (Link (I64Load _) _)
       (Link (F32Load _) _) (Link (F64Load _) _) (Link (F32Store _) _) (Link (F64Store _) _)
       (Link (I64Load8S _) _) (Link (I64Load8U _) _) (Link (I64Load16S _) _) (Link (I64Load16U _) _) (Link (I64Load32S _) _) (Link (I64Load32U _) _) (Link (I64Store _) _)
-      (Link (I64Store8 _) _) (Link (I64Store16 _) _) (Link (I64Store32 _) _) (Link (Br _) _) (Link (BrIf _ _) _) (Link (BrOnNull _ _) _) (Link (BrOnNonNull _ _) _) (Link (BrOnCast _ _ _ _) _) (Link (BrOnCastFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
+      (Link (I64Store8 _) _) (Link (I64Store16 _) _) (Link (I64Store32 _) _) (Link (Br _) _) (Link (BrIf _ _) _) (Link (BrOnNull _ _) _) (Link (BrOnNonNull _ _) _) (Link (BrOnCast _ _ _ _) _) (Link (BrOnCastFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
     ((Link _ rest) (needs-bindings rest))))
 
 (fn/private has-control [(ops (list/T Instruction))] bool/T
   (match ops
-    ((:or (Link (Block _ _) _) (Link (Loop _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _)) true)
+    ((:or (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _)) true)
     ((:or (Link (Return) _) (Link (ReturnCall _ _) _) (Link (ReturnCallRef _ _) _) (Link (Throw _) _) (Link (ThrowRef) _) (Link (Unreachable) _) (Empty)) false)
     ((Link _ rest) (has-control rest))))
 
@@ -2812,7 +2812,12 @@
           (text/append out " ")))
       (open-binding ctx position))))
 
-(fn/private open-scope [(join ControlJoin)] unit/T
+(fn/private instruction-frequency [(ctx Reconstructor) (offset i32/T)] (option/T i32/T)
+  (match (get ctx bindings)
+    ((Some bindings) (map/get (get bindings frequencies) offset))
+    ((None) (variant _ None))))
+
+(fn/private open-scope [(join ControlJoin) (op Instruction)] unit/T
   (let/* [
     (ctx (get join parent))
     (out (get ctx output))
@@ -2827,6 +2832,12 @@
             (if (get join loop-target)
               (do (if (= (input-count (get join layout)) 0) () (open-loop-storage join out))
                 (text/append out "(do (while :b") (text/append out label)
+                (match op
+                  ((Loop offset _ _)
+                    (match (instruction-frequency ctx offset)
+                      ((Some n) (text/append out (text/format " :frequency " n)))
+                      (_ ())))
+                  (_ ()))
                 (text/append out " true (leave :b") (text/append out label) (text/append out " "))
               ())))
         ()))))
@@ -4507,9 +4518,7 @@
   (let/* [
     ([remaining args] (try/result (take-arguments ctx position stack count params (list/empty))))
     (call (variant Expression Invoke target args))
-    (frequency (match (get ctx bindings)
-      ((Some bindings) (map/get (get bindings frequencies) offset))
-      ((None) (variant _ None))))
+    (frequency (instruction-frequency ctx offset))
     (raw (match frequency
       ((Some n) (variant Expression Unary (variant Operator Numeric (text/format "(call/frequency " n " ")) call))
       ((None) call)))]
@@ -5746,12 +5755,12 @@
                   (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset)
                     (variant Expression Binary (variant Operator Numeric "(!= ") condition (variant Expression Constant 0)) jump))
                     (reconstruct rest ctx (+ position 1) remaining)))))))
-        ((:or (Block ty body) (Loop ty body) (TryTable ty _ body))
+        ((:or (Block ty body) (Loop _ ty body) (TryTable ty _ body))
           (let/* [
             (sig (try/result (block-signature ctx ty position)))
-            (loop-target (match op ((Loop _ _) true) (_ false)))
+            (loop-target (match op ((Loop _ _ _) true) (_ false)))
             (join (try/result (enter-control ctx loop-target sig position rest stack 0 ((list/empty Expression)))))]
-            (do (open-scope join)
+            (do (open-scope join op)
               (match op
                 ((TryTable _ clauses _) :when (match clauses ((Empty) false) (_ true)) (do (text/append (get ctx output) "(try ")
                   (recover-body body join (variant Resume Try join clauses))))
@@ -5765,7 +5774,7 @@
                 (sig (try/result (block-signature ctx ty position)))
                 (join (try/result (enter-control ctx false sig position rest remaining 0 ((list/empty Expression)))))
                 (out (get ctx output))]
-                (do (open-scope join) (text/append out (conditional-opening ctx offset)) (text/append out "(!= ")
+                (do (open-scope join op) (text/append out (conditional-opening ctx offset)) (text/append out "(!= ")
                   (write-expression (list/prepend condition ((list/empty Expression))) out)
                   (text/append out " 0) ")
                   (recover-body yes join (variant Resume Then join (option/value-or no ((list/empty Instruction))))))))))

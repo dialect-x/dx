@@ -3846,15 +3846,28 @@
         (set target used true)
         (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) value)))))))
 
+(fn/private check-frequency [(scope Scope) (hint reader/Form)] (result/T unit/T signature/Error)
+  (match (get hint value)
+    ((Number raw n) :when (match (reader/maybe-i32 n)
+      ((Some i) (and (>= i 0) (<= i 255) (text/= raw (text/of-i32 i))))
+      (_ false)) (variant _ Ok ()))
+    (_ (raise (error scope hint "expected a frequency byte from 0 through 255")))))
+
 ; The condition can transfer to an enclosing loop but cannot target its own loop.
 (fn/private while-loop [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
   (let/* [
     (label (match items
-      ((:array _ {value (Keyword name)} :rest) (variant (option/T text/T) Some name))
+      ((:array _ {value (Keyword "frequency")} _ _ _) (variant (option/T text/T) None))
+      ((:array _ {value (Keyword name)} :rest) (variant _ Some name))
       ((:array _ token _ _) (raise (error scope token "expected a loop label")))
       (_ (variant _ None))))
-    (start (match label ((Some _) 2) (_ 1)))
+    (start (match items
+      ((:array _ {value (Keyword "frequency")} hint _ _)
+        (do (try/result (check-frequency scope hint)) 3))
+      ((:array _ {value (Keyword _)} {value (Keyword "frequency")} hint _ _)
+        (do (try/result (check-frequency scope hint)) 4))
+      (_ (match label ((Some _) 2) (_ 1)))))
     (_ (try/result (check-count scope items 1 "while" (+ start 1))))
     (flag (builtin scope form "bool/T"))
     (condition (try/result (infer scope (array/get items start) (variant _ Some flag))))
@@ -4731,11 +4744,7 @@
         (_ (raise (error scope form "unsupported lambda form")))))
     ((Group 40 (:array {value (Symbol "call/frequency")} hint input))
       (let/* [
-        (_ (match (get hint value)
-          ((Number raw n) :when (match (reader/maybe-i32 n)
-            ((Some i) (and (>= i 0) (<= i 255) (text/= raw (text/of-i32 i))))
-            (_ false)) ())
-          (_ (raise (error scope hint "expected a frequency byte from 0 through 255")))))
+        (_ (try/result (check-frequency scope hint)))
         (_ (match (get input value)
           ((Group 40 (:array {value (Symbol "call/frequency")} :rest))
             (raise (error scope input "duplicate call frequency")))

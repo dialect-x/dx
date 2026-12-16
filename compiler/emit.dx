@@ -1315,10 +1315,13 @@
         (vector/push out (line-map/marker table (get file path) (get file text) (get form start)))))
     ((None) ())))
 
-; Emit the hint after arguments and spills, immediately before the selected call.
+; Emits the hint immediately before the selected opcode.
 (fn/private frequency [(state State) (form reader/Form)] unit/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "call/frequency")} {value (Number _ n)} _))
+    ((Group 40 (:or
+      (:array {value (Symbol "call/frequency")} {value (Number _ n)} _)
+      (:array {value (Symbol "while")} {value (Keyword "frequency")} {value (Number _ n)} _ _)
+      (:array {value (Symbol "while")} _ {value (Keyword "frequency")} {value (Number _ n)} _ _)))
       (binary/frequency (get state out) (i32/truncate-saturating-f64-unsigned n)))
     (_ ())))
 
@@ -2076,6 +2079,7 @@
           (do
             ; The outer block exits the loop and the inner loop restarts the condition.
             (vector/push out 2) (vector/push out 64)
+            (frequency state (get expr form))
             (vector/push out 3) (vector/push out 64)
             (try/result (expression inner condition false))
             (vector/push out 69)

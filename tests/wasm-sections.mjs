@@ -1281,7 +1281,7 @@ export function checkFunctionSections(compile) {
             ((CatchAllRef depth) (group 3 depth)))))
           (report-instructions body) (group 11 0)))
       ((Block ty body) (do (report-block-type 2 ty) (report-instructions body) (group 11 0)))
-      ((Loop ty body) (do (report-block-type 3 ty) (report-instructions body) (group 11 0)))
+      ((Loop _ ty body) (do (report-block-type 3 ty) (report-instructions body) (group 11 0)))
       ((If _ ty yes no)
         (do (report-block-type 4 ty)
           (report-instructions yes)
@@ -3056,7 +3056,7 @@ export function interfaceFixture(compile) {
 }
 
 // Read the final opcodes independently of the dX instruction decoder.
-function callFrequencies(bytes) {
+function instructionFrequencies(bytes) {
   const module = new WebAssembly.Module(bytes)
   const [section] = WebAssembly.Module.customSections(module, 'metadata.code.instr_freq')
   const imports = WebAssembly.Module.imports(module).filter(entry => entry.kind === 'function').length
@@ -3095,6 +3095,44 @@ function callFrequencies(bytes) {
   return entries
 }
 
+function checkLoopFrequencies(compile, {assemble, recoverAll}) {
+  // The first hint points to the loop and the second points into its block type.
+  const countdown = assemble(String.raw`(module
+    (func (export "run") (param i32) (result i32)
+      (loop local.get 0 i32.const 1 i32.sub local.tee 0 br_if 0)
+      local.get 0)
+    (@custom "metadata.code.instr_freq" (before code) "\01\00\02\01\01\20\02\01\30"))`)
+  const rebuilt = compile(recoverAll(countdown))
+  assert.deepEqual(instructionFrequencies(rebuilt), [[3, 32]])
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.run(4), 0)
+
+  const source = `
+    (global (mut count) i32/T 0)
+    (fn run [] i32/T
+      (do
+        (while :outer :frequency 255 (< (global/get count) 5)
+          (do
+            (while :frequency 0 true
+              (do
+                (global/set count (+ (global/get count) 1))
+                (if (> (global/get count) 5) (trap) ())
+                (if (< (global/get count) 3) (continue :outer) (break :outer))))
+            (trap)))
+        (global/get count)))`
+  const plain = compile(source.replaceAll(/ :frequency [0-9]+/g, ''))
+  const raw = compile(source)
+  const code = bytes => {
+    const [, , start, length] = knownSections(bytes).find(([id]) => id === 10)
+    return bytes.slice(start, start + length)
+  }
+  assert.deepEqual(code(raw), code(plain))
+  assert.equal(WebAssembly.Module.customSections(new WebAssembly.Module(plain), 'metadata.code.instr_freq').length, 0)
+  for (const bytes of [raw, compile(recoverAll(raw))]) {
+    assert.deepEqual(instructionFrequencies(bytes), [[3, 255], [3, 0]])
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), 3)
+  }
+}
+
 function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   const raw = compile(`
     (global (mut trace) i32/T 0)
@@ -3116,7 +3154,7 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
     assert.equal(api.via(), 123 + 5)
     assert.equal(api.tail(), 42)
     assert.equal(api.slot(), 42)
-    assert.deepEqual(callFrequencies(bytes).sort((a, b) => a[0] - b[0]),
+    assert.deepEqual(instructionFrequencies(bytes).sort((a, b) => a[0] - b[0]),
       [[17, 37], [19, 255], [20, 12], [21, 0]])
   }
 
@@ -3133,8 +3171,8 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
       i32.const 0 return_call_indirect $t (type $sig))
     (@custom "metadata.code.instr_freq" (before code) "\01\01\02\05\01\10\0a\01\20"))`)
   const rebuilt = compile(recover(wide, 'run'))
-  assert.deepEqual(callFrequencies(wide), [[20, 16], [19, 32]])
-  assert.deepEqual(callFrequencies(rebuilt), [[16, 16], [19, 32]])
+  assert.deepEqual(instructionFrequencies(wide), [[20, 16], [19, 32]])
+  assert.deepEqual(instructionFrequencies(rebuilt), [[16, 16], [19, 32]])
   for (const bytes of [wide, rebuilt]) {
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), 42)
   }
@@ -3145,7 +3183,7 @@ function checkIndirectFrequencies(compile, {assemble, recover, recoverAll}) {
   const inc = assemble('(module (func (export "inc") (param i32) (result i32) local.get 0 i32.const 1 i32.add))')
   const {inc: step} = new WebAssembly.Instance(new WebAssembly.Module(inc)).exports
   for (const bytes of [calls, compile(recover(calls, 'run'))]) {
-    assert.deepEqual(callFrequencies(bytes), steps.map(i => [i === 11 ? 21 : 20, i]))
+    assert.deepEqual(instructionFrequencies(bytes), steps.map(i => [i === 11 ? 21 : 20, i]))
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(step), 42)
   }
 }
@@ -3754,6 +3792,7 @@ export function checkFunctionInterface(compile, work, standalone) {
   }
 
   if (standalone) {
+    checkLoopFrequencies(compile, fixture)
     checkIndirectFrequencies(compile, fixture)
     const label = 'metadata.code.instr_freq'
     const imports = Array.from({length: 130}, (_, i) =>

@@ -1658,6 +1658,7 @@ If an exit supplies an existing pair where the pattern opens it, the whole block
 ```
 
 Use `(while :outer condition body)` when a nested loop needs to `(break :outer)` or `(continue :outer)`.
+The optional [loop frequency](wasm-interop.md#loop-frequency) follows the label and precedes the condition.
 An unlabeled transfer targets the innermost loop.
 Loop names have lexical scope in the body and can be shadowed.
 The condition runs outside the new label’s scope.

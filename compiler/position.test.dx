@@ -272,6 +272,11 @@
     (and (at code 4 36 "sample.dx:3:12")
       (at code 4 42 "sample.dx:4:8"))))
 
+(test "a frequency annotation is not a loop label"
+  (let code "(fn f [] unit/T\n  (while :x :frequency 9 true\n    (while :frequency 0 true\n      (if true (continue :x) (break)))))"
+    (and (at code 4 26 "sample.dx:2:10")
+      (at code 4 31 "sample.dx:3:6"))))
+
 (test "table bounds render as unsigned and global queries retain mutability"
   (let code "(import/table slots \"host\" \"slots\" funcref 2147483648 4294967295)\n(global (mut n) i32/T 0)\n(fn run [] unit/T (global/set n (table/size slots)))"
     (and (at code 1 15 "(table funcref 2147483648 4294967295)" false)

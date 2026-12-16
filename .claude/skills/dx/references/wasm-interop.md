@@ -57,6 +57,13 @@ For example, `(call/frequency 16 (apply callback x))` marks the invocation after
 Each annotated invocation keeps its own hint even in a long chain of callback applications.
 Primitive operators cannot carry this annotation.
 
+## Loop frequency
+
+Use `(while :frequency 32 condition body)` to attach a raw frequency byte to the Wasm loop instruction.
+For a named loop, place the label first as in `(while :outer :frequency 32 condition body)`.
+The annotation uses the [call frequency encoding](#call-frequency) and leaves the condition, branch targets and effects unchanged.
+The shorter form `(while :frequency true (break :frequency))` still names a loop `frequency`.
+
 ## Versioned component interfaces
 
 Follow the [motion example](../../../../wit/README.md#motion) for a pure scalar export.

@@ -1047,7 +1047,10 @@ Use the [callback signature rules](#references-elements-and-calls) for parameter
 The recovered block has result type `(FnRef ...)` or `(Nullable (FnRef ...))` according to the Wasm declaration.
 Its result can feed a subsequent `call_ref`.
 
-The reader exposes `(Block block-type body)` and `(Loop block-type body)`.
+The reader exposes `(Block block-type body)` and `(Loop opcode-offset block-type body)`.
+The loop offset is the absolute byte position of the opcode.
+Declaration recovery uses it to restore [loop frequencies](wasm-interop.md#loop-frequency) on surviving loops.
+A loop simplified to a straight-line expression loses its hint.
 An `end` closes the innermost construct.
 An `else` must belong to the immediately enclosing `if`.
 Blocks and loops accept mixed i32, i64, f32 and f64 parameters.
