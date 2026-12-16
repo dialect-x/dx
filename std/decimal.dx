@@ -138,6 +138,34 @@
             (if (= sign 45) (set d power (i64/- (i64/from-i32 0) (get d power))) ())
             (and (< start (get d at)) (= (get d at) (text/code-unit-length source)))))))))
 
+(fn/private digit-end [(source text/T) (at i32/T)] i32/T
+  (if (ascii/is-digit (peek source at)) (digit-end source (+ at 1)) at))
+
+; Counts removable zeroes in the significand without converting it to a machine integer.
+(fn/private trailing-zeroes [(source text/T) (start i32/T) (at i32/T) (count i32/T)] i32/T
+  (if (< at start) count
+    (match (text/code-unit-at source at)
+      (48 (trailing-zeroes source start (- at 1) (+ count 1)))
+      (46 (trailing-zeroes source start (- at 1) count))
+      (_ count))))
+
+; Checks whether decimal text denotes an integer before any floating-point rounding.
+; Accepts the decimal syntax of `parse-bits` without imposing a machine word range.
+(fn is-integer [(source text/T)] bool/T
+  (let/* [
+    (start (match (peek source 0) ((:or 43 45) 1) (_ 0)))
+    (whole (digit-end source start))
+    (_ (if (= whole (text/code-unit-length source)) (return (> whole start)) ()))
+    (dot (= (peek source whole) 46))
+    (end (if dot (digit-end source (+ whole 1)) whole))
+    (places (if dot (- end (+ whole 1)) 0))
+    (count (+ (- whole start) places))
+    (d (new Scanner end 0 0 (i64/from-i32 0) (i64/from-i32 0) false))]
+    (and (> count 0) (exponent source d)
+      (let zeroes (trailing-zeroes source start (- end 1) 0)
+        (or (= count zeroes)
+          (i64/>= (get d power) (i64/from-i32 (- places zeroes))))))))
+
 ; Chooses the precision of a parsed decimal.
 ; Selects the binary32 or binary64 floating-point format.
 (enum Width (Binary32) (Binary64))

@@ -1493,6 +1493,9 @@ Both immediate options are optional and can appear in either order.
 Memory32 accepts an unsigned 32-bit offset.
 Memory64 accepts a plain nonnegative integer through 2⁵³−1 or an exact `i64/literal` whose bits supply the unsigned offset.
 For example, `:offset (i64/literal "-1")` encodes 2⁶⁴−1.
+The compiler checks the decimal spelling before converting the offset.
+For example, `:offset 10e-1` means one byte and `:offset 1e-400` is invalid.
+Adding a dynamic address to the maximum offset traps if the sum overflows the address width.
 For i32 loads and stores the alignment can be 1, 2 or 4 bytes.
 The default offset is zero and the default alignment is four bytes.
 Wasm checks the effective address including the static offset.

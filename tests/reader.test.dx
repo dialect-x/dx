@@ -99,3 +99,13 @@
         ((Err {form source}) (ref/same source arg))
         (_ false)))
     (_ false)))
+
+(test "integer literals retain the source precision lost by floating-point conversion"
+  (match (reader/read "1.00 100e-2 1.00000000000000001 -1e-400")
+    ((Ok {roots (:array a b c d)})
+      (and
+        (match (reader/maybe-i32-literal a) ((Some 1) true) (_ false))
+        (match (reader/maybe-i32-literal b) ((Some 1) true) (_ false))
+        (match (reader/maybe-i32-literal c) ((None) true) (_ false))
+        (match (reader/maybe-i32-literal d) ((None) true) (_ false))))
+    (_ false)))

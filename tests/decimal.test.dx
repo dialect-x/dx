@@ -1,4 +1,5 @@
 (import std/array)
+(import std/decimal)
 (import std/text)
 
 (test "unsigned decimal parsing preserves the high bit and accepts leading zeros"
@@ -20,3 +21,15 @@
       (_ false))))
     (array/all (array/literal text/T "-9223372036854775809" "9223372036854775808" "+1" "-")
       (lambda [digits] (match (text/parse-i64 digits) ((None) true) (_ false))))))
+
+(test "integrality depends on the last nonzero digit and the decimal exponent"
+  (and
+    (array/all (array/literal text/T "0" "-0.0" "1." "+.5e1" "10e-1" "0001200.00E-2"
+      "1.2300e+2" "0.00001e5" "9007199254740993" "1e999999999999" "-0e-999999999999")
+      decimal/is-integer)
+    (array/all (array/literal text/T "" "." "-" "+." "0x1" "1e" "1e-" "1.0x" "1.0.0" "1e-400"
+      "1.2300e1" "1200.00e-3" "4294967295.00000001" "1e-999999999999")
+      (lambda [value] (! (decimal/is-integer value))))))
+
+(test "a nonzero digit beyond binary64 precision still makes a fraction"
+  (! (decimal/is-integer (text/format "1." (text/join (array/repeat "0" 1000) "") "1"))))

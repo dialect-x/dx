@@ -601,6 +601,10 @@ Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed 
 Keep vectors inside Wasm and return scalar lanes to JavaScript.
 Inspect both 64-bit halves for operations that change lane width and use integer bitmasks for comparisons.
 Use `checkVectorMemory` for Wasm32 vector loads and stores and `checkMemory64` for 64-bit addressing.
+For integer syntax use `reader/maybe-i32-literal` on the original form or `decimal/is-integer` on its spelling before a width-specific conversion.
+The numeric helper `reader/maybe-i32` only sees the rounded binary64 value.
+Test with a fractional token that rounds to an integer and a nonzero token that underflows to zero.
+Run `./dx test tests/standalone/memory.test.dx` for runtime behavior and `node tests/signatures.mjs --memory --quick` for static offsets and traps.
 A lane load takes the same dynamic operands as a lane store and produces a new vector.
 Use the explicit store flag for the result type and emit the lane index after the memory immediates.
 

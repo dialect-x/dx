@@ -79,7 +79,9 @@ The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5
   Whitespace and commas separate them.
   A semicolon outside a string starts a comment through the end of the line.
 - Strings and numbers use JSON syntax.
-  The reader stores numbers as IEEE 754 doubles.
+  The reader keeps both the written digits and the IEEE 754 double value.
+  Integer positions accept `1.0` and `10e-1` because both denote exactly one.
+  They reject `1e-400` and `1.00000000000000001` even though rounding to binary64 gives zero and one respectively.
   It reads a token such as `1x` as a symbol.
   A leading colon with a nonempty remainder creates a keyword.
   A bare colon is a read error.

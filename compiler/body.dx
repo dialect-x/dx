@@ -10,6 +10,7 @@
 (import pattern)
 (import propagation)
 (import std/reader)
+(import std/decimal)
 (import record)
 (import reference)
 (import function)
@@ -2856,7 +2857,7 @@
 ; Keep all 32 bits for the unsigned LEB128 writer.
 (fn/private table-limit [(ctx signature/Context) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
-    ((Number _ n)
+    ((Number raw n) :when (decimal/is-integer raw)
       (let bits (i32/truncate-saturating-f64-unsigned n)
         (if (f64/= n (f64/from-i32-unsigned bits)) (variant _ Ok bits)
           (raise (signature/error ctx form "invalid table limits")))))
@@ -3096,11 +3097,8 @@
       ((Link next rest) (constant scope site next rest)))))
 
 (fn/private bit-word [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
-  (match (get form value)
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
-        ((Some word) (variant _ Ok word))
-        (_ (raise (error scope form "expected a signed i32/T word")))))
+  (match (reader/maybe-i32-literal form)
+    ((Some word) (variant _ Ok word))
     (_ (raise (error scope form "expected a signed i32/T word")))))
 
 ; Validates a global initializer in its declaration namespace.
@@ -3169,8 +3167,8 @@
 
 (fn/private lane-index [(scope Scope) (token reader/Form) (limit i32/T)] (result/T i32/T signature/Error)
   (match (get token value)
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
+    ((Number _ _)
+      (match (reader/maybe-i32-literal token)
         ((Some lane) :when (and (>= lane 0) (< lane limit)) (variant _ Ok lane))
         (_ (raise (error scope token (text/format "expected a lane index from 0 to " (- limit 1)))))))
     (_ (raise (error scope token "expected a literal lane index")))))
@@ -5474,8 +5472,8 @@
   (match (get form value)
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
+    ((Number _ _)
+      (match (reader/maybe-i32-literal form)
         ((Some value) (variant _ Ok (literal scope form "i32/T" (variant Op Int value))))
         ((None) (raise (error scope form "expected an i32/T literal")))))
     ((Group 40 (:array)) (variant _ Ok (literal scope form "unit/T" (variant Op Unit))))

@@ -1802,12 +1802,20 @@ function checkMemory64() {
   (do
     (memory/store-v128 heap p (i32x4/splat 42))
     (i32x4/extract-lane (memory/load32-lane heap p (i32x4/splat 0) 2) 2)))`, [[0n], [13n]], {results: [42, 42]})
+  // Adding one to a maximum static offset must trap instead of wrapping to address zero.
   const bytes = query(`(memory heap i64/T 1)
-(fn f [(p i64/T)] i32/T (memory/load-byte heap :offset (i64/literal "-1") p))`, 0, {kind: 'emit'})
+(memory small 1)
+(fn wide [(p i64/T)] i32/T (memory/load-byte heap :offset (i64/literal "-1") p))
+(fn narrow [(p i32/T)] i32/T (memory/load-i32 small :align 2 :offset 4294967295 p))
+(fn exact [(p i64/T)] i32/T (memory/load-byte heap :offset 9007199254740991 p))`,
+    0, {kind: 'emit', name: ['wide', 'narrow', 'exact']})
   const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  assert.throws(() => api.f(1n), WebAssembly.RuntimeError)
-  assert.match(execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'}),
-    /offset=18446744073709551615/)
+  assert.throws(() => api.wide(1n), WebAssembly.RuntimeError)
+  assert.throws(() => api.narrow(1), WebAssembly.RuntimeError)
+  const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.match(printed, /offset=18446744073709551615\b/)
+  assert.match(printed, /offset=4294967295 align=2\b/)
+  assert.match(printed, /offset=9007199254740991\b/)
 }
 
 function checkMemoryLimits() {

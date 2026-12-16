@@ -1,0 +1,44 @@
+(memory narrow 1 2)
+(memory wide i64/T 1 2)
+
+(test "mixed copies take a narrow count in both directions and retain the low byte"
+  (do
+    (memory/store-byte narrow 0 300)
+    (memory/copy wide narrow (i64/literal "5") 0 1)
+    (memory/copy narrow wide 2 (i64/literal "5") 1)
+    (= (memory/load-byte narrow 2) 44)))
+
+(test "a same-memory copy preserves overlapping bytes and a fill uses the low byte"
+  (do
+    (memory/store-i32 narrow :offset 10e-1 :align 1.0 16 67305985)
+    (memory/copy narrow narrow 18 17 4)
+    (memory/fill narrow 17 -1 1)
+    (and (= (memory/load-byte narrow 17) 255)
+      (= (memory/load-i32 narrow :align 2 :offset 2 16) 67305985))))
+
+(test "a wide count is required when both memories use 64-bit addresses"
+  (do
+    (memory/fill wide (i64/literal "30") 255 (i64/literal "8"))
+    (memory/copy wide wide (i64/literal "50") (i64/literal "30") (i64/literal "8"))
+    (i64/= (memory/load-i64 wide (i64/literal "50")) (i64/literal "-1"))))
+
+(test "unaligned floating stores preserve both widths including the sign of zero"
+  (do
+    (memory/store-f32 narrow 61 (f32/literal "-0"))
+    (memory/store-f64 narrow 65 (f64/literal -0.0))
+    (and
+      (= (i32/reinterpret-f32 (memory/load-f32 narrow 61)) -2147483648)
+      (i64/= (i64/reinterpret-f64 (memory/load-f64 narrow 65)) (i64/literal "-9223372036854775808")))))
+
+(test "an early return in a store address skips the value and the write"
+  (let write (lambda [] i32/T (memory/store-byte narrow (return 42) (trap)))
+    (= (write) 42)))
+
+(test "growth reports the previous size and failure leaves the size unchanged"
+  (and
+    (= (memory/grow narrow 1) 1)
+    (= (memory/grow narrow 1) -1)
+    (= (memory/size narrow) 2)
+    (i64/= (memory/grow wide (i64/literal "1")) (i64/literal "1"))
+    (i64/= (memory/grow wide (i64/literal "1")) (i64/literal "-1"))
+    (i64/= (memory/size wide) (i64/literal "2"))))

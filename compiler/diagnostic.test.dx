@@ -1562,6 +1562,56 @@
     (rejects "(memory heap 1) (fn f [] i32/T (memory/store-byte heap 0 1))"
       32 "function result expects i32/T, got unit/T")))
 
+(test "integer positions reject fractional spellings even when binary64 rounds them to whole values"
+  (and
+    (rejects "(fn f [] i32/T 1.00000000000000001)"
+      16 "expected an i32/T literal")
+    (rejects "(fn f [(x i32/T :default 1e-400)] i32/T x)"
+      17 "invalid literal default for 'x'")
+    (rejects "(fn f [(n i32/T)] i32/T (match n (1e-400 1) (_ 0)))"
+      35 "expected an i32/T literal")
+    (rejects "(table t funcref 1.00000000000000001)"
+      18 "invalid table limits")
+    (rejects "(memory m 1e-400)"
+      11 "invalid memory immediate")
+    (rejects "(memory m 1) (data m 1e-400 [])"
+      22 "invalid Wasm32 offset")
+    (rejects "(memory m 1) (data m 0 [1e-400])"
+      25 "expected a byte in 0 through 255")
+    (rejects "(memory m 1) (data m 0 [(:i32 1.00000000000000001)])"
+      31 "integer data outside the literal range")
+    (rejects "(fn f [(v v128/T)] i32/T (i32x4/extract-lane v 1e-400))"
+      48 "expected a lane index from 0 to 3")))
+
+(test "static offsets reject rounded fractions and explain the exact Memory64 form"
+  (and
+    (rejects "(memory m 1) (fn f [] i32/T (memory/load-byte m :offset 4294967295.00000001 0))"
+      57 "invalid memory immediate")
+    (rejects "(memory m i64/T 1) (fn f [(p i64/T)] i32/T (memory/load-byte m :offset 9007199254740993 p))"
+      72 "use i64/literal for memory immediates above 9007199254740991")
+    (rejects "(memory m 1) (fn f [] i32/T (memory/load-i32 m :offset 4294967296 0))"
+      56 "invalid memory immediate")))
+
+(test "alignment diagnostics use the physical access width"
+  (and
+    (rejects "(memory m 1) (fn f [] i32/T (memory/load-byte m :align 2 0))"
+      56 "byte access requires :align 1")
+    (rejects "(memory m 1) (fn f [] i64/T (memory/load-i16-as-i64 m :align 4 0))"
+      62 "expected :align 1 or 2")
+    (rejects "(memory m 1) (fn f [] i32/T (memory/load-i32 m :align 2.0000000000000001 0))"
+      55 "expected :align 1, 2 or 4")
+    (rejects "(memory m 1 1 :shared) (fn f [] i32/T (memory/atomic-load-i32 m :align 2 0))"
+      72 "atomic access requires :align 4")))
+
+(test "mixed copies check the narrow length after an exit in either address"
+  (and
+    (rejects "(memory a 1) (memory b i64/T 1) (fn f [(p i64/T)] unit/T (memory/copy a b (return ()) p p))"
+      89 "argument 3 of 'memory/copy' expects i32/T, got i64/T")
+    (rejects "(memory a 1) (memory b i64/T 1) (fn f [(p i64/T)] unit/T (memory/copy b a p (return ()) p))"
+      89 "argument 3 of 'memory/copy' expects i32/T, got i64/T")
+    (rejects "(memory m i64/T 1) (fn f [(p i64/T)] unit/T (memory/fill m p 0 1))"
+      64 "argument 3 of 'memory/fill' expects i64/T, got i32/T")))
+
 (test "memory growth counts the memory name and one page delta"
   (and
     (rejects "(memory/grow heap 1)" 14 "unknown memory heap")

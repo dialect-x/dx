@@ -2,6 +2,7 @@
 (import binary)
 (import global :as cell)
 (import std/reader)
+(import std/decimal)
 (import signature)
 (import source)
 (import std/array)
@@ -55,9 +56,11 @@
     (wide (get context wide))
     (file (get context file))]
     (match (get form value)
-      ((Number _ n) :when (and (f64/>= n (f64/literal 0.0)) (f64/= n (f64/truncate n))
+      ((Number raw n) :when (and (decimal/is-integer raw) (f64/>= n (f64/literal 0.0))
         (f64/< n (if wide (f64/literal 9007199254740992.0) (f64/literal 4294967296.0))))
         (variant _ Ok (i64/truncate-f64 n)))
+      ((Number _ n) :when (and wide (f64/>= n (f64/literal 9007199254740992.0)))
+        (raise (signature/problem file form "use i64/literal for memory immediates above 9007199254740991")))
       ((Group 40 (:array {value (Symbol name)} arg)) :when wide
         (match (symbol/scalar (get context symbols) (get context owner) name)
           ((Some "i64/literal") (match (reader/maybe-i64 arg)
@@ -99,8 +102,8 @@
       (match (get last value)
         ((Keyword "shared") :when (! shared)
           (limits context items start (- end 1) origin true exponent))
-        ((Number _ n) :when (and size (< exponent 0))
-          (let power (match (reader/maybe-i32 n)
+        ((Number _ _) :when (and size (< exponent 0))
+          (let power (match (reader/maybe-i32-literal last)
             ((Some 1) 0)
             ((Some 65536) 16)
             (_ (raise (signature/problem (get context file) last "expected a page size of 1 or 65536"))))
@@ -236,7 +239,10 @@
       ((Group 40 (:array {value (Symbol "as")} {value (Symbol label)} inner))
         :when (match (symbol/scalar symbols owner label) ((Some name) (text/= name type)) (_ false))
         (constant-offset ctx inner nested))
-      ((Number _ n) :when (! wide) (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested)))))
+      ((Number raw n) :when (! wide)
+        (if (decimal/is-integer raw)
+          (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested))))
+          (raise (signature/problem file form "invalid Wasm32 offset"))))
       ((Group 40 (:array {value (Symbol "global/get")} token))
         (let target (try/result (cell/lookup symbols owner file token))
           (match (signature/underlying (get target type))
@@ -274,7 +280,7 @@
         (match value
           ((Some bits) (variant _ Ok bits))
           (_ (raise (signature/problem file form "invalid decimal i64 data"))))))
-    ((Number _ n)
+    ((Number raw n)
       (let/* [
         (limit (match width
           (1 (f64/literal 256.0))
@@ -283,7 +289,7 @@
           (_ (f64/literal 9007199254740992.0))))
         (lower (if (= width 8) (f64/literal -9007199254740991.0)
           (f64/* (f64/literal -0.5) limit)))]
-        (if (and (f64/>= n lower) (f64/< n limit) (f64/= n (f64/truncate n)))
+        (if (and (f64/>= n lower) (f64/< n limit) (decimal/is-integer raw))
           (variant _ Ok (i64/truncate-f64 n))
           (raise (signature/problem file form "integer data outside the literal range")))))
     (_ (raise (signature/problem file form "expected an integer data literal")))))
@@ -369,8 +375,8 @@
   (match (get item value)
     ((Group 40 (:as (:array {value (Keyword kind)} :rest) items))
       (typed-run out file item kind items))
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
+    ((Number _ _)
+      (match (reader/maybe-i32-literal item)
         ((Some b) :when (and (>= b 0) (<= b 255)) (variant _ Ok (vector/push out b)))
         (_ (raise (signature/problem file item "expected a byte in 0 through 255")))))
     ((Text value)
@@ -483,6 +489,24 @@
 (fn/private indexed [(op memory-op/T)] bool/T
   (match (get op kind) ((Indexed) true) (_ false)))
 
+; The access width determines the legal hints even when the result is wider.
+(fn/private alignment-log2 [(file source/Source) (value reader/Form) (op memory-op/T)]
+  (result/T i32/T signature/Error)
+  (let/* [
+    (exponent (match (reader/maybe-i32-literal value)
+      ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) ((Some 16) 4) (_ -1)))
+    (natural (get op natural))]
+    (match (get op kind)
+      ((:or (Atomic) (Wait)) :when (!= exponent natural)
+        (raise (signature/problem file value (text/format "atomic access requires :align " (i32/<< 1 natural)))))
+      (_ :when (and (>= exponent 0) (<= exponent natural)) (variant _ Ok exponent))
+      (_ (raise (signature/problem file value (match natural
+        (0 "byte access requires :align 1")
+        (1 "expected :align 1 or 2")
+        (2 "expected :align 1, 2 or 4")
+        (3 "expected :align 1, 2, 4 or 8")
+        (_ "expected :align 1, 2, 4, 8 or 16"))))))))
+
 (fn/private options [(ctx Address) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
   (alignment i32/T) (base i64/T) (has-offset bool/T) (lane i32/T)] (result/T Access signature/Error)
   (if (>= at end)
@@ -496,12 +520,8 @@
         ((Keyword "offset") :when (! has-offset)
           (options ctx items op (+ at 2) end alignment (try/result (immediate ctx value)) true lane))
         ((Keyword "align") :when (< alignment 0)
-          (let exponent (match (match (get value value) ((Number _ n) (reader/maybe-i32 n)) (_ (variant option/T None)))
-            ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) ((Some 16) 4) (_ -1))
-            (if (or (< exponent 0) (> exponent (get op natural))
-              (match (get op kind) ((:or (Atomic) (Wait)) (!= exponent (get op natural))) (_ false)))
-              (raise (signature/problem (get ctx file) value "invalid memory alignment"))
-              (options ctx items op (+ at 2) end exponent base has-offset lane))))
+          (let exponent (try/result (alignment-log2 (get ctx file) value op))
+            (options ctx items op (+ at 2) end exponent base has-offset lane)))
         (_ (raise (signature/problem (get ctx file) key "unknown or duplicate memory option")))))))
 
 ; Checks static options between the memory name and the first operand.

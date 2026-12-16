@@ -47,9 +47,7 @@
           ((Keyword "packed")
             (let/* [
               (bits (if (< remaining 2) 0
-                (match (get (array/get parts (+ at 1)) value)
-                  ((Number _ n) (match (reader/maybe-i32 n) ((Some value) value) (_ 0)))
-                  (_ 0))))
+                (option/value-or (reader/maybe-i32-literal (array/get parts (+ at 1))) 0)))
               (_ (if (or (= bits 8) (= bits 16)) ()
                 (raise (signature/error ctx marker (text/format "packed field '" name "' expects a width of 8 or 16")))))
               (_ (if (> remaining 2)

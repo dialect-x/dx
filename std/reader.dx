@@ -1,4 +1,5 @@
 (import std/array)
+(import std/decimal)
 (import std/f32)
 (import std/f64)
 (import std/json)
@@ -59,8 +60,8 @@
       (array/try-init 16 (lambda [i]
         (let lane (array/get items (+ i 1))
           (match (get lane value)
-            ((Number _ n)
-              (match (maybe-i32 n)
+            ((Number _ _)
+              (match (maybe-i32-literal lane)
                 ((Some byte) :when (and (>= byte 0) (< byte limit)) (variant _ Ok byte))
                 (_ (raise (new LiteralError lane (text/format "expected a literal lane from 0 to " (- limit 1)))))))
             (_ (raise (new LiteralError lane "expected a literal lane"))))))))
@@ -149,7 +150,12 @@
           (i64/literal "-4503599627370496") (i64/literal "9218868437227405312")))))
         (variant Value Number token value)))))
 
-; Expressions, defaults and pattern bounds accept the same exact i32 values.
+; Reads an i32 literal only when its original decimal spelling denotes an integer.
+; Rejects fractional values that happen to round to integers in binary64.
+(fn maybe-i32-literal [(form Form)] (option/T i32/T)
+  (match (get form value)
+    ((Number token n) :when (decimal/is-integer token) (maybe-i32 n))
+    (_ (variant _ None))))
 
 ; Recognizes a signed integer literal.
 ; @returns the 32-bit value only for an exact in-range number.

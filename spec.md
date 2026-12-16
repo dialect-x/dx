@@ -3,6 +3,9 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+[Integer literals](.claude/skills/dx/references/language.md#reader) must denote whole numbers before binary64 rounding.
+This also applies to memory limits, static offsets, alignment hints, table limits and data bytes.
+A Memory64 offset above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
 [Literal defaults](.claude/skills/dx/references/language.md#parameter-defaults) resolve aliases where the parameter or field is declared.
 An alias for `std/i64` also works in exact patterns, alternatives and range endpoints.
 Vector literal and shuffle diagnostics point to the first invalid element or to the whole list when its length is wrong.
@@ -2120,15 +2123,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with memory access offsets, alignment, growth and bulk operations.
-Check that Memory64 offsets retain all unsigned bits and that mixed-width copies use the narrower length in both directions.
-Verify that an early exit from an address still leaves the stored value subject to type checking.
+Continue with memory exports and imports, active and passive data segments and typed data runs.
+Compare the emitted bytes for signed integers, unsigned bit patterns, floating-point values and shaped vectors.
+Check segment identity and lifetime when a dependency exports operations on a segment.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [linear memory tests](tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
+The [host checks](tests/signatures.mjs) inspect the largest static offsets and verify that effective addresses trap on overflow.
+The [decimal tests](tests/decimal.test.dx) cover exact exponent cancellation, long fractional tails and underflow.
 
 The [literal tests](tests/standalone/literal.test.dx) exercise defaults across namespace boundaries and the [reader tests](tests/reader.test.dx) check vector error spans.
 The [table checks](tests/command-exports.mjs) distinguish a forward function reference from an imported global that holds a function from another instance.

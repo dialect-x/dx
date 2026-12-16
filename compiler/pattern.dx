@@ -111,8 +111,8 @@
 
 (fn/private bound [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
-    ((Number _ n)
-      (match (reader/maybe-i32 n)
+    ((Number _ _)
+      (match (reader/maybe-i32-literal form)
         ((Some value) :when (or (= (get scope limit) 0) (and (>= value 0) (<= value (get scope limit)))) (variant _ Ok value))
         (_ :when (= (get scope limit) 65535) (raise (error scope form "expected a packed field pattern from 0 through 65535")))
         (_ :when (= (get scope limit) 255) (raise (error scope form "expected a byte pattern from 0 through 255")))
