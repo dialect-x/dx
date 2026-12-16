@@ -371,6 +371,14 @@ Pass a second launcher after the sample count to alternate measurements on the s
 Every invocation must reproduce the expected output.
 Treat stage times as independent observations because some of the work overlaps.
 
+### Streaming selectors
+
+Run `node bench/warm-run.mjs --streams 9` to include CSV column selection and JSON Lines field selection.
+Each process reads 1,024 records from stdin and must print the expected output byte for byte.
+The first run includes compiling and caching that script with the selected compiler.
+The compiler and operating system caches may already be warm.
+The report includes the compiled Wasm size and separate medians for the cached script and direct Wasmtime execution.
+
 ### Source scripts with host grants
 
 Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../README.md#running-scripts) and the shared library from the same SDK.

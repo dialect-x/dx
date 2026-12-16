@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
-  'runs-only': {type: 'boolean'}, grants: {type: 'boolean'}, compiler: {type: 'string'}
+  'runs-only': {type: 'boolean'}, grants: {type: 'boolean'}, streams: {type: 'boolean'}, compiler: {type: 'string'}
 }})
 const [count = '15', baseline] = positionals
 const samples = Number(count)
@@ -55,6 +55,30 @@ try {
       const label = name + ' build ' + format
       tasks.push([label, () => buildWith('./dx'), digest])
       if (baseline) tasks.push([label + ' baseline', () => buildWith(baseline), digest])
+    }
+  }
+  if (values.streams) {
+    for (const [name, args, record, output] of [
+      ['csv-columns', ['-c1'], 'a,"hello,🙂"\r\n', '["hello,🙂"]\n'],
+      ['json-field', ['k'], '{"k":"hello,🙂"}\n', '"hello,🙂"\n'],
+    ]) {
+      const entry = 'app/' + name + '.dx'
+      const input = record.repeat(1024)
+      const expected = output.repeat(1024)
+      const launch = launcher => execFileSync(launcher, ['run', entry, ...args], {...options, input})
+      const start = performance.now()
+      const first = launch('./dx')
+      const elapsed = performance.now() - start
+      assert.equal(first, expected)
+      console.log(name, elapsed.toFixed(1), 'ms first run')
+      tasks.push([name + ' full', () => launch('./dx'), expected])
+      if (baseline) tasks.push([name + ' baseline', () => launch(baseline), expected])
+      if (values['runs-only']) continue
+      const wasm = join(work, name + '.wasm')
+      run('./dx', 'build', entry, '-o', wasm)
+      console.log(name, statSync(wasm).size, 'bytes')
+      tasks.push([name + ' Wasm engine', () =>
+        execFileSync('wasmtime', [...engine, wasm, ...args], {...options, input}), expected])
     }
   }
   if (values.grants) {

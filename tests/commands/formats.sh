@@ -33,6 +33,8 @@ check_csv_columns() {
   [[ $status == 2 && ! -s out ]]
   grep -Fxq "csv-columns: invalid --column 'bad', expected an integer in 0..2147483647" err
   status=0
+  "$@" -c1 </dev/null > out
+  [[ ! -s out ]]
   "$@" -c1 < csv-input > out
   cmp expected-column out
   printf 'a,"b,c",d\nx,,y\n' | "$@" -c2 --column=1 -c 2 -c5 > out
@@ -85,6 +87,12 @@ check_json_field() {
   "$@" </dev/null > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
   grep -Fq 'key' err
+  "$@" k </dev/null > out
+  [[ ! -s out ]]
+  # Split the first four-byte scalar between reads and leave the final record unterminated.
+  printf '%4088s{"k":"🙂"}\r\n{"k":42}' '' > json-input
+  "$@" k < json-input > out
+  printf '"🙂"\n42\n' | cmp - out
   status=0
   printf '%s\r\n%s\n%s\n%s' '{"k":null}' '{}' '{"k":1,"\u006b":2}' '{"k": [true, 9007199254740993]}' |
     "$@" k > out

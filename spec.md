@@ -2173,12 +2173,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Measure cold startup, repeated execution and emitted bytes for the existing [CSV column selector](app/csv-columns.dx) and [JSON Lines field selector](app/json-field.dx).
-Extend the [format checks](tests/commands/formats.sh) to exercise empty input and JSON records split across read boundaries.
-Use the measurements to choose the next improvement to script startup or streaming throughput.
-Keep output and diagnostics identical for source scripts and compiled commands.
+Reduce cached script startup time.
+Use `node bench/warm-run.mjs --streams 9` to compare the launcher with direct Wasmtime execution on identical inputs.
+Profile cache validation, process startup and compiler selection before changing the launcher.
+Keep cache invalidation, capability checks and source diagnostics covered by the command tests.
 
 ### Recent progress
+
+The [streaming benchmark](bench/README.md#streaming-selectors) checks the [CSV column selector](app/csv-columns.dx) and [JSON Lines field selector](app/json-field.dx) on 1,024 records each.
+The [format checks](tests/commands/formats.sh) cover empty input, split UTF-8 sequences and partial output before an error in both script and compiled modes.
 
 The dX compiler builds from a pinned Wasm command.
 The Bash launcher and JavaScript tools use that compiler for scripts and compilation.
