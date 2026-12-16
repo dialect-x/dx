@@ -127,6 +127,11 @@ The receiver must account for its declared row even when the supplied lambda ign
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
+Run `node verify/effect.mjs --model namedInputs --mutate` for 160 programs that pass two callbacks to a named helper.
+Compare a direct call with reversed named arguments, a local alias and three choices between a named function and a local lambda.
+Exercise both branches with and without a host call during argument preparation.
+The mutation skips a callback body even when the named function invokes it.
+
 Run `node verify/effect.mjs --model ignoredInputs --mutate` for 96 programs with a host callback and a pure callback.
 Swap their positions and vary whether the first local helper uses the host callback.
 The second helper always uses the pure callback.

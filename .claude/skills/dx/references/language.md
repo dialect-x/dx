@@ -927,7 +927,9 @@ In `(let g (if flag repeat once) (g read))`, the checker follows both possible c
 Passing `repeat` to `offline` elsewhere does not change the callback at this call site.
 An unrelated escape can still produce an unresolved indirect call.
 
-If every possible local helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
+If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
+The checker follows named dX functions across imports, local lambdas and choices between them.
+It needs a checked body for each target and currently limits this proof to scalar values and callbacks over scalars.
 For example, `(let skip (lambda [(f (-> i32/T))] 0) (skip (lambda [] (read))))` needs no access to `read`.
 Passing `(do (read) (lambda [] 0))` still calls `read` while preparing the argument.
 A reference to `f` inside a nested closure counts as a read.

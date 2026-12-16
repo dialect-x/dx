@@ -2415,6 +2415,19 @@ async function checkAnnotations() {
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
+    // Editing only the body can change which callback slot the caller must account for.
+    writeFileSync(file, `(import dep :as api)
+(import/fn read "env" "read" [] i32/T)
+(fn root [] i32/T :effects []
+  (api/pick :y (lambda [] 1) :x (lambda [] (read))))`)
+    for (const slot of ['y', 'x', 'y']) {
+      writeFileSync(dep, `(fn pick [(x (-> i32/T)) (y (-> i32/T))] i32/T (${slot}))`)
+      const reply = await request()
+      if (slot === 'y') assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /cannot verify :effects \[\]: root -> read -> env\.read$/)
+      assert.deepEqual(await request(), reply)
+    }
+
     // Changing only an imported row must invalidate the argument proof in the caller.
     writeFileSync(file, `(import dep :as api)
 (fn both [(x (-> i32/T)) (n i32/T) (y (-> i32/T))] i32/T (+ n (+ (x) (y))))

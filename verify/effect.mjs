@@ -1689,31 +1689,45 @@ function* mixedRows() {
   }
 }
 
-// Only one callback slot can read and only the first helper can use that slot.
 function* ignoredInputs() {
-  for (const kind of ['if', 'select', 'match']) for (const slot of [0, 1]) {
+  yield* unusedSlots(false, ['if', 'select', 'match'])
+}
+
+function* namedInputs() {
+  yield* unusedSlots(true, ['direct', 'alias', 'if', 'select', 'match'])
+}
+
+// Only one callback slot can read and only the first helper can use that slot.
+function* unusedSlots(named, kinds) {
+  for (const kind of kinds) for (const slot of [0, 1]) {
     for (const invoke of [true, false]) for (const boundLocal of [false, true]) {
       const params = '[(x (-> i32/T)) (y (-> i32/T))]'
       const host = slot ? '(y)' : '(x)'
       const pure = slot ? '(x)' : '(y)'
-      const choice = kind === 'if' ? '(if flag first second)'
+      const fixed = kind === 'direct' || kind === 'alias'
+      const choice = fixed ? 'first' : kind === 'if' ? '(if flag first second)'
         : kind === 'match' ? '(match flag (true first) (false second))' : '(select first second flag)'
       for (const setup of [false, true]) for (const allow of [false, true]) {
         const bound = allow ? ' :effects [read]' : ' :effects []'
         const literal = '(lambda [] (read))'
         const callback = boundLocal ? 'saved' : literal
         const arg = setup ? `(do (read) ${callback})` : callback
-        const send = slot ? `(g (lambda [] 3) ${arg})` : `(g ${arg} (lambda [] 3))`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn root [(flag bool/T)] i32/T${bound}
-  (let/* [
-    (first (lambda ${params} ${invoke ? host : pure}))
-    (second (lambda ${params} ${pure}))
+        const [x, y] = slot ? ['(lambda [] 3)', arg] : [arg, '(lambda [] 3)']
+        const send = kind === 'direct' ? `(first :y ${y} :x ${x})` : `(g ${x} ${y})`
+        const call = boundLocal ? `(let saved ${literal} ${send})` : send
+        const first = invoke ? host : pure
+        const body = kind === 'direct' ? call : kind === 'alias' ? `(let g first ${call})`
+          : `(let/* [
+    ${named ? '' : `(first (lambda ${params} ${first}))\n    `}(second (lambda ${params} ${pure}))
     (g ${choice})]
-    ${boundLocal ? `(let saved ${literal} ${send})` : send}))`
-        const runs = [0, 1].map(input => ({
-          input, calls: Number(setup) + input * Number(invoke), result: input && invoke ? 7 : 3
-        }))
+    ${call})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+${named ? `(fn/private first ${params} i32/T ${first})\n` : ''}(fn root [(flag bool/T)] i32/T${bound}
+  ${body})`
+        const runs = [0, 1].map(input => {
+          const reads = invoke && (fixed || input === 1)
+          return {input, calls: Number(setup) + Number(reads), result: reads ? 7 : 3}
+        })
         const path = setup || invoke ? ['root', 'read'] : null
         const expected = !!path && !allow
         const unbounded = text.replace(bound, '')
@@ -3052,6 +3066,7 @@ const models = [
     '(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
   [slotRows, 160, '(variant Target RowInput slot)', '(variant Target RowInput 0)'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
+  [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [directChoices, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [helperChoices, 72, '(invoke search work choices (list/empty))', '()'],
@@ -3371,7 +3386,7 @@ try {
   const command = build ? join(work, 'candidate.wasm') : compiler
   if (build) build(original, command)
   const selected = command ? ['--compiler', command] : []
-  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([optional, optionalRows, optionalResults, successResults, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, mappedResults, failureResults, genericResults, enumResults, propagatedResults, namedRows, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, receiverRows, aliasRows, slotRows, mixedRows, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, fields, projections, paths, records, nested, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, producers, nativeProducers, optionalProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds, constructorAliases])
   const substituted = new Map()

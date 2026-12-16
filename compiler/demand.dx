@@ -263,9 +263,9 @@
       ((Local token) (record facts token))
       (_ ())))))
 
-; Every possible local target must leave the same slot unread.
+; Every possible target must leave the same slot unread.
 ; Visit each alias once even when both branches share a chain of earlier choices.
-(fn/private ignores [(facts T) (seen T) (slot i32/T) (pending (list/T body/Expr))] bool/T
+(fn/private ignores [(named (-> body/Expr i32/T bool/T)) (facts T) (seen T) (slot i32/T) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
@@ -273,35 +273,39 @@
         ((Local token)
           (match (lookup facts token)
             ((Some {target (Some value)})
-              (if (reads seen token) (ignores facts seen slot rest)
-                (do (record seen token) (ignores facts seen slot (list/prepend value rest)))))
+              (if (reads seen token) (ignores named facts seen slot rest)
+                (do (record seen token) (ignores named facts seen slot (list/prepend value rest)))))
             (_ false)))
+        ((Function _ _) (and (apply named expr slot) (ignores named facts seen slot rest)))
         ((Lambda params _)
           (match (array/maybe-get params slot)
-            ((Some {token token projection (None)}) :when (! (reads facts token)) (ignores facts seen slot rest))
+            ((Some {token token projection (None)}) :when (! (reads facts token)) (ignores named facts seen slot rest))
             (_ false)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-          (ignores facts seen slot (list/prepend yes (list/prepend no rest))))
+          (ignores named facts seen slot (list/prepend yes (list/prepend no rest))))
         ((Match _ arms) :when (> (array/length arms) 0)
-          (ignores facts seen slot (array/fold arms rest (lambda [stack arm] (list/prepend (get arm body) stack)))))
-        ((Let _ result) (ignores facts seen slot (list/prepend result rest)))
+          (ignores named facts seen slot (array/fold arms rest (lambda [stack arm] (list/prepend (get arm body) stack)))))
+        ((Let _ result) (ignores named facts seen slot (list/prepend result rest)))
         ((Do values) :when (> (array/length values) 0)
-          (ignores facts seen slot (list/prepend (array/get values (- (array/length values) 1)) rest)))
+          (ignores named facts seen slot (list/prepend (array/get values (- (array/length values) 1)) rest)))
         (_ false)))))
 
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
-(fn/private ignored-inputs [(expr body/Expr)] (-> body/Expr body/Argument bool/T)
+(fn/private ignored-inputs [(expr body/Expr) (named (-> body/Expr i32/T bool/T))]
+  (-> body/Expr body/Argument bool/T)
   (let/* [
     (facts (new T (map/create) false))
     (cache ((map/create i32/T (list/T Proof))))]
     (lambda [target arg]
       (match (get target op)
-        ((Local token) :when (and (function/row-helper (signature/underlying (get target type)))
+        (_ :when (! (and (function/row-helper (signature/underlying (get target type)))
           (match (signature/underlying (get (get arg value) type))
             ({head (Builtin) name "->"} true)
-            (_ false)))
+            (_ false)))) false)
+        ((Function _ _) (apply named target (get arg slot)))
+        ((Local token)
           (let/* [
             (slot (get arg slot))
             (key (get token start))
@@ -311,7 +315,7 @@
               (_
                 (let/* [
                   (_ (if (= (map/size (get facts entries)) 0) (input-facts facts expr) ()))
-                  (answer (ignores facts (new T (map/create) false) slot (list/prepend target (list/empty))))]
+                  (answer (ignores named facts (new T (map/create) false) slot (list/prepend target (list/empty))))]
                   (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
         (_ false)))))
 
@@ -427,9 +431,11 @@
 ; Pass false for nested to stay within the current return destination.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
 ; Supply capture to inspect nonescaping helpers separately with their actual callbacks.
+; Supply unread to prove that a named target ignores a particular argument slot.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
+  (unread (option/T (-> body/Expr i32/T bool/T)) :default (variant _ None))
   (capture (option/T (-> reader/Form body/Expr unit/T)) :default (variant _ None))] unit/T
   (let/* [
     (uses (new T (map/create) forwarders))
@@ -437,7 +443,8 @@
     (defer (option/value-or delay (lambda [_ _] false)))]
     (do
       (match capture
-        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save defer (ignored-inputs expr)))
+        ((Some save) :when (and defer-fields nested) (helper-uses uses steps save defer
+          (ignored-inputs expr (option/value-or unread (lambda [_ _] false)))))
         (_ ()))
       (inspect-steps uses steps visit nested defer-fields defer))))
 

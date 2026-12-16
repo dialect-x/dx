@@ -29,8 +29,9 @@
 
 (type/alias/private Key (pair/T text/T text/T))
 (struct/private Exit [(operand body/Expr) (mapper (option/T body/Expr))])
+(enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (direct (map/T i32/T bool/T))])
+  (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
 (struct/private Body [(original body/Function) (mut views (list/T View))])
 (type/alias/private Bodies (map/T Key Body))
 (struct/private Step [(field record/Field) (site reader/Form)])
@@ -496,7 +497,7 @@
 (fn/private named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
   (types (array/T signature/Type)) (args (array/T body/Argument)) (supplied Callbacks)
   (stack (list/T Parent))] (option/T Known)
-  (match (apply (get (get scope factory) lookup) item types)
+  (match (option/and-then (apply (get (get scope factory) lookup) item types) factory-body)
     ((Some (:as {checked {signature sig body (Some expr)}} view))
       (match (signature/permissions (get sig result))
         ((Some (:as {calls (:array)} allowed)) (resume-value bindings scope stack (variant _ Some (permitted-targets allowed))))
@@ -1344,29 +1345,47 @@
 
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut nested bool/T)])
 
-; Delay an inline callback only when every read in the helper is a direct call.
-; Escapes, nested closures and unused parameters retain the ordinary eager walk.
-(fn/private direct-only [(view View) (slot i32/T)] bool/T
-  (let cache (get view direct)
+; Count every read, including references captured inside nested lambdas.
+(fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
+  (let sig (get checked signature)
+    (match (get checked body)
+      ((Some expr) :when (! (signature/bounded (get sig result)))
+        (match (array/maybe-get (get sig parameters) slot)
+          ((Some {token token projection (None)})
+            (let uses (new Uses 0 0 false)
+              (do
+                (demand/inspect expr (lambda [node]
+                  (match (get node op)
+                    ((Lambda _ _) (set uses nested true))
+                    ((Local name) :when (ref/same name token) (set uses reads (+ 1 (get uses reads))))
+                    ((Call {op (Local name)} _) :when (ref/same name token) (set uses calls (+ 1 (get uses calls))))
+                    (_ ()))))
+                (if (= (get uses reads) 0) (variant _ Unread)
+                  (if (and (! (get uses nested)) (= (get uses reads) (get uses calls)))
+                    (variant _ DirectCalls) (variant _ OtherUse))))))
+          (_ (variant _ OtherUse))))
+      (_ (variant _ OtherUse)))))
+
+(fn/private input-use [(view View) (slot i32/T)] InputUse
+  (let cache (get view inputs)
     (match (map/get cache slot)
       ((Some answer) answer)
       (_
-        (let/* [
-          (checked (get view checked))
-          (sig (get checked signature))
-          (token (get (array/get (get sig parameters) slot) token))
-          (uses (new Uses 0 0 false))
-          (_ (match (get checked body)
-            ((Some expr) :when (! (signature/bounded (get sig result)))
-              (demand/inspect expr (lambda [node]
-                (match (get node op)
-                  ((Lambda _ _) (set uses nested true))
-                  ((Local name) :when (ref/same name token) (set uses reads (+ 1 (get uses reads))))
-                  ((Call {op (Local name)} _) :when (ref/same name token) (set uses calls (+ 1 (get uses calls))))
-                  (_ ())))))
-            (_ ())))
-          (answer (and (! (get uses nested)) (> (get uses reads) 0) (= (get uses reads) (get uses calls))))]
+        (let answer (classify-input (get view checked) slot)
           (do (map/put cache slot answer) answer))))))
+
+(fn/private direct-only [(view View) (slot i32/T)] bool/T
+  (match (input-use view slot) ((DirectCalls) true) (_ false)))
+
+; A parameter read anywhere in the checked body prevents the proof, including on an early exit.
+(fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] bool/T
+  (match (get target op)
+    ((Function item types)
+      (let actual (array/map types (lambda [type] (specialize bindings type)))
+        (match (apply (get (get scope factory) lookup) item actual)
+          ((Some view) (match (input-use view slot) ((Unread) true) (_ false)))
+          (_ false))))
+    (_ false)))
 
 (fn/private mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
   (match arg
@@ -1381,7 +1400,7 @@
     (match (get target op)
       ((Function item types)
         (let actual (array/map types (lambda [type] (specialize bindings type)))
-          (match (apply (get (get scope factory) lookup) item actual)
+          (match (option/and-then (apply (get (get scope factory) lookup) item actual) factory-body)
             ((Some view) (direct-only view (get arg slot)))
             (_ false))))
       (_ false))))
@@ -1465,6 +1484,7 @@
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
       :nested nested :defer-fields true :forwarders (and helpers fresh) :delay (variant _ Some delay)
+      :unread (variant _ Some (lambda [target slot] (unread-input bindings scope target slot)))
       :capture (if helpers (variant _ Some (lambda [token value]
         (bind scope token (variant _ Direct (single (variant _ Captured value bindings scope))))))
         (variant _ None)))))
@@ -2159,7 +2179,7 @@
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
   (new Factories (lambda [item types]
     (match (checked-body index cache item resolve types)
-      ((Ok view) (factory-body view))
+      ((Ok view) (variant _ Some view))
       ; The normal call walk propagates any error.
       (_ (variant _ None))))
     (set/create) (map/create) false))

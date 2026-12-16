@@ -3732,6 +3732,40 @@
       (reject "(let cb CB (do (h cb) (cb)))")
       (reject "(let cb CB (do (h cb) cb 1))"))))
 
+(test "host effects prove unused named callback slots across namespaces and mixed local targets"
+  (let/* [
+    (dep (text/format "(fn skip [(f (-> i32/T))] i32/T 3) "
+      "(fn invoke [(f (-> i32/T))] i32/T (f)) "
+      "(fn early [(p bool/T) (f (-> i32/T))] i32/T (if p (return 3) 1)) "
+      "(fn capture [(f (-> i32/T))] i32/T (let nested (lambda [] (f)) (nested))) "
+      "(fn strict [(f (-> i32/T :effects []))] i32/T 3) "
+      "(fn pick [(x (-> i32/T)) (y (-> i32/T))] i32/T (y)) "
+      "(fn (keep A) [(x A) (f (-> A))] A x)"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(p bool/T) (other (-> (-> i32/T) i32/T))] i32/T :effects [] BODY)"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) dep)))
+    (accept (lambda [(body text/T)] (result/is-ok (run body))))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (host "root -> read -> env.read")]
+    (and
+      (accept "(dep/skip CB)")
+      (accept "(let g dep/skip (let saved CB (g saved)))")
+      (accept "(let g (if p dep/skip (lambda [(f (-> i32/T))] 2)) (g CB))")
+      (accept "(dep/early p CB)")
+      (accept "(dep/keep 3 CB)")
+      (accept "(dep/pick :y (lambda [] 1) :x CB)")
+      (reject "(dep/pick :x (lambda [] 1) :y CB)" host)
+      (reject "(dep/strict CB)" "callback argument 'f' must be host-independent")
+      (reject "(dep/capture CB)" host)
+      (reject "(let g (if p dep/skip dep/invoke) (g CB))" host)
+      (reject "(let g (if p dep/skip other) (g CB))" host)
+      (reject "(let g (if p dep/skip other) (g (lambda [] 1)))" "root -> indirect call")
+      (reject "(dep/skip (do (read) CB))" host)
+      (reject "(let cb CB (do (dep/skip cb) (cb)))" host))))
+
 (test "host effects keep separate callback positions across an imported receiver"
   (let/* [
     (dep (text/format
