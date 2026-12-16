@@ -379,6 +379,36 @@
       (= (byte-array/length (output nine command)) (byte-array/length (output more command)))))]
     (and (same-size false) (same-size true))))
 
+(test "reading a fresh generic record preserves field queries without retaining its layout"
+  (let/* [
+    (program (lambda [(expr text/T)] (editor (text/format
+      "(struct (Entry A) [(value A) (ok bool/T)])\n"
+      "(fn read [] i32/T\n  " expr ")\n(export \"answer\" read)\n(fn main [] unit/T ())"))))
+    (prepared (program "(get (new Entry {ok true value 42}) value)"))
+    (bad (program "(get (new Entry {ok 0 value 42}) value)"))]
+    (and
+      (match (pipeline/query prepared 3 20 false) ((Ok "bool/T") true) (_ false))
+      (match (pipeline/query prepared 3 20 true) ((Ok "sample.dx:1:31") true) (_ false))
+      (match (pipeline/query prepared 3 28 false) ((Ok "i32/T") true) (_ false))
+      (match (pipeline/query prepared 3 28 true) ((Ok "sample.dx:1:21") true) (_ false))
+      (match (pipeline/query prepared 3 39 true) ((Ok "sample.dx:1:21") true) (_ false))
+      (same-output prepared (program "42"))
+      (match (pipeline/command (get bad graph) (get bad index))
+        ((Err "sample.dx:3:20: field 'ok' of record 'Entry' expects bool/T, got i32/T") true)
+        (_ false)))))
+
+(test "fresh packed reads truncate constants and unused projections release helper calls"
+  (let/* [
+    (program (lambda [(expr text/T)] (editor (text/format
+      "(struct Row [(mut n i32/T) (tag i32/T :packed 8) (word i32/T :packed 16)])\n"
+      "(fn read-tag [(r Row)] i32/T (get r tag))\n"
+      "(fn read [(r Row)] i32/T " expr ")\n(export \"answer\" read)\n(fn main [] unit/T ())"))))
+    (same (lambda [(a text/T) (b text/T)] (equal/same (output (program a) true) (output (program b) true))))]
+    (and
+      (same "(get (new Row 0 -1 0) tag)" "255")
+      (same "(get (new Row 0 0 -1) word)" "65535")
+      (same "(do (get r n) (read-tag r) 42)" "42"))))
+
 (test "local callback aliases share a direct function with captures before the arguments"
   (let/* [
     (program (lambda [(body text/T)] (editor (text/format

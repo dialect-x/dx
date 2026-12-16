@@ -460,13 +460,13 @@
 (fn/private discard-call [(state State) (target body/Expr)] bool/T
   (let plan (get state plan)
     (match (get target op)
-      ((Function item (:array)) :when (get plan command)
+      ((Function item _) :when (get plan command)
         (match (checked plan item 0)
           ((Ok {body (Some value)})
             (let budget (array/literal i32/T 16)
               (demand/harmless-body value total (lambda [callee]
                 (match (get callee op)
-                  ((Function next (:array)) :when (> (array/get budget 0) 0)
+                  ((Function next _) :when (> (array/get budget 0) 0)
                     (do (array/set budget 0 (- (array/get budget 0) 1))
                       (match (checked plan next 0) ((Ok f) (get f body)) (_ (variant _ None)))))
                   (_ (variant _ None)))))))
@@ -506,6 +506,8 @@
         (local-steps state results rest)))
     ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
       (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
+    ((Link (Evaluate {op (Get value _ _)} _) (Link (Drop) rest))
+      (local-steps state results (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) rest))))
     ((Link (Evaluate {op (Variant _ _ args)} _) (Link (Drop) rest))
       (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
     ((Link (Evaluate {op (New items)} _) (Link (Drop) rest))
@@ -869,6 +871,14 @@
         ((Host i) (binary/host-index out i))
         ((Local i) (binary/function-index out i)))))))
 
+; Only forward the two operands if the helper constructs the pair directly in parameter order.
+(fn/private pair-builder [(plan Plan) (target symbol/Definition)] bool/T
+  (match (checked plan target 0)
+    ((Ok {signature {parameters (:array {token first} {token second})}
+      body (Some {op (New (:array {field {index 0} value {op (Local a)}} {field {index 1} value {op (Local b)}}))})})
+      (and (ref/same first a) (ref/same second b)))
+    (_ false)))
+
 ; Use native results across the join only when the consumer takes the entire vector.
 ; Other paths may supply an ordinary pair, including a preexisting local.
 (fn/private emit-results [(state State) (expr body/Expr) (results (array/T binary/Value)) (tail bool/T :default false)]
@@ -884,8 +894,10 @@
             (try/result (emit-results (labeled state label tail results) value results :tail tail))
             (variant _ Ok (vector/push out 11))))
         ((:or (New (:array {field {index 0} value first} {field {index 1} value rest}))
-          (Call {op (Function {owner "std/pair" token {value (Symbol "make")}} _)}
-            (:array {slot 0 value first} {slot 1 value rest}))) :when (> count 1)
+          (Call {op (Function _ _)} (:array {slot 0 value first} {slot 1 value rest})))
+          :when (and (> count 1) (match (get expr op)
+            ((Call {op (Function target _)} _) (pair-builder (get state plan) target))
+            (_ true)))
           (if (try/result (strict state first false)) (variant _ Ok ())
             (if (= count 2) (expression state rest false)
               (emit-results state rest (array/init (- count 1) (lambda [i] (array/get results (+ i 1))))))))
@@ -939,6 +951,42 @@
       (do (vector/push out first) (result-binders rest out)))
     (_ false)))
 
+; A discarded initializer can still trap, return or update a value used by a later field.
+(fn/private bind-field [(state State) (item body/Initializer) (binder (option/T reader/Form))]
+  (result/T bool/T signature/Error)
+  (let value (get item value)
+    (match binder
+      ((None) (local-steps state (array/literal _)
+        (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) (list/empty)))))
+      ((Some token)
+        (let/* [
+          (_ (if (or (try/result (strict state value false)) (signature/exits (get value type)))
+            (return (variant _ Ok true)) ()))
+          (mask (record/limit (get item field)))
+          (_ (if (= mask 0) () (do (constant (get state out) mask) (vector/push (get state out) 113))))
+          (index (try/result (store state (get value type))))]
+          (do (vector/push (get state slots) (new Binding token index))
+            (variant _ Ok false)))))))
+
+; Match flat binders by field index but run every initializer in written order.
+; Nested projections must wait until later initializers have finished mutating any shared values.
+(fn/private bind-fields [(state State) (items (array/T body/Initializer)) (members (array/T pattern/Projection))
+  (body body/Expr) (tail bool/T) (outputs (array/T binary/Value))] (result/T bool/T signature/Error)
+  (let/* [
+    (binders (array/repeat (variant (option/T reader/Form) None) (array/length items)))
+    (flat (array/all members (lambda [member]
+      (let part (get member pattern)
+        (match (get part op)
+          ((Wildcard) true)
+          ((Bind) (do (array/set binders (get (get member field) index) (variant _ Some (get part form))) true))
+          (_ false))))))
+    (_ (if flat () (return (variant _ Ok false))))
+    (stopped (try/result (array/try-fold items false (lambda [done item]
+      (if done (variant _ Ok true)
+        (bind-field state item (array/get binders (get (get item field) index))))))))]
+    (do (if stopped () (try/result (emit-results state body outputs :tail tail)))
+      (variant _ Ok true))))
+
 ; The subject and the arm body can have different result vectors.
 (fn/private direct-results [(state State) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)
   (outputs (array/T binary/Value))]
@@ -949,7 +997,13 @@
       ((:array (:as {guard (None) pattern {op (Record _ _)}} item)) item)
       (_ (return skip))))
     (parts ((vector/create pattern/T)))
-    (_ (if (result-binders (get arm pattern) parts) () (return skip)))
+    (_ (if (result-binders (get arm pattern) parts) ()
+      (match (get subject op)
+        ((New items)
+          (match (get (get arm pattern) op)
+            ((Record _ members) (return (bind-fields state items members (get arm body) tail outputs)))
+            (_ (return skip))))
+        (_ (return skip)))))
     (parts (array/of-vector parts))
     (count (array/length parts))
     (types (match (signature/pair-results (concrete state (get subject type)) "expected pair")
@@ -2038,9 +2092,18 @@
 (fn/private reads [(state State) (expr body/Expr) (stack (list/T body/Expr))] (result/T unit/T signature/Error)
   (match (get expr op)
     ((Get base _ _) (reads state base (list/prepend expr stack)))
-    (_ (do
-      (try/result (expression state expr false))
-      (list/try-for-each stack (lambda [(read body/Expr)] (result/T unit/T signature/Error)
+    (_ (let remaining (match (get expr op)
+      ((New items)
+        (match stack
+          ((Link {op (Get _ _ field)} rest)
+            (let/* [
+              (selected (match (array/find-index items (lambda [item] (= (get (get item field) index) (get field index))))
+                ((Some i) i) (_ (trap))))
+              (values (array/map items (lambda [item] (get item value))))]
+              (do (try/result (literal-read state values selected (record/limit field) false)) rest)))
+          (_ (do (try/result (expression state expr false)) stack))))
+      (_ (do (try/result (expression state expr false)) stack)))
+      (list/try-for-each remaining (lambda [(read body/Expr)] (result/T unit/T signature/Error)
         (match (get read op)
           ((Get base _ field)
             (variant _ Ok (access (get state out) 2 (try/result (shape state base)) field)))

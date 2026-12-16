@@ -19,16 +19,15 @@ async function marked(bytes, events) {
 }
 
 /** Checks destructuring order, block exits and native result slots. */
-export async function checkAggregates(build, {compareInlining = false} = {}) {
-  await checkConstruction(build, compareInlining)
+export async function checkAggregates(build) {
+  await checkConstruction(build)
   await checkExits(build)
   await checkSlots(build)
-  await checkFieldReads(build, compareInlining)
+  await checkFieldReads(build)
 }
 
-async function checkConstruction(build, compareInlining) {
+async function checkConstruction(build) {
   {
-    // The reference compiler also inlines transparent user wrappers.
     const sum = `(import std/pair)
 (fn wrap [(x i32/T) (y i32/T)] (pair/T i32/T i32/T) (new pair/T x y))
 (fn sum [(n i32/T)] i32/T
@@ -38,7 +37,7 @@ async function checkConstruction(build, compareInlining) {
     const direct = await build(sum)
     assert.deepEqual(await build(sum.replace('(new pair/T n (new pair/T 1 2))', '(pair/make n (pair/make 1 2))')), direct)
     const wrapped = await build(sum.replace('(new pair/T 1 2)', '(wrap 1 2)'))
-    if (compareInlining) assert.deepEqual(wrapped, direct)
+    assert.deepEqual(wrapped, direct)
     assert.equal((await WebAssembly.instantiate(wrapped)).instance.exports.sum(39), 42)
     assertScalarized(direct)
     assert.equal((await WebAssembly.instantiate(direct)).instance.exports.sum(39), 42)
@@ -61,7 +60,7 @@ async function checkConstruction(build, compareInlining) {
   {
     // Declaration, initializer and pattern orders intentionally differ.
     const binary = await build(fixture('record'))
-    if (compareInlining) assertScalarized(binary)
+    assertScalarized(binary)
     const trace = []
     const api = await marked(binary, trace)
     assert.equal(api.ordered(), 42)
@@ -177,23 +176,23 @@ async function checkSlots(build) {
   assert.deepEqual(localApi.split(41), [41, 42])
 }
 
-async function checkFieldReads(build, compareInlining) {
+async function checkFieldReads(build) {
   const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
   const point = '(struct Point [(mut x i32/T) (y i32/T)])\n'
   const simple = expr => `(fn read [] i32/T ${expr})
 (export "read" read)
 (fn main [] unit/T ())`
-  const direct = compareInlining ? await build(simple('42')) : null
+  const direct = await build(simple('42'))
   for (const args of ['42 1', '{y 1 x 42}']) {
     const bytes = await build(point + simple(`(get (new Point ${args}) x)`))
-    if (compareInlining) assert.deepEqual(bytes, direct)
+    assert.deepEqual(bytes, direct)
     assert.equal((await WebAssembly.instantiate(bytes)).instance.exports.read(), 42)
   }
   const unused = await build(`(import std/iter)
 (import std/vector)
 (fn main [] unit/T
   (do (iter/of-vector ((vector/create i32/T))) ()))`)
-  if (compareInlining) assert.deepEqual(unused, await build('(fn main [] unit/T ())'))
+  assert.deepEqual(unused, await build('(fn main [] unit/T ())'))
   const {instance} = await WebAssembly.instantiate(unused)
   instance.exports._start()
   const effects = await build(observe + point + `(fn read [(p Point)] i32/T (get p x))

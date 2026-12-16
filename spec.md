@@ -57,6 +57,10 @@ The emitter resolves named functions through local bindings and sequences while 
 It can inline a small local lambda used once or pass captured values as extra parameters when several calls share the same body.
 Escaping callbacks keep their identity and [deep applications](tests/call.mjs) retain the counted loop.
 
+The emitter can bind fields of a fresh record directly to locals and read one field without constructing the record.
+Initializers still run in written order, including unused fields that can trap or change state.
+The [aggregate checks](tests/aggregate.mjs) compare a pair factory with direct construction and verify that nested projections observe later mutations.
+
 The MoonBit bootstrap embeds the standard library at build time and provides an independent reference.
 Develop language features in dX and use the current self-built compiler for daily work.
 On a fresh checkout, run `node tools/seed.mjs` to install the [pinned seed](tools/seed.mjs) at `lib/dx.wasm`.
@@ -1370,7 +1374,7 @@ Wasmtime needs it even when the only call is `cli/exit`.
 Both compilers can remove [discarded local values](tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.
-Command builds can also remove discarded calls to monomorphic helpers whose bodies contain only nontrapping operations without observable effects.
+Command builds can also remove discarded calls to generic and monomorphic helpers whose bodies contain only nontrapping operations without observable effects.
 The self-hosted compiler bounds the search through nested calls and keeps calls when it cannot prove they are safe to skip.
 Discarding a record, enum or array length still evaluates any observable operands in source order.
 Arguments still run in source order.
@@ -2052,9 +2056,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Check [aggregate construction and field reads](tests/aggregate.mjs) against the self-hosted compiler.
-Compare a helper that returns a fresh pair with direct construction when the caller immediately destructures it.
-Preserve written evaluation order, traps and identity when an aggregate escapes.
+Audit [command caching](tests/command-cache.mjs) against the [standalone launcher checks](tests/launcher.mjs).
+Compare warm and cold builds after dependency edits, failed builds and repairs.
+Keep checks specific to speculative MoonBit selection with the historical driver.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2178,12 +2182,11 @@ Keep speculative MoonBit selection, WAT assembly fallback and their cache format
 
 The behavior exercised by [command reachability](tests/command-reachability.mjs) now runs under the standalone `command-references` and `command-exports` groups.
 The latter covers [large literals](tests/literal-array.mjs), [enum derivations](tests/derivation.mjs), [fresh field reads](tests/aggregate.mjs) and [deep bindings](tests/depth.mjs).
-The reference compiler still performs additional optimizations on unused length calls, field reads and discarded iterator construction.
+Both compilers compare unused length calls, field reads and discarded iterator construction with commands that omit them.
 
 [Trait and discard checks](tests/discard.mjs) compare stripped binaries with and without unused view specializations, host imports and collection dependencies.
 Both compilers check argument effects, traps, captured array writes and constructor identity.
-The standalone compiler still retains some discarded pure calls, captures and constructors.
-Keep the reference byte comparisons as optimization targets while testing observable behavior on both paths.
+The shared byte comparisons check that discarded constructors and helper calls leave only observable operands.
 
 [Aggregate checks](tests/aggregate.mjs) run on both compilers and cover nested destructuring, field evaluation order, reference identity and traps in discarded results.
 They also check early exits and tail calls through a sequence containing an indirect call.
