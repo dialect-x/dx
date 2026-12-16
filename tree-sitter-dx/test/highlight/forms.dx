@@ -1,0 +1,46 @@
+(import std/array)
+; <- punctuation.bracket
+;^ keyword.import
+;       ^ module
+
+(fn double [(x i32/T)] i32/T (* x 2))
+;^ keyword.function
+;   ^ function
+;            ^ variable.parameter
+;              ^ type.builtin
+;                             ^ operator
+;                               ^ variable
+;                                 ^ number
+
+(fn/private (clone T) [(xs (array/T T))] (array/T T) (array/map xs (lambda [x] x)))
+;^ keyword.function
+;            ^ function
+;                                                     ^ function.call
+;                                                                   ^ keyword.function
+;                                                                           ^ variable.parameter
+
+(struct Box [(value text/T)])
+;^ keyword.type
+;       ^ type
+;             ^ property
+
+(fn add [(a i32/T) (b i32/T)] i32/T (+ a b))
+;         ^ variable.parameter
+;                   ^ variable.parameter
+
+(fn example [] i32/T
+  (let/* [
+    (sum (add 1 2))]
+    ;^ variable
+    (if true sum -1)))
+;    ^ keyword
+;       ^ boolean
+;                ^ number
+
+(fn box [] Box (new Box {value "a;b"}))
+;               ^ keyword
+;                   ^ type
+;                                ^ string
+
+(fn wrap [(value text/T)] Box (new Box {:value}))
+;                                       ^ property
