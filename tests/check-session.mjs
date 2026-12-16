@@ -3941,6 +3941,8 @@ async function checkDiagnosticNames() {
         ":1:77: 'equal/same' requires Missing to implement equal/Eq"],
       ["(import std/list) (fn bad [] (list/T bool/T) (list/filter-map ((list/empty i32/T)) (lambda [x] x)))",
         ":1:96: lambda result expects (option/T bool/T), got i32/T"],
+      ["(import std/list) (fn bad [] (list/T i32/T) (list/zip-with ((list/empty i32/T)) ((list/empty bool/T)) (lambda [(a bool/T) (b bool/T)] i32/T 1)))",
+        ":1:115: expected i32/T for lambda parameter 1, got bool/T"],
       ["(import std/list) (list/partition ((list/empty i32/T)) (lambda [n] (+ n 1)))",
         ":1:68: lambda result expects bool/T, got i32/T"],
       ["(import std/result) (fn f [] (result/T i32/T bool/T) (result/and-then (variant (result/T i32/T bool/T) Err false) (lambda [(n i32/T)] (result/T i32/T i32/T) (variant (result/T i32/T i32/T) Ok n))))",

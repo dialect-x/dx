@@ -1,0 +1,46 @@
+(namespace ticket
+  (enum/opaque T (Secret i32/T))
+
+  ; Creates a ticket without exposing its constructor.
+  (fn issue [(n i32/T)] T (variant T Secret n))
+
+  ; Reads the stored value inside its declaring namespace.
+  (fn read [(t T)] i32/T
+    (match t ((Secret n) n))))
+
+(fn/private keep [(t ticket/T)] ticket/T
+  (match t ((:as _ original) original)))
+
+(test "a wildcard alias preserves an opaque value without inspecting its constructor"
+  (= (ticket/read (keep (ticket/issue 42))) 42))
+
+(enum/private Value (Left i32/T) (Right i32/T) (Empty))
+(enum/private Packet (Wrap Value))
+
+(fn/private unpack [(p Packet)] i32/T
+  (match p
+    ((Wrap (:as (:or (Left n) (Right n)) item))
+      (match item
+        ((Left _) n)
+        ((Right _) (- 0 n))
+        ((Empty) (trap))))
+    ((Wrap (Empty)) 0)))
+
+(test "a nested alias keeps the chosen constructor and alternative payload"
+  (and
+    (= (unpack (variant _ Wrap (variant _ Left 42))) 42)
+    (= (unpack (variant _ Wrap (variant _ Right 42))) -42)
+    (= (unpack (variant _ Wrap (variant _ Empty))) 0)))
+
+(global (mut visits) i32/T 0)
+
+(fn/private visit [] Value
+  (do
+    (global/set visits (+ (global/get visits) 1))
+    (variant _ Empty)))
+
+(test "a wildcard alone evaluates an effectful subject exactly once"
+  (let before (global/get visits)
+    (and
+      (= (match (visit) (_ 42)) 42)
+      (= (global/get visits) (+ before 1)))))

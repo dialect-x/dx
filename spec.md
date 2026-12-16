@@ -2103,13 +2103,19 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with pattern coverage, aliases, alternative bindings and nullable references.
+Continue with result propagation, inference across branches and early exits in sequences.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [session checks](tests/check-session.mjs) validate the callback signature of `list/zip-with` even when both lists are empty.
+The [numeric checks](tests/signatures.mjs) exercise signed and unsigned widening, bit counts and comparison results at both integer widths.
+
+The [pattern tests](tests/standalone/pattern.test.dx) check wildcard evaluation, opaque values and nested aliases across alternatives.
+The [diagnostic tests](compiler/diagnostic.test.dx) cover 27 errors in pattern coverage, binding scope, nullable aliases and constructor visibility.
 
 The [global tests](tests/standalone/global.test.dx) exercise immutable boolean copies, exact integers, signed zero and NaN payloads in Wasm.
 The [host checks](tests/command-exports.mjs) distinguish a global from a function with the same name and copy both float widths between imported cells.

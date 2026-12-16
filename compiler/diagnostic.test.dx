@@ -493,6 +493,86 @@
     (rejects "(fn f [(n i32/T)] i32/T n) (fn bad [] (-> bool/T bool/T) f)"
       58 "function result expects (-> bool/T bool/T), got (-> i32/T i32/T)")))
 
+(test "nested coverage distinguishes missing pairs from redundant pairs"
+  (let prefix "(enum Bit (A) (B)) (enum P (Pair Bit Bit)) (fn f [(v P)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((Pair (A) _) 1) ((Pair (B) (A)) 2)))")
+        65 "match on Bit is missing case B")
+      (rejects (text/format prefix "((Pair _ (A)) 1) ((Pair _ (B)) 2) ((Pair (A) _) 3)))")
+        108 "unreachable match pattern"))))
+
+(test "nested alternatives agree on the names and types of their bindings"
+  (let prefix "(enum N (A i32/T) (B i32/T) (C bool/T)) (enum E (Wrap N)) (fn run [(e E)] i32/T (match e "
+    (and
+      (rejects (text/format prefix "((Wrap (:or (A _) (B _))) 1)))")
+        82 "match on N is missing case C")
+      (rejects (text/format prefix "((Wrap (:or (A _) (B _))) 1) ((Wrap (B _)) 2) (_ 3)))")
+        120 "unreachable match pattern")
+      (rejects (text/format prefix "((Wrap (:or (A _) (A 5))) 1) (_ 0)))")
+        108 "unreachable match pattern")
+      (rejects (text/format prefix "((Wrap (A _)) 0) ((Wrap (:or (A 5) (B _))) :when false 1) (_ 0)))")
+        119 "unreachable match pattern")
+      (rejects (text/format prefix "((Wrap (:or (A x) (B _))) 1) (_ 0)))")
+        108 "alternative does not bind 'x'")
+      (rejects (text/format prefix "((Wrap (:or (A x) (C x))) 1) (_ 0)))")
+        111 "pattern binding 'x' has type bool/T, expected i32/T from the first alternative"))))
+
+(test "payload aliases preserve constructor coverage and reject duplicate bindings"
+  (let prefix "(enum N (Some i32/T) (Absent)) (enum E (Wrap N)) (fn f [(v E)] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((Wrap (:as (Some x) x)) x) (_ 0)))")
+        100 "duplicate binding 'x'")
+      (rejects (text/format prefix "((Wrap (:as (Some x) item)) x)))")
+        71 "match on N is missing case Absent")
+      (rejects (text/format prefix "((Wrap (:as (Some x) item)) x) ((Wrap (Some _)) 1) (_ 0)))")
+        111 "unreachable match pattern")
+      (rejects (text/format prefix "((Wrap (:as (Some x) 1)) x) (_ 0)))")
+        86 "unsupported match pattern"))))
+
+(test "whole aliases preserve missing cases and share scope with their pattern"
+  (let prefix "(enum E (A i32/T) (B)) (fn pick [(e E)] i32/T (match e "
+    (and
+      (rejects (text/format prefix "((:as (A n) whole) n)))")
+        48 "match on E is missing case B")
+      (rejects (text/format prefix "((:as (A n) n) n) (_ 0)))")
+        68 "duplicate binding 'n'")
+      (rejects (text/format prefix "((:as _ whole) 1) ((B) 0)))")
+        75 "unreachable match pattern")
+      (rejects (text/format prefix "((:or (:as (A _) item) (B)) 1)))")
+        79 "alternative does not bind 'item'")
+      (rejects (text/format prefix "((:as (B) 1) 1) (_ 0)))")
+        57 "unsupported match pattern"))))
+
+(test "an alias of a nullable subject retains its unrefined type"
+  (let prefix "(struct R [(n i32/T)]) (fn f [(v (Nullable R))] i32/T (match v "
+    (and
+      (rejects (text/format prefix "((:as (non-null r) r) 1) (null 0)))")
+        83 "duplicate binding 'r'")
+      (rejects (text/format prefix "((:as (non-null r) whole) (get whole n)) (null 0)))")
+        101 "expected a record, got (Nullable R)")
+      (rejects (text/format prefix "((:as (non-null r) whole) (get r n))))")
+        56 "match on (Nullable R) is missing case null"))))
+
+(test "scalar aliases respect range coverage, guards and arm scope"
+  (let prefix "(fn f [(n i32/T)] i32/T (match n "
+    (and
+      (rejects (text/format prefix "((:as (:range -2147483648 2147483647) x) x) (_ 0)))")
+        79 "unreachable match pattern")
+      (rejects (text/format prefix "((:as (:or (:as 1 x) (:as 2 x)) x) x) (_ 0)))")
+        66 "duplicate binding 'x'")
+      (rejects (text/format prefix "((:or (:as 1 x) 2) x) (_ 0)))")
+        50 "alternative does not bind 'x'")
+      (rejects (text/format prefix "((:as 1 7) 1) (_ 0)))")
+        35 "unsupported match pattern")
+      (rejects (text/format prefix "((:as 1 x) x) (_ x)))")
+        51 "unbound name 'x'")
+      (rejects (text/format prefix "((:as _ x) :when false x)))")
+        26 "match on i32/T is missing case _"))))
+
+(test "a whole alias cannot reveal an opaque constructor"
+  (rejects "(namespace ticket (enum/opaque T (Secret))) (fn reveal [(x ticket/T)] ticket/T (match x ((:as (Secret) original) original)))"
+    96 "opaque enum 'ticket/T'"))
+
 (test "guarded alternatives preserve coverage and detect redundant branches"
   (and
     (rejects "(enum Item (A i32/T bool/T) (B bool/T i32/T)) (fn f [(i Item)] i32/T (match i ((:or (A 1 _) (A 1 true)) :when false 0) (_ 1)))"
@@ -818,6 +898,7 @@
     (rejects "(i32/greater-equal 1)" 2 "'i32/greater-equal' expects 2 arguments, got 1")
     (rejects "(i64/greater-unsigned (i64/literal \"1\") 2)"
       41 "argument 2 of 'i64/greater-unsigned' expects i64/T, got i32/T")
+    (rejects "(fn bad [(x i64/T)] i64/T (i64/!= x x))" 27 "function result expects i64/T, got bool/T")
     (rejects "(fn f [] i32/T (i32/not-equal 1 2))" 16 "function result expects i32/T, got bool/T")))
 
 (test "comparison names cannot be redefined"
