@@ -94,3 +94,33 @@
   (and
     (vault/read (vault/make true))
     (i64/= (vault/read (vault/make (i64/literal "9007199254740993"))) (i64/from-bits 2097152 1))))
+
+(struct/private Snapshot [(number i32/T)])
+
+(trait/object&private Counter :type Packed :pack pack
+  (current [Self] i32/T)
+  (next [Self] Self)
+  (snapshot [Self] Snapshot :default capture))
+
+(fn/private (capture (A Counter)) [(x A)] Snapshot
+  (new Snapshot (method Counter current x)))
+
+(fn/private number [(x i32/T)] i32/T x)
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+(impl Counter i32/T (current number) (next increment))
+
+(test "a packed successor retains its methods and a default returns a fixed record type"
+  (let/* [
+    (before (pack 41))
+    (after (next before))]
+    (and (= (current before) 41)
+      (= (current after) 42)
+      (= (get (snapshot after) number) 42))))
+
+(trait/private Step (advance [Self] Self) (value [Self] i32/T))
+(impl Step i32/T (advance increment) (value number))
+(trait/private&view Cursor :of Step :pack cursor)
+
+(test "a view wraps a returned receiver in the same nominal view"
+  (let (updated Cursor) (method Step advance (cursor 41))
+    (= (method Step value updated) 42)))

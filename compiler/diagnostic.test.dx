@@ -2720,3 +2720,53 @@
     (vector-error "(i8x16/shuffle v v [1 2 3])" 55 "expected a list of 16 literal lanes")
     (vector-error "(i8x16/add-saturating v 0)" 60 "argument 2 of 'i8x16/add-saturating' expects v128/T, got i32/T")
     (vector-error "(i32x4/add-saturating v v)" 37 "unbound name 'i32x4/add-saturating'")))
+
+(test "packing checks every method even when the receiver is never packed"
+  (let count "(trait/object Count :type T :pack pack (current [Self] i32/T) (add [Self i32/T] unit/T)) "
+    (and
+      (marked count "(fn read [(n i32/T)] i32/T n) |(impl Count i32/T (current read))" "missing method 'add'")
+      (marked count "(fn wrong [(c T)] unit/T (add c |true))" "argument 2 of 'add' expects i32/T, got bool/T")
+      (marked "" "(trait/object C :type T :pack pack (current [Self] i32/T) (|current [Self] bool/T))"
+        "duplicate name current"))))
+
+(test "packed child traits check inherited bounds and reject ambiguous calls"
+  (let parent "(trait Parent (n [Self] i32/T)) (trait/object Child :type T :pack pack :extends Parent"
+    (and
+      (marked parent ") (impl |Child i32/T)" "'Child' requires i32/T to implement Parent")
+      (marked parent " |Parent)" "duplicate trait bound 'Parent'")
+      (marked "" "(trait A :extends |B) (trait/object B :type T :pack pack :extends A)" "cyclic trait requirement: B")
+      (marked (text/format "(trait A (value [Self] i32/T)) (trait B (value [Self] bool/T)) "
+        "(trait/object C :type T :pack pack :extends A B) ")
+        "(fn bad [(x T)] i32/T (method C |value x))" "method 'value' is ambiguous in trait 'C'"))))
+
+(test "packed views retain nominal identity and respect trait visibility"
+  (let read "(trait Read (n [Self] i32/T)) "
+    (and
+      (marked read "(trait/view |Read :of Read :pack of)" "the trait and packed type need distinct names")
+      (marked "" "(trait/view T :of |Missing :pack of)" "unknown trait 'Missing'")
+      (marked "(trait/private Read (n [Self] i32/T)) " "(trait/view T :of |Read :pack of)"
+        "private trait in public signature: Read")
+      (marked (text/format read "(trait/view X :of Read :pack first) (trait/view Y :of Read :pack second) ")
+        "(fn bad [(x X)] Y |x)" "function result expects Y, got X"))))
+
+(test "private object modifiers hide the generated type, trait and packer in either order"
+  (array/all (array/literal text/T "private&object" "object&private") (lambda [modifiers]
+    (let/* [
+      (dep (text/format "(trait/" modifiers " Read :type T :pack pack (n [Self] i32/T))"))
+      (bad (lambda [(body text/T) (message text/T)]
+        (reports (text/format "(import dep :as c) " body) (text/format "main.dx:1:" message) dep)))]
+      (and (bad "(fn bad [(x c/T)] i32/T 0)" "32: unknown type 'c/T'")
+        (bad "(fn (bad (A c/Read)) [(x A)] i32/T 0)" "32: unknown trait 'c/Read'")
+        (bad "(fn bad [] unit/T (do (c/pack 1) ()))" "43: unbound name 'c/pack'"))))))
+
+(test "imported object packers require evidence and keep the method table opaque"
+  (let api "(trait/object Score :type T :pack pack (score [Self] i32/T))"
+    (and (reports "(import dep :as c) (fn bad [] c/T (c/pack true))"
+      "main.dx:1:36: 'c/pack' requires bool/T to implement c/Score" api)
+      (reports "(import dep :as c) (fn bad [(x c/T)] (-> i32/T) (get x score))"
+        "main.dx:1:56: opaque record 'c/T'" api))))
+
+(test "identical object declarations in different namespaces produce distinct types"
+  (let api "(trait/object Read :type T :pack pack (read [Self] i32/T))"
+    (marked (text/format "(namespace left " api ") (namespace right " api ") ")
+      "(fn convert [(x left/T)] right/T |x)" "function result expects right/T, got left/T")))

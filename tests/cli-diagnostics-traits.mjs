@@ -28,6 +28,10 @@ const escape = 'Self is only allowed as the first object method parameter' + (se
   ? ', the entire result, a success payload of option/T or result/T or the successor in an optional pair with or without an outer result/T'
   : '')
 rejected(['--check-file', traitEntry], parent + ':2:25: ' + escape)
+rejected(['(trait/object Run :type T :pack pack (run [Self (-> Self i32/T)] i32/T))'],
+  '<input>:1:53: ' + escape)
+rejected(['(import std/display :as d)\n(struct Missing [])\n(fn bad [] d/T (d/of (new Missing)))'],
+  "<input>:3:17: 'd/of' requires Missing to implement text/Display")
 file('roles/child.dx', '(trait/object Copy :type T :pack pack\n  (copy [Self] (array/T Self)))')
 rejected(['--check-file', traitEntry], child + ':2:25: ' + escape)
 file('roles/child.dx', '(trait/private&object&private Read :type T :pack pack (current [Self] i32/T))')

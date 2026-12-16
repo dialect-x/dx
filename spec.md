@@ -2192,15 +2192,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with trait objects, inherited methods and nominal views.
-Keep the supported packed `Self` results when replacing older rejection cases.
-Then check concrete casts, opaque reference boundaries and typed callback identity.
+Continue with concrete casts, opaque reference boundaries and typed callback identity.
+Then check recursive callback imports, erased reference coverage and global initializers.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [specialization tests](tests/standalone/specialization.test.dx) exercise packed methods returning `Self` and default methods returning a fixed record type.
+The [diagnostic tests](compiler/diagnostic.test.dx) check trait object visibility, inherited requirements and distinct packed types with identical methods.
 
 The [continuation checks](tests/signatures.mjs) exercise partial binding, imported tags, aliased reply types and native reply destructuring.
 The [program tests](compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.
