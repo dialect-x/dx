@@ -959,6 +959,7 @@ function checkExternRecovery(compile, recover, recoverAll) {
 export function checkGcRecovery(compile, recover, recoverAll, standalone) {
   checkCallbackReferences(compile, recover, recoverAll, standalone)
   checkCallbackPositions(compile, recover, recoverAll)
+  checkCallbackDependencies(compile, recover, recoverAll)
   checkCallbackArity(compile, recover, recoverAll, standalone)
   for (const body of ['local.get 0 local.get 0 ref.eq', 'ref.null any ref.null any ref.eq',
     'local.get 0 i31.get_s', 'local.get 0 array.len']) {
@@ -1955,6 +1956,73 @@ function checkCallbackPositions(compile, recover, recoverAll) {
     (func (export "outside") (param (ref 0)) (result externref) ref.null extern))`)
   assert.equal(WebAssembly.validate(disconnected), true)
   assert.equal(recover(disconnected, 'outside'), 'signature')
+}
+
+function checkCallbackDependencies(compile, recover, recoverAll) {
+  const group = `
+    (type $point (struct (field i32)))
+    (rec (type $node (struct (field (ref $visit))))
+         (type $visit (func (param (ref $point) (ref $node)) (result i32))))`
+  const alias = group.replaceAll('$point', '$copy').replaceAll('$node', '$other').replaceAll('$visit', '$second')
+  const original = assemble(`(module ${group} ${alias}
+    (func (export "run") (param (ref $node)) (result i32)
+      i32.const 42 struct.new $point local.get 0 local.get 0 struct.get $node 0 call_ref $visit)
+    (func (export "again") (param (ref $other)) (result i32)
+      i32.const 43 struct.new $copy local.get 0 local.get 0 struct.get $other 0 call_ref $second))`)
+  const client = new WebAssembly.Module(assemble(`(module ${group}
+    (import "lib" "run" (func $run (param (ref $node)) (result i32)))
+    (func $read (type $visit) local.get 0 struct.get $point 0)
+    (elem declare func $read)
+    (func (export "check") (result i32) ref.func $read struct.new $node call $run))`))
+  for (const whole of [false, true]) {
+    const source = whole ? recoverAll(original) : recover(original, 'run')
+    // Only the callback signature makes the point public.
+    assert.equal(source.match(/\(struct /g)?.length, 2, source)
+    const rebuilt = compile(source)
+    for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+      const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(client, {lib}).exports.check(), 42)
+      if (whole) assert.equal(new WebAssembly.Instance(client, {lib: {run: lib.again}}).exports.check(), 43)
+    }
+  }
+  const outside = assemble(`(module ${group}
+    (func (export "outside") (param (ref $point) (ref $node)) (result i32) i32.const 0))`)
+  assert.equal(recover(outside, 'outside'), 'signature')
+  const local = recoverAll(assemble(`(module ${group}
+    (func (export "test") (result i32) (local (ref null $node)) local.get 0 ref.is_null))`))
+  assert.equal(local.match(/\(struct\/private /g)?.length, 2, local)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(local))).exports.test(), 1)
+
+  // Changing only the earlier record must change the identity of the recursive group.
+  const distinct = assemble(`(module ${group} ${alias.replace('field i32', 'field i64')}
+    (func (export "run") (param (ref $node)) (result i32) i32.const 42)
+    (func (export "wrong") (param (ref $other)) (result i32) i32.const 43))`)
+  for (const bytes of [distinct, compile(recoverAll(distinct))]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(client, {lib}).exports.check(), 42)
+    assert.throws(() => new WebAssembly.Instance(client, {lib: {run: lib.wrong}}), WebAssembly.LinkError)
+  }
+
+  for (const [type, make, read] of [
+    ['(struct (field i32))', 'i32.const 42 struct.new $data', 'struct.get $data 0'],
+    ['(array (mut i32))', 'i32.const 42 i32.const 1 array.new $data', 'i32.const 0 array.get $data'],
+  ]) {
+    const types = `(type $data ${type})
+      (rec (type $node (struct (field (ref $cb))))
+           (type $cb (func (param (ref $node)) (result (ref null $data)))))`
+    const provider = assemble(`(module ${types}
+      (func (export "use") (param (ref $node)) (result i32)
+        local.get 0 local.get 0 struct.get $node 0 call_ref $cb ref.as_non_null ${read}))`)
+    const consumer = new WebAssembly.Module(assemble(`(module ${types}
+      (import "lib" "use" (func $use (param (ref $node)) (result i32)))
+      (func $make (type $cb) ${make})
+      (elem declare func $make)
+      (func (export "run") (result i32) ref.func $make struct.new $node call $use))`))
+    for (const bytes of [provider, compile(recoverAll(provider))]) {
+      const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(new WebAssembly.Instance(consumer, {lib}).exports.run(), 42)
+    }
+  }
 }
 
 function checkCallbackArity(compile, recover, recoverAll, standalone) {

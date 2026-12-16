@@ -948,7 +948,8 @@ Debug names affect declarations and field accesses only after the reader determi
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and its callback second.
 The callback must refer to the record in at least one parameter or result.
-Other slots can carry numbers, vectors, supported abstract references or the record itself.
+Other slots can carry numbers, vectors, supported abstract references, earlier standalone records or arrays and the record itself.
+Resolve earlier aggregates before constructing the group and propagate visibility through the callback’s parameters and results.
 The callback field and each record reference can be nullable independently.
 Zero and multiple results use native result lists subject to the usual package identity checks.
 The reader supports mutable and nullable callback fields, typed callback locals, ordinary and tail calls through fields and equivalent groups at different type indices.
@@ -1881,12 +1882,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover recursive callbacks that also refer to an earlier standalone record.
-Start with `(struct Point [(x i32/T)])` and `(struct Node [(visit (FnRef Node Point i32/T))])`.
-Keep external dependencies distinct from references within the group, including when the external argument comes first.
-Check declaration visibility and linking with a separately assembled client.
+Recover recursive record callbacks that accept or return a separate typed function reference.
+Start with `(struct Node [(visit (FnRef Node (FnRef i32/T i32/T) i32/T))])`.
+Preserve the referenced function’s signature and nullability across module boundaries.
+Keep the existing depth and size limits on nested callback signatures.
 
 ### Recent progress
+
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can reference earlier standalone records and arrays.
+The [linking tests](tests/gc-recovery.mjs) check equivalent groups at different indices, dependencies visible only through callback signatures and a layout mismatch in an earlier record.
 
 [Recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) now finds the record in any parameter or result, including the sole result of a zero-argument factory.
 The [cross-module tests](tests/gc-recovery.mjs) exercise selected exports and repeated rebuilds while rejecting lookalike signatures outside the group.

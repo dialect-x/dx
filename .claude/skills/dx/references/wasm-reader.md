@@ -532,7 +532,7 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 The reader can recover a two-member Wasm recursion group with a record first and a callback second.
 At least one parameter or result must refer to the record.
 That reference can appear in any position.
-Other slots can mix numbers, vectors, supported abstract references and further references to the same record.
+Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier standalone records or arrays.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
 Both types must be final and have no parent.
@@ -559,6 +559,20 @@ The result closes the cycle in the type graph.
 (test "a callback can refer to its record only through its result"
   (let node (make)
     (! (ref/same node (apply (get node next))))))
+```
+
+The callback can receive a separate record before its own record argument.
+Here the reader must resolve `Point` before the recursive group and make it public whenever `Node` is public.
+If only a private local mentions `Node`, both types can stay private.
+
+```dx
+(struct Point [(x i32/T)])
+(struct Node [(visit (FnRef Point Node i32/T))])
+(fn read [(point Point) (node Node)] i32/T (get point x))
+
+(test "a recursive callback reads an earlier record"
+  (let node (new Node (ref/func read))
+    (= (apply (get node visit) (new Point 42) node) 42)))
 ```
 
 A callback can read a field and return its value.
