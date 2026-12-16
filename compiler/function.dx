@@ -146,9 +146,16 @@
 (fn/private contract-value [(ctx signature/Context) (type signature/Type)] bool/T
   (or (row-data ctx type) (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false))))
 
+; Checks callback inputs and each native result slot with the same data restrictions.
+(fn callback-data [(args (array/T signature/Type)) (accept (-> signature/Type bool/T))] bool/T
+  (array/all args (lambda [arg]
+    (match arg
+      ({head (Builtin) name "[values]" args slots} (array/all slots accept))
+      (_ (apply accept arg))))))
+
 (fn/private row-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match (signature/underlying (callback-value type))
-    ({head (Builtin) name "->" :args} (array/all args accept))
+    ({head (Builtin) name (:or "->" "FnRef") :args} (callback-data args accept))
     (_ false)))
 
 ; Only the standard option delegates through its payload.
@@ -199,7 +206,7 @@
       (accept (lambda [(arg signature/Type)] (contract-value ctx arg)))
       (_ (if (and direct (helper-shape type accept)) ()
         (raise (signature/error ctx (array/get rows 0)
-          "a callback row requires a helper parameter with a closure input and supported value types or type variables"))))
+          "a callback row requires a helper parameter with a callback input and supported value types or type variables"))))
       (args (get type args))
       (seen ((set/create i32/T)))
       (slots (try/result (array/try-map rows (lambda [(entry reader/Form)] (result/T i32/T signature/Error)
@@ -208,7 +215,7 @@
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
             (if (row-callback (array/get args slot) accept) ()
-              (raise (signature/error ctx entry (text/format "callback row position " slot " is not a closure"))))
+              (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
             (if (set/insert seen slot) (variant _ Ok slot)
               (raise (signature/error ctx entry (text/format "duplicate callback row position " slot))))))))))]
       (do (array/sort slots) (variant _ Ok slots)))))

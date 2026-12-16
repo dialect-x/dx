@@ -877,10 +877,38 @@ A host call made by the helper itself still needs a fixed permission even if the
 A shared row name can cover direct closures and option payloads in the same helper.
 The checker uses the standard option declaration, so an unrelated enum with a `Some` case cannot supply this row.
 
+#### Native callbacks in helper rows
+
+A helper can receive a typed native reference directly or inside one standard option.
+Use `apply` to invoke it.
+For a single result pass `(ref/func name)`.
+For zero or multiple results pass `(ref/values name)` and write the result slots in brackets.
+
+```dx
+(import std/pair)
+(import/values fetch "env" "fetch" [] (pair/T i32/T i32/T))
+
+(fn/private second [(f (FnRef [i32/T i32/T]))] i32/T
+  (get (apply f) second))
+
+(fn/private use [
+  (k (-> (FnRef [i32/T i32/T] :effects [(row E)]) i32/T :effects [(row E)]))
+  (f (FnRef [i32/T i32/T]))] i32/T :effects [(call f)]
+  (k f))
+
+(fn run [] i32/T :effects [fetch]
+  (use second (ref/values fetch)))
+```
+
+Here `E` covers the native function at position zero, so `use` can delegate the host call to `fetch`.
+Writing `(row 0)` on the outer arrow and removing the inner binder gives the same contract.
+For a callback returning no Wasm values, write `(FnRef [])`.
+The checker validates every result slot separately.
+
 #### Values in callback rows
 
-A required helper parameter can take closures and values in any order.
-The value inputs, helper result and each closure’s inputs and result can use type variables or the following built-in types.
+A required helper parameter can take closures, native references and values in any order.
+The value inputs, helper result and each callback’s inputs and results can use type variables or the following built-in types.
 
 - Scalars include `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 - Numeric helpers can also use `v128/T` vectors and `i31/T` tagged integers.

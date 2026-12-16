@@ -1875,11 +1875,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Extend written helper rows to native `FnRef` inputs, directly and inside one standard option.
-Compare named and positional permissions against the same host traces as closure inputs.
-Check fixed imports, absent callbacks and calls through `apply` before widening the supported result shapes.
+Use the existing call and binding snapshots for a second annotation rule alongside [unit checks](pkg/README.md#checking-unit-annotations).
+Detect repeated encoding through aliases and branches, stop at a matching decoder and explain unknown transformations.
+Keep rules independent when one parameter has both annotations and measure the cost of checking both on one snapshot.
 
 ### Recent progress
+
+Written helper rows now support [native callbacks](.claude/skills/dx/references/language.md#native-callbacks-in-helper-rows) directly or in one standard option.
+Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
+The [directHelperRows and optionalHelperRows models](verify/README.md#host-access-through-callbacks) compare closures with native references returning zero, one or two values.
 
 Written helper rows now accept [closures in one standard option](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option).
 A shared name can bind direct and wrapped inputs together.
@@ -2923,12 +2927,12 @@ A shared name expands to all matching positions before the checker validates dup
 A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
-A helper can mix closure and value inputs.
-A closure input may be wrapped in one standard option.
+A helper can mix closures, native function references and value inputs.
+A closure or native reference input may be wrapped in one standard option.
 Bind a local row name on the payload arrow or refer to the position of the entire option.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.
 The helper’s own imports and the effects of evaluating the argument still apply.
-Its result and the inputs and result of each closure can be supported built-in values or type variables.
+Its result and the inputs and result slots of each callback must independently qualify as supported data or type variables.
 A bare type variable never declares a callback position, even if a caller specializes it to a closure.
 Write one `(row i)` per permitted callback, counting all inputs from zero.
 The checker rejects duplicate positions, non-callback positions and positions outside the input list.

@@ -850,7 +850,7 @@
           ((Projection _ trait label) (text/format "type/of " (symbol/spelling index owner trait) " " label))
           (_ (get type name))))
         (args (get type args))]
-        (if (= (array/length args) 0) name
+        (if (and (= (array/length args) 0) (! (text/= name "[values]"))) name
           (let parts (text/join (array/map args (lambda [arg] (render-in index owner arg))) " ")
             (if (text/= name "[values]") (text/format "[" parts "]")
               (text/format "(" name " " parts (suffix type (variant _ Some (lambda [item] (symbol/spelling index owner item))))))))))))

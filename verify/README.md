@@ -127,8 +127,13 @@ The receiver must account for its declared row even when the supplied lambda ign
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
-Run `node verify/effect.mjs --model optionalHelperRows --mutate` for 96 programs and 192 executions.
-Compare named and positional rows for helpers that match a standard option.
+Run `node verify/effect.mjs --model directHelperRows --mutate` for 128 programs and 256 executions.
+Compare positional and named rows on closure inputs and native references with zero, one or two results.
+Check the inferred signature of each named helper and replay the emitted module against an independent host call count.
+Removing the invocation of a callback slot must expose a forbidden host call.
+
+Run `node verify/effect.mjs --model optionalHelperRows --mutate` for 384 programs and 768 executions.
+Repeat the same comparisons for helpers that match a standard option.
 Pass both a named helper and an inline lambda with reordered arguments.
 Exercise present, absent and conditional callbacks with independent host calls during setup.
 Losing the target of a present callback must permit an executable forbidden read.

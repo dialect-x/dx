@@ -3621,6 +3621,34 @@
       (bad "(fn bad [(a (array/T (Helper i32/T)))] i32/T 0)" "requires a checked parameter")
       (bad "(type/alias Loop Other) (type/alias Other Loop)" "cyclic type alias"))))
 
+(test "host effects keep fixed imports separate from a native option row"
+  (let/* [
+    (code (text/format "(import std/option) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn/private use [(k (-> (option/T (FnRef i32/T)) i32/T :effects [tick (row 0)]))] "
+      "i32/T :effects [tick] (k (variant _ None))) "
+      "(fn/private invoke [(f (option/T (FnRef i32/T)))] i32/T "
+      "(match f ((Some g) (apply g)) ((None) (tick)))) "
+      "(fn root [] i32/T :effects [tick] (use invoke))"))
+    (reject (lambda [(old text/T) (replacement text/T) (reason text/T)]
+      (match (check (text/replace code old replacement) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "[tick (row" "[(row" "root -> invoke -> tick -> env.tick")
+      (reject "variant _ None" "variant _ Some (ref/func read)" "use -> read -> env.read"))))
+
+(test "host effects validate every native result slot in a written helper row"
+  (let valid (lambda [(slots text/T)]
+    (result/is-ok (check (text/format "(fn run [(k (-> (FnRef " slots " :effects [(row E)]) "
+      "i32/T :effects [(row E)]))] i32/T 0)") "")))
+    (and
+      (valid "[]")
+      (valid "[i32/T i64/T]")
+      (! (valid "[(FnRef i32/T) i64/T]"))
+      (! (valid "[i32/T (FnRef i64/T)]")))))
+
 (test "host effects bind optional and direct helper inputs to a shared local row"
   (let/* [
     (cb "(-> i32/T :effects [(row E)])")
@@ -3698,7 +3726,7 @@
       (apply bad "(-> (-> i32/T) i32/T :effects [(row 1)])")
       (apply bad "(-> (-> i32/T) i32/T :effects [(row 0) (row 0)])")
       (apply bad "(-> i32/T i32/T :effects [(row 0)])")
-      (apply bad "(-> (FnRef i32/T) i32/T :effects [(row 0)])")
+      (apply bad "(-> (FnRef (-> i32/T)) i32/T :effects [(row 0)])")
       (apply bad "(-> (-> i32/T) i32/T i32/T :effects [(row 1)])")
       (apply bad "(-> (-> i32/T) i32/T i32/T :effects [(row 2)])")
       (apply bad "(-> (-> i32/T) i32/T :effects [(row -1)])")
@@ -4157,7 +4185,7 @@
         (_ false))))]
     (and (result/is-ok (check code dep))
       (bad (text/replace code "[read]" "[]") dep "root -> api/use -> host -> read -> env.read")
-      (bad code (text/replace dep "(row 1)" "(row 0)") "position 0 is not a closure"))))
+      (bad code (text/replace dep "(row 1)" "(row 0)") "position 0 is not a callback"))))
 
 (test "host rows never grant a callback slot to an opaque type argument"
   (let input (text/format

@@ -2371,7 +2371,7 @@
         ((Some inner)
           (match (signature/underlying inner)
             ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-              (array/all args (lambda [arg] (function/row-data (get sig body-context) (specialize bindings arg)))))
+              (function/callback-data args (lambda [arg] (function/row-data (get sig body-context) (specialize bindings arg)))))
             (_ false)))
         (_ false)))
     (_ false)))
@@ -2421,7 +2421,8 @@
               (let input (specialize bindings type)
                 (match input
                   ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
-                    (and (callback-parameter type) (row-arguments sig args)))
+                    (and (callback-parameter type)
+                      (function/callback-data args (lambda [arg] (function/row-data (get sig body-context) arg)))))
                   (_ (function/row-data (get sig body-context) input)))))
             (_ false))))))))
 
