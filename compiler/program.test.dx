@@ -1896,15 +1896,25 @@
 
 (test "a graph has at most one initializer across its imports"
   (match (check "(import dep) (fn boot [] unit/T ()) (start boot)"
-    "(fn/private init [] unit/T ()) (start init)")
-    ((Err {message "duplicate start"}) true)
+    "(fn/private init [] unit/T ())\n(start init)")
+    ((Err problem) (text/= (signature/format-error problem) "dep.dx:2:1: duplicate start"))
     (_ false)))
 
+(test "a start declaration distinguishes malformed forms from inaccessible targets"
+  (and
+    (program-error "(start)" "1:1: expected (start function)")
+    (program-error "(start \"boot\")" "1:1: expected (start function)")
+    (program-error "(start missing)" "1:8: unknown start function missing")
+    (program-error "(import dep)\n(start dep/boot)" "2:8: unknown start function dep/boot"
+      "(fn/private boot [] unit/T ())")))
+
 (test "a start declaration requires a monomorphic nullary unit function"
-  (array/all (array/literal text/T "(start)" "(start missing)"
-    "(fn f [] i32/T 1) (start f)" "(fn f [(x i32/T)] unit/T ()) (start f)"
-    "(fn (f A) [] unit/T ()) (start f)")
-    (lambda [form] (! (result/is-ok (check form ""))))))
+  (let expected "2:8: start requires a monomorphic function of type (-> unit/T)"
+    (and
+      (program-error "(fn f [] i32/T 1)\n(start f)" expected)
+      (program-error "(fn f [(x i32/T)] unit/T ())\n(start f)" expected)
+      (program-error "(fn (f A) [] unit/T ())\n(start f)" expected)
+      (result/is-ok (check "(start boot) (fn/private boot [] unit/T ())" "")))))
 
 (test "immutable host cells precede local initializers across namespaces"
   (result/is-ok (check
