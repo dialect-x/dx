@@ -5313,6 +5313,19 @@
         "immutable-u16-array/literal" "immutable-u16-array/repeat" "immutable-u16-array/length"
         "immutable-u16-array/get" "immutable-u16-array/get-signed")
         (packed-operation scope form items name))
+      ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat")
+        (let/* [
+          (type (builtin scope form "recursive-array/T"))
+          (element (array-type/recursive-element type))
+          (int (builtin scope form "i32/T"))
+          ([op args] (match name
+            ("recursive-array/new-default"
+              (pair/make "array/new-default" (try/result (arguments scope items 1 written 1 (lambda [_] int)))))
+            ("recursive-array/repeat"
+              (pair/make "array/repeat" (try/result (arguments scope items 1 written 2 (lambda [i] (if (= i 0) element int))))))
+            (_ (pair/make "array/literal" (try/result (arguments scope items 1 written (- (array/length items) 1)
+              (lambda [_] element)))))))]
+          (variant _ Ok (strict form type op args))))
       ((:or "array/literal" "immutable-array/literal") :when (> (array/length items) 1)
         (array-literal scope form items (text/= name "immutable-array/literal") expected guide))
       ((:or "array/new-default" "immutable-array/new-default")

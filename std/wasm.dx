@@ -2908,6 +2908,7 @@
                 ((Some edges) (do (digraph/connect edges index child) pending))
                 ((None) (match (indexed-heap-kind types child)
                   ((Some (Struct)) pending)
+                  ((Some (Array)) :when (and (get field mutable) (get ref nullable)) pending)
                   (_ (return (variant _ Err fail)))))))
             ((TypeIndex child)
               (if (! (i32/less-unsigned child (get group first))) (return (variant _ Err fail))
@@ -3149,6 +3150,12 @@
 (fn/private array-namespace [(storage text/T) (writable bool/T)] text/T
   (if writable storage (text/format "immutable-" storage)))
 
+; A singleton array with a self edge has a built-in identity distinct from an outer array of the same elements.
+(fn/private self-array [(index i32/T) (fields ParameterLayout)] bool/T
+  (match (parameter-type fields 0)
+    ((Gc {heap (TypeIndex child)} _) (= child index))
+    (_ false)))
+
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
@@ -3173,6 +3180,7 @@
     (abi-stable (and is-array
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
+          ((TypeIndex child) :when (= index child) true)
           ((TypeIndex child)
             ; dX interns arrays by element and mutability.
             ; A separate singleton array of the same element would collapse into the recursive member.
@@ -3236,8 +3244,10 @@
               (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
               (if is-array
-                (if (! (text/= (get layout storage) "array")) (text/append out (get layout shape))
-                  (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
+                (match (get layout storage)
+                  ("array" :when (self-array (get layout index) (get layout fields)) (text/append out "recursive-array/T"))
+                  ("array" (write-array-type out (get layout fields) (set/contains (get layout writable) 0) (variant option/T None)))
+                  (_ (text/append out (get layout shape))))
                 (write-record-fields out (get layout fields) (get layout writable) (get layout widths) 0 (variant option/T None)))
               (text/append out (if is-array ")\n" "])\n")))))))))
 
@@ -5643,6 +5653,7 @@
     (_ (if (get ctx constant) (set (get layout visibility) exposed true) ()))
     (storage (get layout storage))
     (packed (! (text/= storage "array")))
+    (recursive (self-array (get layout index) (get layout fields)))
     (element (parameter-type (get layout fields) 0))
     (invalid (variant ExpressionError UnsupportedOperandType position))
     (writable (set/contains (get layout writable) 0))
@@ -5650,6 +5661,7 @@
       ((:or (ArraySet _) (ArrayFill _) (ArrayCopy _ _) (ArrayInitData _ _) (ArrayInitElem _ _))
         :when (! writable) (return (variant _ Err invalid)))
       ((ArrayNewDefault _) :when (needs-initializer element) (return (variant _ Err invalid)))
+      ((:or (ArrayNewElem _ _) (ArrayInitElem _ _)) :when recursive (return (variant _ Err fail)))
       ((:or (ArrayNewData _ _) (ArrayInitData _ _)) :when (match element ((:or (Erased _) (Callback _) (Gc _ _)) true) (_ false))
         (return (variant _ Err invalid)))
       ((:or (ArrayNewElem _ segment) (ArrayInitElem _ segment))
@@ -5684,6 +5696,9 @@
     (prefix (text/format "(" (array-namespace storage writable) "/"))
     (head (match op
       ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
+      ((ArrayNew _) :when recursive "(recursive-array/repeat")
+      ((ArrayNewDefault _) :when recursive "(recursive-array/new-default")
+      ((ArrayNewFixed _ _) :when recursive "(recursive-array/literal")
       ((ArrayNew _) (text/format prefix "repeat"))
       ((ArrayInitData _ segment) (text/format prefix "init-data " (data-label ctx segment)))
       ((ArrayNewDefault _) :when packed (text/format prefix "repeat 0"))

@@ -1326,6 +1326,23 @@ Writing `(array/from-elements _ hooks 0 1)` asks for the surrounding array’s e
 Every entry must fit that type, even when copying zero entries.
 See the [allocation tests](../../../../tests/standalone/allocation.test.dx).
 
+Use `recursive-array/T` for a mutable WasmGC array whose slots hold nullable references to the same type.
+The type is built in and needs no import.
+Allocate null slots with `(recursive-array/new-default length)`, repeat one nullable reference with `(recursive-array/repeat value length)` or supply each slot with `(recursive-array/literal value ...)`.
+Use `ref/nullable` to store a non-null reference and `(ref/null recursive-array/T)` to clear a slot.
+Read and update it with the ordinary `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` operations.
+
+```dx
+(test "a recursive array can point to itself"
+  (let root (recursive-array/new-default 1)
+    (do
+      (array/set root 0 (ref/nullable root))
+      (ref/same root (ref/require-non-null (array/get root 0))))))
+```
+
+An outer `(array/T (Nullable recursive-array/T))` has the same slot type and a different heap type.
+You can copy elements between the two arrays but cannot pass one in place of the other.
+
 The self-hosted compiler also supports `(immutable-array/T T)`.
 Its slots cannot be reassigned, though a stored reference can still point to a mutable object.
 Use `immutable-array/literal`, `immutable-array/repeat`, `immutable-array/new-default`, `immutable-array/from-data` and `immutable-array/from-elements` with the same arguments as their mutable counterparts.

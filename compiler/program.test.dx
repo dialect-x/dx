@@ -717,6 +717,17 @@
       (! (accept "(table t (array/T i32/T) 1 :init (array/new-default i32/T (table/size t)))"))
       (! (accept "(fn n [] i32/T 7) (table t Box 1 :init (new Box (n)))")))))
 
+(test "recursive arrays reject unrelated slots, invalid counts and ordinary outer arrays"
+  (let accepts (lambda [(input text/T)] (result/is-ok (check input "")))
+    (and
+      (accepts "(global root recursive-array/T (recursive-array/literal (ref/null recursive-array/T)))")
+      (! (accepts "(fn f [] recursive-array/T (recursive-array/new-default false))"))
+      (! (accepts "(fn f [] recursive-array/T (recursive-array/repeat (ref/null text/T) 1))"))
+      (! (accepts "(fn f [] recursive-array/T (recursive-array/literal (ref/null arrayref)))"))
+      (! (accepts "(fn f [] recursive-array/T (array/new-default (Nullable recursive-array/T) 1))"))
+      (! (accepts "(fn f [(a recursive-array/T)] unit/T (array/set a 0 (ref/null (array/T i32/T))))"))
+      (! (accepts "(fn f [(a recursive-array/T)] (array/T (Nullable recursive-array/T)) a)")))))
+
 (test "array global initializers check each value and length as constants"
   (let/* [
     (accept (lambda [(input text/T)] (result/is-ok (check input ""))))]

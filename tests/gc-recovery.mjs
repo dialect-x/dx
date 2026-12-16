@@ -2963,7 +2963,74 @@ export function checkTypedArrays(compile, {recover, recoverAll}) {
   }
 }
 
+function checkSelfArrays(compile, recover, recoverAll) {
+  const tree = '(type $tree (array (mut (ref null $tree))))'
+  // The outer array has the same slot type but its reference leaves the recursion group.
+  const types = `${tree} (type $outer (array (mut (ref null $tree))))`
+  const producer = assemble(`(module ${types}
+    (type $same (array (mut (ref null $same))))
+    (func (export "make") (param i32) (result (ref $tree))
+      local.get 0 array.new_default $same)
+    (func (export "put") (param (ref $same) (ref null $tree))
+      local.get 0 i32.const 0 local.get 1 array.set $tree)
+    (func (export "head") (param (ref $tree)) (result (ref null $same))
+      local.get 0 i32.const 0 array.get $same)
+    (func (export "repeat") (param (ref $tree)) (result (ref $tree))
+      local.get 0 i32.const 2 array.new $tree)
+    (func (export "pair") (param (ref $tree)) (result (ref $tree))
+      ref.null $tree local.get 0 array.new_fixed $tree 2)
+    (func (export "second") (param (ref $tree)) (result (ref null $tree))
+      local.get 0 i32.const 1 array.get $tree)
+    (func (export "outer") (param i32) (result (ref $outer))
+      local.get 0 array.new_default $outer))`)
+  const client = new WebAssembly.Module(assemble(`(module
+    (type (array i32)) ${tree}
+    (import "lib" "make" (func $make (param i32) (result (ref $tree))))
+    (import "lib" "put" (func $put (param (ref $tree) (ref null $tree))))
+    (import "lib" "head" (func $head (param (ref $tree)) (result (ref null $tree))))
+    (func (export "cycle") (result i32) (local (ref $tree))
+      i32.const 1 call $make local.tee 0 local.get 0 call $put
+      local.get 0 call $head local.get 0 ref.eq))`))
+  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const source = recoverAll(producer)
+  assert.match(source, /recursive-array\/T/)
+  const selected = Object.fromEntries(['make', 'put', 'head'].map(name =>
+    [name, instance(compile(recover(producer, name)))[name]]))
+  for (const lib of [instance(producer), instance(compile(source)), selected]) {
+    assert.equal(new WebAssembly.Instance(client, {lib}).exports.cycle(), 1)
+    const root = lib.make(1)
+    const child = lib.make(1)
+    assert.equal(lib.head(root), null)
+    lib.put(root, child)
+    assert.equal(lib.head(root), child)
+    lib.put(child, root)
+    assert.equal(lib.head(lib.head(root)), root)
+    lib.put(root, null)
+    assert.equal(lib.head(root), null)
+    assert.throws(() => lib.head(lib.make(0)), WebAssembly.RuntimeError)
+    if (lib === selected) continue
+    const repeated = lib.repeat(child)
+    assert.equal(lib.head(repeated), child)
+    assert.equal(lib.second(repeated), child)
+    const pair = lib.pair(root)
+    assert.equal(lib.head(pair), null)
+    assert.equal(lib.second(pair), root)
+    assert.throws(() => new WebAssembly.Instance(client, {lib: {...lib, make: lib.outer}}), WebAssembly.LinkError)
+  }
+  for (const body of [
+    'local.get 0 i32.const 0 local.get 1 array.set $tree',
+    'local.get 1 i32.const 0 array.get $tree drop',
+    'local.get 1 array.new_fixed $tree 1 drop',
+  ]) {
+    const invalid = assemble(`(module ${types}
+      (func (export "bad") (param (ref $tree) (ref $outer)) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.equal(recover(invalid, 'bad'), 'invalid', body)
+  }
+}
+
 export function checkArrayBoundary(compile, {recover, recoverAll}) {
+  checkSelfArrays(compile, recover, recoverAll)
   const producer = assemble(`(module
     (type $words (array (mut i32)))
     (type $buf (array (mut i8)))

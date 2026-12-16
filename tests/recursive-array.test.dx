@@ -1,0 +1,27 @@
+(type/alias Node recursive-array/T)
+
+(test "a recursive array stores a child and a back edge"
+  (let/* [
+    (root (recursive-array/new-default 1))
+    (child (recursive-array/literal (ref/nullable root)))
+    (empty (ref/is-null (array/get root 0)))]
+    (do
+      (array/set root 0 (ref/nullable child))
+      (and empty
+        (ref/same child (ref/require-non-null (array/get root 0)))
+        (ref/same root (ref/require-non-null (array/get child 0)))))))
+
+(test "recursive arrays share slots with outer arrays but keep distinct heap types"
+  (let/* [
+    (leaf (recursive-array/literal))
+    (tree (recursive-array/repeat (ref/nullable leaf) 2))
+    (outer (array/new-default (Nullable Node) 2))]
+    (do
+      (array/copy outer 0 tree 0 2)
+      (array/fill tree 0 (ref/null Node) 2)
+      (array/copy tree 1 outer 0 1)
+      (and (ref/is-null (array/get tree 0))
+        (ref/same leaf (ref/require-non-null (array/get tree 1)))
+        (ref/test Node (eq/of-ref tree))
+        (! (ref/test Node (eq/of-ref outer)))
+        (! (ref/test (array/T (Nullable Node)) (eq/of-ref tree)))))))

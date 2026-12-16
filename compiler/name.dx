@@ -86,7 +86,8 @@
       "get" "global" "if" "impl" "import" "lambda" "leave" "let" "match" "memory" "method" "namespace" "new"
       "or" "passive-data" "passive-elements" "raise" "rethrow" "return" "select" "set" "start" "struct" "table"
       "tag" "throw" "trait" "trap" "try" "variant" "while" "while/let" "with") true)
-    ((:or "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
+    ((:or "recursive-array/literal" "recursive-array/new-default" "recursive-array/repeat"
+      "immutable-array/literal" "immutable-array/new-default" "immutable-array/repeat"
       "immutable-array/from-data" "immutable-array/from-elements" "immutable-array/get" "immutable-array/length"
       "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
       "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
@@ -149,7 +150,7 @@
 ; Identifies built-in types with no type arguments.
 (fn primitive [(name text/T)] bool/T
   (match name
-    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
+    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "recursive-array/T" "byte-array/T" "u16-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
       "i31/T" "extern/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ false)))
 

@@ -259,7 +259,16 @@ export function checkNestedArrays(compile, {assemble, recover, recoverAll}) {
   const recursive = assemble(`(module (type $a (array (mut (ref null $a))))
     (func (export "cycle") (param (ref $a)) (result i32) local.get 0 array.len))`)
   assert.ok(WebAssembly.validate(recursive))
-  assert.equal(recover(recursive, 'cycle'), 'signature')
+  const cycle = instance(compile(recover(recursive, 'cycle'))).cycle
+  const factory = assemble(`(module (type $a (array (mut (ref null $a))))
+    (func (export "make") (result (ref $a)) i32.const 3 array.new_default $a))`)
+  assert.equal(cycle(instance(factory).make()), 3)
+  for (const slot of ['(ref null $a)', '(mut (ref $a))']) {
+    const unsupported = assemble(`(module (type $a (array ${slot}))
+      (func (export "length") (param (ref $a)) (result i32) local.get 0 array.len))`)
+    assert.ok(WebAssembly.validate(unsupported))
+    assert.equal(recover(unsupported, 'length'), 'signature')
+  }
   const invalid = assemble(`(module
     (type $x (array (mut i31ref))) (type $y (array (mut eqref)))
     (type $xs (array (mut (ref $x)))) (type $ys (array (mut (ref $y))))

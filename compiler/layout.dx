@@ -1,3 +1,4 @@
+(import array-type)
 (import binary)
 (import identity)
 (import inference)
@@ -84,6 +85,7 @@
               (if (< i count) (array/get parts i) (array/get slots (- i count))))))))
           (_ (variant _ Ok (variant _ Native parts))))))
     ({head (Builtin) name "->" args parts} (variant _ Ok (variant _ Closure parts)))
+    ({head (Builtin) name "recursive-array/T"} (variant _ Ok (variant _ Array (array-type/recursive-element type))))
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
     ({head (Named item)}
       (let/* [
@@ -156,7 +158,7 @@
         (_ (trap))))
     ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
-    ((Array element) (variant binary/Shape Array (assigned state element) (text/= (get (get node type) name) "array/T")))
+    ((Array element) (variant binary/Shape Array (assigned state element) (! (text/= (get (get node type) name) "immutable-array/T"))))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]

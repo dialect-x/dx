@@ -733,6 +733,11 @@ The [command tests](tests/aggregate.mjs) compare binaries and exercise effects, 
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
 [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
+[`recursive-array/T`](.claude/skills/dx/references/standard-library.md#arrays) is a mutable WasmGC array with elements of type `(Nullable recursive-array/T)`.
+Its heap type refers to itself and differs from that of an ordinary array containing nullable recursive arrays.
+The [reader](.claude/skills/dx/references/wasm-reader.md#mutually-recursive-records-and-arrays) preserves this distinction when recovering an entire module or selected exports.
+Ordinary type aliases still reject cycles.
+
 The self-hosted compiler represents immutable WasmGC arrays with `(immutable-array/T Element)`.
 Slot mutability is part of the type and does not affect objects referenced by those slots.
 [Constructors and accessors](.claude/skills/dx/references/standard-library.md#arrays) support fixed literals, repeated values, default initialization, passive segments and copying into a mutable destination.
@@ -2204,27 +2209,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a WasmGC array whose elements are nullable references to the same array type.
-Start with this validated module, which currently fails signature recovery.
-
-```wat
-(module
-  (type $tree (array (mut (ref null $tree))))
-  (func (export "make") (param i32) (result (ref $tree))
-    local.get 0 array.new_default $tree)
-  (func (export "put") (param (ref $tree) (ref null $tree))
-    local.get 0 i32.const 0 local.get 1 array.set $tree)
-  (func (export "head") (param (ref $tree)) (result (ref null $tree))
-    local.get 0 i32.const 0 array.get $tree))
-```
-
-Give the recursive array a finite identity in the type checker and heap layout.
-Keep ordinary cyclic type aliases invalid and preserve the array heap type across module boundaries.
-Test a newly allocated null element, a self-reference, a distinct child and rejection of unrelated element types.
-Recover both the complete module and individual exports and link the rebuilt functions with an independent consumer.
-Follow with immutable elements and non-null references.
+Extend [recursive arrays](tests/recursive-array.test.dx) to immutable slots and non-null self references.
+Preserve the four combinations of mutability and nullability across [Wasm recovery](tests/reference-array-recovery.mjs).
+Check empty literals for non-null slots, reject default initialization of those slots and reject writes to immutable slots.
+Exercise original and rebuilt producers against independent consumers.
 
 ### Recent progress
+
+[Recursive arrays](tests/gc-recovery.mjs) now preserve null slots, self-references and distinct children across module boundaries.
+The checker rejects unrelated array references and the reader keeps equivalent recursive declarations separate from ordinary outer arrays.
 
 [Incremental checks](compiler/revision.test.dx) now handle generic functions and declarations with effect and priority clauses.
 [Session tests](tests/check-session.mjs) compare expanding generic calls, undeclared host effects and repairs against fresh compiler processes.

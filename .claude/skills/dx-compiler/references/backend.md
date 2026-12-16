@@ -65,6 +65,11 @@ Run `tests/commands.sh command-exports proposals source-map` and `node bench/com
 
 ## Aggregates and multiple results
 
+Keep `recursive-array/T` finite in signatures and unfold a single nullable slot with `array-type/recursive-element` for checking or layout.
+The heap traversal follows the edge back to the reserved array index.
+An ordinary array over the same element type must keep its own index.
+Check both types against an independently assembled consumer with `tests/run-wasm.sh --compiler FILE.wasm gc-recovery`.
+
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes.
 In [command tests](../../../../tests/aggregate.mjs), let a later ignored initializer mutate a record returned by the first.
 Check that a nested pattern observes the new value and that a retained reference keeps its identity.

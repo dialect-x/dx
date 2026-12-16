@@ -18,10 +18,15 @@
   (immutable bool/T :default false)] signature/Type
   (signature/make source token (if immutable "immutable-array/T" "array/T") (variant _ Builtin) (array/literal signature/Type element)))
 
+; Unfolds one element of a recursive array without constructing a cyclic type expression.
+(fn recursive-element [(type signature/Type)] signature/Type
+  (signature/make (get type source) (get type token) "Nullable" (variant _ Builtin) (array/literal _ type)))
+
 ; Inspects a possible array.
 ; @returns the element type after following aliases, including immutable arrays for reads.
 (fn element [(input signature/Type) (read bool/T :default false)] (option/T signature/Type)
   (match (signature/underlying input)
+    ({head (Builtin) name "recursive-array/T"} (variant _ Some (recursive-element input)))
     ({head (Builtin) name "immutable-array/T" args (:array item)} :when read (variant _ Some item))
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
     (_ (variant _ None))))
