@@ -5050,6 +5050,7 @@
 (test "error callbacks flow through both early propagation and the final result"
   (array/all (array/literal _
     "(try/result (if flag (variant _ Err f) (variant (result/T i32/T (-> i32/T)) Ok 1)))"
+    "(try/result (if flag (variant _ Err (lambda [] (f))) (variant (result/T i32/T (-> i32/T)) Ok 1)))"
     "(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error f)"
     "(try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error (lambda [] (f)))")
     (lambda [exit]
@@ -5067,6 +5068,29 @@
             (match (check (text/replace input "pure pure" args) "")
               ((Err {message message}) (text/contains message "run -> read -> env.read"))
               (_ false)))))))))
+
+(test "propagating an inline error callback only charges setup and eager mapper calls"
+  (let/* [
+    (program (lambda [(reason text/T) (mapper text/T)]
+      (text/format
+        "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 5) "
+        "(fn make [(f (-> i32/T))] (result/T i32/T (-> i32/T)) "
+        "  (variant _ Ok (try/result (variant (result/T i32/T (-> i32/T)) Err " reason ")" mapper "))) "
+        "(fn discard [] i32/T :effects [] (let _ (make read) 0))")))
+    (forward "(lambda [] (f))")]
+    (and
+      (result/is-ok (check (program forward "") ""))
+      (result/is-ok (check (text/format "(struct Box [(x i32/T)]) "
+        (text/replace (program forward "") "result/T i32/T" "result/T Box")) ""))
+      (result/is-ok (check (program forward " :map-error (lambda [h] local)") ""))
+      (array/all (array/literal _
+        (program forward " :map-error (lambda [h] (do (h) local))")
+        (program "(do (f) (lambda [] (f)))" ""))
+        (lambda [eager]
+          (match (check eager "")
+            ((Err {message message}) (text/contains message "discard -> make -> read -> env.read"))
+            (_ false)))))))
 
 (test "an option fallback performs setup before returning its callback"
   (let input (text/format

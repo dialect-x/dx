@@ -1895,12 +1895,15 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Defer a forwarding lambda inside an error that escapes through `try/result`.
-For `(try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (f))))` the checker still charges the enclosing function for calling `f`.
-Keep eager setup separate and ensure a mapper that invokes the callback requires permission during propagation.
-Test a discarded error, a caller invoking its callback and a mapper replacing the callback.
+Track an error callback returned by `(raise (lambda [] (f)))` as precisely as one returned by an explicit `Err`.
+Discarding this result still charges the enclosing function for calling `f`.
+Test setup before the raise, a raise in an early branch and the return boundary of a nested lambda.
 
 ### Recent progress
+
+A forwarding lambda in an inline `Err` operand of `try/result` can now pass its invocation row to the caller.
+A mapper that calls the lambda still needs the permission during propagation.
+The [forwarded error model](verify/README.md#host-access-through-callbacks) checks both paths with mappers that retain, replace or choose the returned callback.
 
 A local closure passed as `try/option`’s error fallback can delegate its invocation effects through immutable aliases.
 The [saved fallback model](verify/README.md#host-access-through-callbacks) checks that invoking the alias before unwrapping still requires permission during construction.

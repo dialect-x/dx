@@ -250,6 +250,8 @@ Keep the success projection for the value unwrapped by `try/result`.
 Merge early failures from `try/result` and `try/option :error` into the returned error before reporting a row.
 When deferring a fallback, use the same checked expression for the construction walk and the returned target.
 Match the original expression by identity so a nested lambda keeps its own return destination.
+For a propagated result, pass the projected operand to both the mapper and the construction walk.
+Check that the specialized success payload is data before deferring a lambda because the enclosing body can immediately invoke an unwrapped callback.
 Follow local fallback aliases only in the eligible factory body.
 Check a direct call before propagation separately from invoking the returned payload.
 Distinguish an absent callback case from an unknown slot and check a user enum with the same case names.

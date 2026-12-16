@@ -519,6 +519,8 @@ A present value skips both calls.
 The same rule applies when you bind the closure to a local before passing it as `:error`.
 An explicit call to that local before the option check runs on both paths.
 When `try/result` forwards an error unchanged, matching the returned error can recover the original callback from any propagation site.
+For example, `(try/result (variant (result/T i32/T (-> i32/T)) Err (lambda [] (f))))` passes the call to `f` on to whoever invokes the returned callback.
+Setup inside the operand still runs before propagation.
 Only the error escapes early.
 An intermediate success carries no obligation for the caller unless the function returns it.
 A named `:map-error` function can return the original callback or replace it.

@@ -28,7 +28,7 @@
 (import std/vector)
 
 (type/alias/private Key (pair/T text/T text/T))
-(enum/private Exit (Propagate body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
+(enum/private Exit (Propagate body/Expr body/Expr (option/T body/Expr)) (Fallback body/Expr body/Expr))
 (enum/private InputUse (Unread) (DirectCalls) (OtherUse))
 (struct/private View [(types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (dispatch bool/T) (mut eligible (option/T bool/T)) (mut errors (list/T Exit)) (inputs (map/T i32/T InputUse))])
@@ -833,7 +833,7 @@
                       (list/prepend (variant _ Mapped scope type item normal) (list/prepend (variant _ Exits type more) rest))))
                   (_ (resume-value bindings scope rest (variant _ None))))))
             (_ (resume-value bindings scope rest value))))
-        ((Link (Propagate operand mapper) more)
+        ((Link (Propagate _ operand mapper) more)
           (match value
             ((Some normal) (descend bindings scope operand
               (list/prepend (variant _ Failure type mapper normal) (list/prepend (variant _ Exits type more) rest))))
@@ -2229,6 +2229,21 @@
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
+; Only the error leaves through this exit.
+; A successful callback could be invoked immediately by the enclosing body.
+(fn/private forwarded-error [(view View) (operand body/Expr)] body/Expr
+  (let/* [
+    (sig (get (get view checked) signature))
+    (types (get view types))]
+    (match (propagation/parts (get operand type))
+      ((Some {success success})
+        :when (and (propagation/error-callback (get operand type))
+          (function/row-data (get sig body-context)
+            (if (= (array/length types) 0) success (specialize (substitutions sig types) success)))
+          (single-exit operand))
+        (forwarding-result (demand/result-uses operand) operand (list/empty)))
+      (_ operand))))
+
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.
 (fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
@@ -2249,7 +2264,9 @@
                 (_ (array/set early 0 true))))
             ((TryResult _ operand mapper)
               (match collect
-                ((Some view) (set view errors (list/prepend (variant _ Propagate operand mapper) (get view errors))))
+                ((Some view)
+                  (let target (if (callable (get view output)) (forwarded-error view operand) operand)
+                    (set view errors (list/prepend (variant _ Propagate operand target mapper) (get view errors)))))
                 (_ (array/set early 0 true))))
             ((:or (Return _) (Raise _ _) (TryOption _ _ _)) (array/set early 0 true))
             (_ ()))) :nested false)
@@ -2269,15 +2286,15 @@
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
 
-; Only replace fallbacks whose targets the same factory summary can deliver to a caller.
+; Only replace operands whose targets the same factory summary can deliver to a caller.
 ; A nested lambda has a different return destination even when its signature matches.
 (fn/private fallback-view [(view View)] (option/T (-> body/Expr body/Expr))
   (if (and (propagation/error-callback (get (get (get view checked) signature) result))
     (callable (get view output)) (match (factory-body view) ((Some _) true) (_ false)))
     (variant _ Some (lambda [reason]
       (match (list/find (get view errors) (lambda [exit]
-        (match exit ((Fallback original _) (ref/same original reason)) (_ false))))
-        ((Some (Fallback _ target)) target)
+        (match exit ((:or (Fallback original _) (Propagate original _ _)) (ref/same original reason)))))
+        ((Some (:or (Fallback _ target) (Propagate _ target _))) target)
         (_ reason))))
     (variant _ None)))
 
@@ -2411,7 +2428,7 @@
               (_ ())))
           ((TryResult _ operand mapper)
             (match errors
-              ((Some out) (vector/push out (variant _ Propagate operand mapper)))
+              ((Some out) (vector/push out (variant _ Propagate operand operand mapper)))
               (_ ())))
           (_ ()))) :nested false)
       (vector/push values expr)

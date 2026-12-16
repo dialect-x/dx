@@ -311,6 +311,11 @@ Read the converted error code both directly and through an enum stored in the re
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+Run `node verify/effect.mjs --model forwardedErrors --mutate` for 48 programs propagating a forwarding lambda in an inline error.
+Check each mapper with two failure inputs and a success that skips the mapper.
+Compare the reported construction effects and returned callback row with the actual host calls.
+Ignoring the mapper must expose a forbidden call through a replacement callback.
+
 Run `node verify/effect.mjs --model savedFallbacks --mutate` for 24 programs binding the fallback before the option check.
 Exercise a direct local, an alias and an alias whose original name is shadowed.
 Compare the construction and invocation rows against the host call counts on both paths.
