@@ -36,6 +36,7 @@ if (comparison) {
   groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
   groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', process.env.DX_COMPILER])
   groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs', '--references'])
+  groups.set('signature-queries', [process.execPath, 'tests/signatures.mjs', '--compiler', process.env.DX_COMPILER])
   groups.set('check-edits', [process.execPath, 'tests/check-session.mjs', '--compiler', process.env.DX_COMPILER])
   for (const name of ['type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`, '--compiler', process.env.DX_COMPILER])

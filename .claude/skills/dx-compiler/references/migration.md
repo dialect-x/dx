@@ -629,7 +629,13 @@ For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler
 For focused execution checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
 Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
-Run `node tests/signatures.mjs --types` for exact diagnostic comparisons and signature and body queries.
+Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` without the reference compiler.
+The signature checks compare declaration and body queries with the same compiler’s file-based editor answers.
+They omit inferred callback rows when comparing unannotated types, so keep the separate editor checks for exact effects.
+For conflicting labeled arguments, test both written orders and pin the diagnostic to the offending token.
+The reference checks parameter order in these cases.
+
+Run `node tests/signatures.mjs --types` for independent diagnostic comparisons and signature and body queries.
 This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
 Run `tests/commands.sh signatures` for all of those checks before integration.
 Include shadowed names and a call through an import alias.

@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the signature and function body query checks in [signatures](tests/signatures.mjs) onto the standalone compiler.
-Compare declaration queries with editor answers and keep independent reference comparisons while the bootstrap remains available.
-Distinguish declared types from inferred callback effects in editor results.
+Start moving the [emission comparisons](tests/signatures.mjs) to standalone checks with independent expected results.
+Begin with numeric conversions at range boundaries and check both returned values and traps.
+Keep the reference comparison available until the standalone checks cover the same cases.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,10 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` to check signatures, function bodies and editor queries without MoonBit.
+The first group compares declared types with editor answers and the second checks inferred effects.
+When labeled arguments conflict, dX checks them in written order and reports the first mismatch at its source location.
 
 The [standalone launcher checks](tests/launcher.mjs) synchronize two cache misses after repairing an invalid transitive dependency.
 Both outputs must match a fresh compilation.

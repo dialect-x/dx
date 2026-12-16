@@ -44,7 +44,11 @@ const focused = new Map([
   ['--tables', checkReferenceTables],
   ['--globals', checkGlobals],
 ])
-const group = process.argv[2]
+const standalone = process.argv[2] === '--compiler'
+if (standalone && (process.argv.length !== 4 || !process.argv[3])) {
+  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm')
+}
+const group = standalone ? '--types' : process.argv[2]
 const quick = process.argv.includes('--quick')
 if (quick && (process.argv.length !== 4 || !focused.has(group))) {
   throw new Error(`Choose one group before --quick from ${[...focused.keys()].join(' ')}`)
@@ -52,16 +56,18 @@ if (quick && (process.argv.length !== 4 || !focused.has(group))) {
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
-const wasm = join(work, 'lookup.wasm')
+const wasm = standalone ? resolve(process.argv[3]) : join(work, 'lookup.wasm')
 const compiled = join(work, 'lookup.cwasm')
 const large = join(work, 'compiler-graph.cwasm')
 let preparedGraph = false
 const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
-const binary = compilerBinary()
-const compiler = createCompilerSession(readFile, binary)
+const binary = standalone ? null : compilerBinary()
+const compiler = standalone ? null : createCompilerSession(readFile, binary)
+let requests = 0
 
 function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
+  requests++
   // Keep the larger heap local to queries over the compiler's own graph.
   const graph = (kind === 'check' && root === '.' && compilerEntries.includes(file)) ||
     (kind === 'emit' && file === 'lookup.dx' && name === 'report')
@@ -3438,13 +3444,29 @@ function checkEmission() {
   compareEmission('(fn f [(x i31/T)] i32/T 0)', [[0], [42], [-1]])
 }
 
-function bootstrap(input) {
+// The editor adds inferred effect rows to unannotated callback types.
+// Compare the declared shape here and check the rows separately in type-query.mjs.
+function editorShape(type) {
+  return type.replace(/ :effects \[(?:\(row \d+\)(?: \(row \d+\))*)?\]/g, '')
+}
+
+// Compare declaration queries with the editor path through a complete file.
+function declaration(input, status = 0) {
   writeFileSync(entry, input)
   const lines = input.split('\n')
   const row = lines.findIndex(line => /\(fn(?:\/private)? \(?f /.test(line))
   assert.notEqual(row, -1, input)
   const prefix = lines[row].match(/^(.*\(fn(?:\/private)? \(?)f /)[1]
-  return compiler.type_at(entry, row + 1, [...prefix].length + 1)
+  const column = [...prefix].length + 1
+  if (compiler) return compiler.type_at(entry, row + 1, column)
+  const result = query('', status, {root: dir, file: 'main.dx', standard: true,
+    kind: 'type-at', name: [String(row + 1), String(column)]})
+  return status ? result.replace(/^main\.dx:/, entry + ':') : editorShape(result)
+}
+
+function rejectDeclaration(input, message) {
+  if (compiler) assert.throws(() => declaration(input), {message}, input)
+  else assert.equal(declaration(input, 1), message, input)
 }
 
 const checkTypes = !focused.has(group) && !['--emit', '--exports', '--items'].includes(group)
@@ -3457,12 +3479,12 @@ try {
   const signatures = scan && once(scan, 'message')
   mkdirSync(dir)
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
-  execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
-  // Precompile only this freshly built checker, outside the fixture grant.
+  if (!standalone) execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
+  // Precompile the selected checker outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
   const tuning = quick ? ['-O', 'opt-level=0'] : []
   execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
-  if (process.argv[2] !== '--types') {
+  if (group !== '--types') {
     if (!quick) {
       rebuilt = rebuild(prepare(wasm, work))
       const plain = `(module/exports explicit)
@@ -3485,6 +3507,7 @@ try {
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
   if (checkTypes) checkSignatures()
+  if (standalone) console.log(`Checked ${requests} signature, body and editor requests`)
   if (signatures) {
     const [entries] = await signatures
     checkCompilerGraphs(entries)
@@ -3534,7 +3557,7 @@ function checkSignatures() {
     '(namespace n :as z (struct T [])) (import n :as a) (fn f [(x z/T)] a/T x)',
     '(fn f [(x (-> i32/T))] (-> i32/T) x)',
   ]) {
-    assert.equal(query(input), bootstrap(input), input)
+    assert.equal(query(input), declaration(input), input)
   }
 
   for (const input of [
@@ -3555,7 +3578,7 @@ function checkSignatures() {
     '(namespace n (struct/private T [])) (fn f [(x n/T)] unit/T ())',
   ]) {
     const message = query(input, 1).replace('<stdin>', entry)
-    assert.throws(() => bootstrap(input), {message})
+    rejectDeclaration(input, message)
   }
   for (const [input, expected, diagnostic] of [
     ['(fn (f T T) [(x T)] T x)', /DuplicateName/, /duplicate type parameter 'T'/],
@@ -3567,14 +3590,14 @@ function checkSignatures() {
     ['(struct/private T []) (fn f [(x T)] T x)', /PrivateTypeInInterface/, /private type in public signature/],
     ['(type/alias A B) (type/alias B A) (fn f [(x A)] A x)', /cyclic type alias/, /cyclic type alias/],
   ]) {
-    assert.throws(() => bootstrap(input), expected)
+    if (compiler) assert.throws(() => declaration(input), expected)
     assert.match(query(input, 1), diagnostic)
   }
 
   const imported = '(import dep :as d)\n(fn f [(x (d/Vec i32/T))] (array/T i32/T) x)'
   const dep = join(dir, 'dep.dx')
   writeFileSync(dep, '(type/alias (Vec A) (array/T A))', {flag: 'wx'})
-  const expected = bootstrap(imported)
+  const expected = declaration(imported)
   const local = {root: dir, file: 'main.dx'}
   assert.equal(query('', 0, local), expected)
   writeFileSync(dep, '(type/alias (Vec A)\n  (array/T Missing))')
@@ -3582,46 +3605,51 @@ function checkSignatures() {
 
   writeFileSync(dep, '(struct T []) (fn id [(x T)] T x)')
   const crossFile = '(import dep :as d)\n(fn f [(x d/T)] d/T (d/id x))'
-  const callType = bootstrap(crossFile)
+  const callType = declaration(crossFile)
   assert.equal(query('', 0, {...local, kind: 'body'}), callType)
   const wrong = crossFile.replace('(d/id x)', '(d/id true)')
   writeFileSync(entry, wrong)
   const message = query('', 1, {...local, kind: 'body'}).replace('main.dx', entry)
-  assert.throws(() => bootstrap(wrong), {message})
+  rejectDeclaration(wrong, message)
 
   writeFileSync(dep, '(struct T []) (type/alias (Vec A) (array/T A)) (fn (copy A) [(x (Vec A))] (Vec A) x)')
-  const generic = bootstrap('(import dep :as d)\n(fn f [(x (array/T d/T))] (d/Vec d/T) (d/copy x))')
+  const generic = declaration('(import dep :as d)\n(fn f [(x (array/T d/T))] (d/Vec d/T) (d/copy x))')
   assert.equal(query('', 0, {...local, kind: 'body'}), generic)
 
   // The callback takes dep's T and returns the caller's T.
   writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (struct (Box B) [(run (Callback B))])')
-  const field = bootstrap('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))')
+  const field = declaration('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))')
   assert.equal(query('', 0, {...local, kind: 'body'}), field)
 
-  const built = bootstrap('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
+  const built = declaration('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
   assert.equal(query('', 0, {...local, kind: 'body'}), built)
 
   writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (enum (E B) (Empty) (Run (Callback B)))')
-  const variant = bootstrap('(import dep :as d)\n(fn (f T) [(h (-> d/T T))] (d/E T) (variant (d/E T) Run h))')
+  const variant = declaration('(import dep :as d)\n(fn (f T) [(h (-> d/T T))] (d/E T) (variant (d/E T) Run h))')
   assert.equal(query('', 0, {...local, kind: 'body'}), variant)
-  const matched = bootstrap('(import dep :as d)\n(fn (f T) [(e (d/E T)) (x d/T) (fallback T)] T ' +
+  const matched = declaration('(import dep :as d)\n(fn (f T) [(e (d/E T)) (x d/T) (fallback T)] T ' +
     '(match e ((Run h) (h x)) ((Empty) fallback)))')
   assert.equal(query('', 0, {...local, kind: 'body'}), matched)
 
   // Resolve standard traits and types through the same aliases as real programs.
   const standardBody = {...local, kind: 'body', standard: true}
   // These declarations must fail even when no function asks for a derived implementation.
-  for (const input of [
-    '(import std/equal :as e)\n(struct Key [] :derive [e/Eq ; e/Typo\r\n   e/Typo])',
-    '(import std/enum :as e)\n(enum (Mode A) (Off) (On A) :derive [e/Values])',
-    '(import std/equal :as e) (import std/list :as xs) (struct Token [])\n' +
+  for (const [input, reason] of [
+    ['(import std/equal :as e)\n(struct Key [] :derive [e/Eq ; e/Typo\r\n   e/Typo])',
+      '3:4: cannot derive trait e/Typo'],
+    ['(import std/enum :as e)\n(enum (Mode A) (Off) (On A) :derive [e/Values])',
+      "2:23: cannot derive 'e/Values' because case 'On' takes a payload"],
+    ['(import std/equal :as e) (import std/list :as xs) (struct Token [])\n' +
       '(struct Row [(items (xs/T Token))] :derive [e/Eq])',
-    '(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq])\n' +
+      '2:22: cannot derive implementation for Row: field items requires Token to implement e/Eq\n  required by e/Eq for (xs/T Token)'],
+    ['(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq])\n' +
       '(enum Row (A i32/T) (B i32/T OnlyEq) :derive [e/Eq o/Ord])',
+      '2:30: cannot derive implementation for Row: field B[2] requires OnlyEq to implement o/Ord'],
   ]) {
     writeFileSync(entry, input)
     const message = query('', 1, {...standardBody, kind: 'check', name: []}).replace('main.dx', '<input>')
-    assert.throws(() => compiler.compile(input, '{}'), {message}, input)
+    if (compiler) assert.throws(() => compiler.compile(input, '{}'), {message}, input)
+    assert.equal(message, '<input>:' + reason)
   }
   const traits = '(import std/equal :as e)\n(import std/hash :as h)\n'
   const hashKey = declarations => traits + declarations + '\n(fn f [(x K)] i32/T (h/of x))'
@@ -3674,7 +3702,7 @@ function checkSignatures() {
     '(import std/option :as o)\n(struct (Task A) [(callback (o/T (-> A bool/T)) :optional) (input A)])\n' +
       '(fn f [] i32/T (get (new Task {callback (lambda [x] (< x 1)) input 0}) input))',
   ]) {
-    const expected = bootstrap(input)
+    const expected = declaration(input)
     assert.equal(query('', 0, standardBody), expected, input)
   }
   for (const input of [
@@ -3712,7 +3740,7 @@ function checkSignatures() {
   ]) {
     writeFileSync(entry, input)
     const message = query('', 1, standardBody).replace('main.dx', entry)
-    assert.throws(() => bootstrap(input), {message}, input)
+    rejectDeclaration(input, message)
   }
 
   // The self-hosted checker also identifies the field inside the nested box.
@@ -3723,7 +3751,8 @@ function checkSignatures() {
     [traits + box + '(fn (f T) [(x (Box T))] i32/T (h/of x))',
       ":4:32: 'h/of' requires T to implement h/Hash\n  required by h/Hash for (Box T)"],
   ]) {
-    assert.throws(() => bootstrap(input), {message: entry + reason})
+    if (compiler) assert.throws(() => declaration(input), {message: entry + reason})
+    else writeFileSync(entry, input)
     assert.equal(query('', 1, standardBody), 'main.dx' + reason + ' (field x)')
   }
 
@@ -3734,7 +3763,8 @@ function checkSignatures() {
     [hashKey('(struct K [(mut x text/T)] :derive [e/Eq h/Hash])'), /cannot derive hashing for K: mutable field x/,
       /cannot derive hashing for K: mutable field x/],
   ]) {
-    assert.throws(() => bootstrap(input), expected)
+    if (compiler) assert.throws(() => declaration(input), expected)
+    else writeFileSync(entry, input)
     assert.match(query('', 1, standardBody), diagnostic)
   }
 
@@ -3770,7 +3800,10 @@ function checkSignatures() {
     const expected = names.map(name => {
       const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
       assert.notEqual(row, -1, name)
-      return compiler.type_at(path, row + 1, lines[row].indexOf(name) + 1)
+      const column = lines[row].indexOf(name) + 1
+      if (compiler) return compiler.type_at(path, row + 1, column)
+      return editorShape(query('', 0, {root: '.', file, standard: true,
+        kind: 'type-at', name: [String(row + 1), String(column)]}))
     })
     const answers = query('', 0, {root: '.', file, name: names, kind, standard: true})
     assert.deepEqual(answers.split('\n'), expected, file + ' ' + names.join(' '))
@@ -3980,7 +4013,7 @@ function checkSignatures() {
     '(enum E (X bool/T bool/T)) (fn f [(e E)] i32/T (match e ((X true _) 1) ((X _ true) 2) ((X false false) 3)))',
     '(enum E (X) (Y)) (enum F (F E)) (fn f [(v F)] i32/T (match v ((F (X)) 1) ((F (Y)) 2)))',
     '(enum E (X i32/T)) (fn f [(e E)] E (match e ((:as (X n) both) :when (< n 1) both) (_ e)))',
-  ]) assert.equal(body(input), bootstrap(input), input)
+  ]) assert.equal(body(input), declaration(input), input)
 
   for (const input of [
     defaults + '(fn f [] i32/T (g))',
@@ -4000,8 +4033,6 @@ function checkSignatures() {
     nested('(let x (if true (empty) (array/literal i32/T)) (id x))'),
     branch('(if true (variant _ Some true) v)'),
     branch('(if true (variant _ Some 1) (trap))'),
-    '(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',
-    '(fn g [(x i32/T) (y bool/T)] i32/T x) (fn f [] i32/T (g :y 1 :x true))',
     pick(':flag true :x true'),
     pick(':flag true false :x 1'),
     pick(':foo :y 1'),
@@ -4194,7 +4225,19 @@ function checkSignatures() {
     '(fn f [] (-> i32/T i32/T bool/T) (lambda [(x i32/T) x] true))',
   ]) {
     const message = body(input, 1).replace('<stdin>', entry)
-    assert.throws(() => bootstrap(input), {message}, input)
+    rejectDeclaration(input, message)
+  }
+  // dX checks these arguments in written order while the reference checks parameter order.
+  for (const [input, written, reference] of [
+    ['(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',
+      ":1:60: argument :x of 'g' expects bool/T, got i32/T",
+      ":1:52: argument :y of 'g' expects i32/T, got bool/T"],
+    ['(fn g [(x i32/T) (y bool/T)] i32/T x) (fn f [] i32/T (g :y 1 :x true))',
+      ":1:60: argument :y of 'g' expects bool/T, got i32/T",
+      ":1:65: argument :x of 'g' expects i32/T, got bool/T"],
+  ]) {
+    assert.equal(body(input, 1), '<stdin>' + written)
+    rejectDeclaration(input, entry + (compiler ? reference : written))
   }
   // The bootstrap reports these errors without source positions.
   for (const [input, expected, diagnostic] of [
@@ -4242,12 +4285,12 @@ function checkSignatures() {
     ['(struct A []) (struct B []) (fn f [(x A) (y B)] bool/T (ref/same x y))', /TypeMismatch/, /expects A, got B/],
     ['(fn f [] i32/T (array/length))', /WrongArity/, /'array\/length' expects 1 argument, got 0/],
   ]) {
-    assert.throws(() => bootstrap(input), expected)
+    if (compiler) assert.throws(() => declaration(input), expected)
     assert.match(body(input, 1), diagnostic)
   }
   for (const number of ['1.5', '-2147483649', '2147483648', '1e400']) {
     const input = '(fn f [] i32/T ' + number + ')'
-    assert.throws(() => bootstrap(input), /ExpectedI32/)
+    if (compiler) assert.throws(() => declaration(input), /ExpectedI32/)
     assert.match(body(input, 1), /expected an i32\/T literal/)
   }
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')

@@ -939,6 +939,15 @@
     (reports "(fn f [] i32/T\n  (apply (as (-> _ i32/T) (lambda [x] 42)) (trap)))"
       "input.dx:2:18: cannot infer '_' in type ascription" true)))
 
+(test "conflicting labeled arguments fix the generic type in written order"
+  (let source (lambda [args]
+    (text/format "(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g " args "))"))
+    (and
+      (reports (source ":y true :x 1")
+        "input.dx:1:60: argument :x of 'g' expects bool/T, got i32/T" true)
+      (reports (source ":x 1 :y true")
+        "input.dx:1:57: argument :y of 'g' expects i32/T, got bool/T" true))))
+
 (test "a labeled call fixes a callback at its first written use through an alias"
   (let source (lambda [body]
     (text/format "(fn run [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))\n"
