@@ -653,6 +653,11 @@ Run `tests/commands.sh --compiler FILE.wasm callbacks-emission` for closure capt
 If you change a closure layout, check both directions against the independent Wasm fixture in `checkCallbacks`.
 Verify that the host still rejects a function with a different result type that shares the same Wasm storage.
 
+Use `native-emission` for native function references and unboxed results, `bindings-emission` for constructors and destructuring, `host-emission` for imports and exports and `continuations-emission` for stack switching.
+Check each returned slot against an independent peer and count calls in both directions.
+A sum can hide reordered results or offsetting errors.
+Run `node tests/signatures.mjs --compiler FILE.wasm --exports` for the combined export checks and include `native-emission` separately for result specialization.
+
 Use `nominal-emission` for records, enums and generic type identity across modules.
 In `compareEmission`, put invalid host arguments under `rejected` for a JavaScript `TypeError` and valid arguments that trap inside Wasm under `traps`.
 

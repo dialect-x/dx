@@ -1895,9 +1895,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Move the [native reference and result checks](tests/signatures.mjs) to the standalone compiler.
-Exercise typed function references and multi-value results across module boundaries.
-Check slot order, evaluation order and rejection of specializations that change the number of results.
+Move the [trait view checks](tests/signatures.mjs) to the standalone compiler.
+Exercise default methods, dispatch through stored views and single evaluation of the receiver.
+Check method slot order with independent expected values.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -1905,6 +1905,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+Run `node tests/signatures.mjs --compiler FILE.wasm --exports` to check export boundaries without MoonBit.
+The `native-emission` group exchanges callbacks with an independent Wasm module and checks each result slot and the number of calls.
+The `host-emission`, `bindings-emission` and `continuations-emission` groups cover host interfaces, destructuring and stack switching.
+Wasmtime 48 cannot execute a switch that replies with a typed function reference, so that case uses binary validation.
 
 The `nominal-emission` group checks record and enum identity across modules with different reachable declarations.
 It also checks inherited fields before mutation, recursive layouts and the distinction between rejected host arguments and runtime traps.

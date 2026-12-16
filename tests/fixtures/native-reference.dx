@@ -1,0 +1,23 @@
+(import std/pair)
+
+(type/alias Split (FnRef i32/T [i32/T i64/T bool/T]))
+
+(global (mut visits) i32/T 0)
+
+(fn/private split [(n i32/T)] (pair/T i32/T (pair/T i64/T bool/T))
+  (do
+    (global/set visits (+ (global/get visits) 1))
+    (pair/make (+ n 1) (pair/make (i64/from-i32 n) (< n 0)))))
+
+; Supplies a callback with three unboxed results.
+(fn supply [] Split
+  (ref/values split))
+
+; Counts calls that reached the callback.
+(fn count [] i32/T
+  (global/get visits))
+
+; Reads each slot of a callback supplied by another module.
+(fn consume [(f Split) (n i32/T)] i64/T
+  (let [a [b negative]] (apply f n)
+    (i64/+ b (i64/from-i32 (if negative (- 0 a) a)))))
