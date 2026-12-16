@@ -44,6 +44,11 @@ Run `tests/commands.sh --compiler FILE.wasm command-references` with a current s
 
 ## Diagnostics and fixtures
 
+For standalone validation, carry `signature/Error` through nested checks and call `signature/format-error` at the text boundary.
+Use `signature/problem` with the offending written token when a lookup fails.
+Preserve any more specific location already supplied by a nested check.
+Check the full diagnostic with an emoji before the error to catch confusion between UTF-16 offsets and displayed columns.
+
 For diagnostic tests that assert a source location, use `@dx.compile_source_with_loader` with the original source.
 Passing parsed forms directly to `@dx.compile_wat` can yield the unlocated error instead.
 For reader sugar, anchor a distinct source form and retain the original through rewriting.

@@ -7,6 +7,14 @@ const module = new WebAssembly.Module(readFileSync(process.argv[2]))
 assert.deepEqual(WebAssembly.Module.imports(module), [])
 const compiler = createCompiler(module)
 const entry = 'app.dx'
+const empty = compiler.compile({[entry]: ''}, entry)
+assert.ifError(empty.error)
+assert.deepEqual(compiler.compile({[entry]: '; no exports\n'}, entry), empty)
+const emptyModule = new WebAssembly.Module(empty.bytes)
+assert.deepEqual(WebAssembly.Module.imports(emptyModule), [])
+assert.deepEqual(WebAssembly.Module.exports(emptyModule), [])
+new WebAssembly.Instance(emptyModule)
+
 const files = {
   [entry]: '(import helper) (fn answer [] i32/T (helper/value)) (fn twice [] i32/T (* 2 (answer)))',
   'helper.dx': '(fn value [] i32/T 21)',
@@ -96,7 +104,7 @@ for (const invalid of [-1, 0, 1.5, 2 ** 32 + 1, NaN, '1']) {
 }
 for (const [source, diagnostic] of [
   ['(fn/private unused [] i32/T false)', 'app.dx:1:29: function result expects i32/T, got bool/T'],
-  ['(export "ghost" missing)', 'unknown function missing'],
+  ['(export "ghost" missing)', 'app.dx:1:17: unknown function missing'],
   ['(test "bad" 42)', 'app.dx:1:13: test expects bool/T, got i32/T'],
   ['(import helper)', 'app.dx:1:1: helper.dx: not found'],
 ]) {
@@ -198,7 +206,7 @@ assert.deepEqual(compiler.renameAtOffset({[entry]: testSource}, entry, testSourc
 const badExport = compiler.snapshot({[entry]: '(fn answer [] i32/T 42) (export "answer" answer)'})
 assert.deepEqual(badExport.typeAt(entry, 1, 5), {ok: true, type: '(-> i32/T)'})
 assert.deepEqual(badExport.definitionAt(entry, 1, 5), {ok: true, definition: 'app.dx:1:5'})
-assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'duplicate export answer'})
+assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'app.dx:1:33: duplicate export answer'})
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)
 assert.match(compiler.compile(caller, entry, 'run').error, /std\/sample/)
 assert.equal(compiler.unpack(compiler.pack('a🙂λ')), 'a🙂λ')

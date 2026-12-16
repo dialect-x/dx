@@ -67,10 +67,22 @@
 (test "invalid exports remain diagnosable before and after a successful position lookup"
   (let prepared (editor "(fn f [] i32/T 42) (export \"f\" f)")
     (and
-      (match (pipeline/check prepared) ((Err "duplicate export f") true) (_ false))
+      (match (pipeline/check prepared) ((Err "sample.dx:1:28: duplicate export f") true) (_ false))
       (match (saved prepared) ((None) true) (_ false))
       (match (pipeline/query prepared 1 5 false) ((Ok "(-> i32/T)") true) (_ false))
-      (match (pipeline/check prepared) ((Err "duplicate export f") true) (_ false)))))
+      (match (pipeline/check prepared) ((Err "sample.dx:1:28: duplicate export f") true) (_ false)))))
+
+(test "explicit export errors locate the target or the malformed declaration"
+  (let rejects (lambda [(code text/T) (expected text/T)] bool/T
+    (match (pipeline/check (editor code))
+      ((Err message) (text/= message (text/format "sample.dx:" expected)))
+      (_ false)))
+    (and
+      (rejects "(export \"🙂\" absent)" "1:13: unknown function absent")
+      (rejects "(export \"m\" (memory missing))" "1:21: unknown memory missing")
+      (rejects "(export \"cell\" (global))" "1:16: invalid export")
+      (rejects "(export \"a\")" "1:1: invalid export")
+      (rejects "(fn (f A) [(x A)] A x)\n(export \"x\" f)" "2:13: cannot export generic function f"))))
 
 (test "failed declarations and tests never publish partial editor results"
   (let fails (lambda [(code text/T)] bool/T

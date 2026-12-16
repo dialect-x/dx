@@ -73,27 +73,26 @@
 
 (struct/private Exports [(functions (vector/T emit/Export)) (externals (array/T emit/External))])
 
-(fn/private function-export [(index symbol/T) (start text/T) (name text/T) (label text/T) (op text/T)]
-  (result/T emit/Export text/T)
+(fn/private function-export [(index symbol/T) (start text/T) (file source/Source) (target reader/Form)
+  (name text/T) (label text/T) (op text/T)]
+  (result/T emit/Export signature/Error)
   (let/* [
     (item (try/result (symbol/lookup index start (variant _ Function) name)
-      :map-error (lambda [error] (explain "function" name error))))
+      :map-error (lambda [error] (signature/problem file target (explain "function" name error)))))
     ; An explicit host interface needs a written result even if a prior query inferred it.
     (sig (try/result (function/check-in index item (get item owner)
       (variant _ Some (lambda [_ plan]
         (raise (signature/problem (get item source) (array/get (get plan variables) 0)
-          (text/format "exported function '" name "' requires an explicit result type"))))))
-      :map-error signature/format-error))
+          (text/format "exported function '" name "' requires an explicit result type"))))))))
     (native (text/= op "export/values"))]
     (do
       (if (function/restricted sig)
-        (raise "cannot export a function requiring a bounded callback") ())
+        (raise (signature/problem file target "cannot export a function requiring a bounded callback")) ())
       (if (function/guarded sig)
-        (raise "cannot export a function with checked callback fields or payloads") ())
+        (raise (signature/problem file target "cannot export a function with checked callback fields or payloads")) ())
       (if (> (array/length (get sig variables)) 0)
-        (raise (text/format "cannot export generic function " name)) ())
-      (if native (do (try/result (signature/native-parts (body/arrow sig) op)
-        :map-error signature/format-error) ()) ())
+        (raise (signature/problem file target (text/format "cannot export generic function " name))) ())
+      (if native (do (try/result (signature/native-parts (body/arrow sig) op)) ()) ())
       (variant _ Ok (new emit/Export label item native)))))
 
 (fn/private external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]
@@ -129,25 +128,28 @@
     (exports ((vector/create emit/Export)))
     (externals ((vector/create emit/External)))
     (_ (try/result (array/try-for-each (get (get unit body) declarations)
-      (lambda [(form reader/Form)] (result/T unit/T text/T)
+      (lambda [(form reader/Form)] (result/T unit/T signature/Error)
         (match (get form value)
-          ((Group 40 (:array {value (Symbol (:as (:or "export" "export/values") op))} {value (Text label)} target))
+          ((Group 40 (:array {value (Symbol (:as (:or "export" "export/values") op))}
+            (:as {value (Text label)} token) target))
             (do
-              (if (and command (text/= label "")) (raise "empty export name") ())
-              (if (set/insert seen label) () (raise (text/format "duplicate export " label)))
+              (if (and command (text/= label "")) (raise (signature/problem file token "empty export name")) ())
+              (if (set/insert seen label) () (raise (signature/problem file token (text/format "duplicate export " label))))
               (match (get target value)
                 ((Symbol name)
-                  (variant _ Ok (vector/push exports (try/result (function-export index start name label op)))))
+                  (variant _ Ok (vector/push exports (try/result (function-export index start file target name label op)))))
                 ((Group 40 (:array {value (Symbol (:as (:or "table" "global" "tag") kind))} token)) :when (text/= op "export")
-                  (let resolved (try/result (external-target index start file kind token) :map-error signature/format-error)
+                  (let resolved (try/result (external-target index start file kind token))
                     (variant _ Ok (vector/push externals (new emit/External label resolved)))))
-                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol name)})) :when (text/= op "export")
+                ((Group 40 (:array {value (Symbol "memory")} (:as {value (Symbol name)} memory))) :when (text/= op "export")
                   (do (try/result (symbol/lookup index start (variant _ Memory) name)
-                    :map-error (lambda [_] (text/format "unknown memory " name)))
+                    :map-error (lambda [_] (signature/problem file memory (text/format "unknown memory " name))))
                     (variant _ Ok ())))
-                (_ (raise "invalid export")))))
-          ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) (raise "invalid export"))
-          (_ (variant _ Ok ())))))))]
+                (_ (raise (signature/problem file target "invalid export"))))))
+          ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest))
+            (raise (signature/problem file form "invalid export")))
+          (_ (variant _ Ok ())))))
+      :map-error signature/format-error))]
     (variant _ Ok (new Exports exports (array/of-vector externals)))))
 
 ; Emits a plain module with implicit functions and explicit exports.

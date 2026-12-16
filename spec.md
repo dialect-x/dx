@@ -244,6 +244,8 @@ Standalone commands export a generated `_start` wrapper and honor explicit funct
 Multiple host names for one function share its Wasm index.
 Both checkers validate explicit exports even without a `main` function.
 Export labels share a namespace across functions, memories, globals, tables and tags.
+The standalone compiler locates a duplicate explicit export at its quoted label and an unknown target at its written name.
+Malformed targets point to the target form and malformed declarations point to the opening parenthesis.
 A plain module check includes generated test names and implicitly exported functions in that namespace.
 Use `(module/exports explicit)` to suppress implicit function exports.
 In plain modules explicit exports retain their declaration order across functions, tables, memories, globals and tags.
@@ -2056,9 +2058,9 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Audit the [diagnostic tests](src/diagnostics_test.mbt) and the expression cases in the [language tests](src/language_test.mbt).
-Compare error locations, empty modules and numeric boundaries through the standalone command and evaluator.
-Keep assertions about WAT formatting with the historical driver.
+Audit [binary emission](src/binary_test.mbt) against the standalone Wasm tests.
+Check evaluation order, shared signatures, tail calls and local numbering through emitted Wasm.
+Keep assertions about WAT formatting and assembler fallback with the historical driver.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2066,6 +2068,11 @@ Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [pipeline checks](compiler/pipeline.test.dx) preserve export diagnostics across position queries and count displayed columns after non-BMP text.
+The [command checks](tests/command-exports.mjs) locate invalid exports in plain modules and commands.
+The [evaluator](tests/launcher.mjs) recovers from out-of-range literals and invalid calls in one session.
+The [in-memory checks](tests/in-memory.mjs) instantiate empty modules and verify that comment-only input produces identical bytes.
 
 The [reader checks](tests/reader-emission.mjs) replay the shared scanner and leaf fixtures through the generated reader.
 They compare UTF-16 token spans for valid input, decoded leaf values, binary64 bits and the first diagnostic for malformed input.

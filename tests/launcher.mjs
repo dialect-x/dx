@@ -186,6 +186,18 @@ function checkEvaluation() {
     {ok: false, diagnostic: 'expected one expression'},
     {ok: true, type: 'i32/T', value: '42'},
   ])
+  const integers = [
+    '2147483648', '-2147483649', '1.5', '(+ 1)', '(+ 1 2 3)', '(+ 1 x)',
+    '(+ -2147483648 (+ 0 2147483647))',
+  ].join('\n')
+  const invalid = {ok: false, diagnostic: '<eval>:1:1: expected an i32/T literal'}
+  assert.deepEqual(invoke(['eval', '--stdio'], {input: integers}).trimEnd().split('\n').map(line => JSON.parse(line)), [
+    invalid, invalid, invalid,
+    {ok: false, diagnostic: "<eval>:1:2: '+' expects 2 arguments, got 1"},
+    {ok: false, diagnostic: "<eval>:1:2: '+' expects 2 arguments, got 3"},
+    {ok: false, diagnostic: "<eval>:1:6: unbound name 'x'"},
+    {ok: true, type: 'i32/T', value: '-1'},
+  ])
   const input = [
     '(', '1 2', '(if 2 3 4)', '(i32// 1 0)', '(array/literal _ (array/literal _ (lambda [(x i32/T)] x)))',
     '(dx-eval-value)', '(import std/cli)', '(let x 42 x)', 'x',
