@@ -200,6 +200,7 @@ The bottom heap type `nocont` also fits.
 Reads of uninitialized non-null locals report `UninitializedLocal`.
 
 Global declarations preserve continuation type, nullability and mutability.
+Recovery of a continuation global whose signature refers to a record is still unsupported.
 A local initializer may read an earlier immutable global of a compatible type or supply a matching typed null for a nullable global.
 A selected export pulls in its initializer dependencies.
 A read of a mutable global captures the reference before any later store.
@@ -533,8 +534,11 @@ The reader can recover a two-member Wasm recursion group with a record first and
 At least one parameter or result must refer to the record.
 That reference can appear in any position.
 Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier standalone types.
-Those earlier types can be records, arrays or functions.
-The reader preserves the parameter types, results and nullability of nested function references.
+Those earlier types can be records, arrays, functions or continuations.
+The reader preserves the parameter types, results and nullability of nested function and continuation references.
+For example, `(FnRef Node (cont/T Point i32/T) (cont/T Point i32/T))` can pass a continuation through a visitor on `Node`.
+Selecting an export that exposes only `Node` also exposes `Point` through the continuation signature.
+The [continuation tests](../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
 The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
 Both types must be final and have no parent.

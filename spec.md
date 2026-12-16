@@ -948,7 +948,7 @@ Debug names affect declarations and field accesses only after the reader determi
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and its callback second.
 The callback must refer to the record in at least one parameter or result.
-Other slots can carry numbers, vectors, supported abstract references, earlier standalone records, arrays or functions and the record itself.
+Other slots can carry numbers, vectors, supported abstract references, earlier standalone records, arrays, functions or continuations and the record itself.
 Resolve earlier aggregates before constructing the group and propagate visibility through the callback’s parameters and results.
 The callback field and each record reference can be nullable independently.
 Zero and multiple results use native result lists subject to the usual package identity checks.
@@ -1882,12 +1882,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Recover a recursive record callback that takes or returns an earlier standalone continuation.
-Start with `(struct Node [(visit (FnRef Node (Nullable (cont/T i32/T i32/T)) (Nullable (cont/T i32/T i32/T))))])`.
-Preserve nullability and the underlying function signature across rebuilds.
-Validate the original and recovered modules with stack switching enabled and exercise a resumed value.
+Recover a global holding a nullable continuation whose signature refers to an earlier standalone record.
+Start with a typed null of type `(Nullable (cont/T Point i32/T))`, which currently reports an unsupported global type.
+Check that selecting the global retains the record declaration and that a mutable global can round-trip a live continuation.
+Keep incompatible signatures and invalid initializers rejected.
 
 ### Recent progress
+
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can receive and return a typed continuation.
+The [continuation tests](tests/continuation-recovery.mjs) resume values through required and nullable signatures across two rebuilds.
+A separate test passes a record to the resumed function and checks that selecting only the enclosing record keeps the parameter type visible.
 
 [Checked return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
 The [summary tests](pkg/analysis/call.test.dx) require every arm to return the same parameter and reject shadowing or early exits in guards and discarded expressions.

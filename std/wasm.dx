@@ -3018,7 +3018,7 @@
     ((:or (Numeric _) (Vector) (Reference {heap (Func)})) true)
     ((Reference {heap (TypeIndex i)})
       (or (= i index) (and (i32/less-unsigned i index) (final-root-type types i)
-        (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func))) true) (_ false)))))
+        (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array) (Func) (Cont))) true) (_ false)))))
     ((Reference ref) (gc-slot-type ref))))
 
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
@@ -3179,7 +3179,8 @@
       (match (map/get (get bindings aggregates) child)
         ((Some layout) (set (get layout visibility) exposed true))
         ((None) (trap))))
-    ((Callback {shape {parameters params result results}})
+    ((:or (Callback {shape {parameters params result results}})
+      (Continuation {shape {parameters params result results}}))
       (do (expose-fields bindings params 0)
         (iter/for-each (iter/range 0 (get results count)) (lambda [i]
           (expose-slot bindings (result-slot results i))))))
@@ -3657,7 +3658,7 @@
   (result/T SlotType ExpressionError)
   (match (get ref heap)
     ((TypeIndex i) :when (continuation-ref types ref)
-      (continuation-slot types i ref (signature-budget) fail))
+      (continuation-slot (module-scope types) types i ref fail))
     (_ :when (gc-slot-type ref) (variant _ Ok (gc-slot ref)))
     (_ (function-slot types ref fail))))
 
@@ -4223,17 +4224,15 @@
             (match (get ref heap)
               ((TypeIndex i) :when (= i first)
                 (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings first)))))
-              ((TypeIndex i)
-                (match (map/get (get bindings aggregates) i)
-                  ((Some layout) (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))
-                  ; Nested functions cannot refer back into this group.
-                  (_ (variant SignatureScope Inside (get (get bindings interface) types) first 1 budget
-                    (variant _ Body bindings)))))
+              ; Earlier dependencies follow ordinary nested signature rules.
+              ((TypeIndex _)
+                (return (signature-slot ty (variant SignatureScope Inside (get (get bindings interface) types)
+                  first 1 budget (variant _ Body bindings)))))
               (_ (return (raise fail)))))
           ((Direct types use budget)
             (let i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail))))
               (match (indexed-heap-kind types i)
-                ((Some (Cont)) (return (continuation-slot types i ref budget fail)))
+                ((Some (Cont)) (return (continuation-slot (variant SignatureScope Module types budget use) types i ref fail)))
                 ((Some (:as (:or (Struct) (Array)) kind))
                   (return (signature-aggregate use i kind (get ref nullable))))
                 (_ (variant SignatureScope Module types budget use)))))
@@ -4242,8 +4241,7 @@
               ((TypeIndex i) :when (i32/less-unsigned i parent)
                 (match (indexed-heap-kind types i)
                   ((Some (Cont))
-                    (let cb (try/result (resolve-continuation scope types i fail))
-                      (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
+                    (return (continuation-slot scope types i ref fail)))
                   ((Some (:as (:or (Struct) (Array)) kind)) :when (final-root-type types i)
                     (return (signature-aggregate use i kind (get ref nullable))))
                   (_ scope)))
@@ -4516,7 +4514,7 @@
         (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
     ((Continuation cb)
       (let bad (variant ExpressionError UnsupportedOperandType position)
-        (continuation-assignment (try/result (recovery-types ctx bad)) cb value bad)))
+        (continuation-assignment ctx cb value bad)))
     ((Callback cb) (callback-argument ctx cb value position))
     ((Float wide) (match value
       ((Float other operand) :when (bool/= wide other) (variant result/T Ok operand))
@@ -4918,9 +4916,11 @@
     ((TypeIndex i) (match (indexed-heap-kind types i) ((Some (Cont)) true) (_ false)))
     (_ false)))
 
-(fn/private continuation-callback [(types TypeSection) (index i32/T) (failure ExpressionError)]
+(fn/private continuation-callback [(ctx Reconstructor) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
-  (resolve-continuation (module-scope types) types index failure))
+  (let types (try/result (recovery-types ctx failure))
+    (resolve-continuation (variant SignatureScope Module types (signature-budget) (body-aggregates ctx))
+      types index failure)))
 
 (fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
@@ -4933,9 +4933,9 @@
 
 ; Keep the continuation's own index and nullability at the call boundary.
 ; Only its parameter and result layout come from the underlying function.
-(fn/private continuation-slot [(types TypeSection) (index i32/T) (ref RefType) (budget SignatureBudget) (fail ExpressionError)]
+(fn/private continuation-slot [(scope SignatureScope) (types TypeSection) (index i32/T) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (let cb (try/result (resolve-continuation (variant SignatureScope Module types budget (variant _ Unavailable)) types index fail))
+  (let cb (try/result (resolve-continuation scope types index fail))
     (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape))))))
 
 (fn/private continuation-value [(index i32/T) (value Expression)] Expression
@@ -4947,18 +4947,18 @@
     (and (same-slot (parameter-type source (+ skip i)) (parameter-type target i))
       (same-suffix source target skip (+ i 1)))))
 
-(fn/private continuation-assignment [(types TypeSection) (cb CallbackType) (value Expression) (bad ExpressionError)]
+(fn/private continuation-assignment [(ctx Reconstructor) (cb CallbackType) (value Expression) (bad ExpressionError)]
   (result/T Expression ExpressionError)
   (let/* [
     (ref (get cb type))
     (index (match (get ref heap) ((TypeIndex i) i) (_ (return (raise bad)))))
-    (operand (try/result (continuation-operand types index (get cb shape) value bad)))]
+    (operand (try/result (continuation-operand ctx index (get cb shape) value bad)))]
     (match value
       ((Reference (Dynamic source _)) :when (! (get source nullable))
         (variant _ Ok (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/nullable ") operand) operand)))
       (_ (if (get ref nullable) (variant _ Ok operand) (raise bad))))))
 
-(fn/private continuation-operand [(types TypeSection) (index i32/T) (shape CallSignature)
+(fn/private continuation-operand [(ctx Reconstructor) (index i32/T) (shape CallSignature)
   (operand Expression) (bad ExpressionError)] (result/T Expression ExpressionError)
   (let [heap expr] (match operand
     ((Reference (Dynamic ref expr)) (pair/make (get ref heap) expr))
@@ -4967,7 +4967,7 @@
     (match heap
       ((NoCont) (variant _ Ok expr))
       ((TypeIndex actual) :when (or (= actual index)
-        (same-signature shape (get (try/result (continuation-callback types actual bad)) shape)))
+        (same-signature shape (get (try/result (continuation-callback ctx actual bad)) shape)))
         (variant _ Ok expr))
       (_ (raise bad)))))
 
@@ -5086,8 +5086,7 @@
   (ctx Reconstructor) (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [
     (failure (variant ExpressionError UnsupportedControl position))
-    (types (try/result (recovery-types ctx failure)))
-    (cb (try/result (continuation-callback types index failure)))
+    (cb (try/result (continuation-callback ctx index failure)))
     (shape (get cb shape))
     (params (get shape parameters))]
     (match stack
@@ -5099,7 +5098,7 @@
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
         (let/* [
-          (value (try/result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+          (value (try/result (continuation-operand ctx index shape operand (variant ExpressionError UnsupportedOperandType position))))
           ; A null-only value needs the instruction's signature before dX can resume or bind it.
           (k (match operand
             ((Reference (Dynamic {heap (NoCont)} _))
@@ -5131,7 +5130,7 @@
                     (pair/make tail (list/prepend exn clauses))))))
             (_ (let count (match op
               ((ContBind _ target)
-                (let next (try/result (continuation-callback types target failure))
+                (let next (try/result (continuation-callback ctx target failure))
                   (try/result (bound-count shape (get next shape) position))))
               (_ (get params count)))
               (try/result (take-arguments ctx position inputs count (variant option/T Some params) clauses))))))
@@ -5345,7 +5344,9 @@
                         (canonical (new RefType (get ref nullable) (variant HeapType TypeIndex target)))]
                         (return (variant _ Ok (variant SlotType Callback (new CallbackType canonical shape))))))
                     (_ (variant SignatureScope Module types budget (body-aggregates ctx)))))
-                ((Some (Cont)) (return (continuation-slot types index ref budget fail)))
+                ((Some (Cont))
+                  (return (continuation-slot (variant SignatureScope Module types budget (body-aggregates ctx))
+                    types index ref fail)))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try/result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
                     (return (variant _ Ok (aggregate-slot layout (get ref nullable))))))

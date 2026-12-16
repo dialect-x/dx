@@ -40,6 +40,64 @@ export function checkContinuations(path, reverse, compile, standalone) {
     assert.equal(execFileSync(process.execPath,
       ['--experimental-wasm-wasmfx', '-e', invoke, path, name], {encoding: 'utf8'}), expected)
   }
+  // The continuation is outside the recursion group and has a distinct argument width.
+  for (const nullable of [false, true]) {
+    const slot = nullable ? '(ref null $k)' : '(ref $k)'
+    const type = nullable ? '(Nullable (cont/T i64/T i32/T))' : '(cont/T i64/T i32/T)'
+    assemble(`(module
+      (type $step (func (param i64) (result i32)))
+      (type $k (cont $step))
+      (rec (type $node (struct (field (ref $visit))))
+           (type $visit (func (param (ref $node) ${slot}) (result ${slot}))))
+      (func $keep (export "keep") (type $visit) local.get 1)
+      (func $inc (type $step) local.get 0 i32.wrap_i64 i32.const 1 i32.add)
+      (elem declare func $keep $inc)
+      (func (export "run") (result i32)
+        i64.const 41
+        ref.func $keep struct.new $node
+        ref.func $inc cont.new $k
+        ref.func $keep struct.new $node struct.get $node 0
+        call_ref $visit resume $k)
+      ${nullable ? `(func (export "absent") (result i32)
+        ref.func $keep struct.new $node ref.null $k call $keep ref.is_null)` : ''})`)
+    for (let round = 0; round <= 2; round++) {
+      checkWithGC('run', '42')
+      if (nullable) checkWithGC('absent', '1')
+      if (round === 2) break
+      const result = reverse()
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(result.stdout.includes(` ${type} ${type})`), result.stdout)
+      assemble(compile(result.stdout))
+    }
+  }
+  // Selecting id reaches point only through the callback's continuation parameter.
+  assemble(`(module
+      (type $point (struct (field i32)))
+      (type $step (func (param (ref $point)) (result i32)))
+      (type $k (cont $step))
+      (rec (type $node (struct (field (ref $visit))))
+           (type $visit (func (param (ref $node) (ref $k)) (result (ref $k)))))
+      (func $keep (export "keep") (type $visit) local.get 1)
+      (func (export "id") (param (ref $node)) (result (ref $node)) local.get 0)
+      (func $read (type $step) local.get 0 struct.get $point 0)
+      (elem declare func $keep $read)
+      (func (export "run") (result i32)
+        i32.const 42 struct.new $point
+        ref.func $keep struct.new $node
+        ref.func $read cont.new $k
+        ref.func $keep struct.new $node struct.get $node 0
+        call_ref $visit resume $k))`)
+  checkWithGC('run', '42')
+  const selectedNode = reverse('id')
+  assert.equal(selectedNode.status, 0, selectedNode.stderr)
+  assert.match(selectedNode.stdout, /\(struct point /)
+  assert.match(selectedNode.stdout, /\(cont\/T point i32\/T\)/)
+  const withPoint = reverse()
+  assert.equal(withPoint.status, 0, withPoint.stderr)
+  assemble(compile(selectedNode.stdout))
+  validate()
+  assemble(compile(withPoint.stdout))
+  checkWithGC('run', '42')
   if (standalone) {
     assemble(compile(`(struct Request [(value i32/T)])
       (tag ask [Request] i32/T)
