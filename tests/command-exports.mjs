@@ -586,6 +586,36 @@ function checkGlobals() {
   const client = build(selected, 'linked.wasm')
   linked(client)
   assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
+
+  writeFileSync(entry, `(module/exports explicit)
+(export "cell" (global total))
+(export "read" total)
+(fn total [] i32/T (global/get total))
+(global (mut total) i32/T -42)
+(import/global single "host" "single" f32/T)
+(import/global double "host" "double" f64/T)
+(import/global (mut narrow) "host" "narrow" f32/T)
+(import/global (mut wide) "host" "wide" f64/T)
+(fn copy [] unit/T
+  (do
+    (global/set narrow (global/get single))
+    (global/set wide (global/get double))))
+(export "copy" copy)
+(fn main [] unit/T ())`)
+  for (const library of [true, false]) {
+    const args = library ? [...selected, '--module'] : selected
+    const module = new WebAssembly.Module(build(args, library ? 'cells-library.wasm' : 'cells-command.wasm'))
+    const narrow = new WebAssembly.Global({value: 'f32', mutable: true})
+    const wide = new WebAssembly.Global({value: 'f64', mutable: true})
+    const double = 1 + 2 ** -40
+    const api = new WebAssembly.Instance(module, {host: {single: -0, double, narrow, wide}}).exports
+    assert.equal(api.read(), -42)
+    api.cell.value = 42
+    assert.equal(api.read(), 42)
+    api.copy()
+    assert.equal(narrow.value, -0)
+    assert.equal(wide.value, double)
+  }
 }
 
 function checkText() {

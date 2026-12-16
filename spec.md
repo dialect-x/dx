@@ -3,6 +3,7 @@
 ## Current bootstrap
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
+Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) when the compiler can trace them to a literal.
 Checks and builds validate explicit exports in each declaring namespace.
 Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).
 
@@ -2102,13 +2103,17 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with generic record layouts, opaque generic storage, globals and constant initializers.
+Continue with pattern coverage, aliases, alternative bindings and nullable references.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [global tests](tests/standalone/global.test.dx) exercise immutable boolean copies, exact integers, signed zero and NaN payloads in Wasm.
+The [host checks](tests/command-exports.mjs) distinguish a global from a function with the same name and copy both float widths between imported cells.
+The [specialization tests](tests/standalone/specialization.test.dx) read private generic storage through an opaque record at two widths.
 
 The [pipeline tests](compiler/pipeline.test.dx) check invalid dependency exports after cursor queries and compare output bytes when a dependency exports an unused helper.
 The [position tests](compiler/position.test.dx) follow function names in `start`, `export` and `export/values`.

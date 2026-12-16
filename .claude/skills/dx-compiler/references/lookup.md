@@ -238,6 +238,8 @@ Follow `body/global-initializer` for type and constant checks and `program.dx` f
 Use `node tests/signatures.mjs --cross --globals` for the shared reference cases and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
 Keep raw constant reads in `emit/read-global` separate from function reads that normalize booleans.
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
+When folding a global read, validate each link before replacing it with a literal.
+Test a local copy of a host value as well as a copy of a literal and check that editor queries still find the original binding.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.

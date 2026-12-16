@@ -229,6 +229,16 @@
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))
 
+(test "folded booleans keep source bindings without retaining extra command globals"
+  (let/* [
+    (tail "(fn check [] bool/T (array/get (global/get flags) 0)) (export \"check\" check) (fn main [] unit/T ())")
+    (direct (editor (text/format "(global flags (array/T bool/T) (array/literal bool/T true)) " tail)))
+    (copies (editor (text/format "(global first bool/T true)\n(global copy bool/T (global/get first))\n"
+      "(global flags (array/T bool/T) (array/literal bool/T (global/get copy))) " tail)))]
+    (and
+      (match (pipeline/query copies 3 66 true) ((Ok "sample.dx:2:9") true) (_ false))
+      (equal/same (output direct true) (output copies true)))))
+
 (test "a dependency's private export neither retains its body nor collides with an entry label"
   (let/* [
     (root (text/format "(module/exports explicit) (import dep) (fn main [] unit/T ()) "

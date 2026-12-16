@@ -3031,15 +3031,30 @@
             (variant _ Ok ())
             (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))))
 
-(fn/private constant-operand [(scope Scope) (value Expr)] (result/T Expr signature/Error)
+; A host boolean may contain any i32 and needs runtime normalization.
+; Fold only immutable copies whose source positions decrease to a literal.
+(fn/private boolean-constant [(scope Scope) (site ConstantSite) (value Expr) (target cell/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (constant-read scope site value target)))
+    (item (get target item))]
+    (match (get target origin)
+      ((Local {value (Boolean flag)}) (variant _ Ok (with value {op (variant _ Bool flag)})))
+      ((Local {value (Group 40 (:array {value (Symbol "global/get")} token))})
+        (let next (try/result (cell/lookup (get scope index) (get item owner) (get item source) token))
+          (boolean-constant (with scope {owner (get item owner)})
+            (variant _ GlobalCell (get (get item token) start)) value next)))
+      (_ (raise (error scope (get value form) "a boolean global read needs runtime normalization in an aggregate initializer"))))))
+
+(fn/private constant-operand [(scope Scope) (site ConstantSite) (value Expr)] (result/T Expr signature/Error)
   (match (get value op)
     ; Bit reinterpretation and normalization of imported booleans are runtime instructions.
     ((Primitive "f32/from-bits" (:array {op (Int bits)}))
       (variant _ Ok (with value {op (variant _ Float32 bits)})))
     ((Primitive "f64/from-bits" (:array {op (Int high)} {op (Int low)}))
       (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits high low))})))
-    ((GlobalGet _) :when (text/= (get (signature/underlying (get value type)) name) "bool/T")
-      (raise (error scope (get value form) "a boolean global read needs runtime normalization in an aggregate initializer")))
+    ((GlobalGet target) :when (text/= (get (signature/underlying (get value type)) name) "bool/T")
+      (boolean-constant scope site value target))
     (_ (variant _ Ok value))))
 
 (fn/private constant [(scope Scope) (site ConstantSite) (expr Expr) (pending (list/T Expr))]
@@ -3054,7 +3069,7 @@
           (raise (error scope (get expr form) "initializer array literal exceeds 10000 elements")) ())
           (try/result (array/try-fold args 0
             (lambda [(i i32/T) (input Expr)] (result/T i32/T signature/Error)
-              (do (array/set args i (try/result (constant-operand scope input)))
+              (do (array/set args i (try/result (constant-operand scope site input)))
                 (variant _ Ok (+ i 1))))))
           (match (array/fold args pending (lambda [rest value] (list/prepend value rest)))
             ((Link next rest) (return (constant scope site next rest)))
@@ -3064,7 +3079,7 @@
         ; Normalize this fresh initializer so emission never needs local spill slots.
         (do (try/result (array/try-for-each (array/clone fields)
           (lambda [(input Initializer)] (result/T unit/T signature/Error)
-            (let value (try/result (constant-operand scope (get input value)))
+            (let value (try/result (constant-operand scope site (get input value)))
               (variant _ Ok (array/set fields (get (get input field) index) (with input {:value})))))))
           (match (array/fold fields pending (lambda [rest input] (list/prepend (get input value) rest)))
             ((Link next rest) (return (constant scope site next rest)))

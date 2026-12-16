@@ -696,7 +696,7 @@ Import the shared tag with the same payload signature and bind the text in a cat
 Global initializers are constant expressions.
 Put required startup effects in a function named by `start`.
 Commands retain global imports, exported globals, globals read or written by live code and globals used by active segment offsets.
-Each retained initializer keeps the earlier immutable globals it reads.
+An initializer keeps the earlier immutable globals it still reads after constant folding.
 Unused local globals disappear along with their text data and initialization instructions.
 A retained callback global keeps its function and any required host adapter.
 A cycle between a callback and a global disappears if nothing reachable uses either one.
@@ -705,7 +705,10 @@ Libraries retain all declared globals.
 
 A global can store a [concrete record or array](#concrete-record-and-array-tables).
 A record initializer may use `new` with constant fields, including nested records and reads of earlier immutable globals.
-Use boolean literals for boolean fields because reading a boolean global can require runtime normalization.
+Boolean fields and array elements can read earlier immutable globals initialized with `true`, `false` or a chain of copies of those literals.
+The compiler folds these reads into the initializer.
+A boolean from a host import can require normalization even after copying it into an immutable local global.
+Read it in a function such as the [startup function](#module-startup) when filling a record or array.
 Wasm allocates the record once per module instance.
 Copying the reference into a second global preserves identity.
 

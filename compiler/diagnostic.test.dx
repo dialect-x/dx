@@ -890,6 +890,8 @@
       75 "private type in public signature: Tree")
     (rejects "(namespace dep (struct/private S [])) (fn f [] unit/T (do (new dep/S) ()))"
       64 "unknown type 'dep/S'")
+    (rejects "(namespace lib (struct/private (Cell T) [(v T)]) (struct/opaque (Container T) [(cell (Cell T))]) (fn (make T) [(x T)] (Container T) (new (Container T) (new (Cell T) x)))) (fn bad [] i32/T (get (lib/make 1) cell))"
+      207 "opaque record '(lib/Container i32/T)'")
     (rejects "(namespace dep (struct/private Cell [(v i32/T)]) (struct/opaque Counter [(cell Cell)]) (fn make [] Counter (new Counter (new Cell 42)))) (fn bad [] unit/T (do (get (dep/make) cell) ()))"
       176 "opaque record 'dep/Counter'")))
 
@@ -1335,6 +1337,26 @@
       71 "argument 2 of 'global/set' expects i64/T, got i32/T")
     (rejects "(global x i64/T (i64/literal \"0\")) (fn bad [] i32/T (global/get x))"
       53 "function result expects i32/T, got i64/T")))
+
+(test "aggregate boolean constants require an earlier immutable chain ending in a literal"
+  (and
+    (rejects "(global (mut x) bool/T true) (global flags (array/T bool/T) (array/literal bool/T (global/get x)))"
+      83 "global initializer reads a mutable global")
+    (rejects "(global flags (array/T bool/T) (array/literal bool/T (global/get x))) (global x bool/T false)"
+      54 "expected an earlier global in this namespace")
+    (rejects "(import/global flag \"host\" \"flag\" bool/T) (global x bool/T (global/get flag)) (global flags (array/T bool/T) (array/literal bool/T (global/get x)))"
+      132 "a boolean global read needs runtime normalization in an aggregate initializer")))
+
+(test "global stores preserve both imported widths and exact integer types"
+  (and
+    (rejects "(import/global input \"host\" \"in\" f32/T) (import/global (mut output) \"host\" \"out\" f64/T) (fn copy [] unit/T (global/set output (global/get input)))"
+      127 "argument 2 of 'global/set' expects f64/T, got f32/T")
+    (rejects "(import/global input \"host\" \"in\" f64/T) (import/global (mut output) \"host\" \"out\" f32/T) (fn copy [] unit/T (global/set output (global/get input)))"
+      127 "argument 2 of 'global/set' expects f32/T, got f64/T")
+    (rejects "(global (mut count) i64/T (i64/literal \"+009007199254740993\")) (fn bad [] unit/T (global/set count 7))"
+      100 "argument 2 of 'global/set' expects i64/T, got i32/T")
+    (rejects "(global wide f64/T (f64/from-bits 0 (+ 1 2)))"
+      37 "expected a signed i32/T word")))
 
 (test "floating globals require a literal of the declared width"
   (and

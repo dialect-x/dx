@@ -62,3 +62,20 @@
 (test "separate bounds select methods by name on a concrete enum specialization"
   (and (check (variant (Choice bool/T) Some true))
     (! (check (variant (Choice bool/T) None)))))
+
+(namespace vault
+  (struct/private (Cell T) [(item T)])
+  (struct/opaque (Box T) [(cell (Cell T))])
+
+  ; Wraps a value in private storage.
+  (fn (make T) [(value T)] (Box T)
+    (new (Box T) (new (Cell T) value)))
+
+  ; Reads a value without exposing the storage type.
+  (fn (read T) [(box (Box T))] T
+    (get (get box cell) item)))
+
+(test "opaque records infer different private layouts for boolean and wide fields"
+  (and
+    (vault/read (vault/make true))
+    (i64/= (vault/read (vault/make (i64/literal "9007199254740993"))) (i64/from-bits 2097152 1))))
