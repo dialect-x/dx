@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 export function checkBulkMemory(moduleBinaries) {
-  // Index 128 requires a multibyte immediate, independently of pooled text.
-  const segments = Array.from({length: 128}, (_, i) => `(passive-data pad${i} [])`).join(' ')
+  // An index above 127 requires a multibyte immediate, independently of pooled text.
+  const segments = Array.from({length: 128}, (_, i) => `(data heap ${i} [])`).join(' ')
   const source = `(import/memory heap "env" "bytes" 1)
     (data heap 1 [77])
     (fn copy [(dest i32/T) (src i32/T) (n i32/T)] unit/T (memory/init heap seed dest src n))

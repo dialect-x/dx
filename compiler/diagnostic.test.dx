@@ -1449,6 +1449,49 @@
     (rejects "(data/drop unknown)" 12 "unknown data segment unknown")
     (rejects "(data/drop)" 2 "'data/drop' expects 1 argument, got 0")))
 
+(test "unused integer data runs still check each signed minimum and unsigned maximum"
+  (and
+    (rejects "(passive-data seed [(:i8 0 -129)])" 28 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i8 0 256)])" 28 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i16 0 -32769)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i16 0 65536)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i32 0 -2147483649)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i32 0 4294967296)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i64 0 -9007199254740992)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i64 0 9007199254740992)])" 29 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i16 1.5)])" 27 "integer data outside the literal range")
+    (rejects "(passive-data seed [(:i32 x)])" 27 "expected an integer data literal")
+    (rejects "(passive-data seed [(:i32x4 0 0 0 4294967296)])" 35 "integer data outside the literal range")))
+
+(test "quoted i64 data requires exact decimal integers within the full word range"
+  (and
+    (rejects "(passive-data seed [(:i64 \"-9223372036854775809\")])" 27 "invalid decimal i64 data")
+    (rejects "(passive-data seed [(:i64 \"18446744073709551616\")])" 27 "invalid decimal i64 data")
+    (rejects "(passive-data seed [(:i64 \"3.0\")])" 27 "invalid decimal i64 data")
+    (rejects "(passive-data seed [(:i64 \"+\")])" 27 "invalid decimal i64 data")
+    (rejects "(passive-data seed [(:i64 \"\")])" 27 "invalid decimal i64 data")))
+
+(test "floating data checks spelling and payload width before lowering"
+  (and
+    (rejects "(passive-data seed [(:f32 \"1e39\")])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f64 1e999)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f32 nan:0x800000)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f64 nan:0x10000000000000)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f64 nan:0x0)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f32 nan:0x)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f32 -nan:0xZ)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f32 0.1)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f64 \"1.0\")])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f32x4 1 2 3 4)])" 29 "invalid floating-point data literal")))
+
+(test "shaped data requires a known lane type and exactly sixteen bytes"
+  (and
+    (rejects "(passive-data seed [(:i32x4)])" 21 "wrong lane count for typed data")
+    (rejects "(passive-data seed [(:i32x4 1 2 3)])" 21 "wrong lane count for typed data")
+    (rejects "(passive-data seed [(:i64x2 1 2 3)])" 21 "wrong lane count for typed data")
+    (rejects "(passive-data seed [(:other 3)])" 21 "unsupported data run")
+    (rejects "(passive-data seed [(:i32x4/extra 1 2 3 4)])" 21 "unsupported data run")))
+
 (test "memory initialization resolves the segment and memory before checking operands"
   (and
     (rejects "(memory heap 1) (fn f [] unit/T (memory/init heap bad 0 0 0))" 51 "unknown data segment bad")

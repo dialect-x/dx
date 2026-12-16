@@ -409,11 +409,18 @@
   (let bytes (output (editor "(fn first [] text/T \"🙂\") (fn second [] text/T \"🙂\")") false)
     (equal/same (data-payload bytes) (byte-array/literal 1 1 4 61 216 66 222))))
 
+(test "unused passive data and its only caller disappear from both outputs"
+  (let/* [
+    (live "(module/exports explicit) (fn main [] unit/T ())")
+    (extra "(passive-data unused [1 2 3]) (fn/private dead [] unit/T (data/drop unused))")]
+    (same-output (editor live) (editor (text/format live " " extra)))))
+
 (test "live byte literals share passive low bytes independently of user data and text"
   (let/* [
     (prepared (editor (text/format
       "(module/exports explicit)\n"
       "(passive-data seed [42])\n"
+      "(fn release [] unit/T (data/drop seed)) (export \"release\" release)\n"
       "(fn a [] byte-array/T (byte-array/literal -128 -127 -126 -125 -124 -123 -122))\n"
       "(fn b [] byte-array/T (byte-array/literal 128 129 130 131 132 133 134))\n"
       "(fn c [] byte-array/T (byte-array/literal 134 133 132 131 130 129 128))\n"

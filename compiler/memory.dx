@@ -20,32 +20,48 @@
 (import std/vector)
 (import symbol)
 
+; A named segment can be dropped independently of any other copy of its bytes.
+(struct/private Payload [(token (option/T reader/Form)) (bytes byte-array/T)])
+
 ; Assigns memory indices as functions become reachable.
 ; Retains each declaration once and reserves export names across all index spaces.
-(struct/opaque T [(segments (array/T Segment)) (literals (vector/T byte-array/T))
+(struct/opaque T [(segments (array/T Segment)) (active (array/T Initializer)) (pool (vector/T Payload))
   (definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
-; Starts lowering a module with the names reserved by other export kinds.
-; Reserves their names before assigning memory exports.
+; Reserves the initial data indices for active segments in declaration order.
 (fn create [(names (array/T text/T)) (segments (array/T Segment))] T
-  (let seen ((set/create text/T))
+  (let/* [
+    (seen ((set/create text/T)))
+    (active (array/of-iter (iter/filter-map (iter/of-array segments) (lambda [segment]
+      (match segment ((Active item) (variant _ Some item)) (_ (variant _ None)))))))]
     (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
-      (new T segments (vector/create) (vector/create) (vector/create) seen))))
+      (new T segments active (vector/create) (vector/create) (vector/create) seen))))
 
-; Assigns a reusable passive segment after all user segments, which can be dropped independently.
-(fn literal-slot [(state T) (bytes byte-array/T)] i32/T
-  (let pool (get state literals)
-    (+ (array/length (get state segments))
-      (match (vector/find-index pool (lambda [item] (equal/same item bytes)))
+; Lists the initializers that must run even when no function uses their memory.
+(fn initializers [(state T)] (array/T Initializer) (get state active))
+
+(fn/private passive-slot [(state T) (token (option/T reader/Form)) (bytes byte-array/T)] i32/T
+  (let/* [
+    (pool (get state pool))
+    (found (vector/find-index pool (lambda [item]
+      (match token
+        ((Some name) (match (get item token) ((Some other) (ref/same name other)) (_ false)))
+        ((None) (match (get item token) ((None) (equal/same bytes (get item bytes))) (_ false)))))))]
+    (+ (array/length (get state active))
+      (match found
         ((Some i) i)
-        ((None) (let i (vector/length pool) (do (vector/push pool bytes) i)))))))
+        ((None) (let i (vector/length pool) (do (vector/push pool (new Payload token bytes)) i)))))))
 
-; Appends reachable byte literals in first-use order before the text pool.
-(fn with-literals [(state T) (data (array/T binary/Data))] (array/T binary/Data)
-  (let pool (get state literals)
+; Shares equal byte literals without exposing them to user data drops.
+(fn literal-slot [(state T) (bytes byte-array/T)] i32/T
+  (passive-slot state (variant _ None) bytes))
+
+; Appends reachable passive segments and byte literals in first-use order before the text pool.
+(fn with-passive [(state T) (data (array/T binary/Data))] (array/T binary/Data)
+  (let pool (get state pool)
     (if (= (vector/length pool) 0) data
       (array/of-iter (iter/chain (iter/of-array data)
-        (iter/map (iter/of-vector pool) (lambda [bytes] (variant binary/Data Passive bytes))))))))
+        (iter/map (iter/of-vector pool) (lambda [item] (variant binary/Data Passive (get item bytes)))))))))
 
 (struct/private Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
 
@@ -216,8 +232,11 @@
 ; Represents an integer constant expression evaluated at instantiation.
 (enum Offset (Constant i32/T) (Wide i64/T) (Read cell/T) (Binary i32/T Offset Offset))
 
+; Describes a write to linear memory during instantiation.
+(struct Initializer [(token (option/T reader/Form)) (target symbol/Definition) (offset Offset) (bytes byte-array/T)])
+
 ; Describes a declared data segment in source order.
-(enum Segment (Active (option/T reader/Form) symbol/Definition Offset byte-array/T) (Passive reader/Form byte-array/T))
+(enum Segment (Active Initializer) (Passive reader/Form byte-array/T))
 
 (fn/private address-bits [(file source/Source) (form reader/Form) (n f64/T) (nested bool/T)]
   (result/T i32/T signature/Error)
@@ -397,7 +416,7 @@
     (item (try/result (lookup symbols owner file target)))
     (width (try/result (address-type symbols item)))
     (base (try/result (offset symbols owner file address (text/= width "i64/T"))))]
-    (variant _ Ok (variant _ Active token item base (try/result (contents file items))))))
+    (variant _ Ok (variant _ Active (new Initializer token item base (try/result (contents file items)))))))
 
 ; Checks the bytes of every segment and the target and offset of active segments.
 (fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
@@ -414,13 +433,19 @@
 (enum Bulk (Init symbol/Definition symbol/Definition) (Drop symbol/Definition)
   (Copy symbol/Definition symbol/Definition) (Fill symbol/Definition))
 
-; Finds the shared data index used by memory and array instructions.
-(fn data-slot [(state T) (item symbol/Definition) (i i32/T :default 0)] (result/T i32/T signature/Error)
-  (match (array/maybe-get (get state segments) i)
-    ((Some (:or (Passive token _) (Active (Some token) _ _ _))) :when (ref/same token (get item token))
-      (variant _ Ok i))
-    ((Some _) (data-slot state item (+ i 1)))
-    ((None) (raise (signature/problem (get item source) (get item token) "missing data segment")))))
+; Shares one index per named segment for memory, array and drop instructions.
+(fn data-slot [(state T) (item symbol/Definition)] (result/T i32/T signature/Error)
+  (let token (get item token)
+    (match (array/find-index (get state active) (lambda [segment]
+      (match (get segment token) ((Some name) (ref/same name token)) (_ false))))
+      ((Some slot) (variant _ Ok slot))
+      ((None)
+        (match (array/find-map (get state segments) (lambda [segment]
+          (match segment
+            ((Passive name bytes) :when (ref/same name token) (variant _ Some bytes))
+            (_ (variant _ None)))))
+          ((Some bytes) (variant _ Ok (passive-slot state (variant _ Some token) bytes)))
+          ((None) (raise (signature/problem (get item source) token "missing data segment"))))))))
 
 ; Emits the bulk instruction and its indices before the caller supplies the unit result.
 (fn bulk [(state T) (symbols symbol/T) (op Bulk) (out (vector/T i32/T))] (result/T unit/T signature/Error)

@@ -630,8 +630,14 @@ Use `node tests/signatures.mjs --numeric` to check numeric conversions and the e
 Before using a new primitive in compiler source, build a seed that can emit it and verify the seed with a fresh rebuild.
 
 Trace `memory/segment` for active and passive declarations and `emit/data-segment` for offset dependencies.
-Keep declared segments in source order before pooled text so that lowering knows every named index.
-Count both groups in the data count section and start literal initialization at the number of declared segments.
+Reserve the first indices for active initializers in declaration order.
+Assign passive indices through `memory/data-slot` as memory and array instructions become reachable.
+Match named segments by declaration token and share equal bytes only between anonymous literals.
+Start the text pool after all emitted active and passive segments.
+When testing multibyte indices, retain the preceding segments with active initializers or reachable uses.
+When testing a pooled literal, use a dynamic index and inspect the data section so constant folding cannot bypass the test.
+Check recovery and recompilation separately in `wasm-interface`.
+Recovered source includes unused declarations, while rebuilding can omit them and renumber retained segments.
 Run `node tests/command-exports.mjs --compiler FILE.wasm data` for bulk operations, multibyte indices and early returns.
 The shared fixture also runs under `tests/run-wasm.sh wasm-sections`.
 Test the memory-only path without a synthetic start function as well.

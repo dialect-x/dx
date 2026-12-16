@@ -1439,6 +1439,9 @@ Use `(passive-data seed [1 2 3])` to keep bytes for later copying.
 Use `(data/drop seed)` when the instance no longer needs the bytes.
 The segment starts out available in each new instance and has length zero after a drop.
 Dropping it again is harmless.
+The self-hosted compiler checks every declaration and omits passive segments that no reachable instruction uses.
+Dropping a segment through one namespace alias empties it for every alias in that instance.
+Other segments with the same bytes and byte-array literals remain available.
 A named active segment such as `(data used heap 0 [70])` has already been dropped when the start function runs.
 Both compilers accept namespace aliases for memory and segment operands.
 

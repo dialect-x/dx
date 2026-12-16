@@ -6243,12 +6243,18 @@ export function checkFunctionInterface(compile, work, standalone) {
         local.get 1 local.get 2 local.get 3 memory.init $active return
       end
       local.get 1 local.get 2 local.get 3 memory.init $source))`)
-  const restoredData = compile(recover(bulkData, 'run'))
+  const recoveredData = recover(bulkData, 'run')
+  assert.equal(recoveredData.match(/\(passive-data /g)?.length, 2, recoveredData)
+  const restoredData = compile(recoveredData)
   const dataPayload = binary => {
     const [, , start, size] = knownSections(binary).find(([id]) => id === 11)
     return [...binary.subarray(start, start + size)]
   }
-  assert.deepEqual(dataPayload(restoredData), dataPayload(bulkData))
+  // Recovery keeps every declaration while standalone emission drops the unreachable one.
+  const retained = standalone
+    ? assemble('(module (memory 1) (data (i32.const 0) "A") (data "wxyz"))')
+    : bulkData
+  assert.deepEqual(dataPayload(restoredData), dataPayload(retained))
   for (const binary of [bulkData, restoredData]) {
     const mod = new WebAssembly.Module(binary)
     const heap = new WebAssembly.Memory({initial: 1})

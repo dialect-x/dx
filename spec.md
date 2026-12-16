@@ -318,7 +318,8 @@ The compiler checks every nested global read in `i31/from-i32`, including operan
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
 Both compilers apply [data and element segments](tests/constant.mjs) from dependencies before their importers.
 If writes overlap, the last write wins.
-Named passive data retains its own bytes across namespaces.
+The self-hosted compiler validates all passive data but emits only segments referenced by reachable instructions.
+A named segment has one lifetime across namespace aliases, independent of other segments and byte literals with the same contents.
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
@@ -2123,15 +2124,20 @@ Defer browser state, messages and update loops until a page needs interaction.
 ## Next small milestone
 
 Audit the remaining [language tests](src/language_test.mbt) in groups that share setup.
-Continue with memory exports and imports, active and passive data segments and typed data runs.
-Compare the emitted bytes for signed integers, unsigned bit patterns, floating-point values and shaped vectors.
-Check segment identity and lifetime when a dependency exports operations on a segment.
+Continue with the Wasm reader’s reference calls and element segments, text field access and signed decimal conversions.
+Exercise the decoded signature indices, segment modes and contents in dX.
+Check the signed limits, malformed input and return types of both integer widths.
 Compare diagnostics with complete declarations and check positive cases through the emitted module.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
 Archive historical compiler checks with the reference implementation.
 Verify the standalone suites and release workflow from a checkout without the reference sources.
 
 ### Recent progress
+
+The [data segment checks](tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
+The [integer checks](tests/integer-data.mjs) compare packed bytes with independently encoded words.
+The [floating-point and vector checks](tests/data-runs.mjs) compare memory contents with Wasm stores for both float widths and all six lane shapes.
+The [diagnostic tests](compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
 
 The [linear memory tests](tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
 The [host checks](tests/signatures.mjs) inspect the largest static offsets and verify that effective addresses trap on overflow.

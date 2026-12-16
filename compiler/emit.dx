@@ -3357,15 +3357,13 @@
     (entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry)))))]
     (variant _ Ok (new binary/Elements index type (array/of-vector (get state out)) entries))))
 
-(fn/private data-segment [(plan Plan) (item memory/Segment)] (result/T binary/Data signature/Error)
-  (match item
-    ((Passive _ bytes) (variant _ Ok (variant _ Passive bytes)))
-    ((Active _ target offset bytes)
-      (let/* [
-        (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) target)))
-        (state (module-state plan target))]
-        (do (try/result (offset-code state offset))
-          (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) bytes)))))))
+(fn/private data-segment [(plan Plan) (item memory/Initializer)] (result/T binary/Data signature/Error)
+  (let/* [
+    (target (get item target))
+    (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) target)))
+    (state (module-state plan target))
+    (_ (try/result (offset-code state (get item offset))))]
+    (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) (get item bytes)))))
 
 ; Retain initializer dependencies before draining the function queue.
 (fn/private retain-externals [(plan Plan) (items (array/T External))]
@@ -3427,7 +3425,7 @@
       (export-slot plan (get item target) (get item native)
         :wrapper (and command (text/= (get item label) "_start")))))))
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
-    (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
+    (data (try/result (array/try-map (memory/initializers (get plan memories)) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue (get plan queue)
@@ -3442,7 +3440,7 @@
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots (memory/with-literals (get plan memories) data)
+      (memory/layouts (get plan memories)) command indices startup slots (memory/with-passive (get plan memories) data)
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
