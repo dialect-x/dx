@@ -2071,8 +2071,8 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Compare the reference `signatures` checks with the standalone query and emission groups in [the command runner](tests/commands.mjs).
-Identify assertions that only run with MoonBit and move any remaining language guarantees into standalone checks.
+Compare the reference `library` group with [standalone suite discovery](tests/self-host-suite.mjs).
+Verify the discovered files and test names across the compiler, libraries and applications before removing redundant reference runs.
 
 Before retiring the MoonBit reference, audit the remaining command groups and MoonBit tests for unique behavior.
 Move language guarantees into dX tests and keep host assertions for diagnostics, binary interfaces and launcher behavior.
@@ -2172,12 +2172,14 @@ The [depth suite](tests/depth.mjs) executes 4,000 nested applications and compar
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` to exercise all emission cases without MoonBit in a single process.
 Use `--items` for the subset covering declarations, inference, patterns and derived implementations.
 The [focused groups](tests/emission-group.mjs) also cover the full set in parallel.
+Both full runs compare emitted bytes and diagnostics with a rebuilt in-memory dX compiler.
+The parallel runner shares one adapter file across workers and verifies the two subsequent generations in the core group.
 Derived JSON checks verify the exact path of malformed nested values and record field order.
 Floating-point checks compare the generated functions with direct Wasm instructions and explicit rounding boundaries.
 
 The standalone compiler checks trait views, default and static methods, parent requirements, overlapping implementations and associated types.
 The [trait view suite](tests/trait-views.test.dx) packs two receiver types together and distinguishes methods with identical signatures even when an implementation reverses their declaration order.
-The [signature checks](tests/signatures.mjs) verify trait diagnostics against expected locations and messages and retain the reference comparison when available.
+The [signature checks](tests/signatures.mjs) verify trait diagnostics against expected locations and messages and include the MoonBit comparison with `--cross`.
 
 Run `node tests/signatures.mjs --compiler FILE.wasm --exports` to check export boundaries without MoonBit.
 The `native-emission` group exchanges callbacks with an independent Wasm module and checks each result slot and the number of calls.
@@ -3957,7 +3959,7 @@ Run `node tests/signatures.mjs --exports` for export visibility, shared helpers,
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each emission request runs in a fresh dX command built from the checkout and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
-Where the MoonBit reference compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
+Add `--cross` before `--emit` to compare return values, traps and foreign reference behavior with MoonBit where available.
 
 The entry takes a relative path, a source loader, an array of function names and a flag controlling standard library imports.
 It returns `(result/T byte-array/T text/T)`.

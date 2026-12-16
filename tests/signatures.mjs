@@ -3,19 +3,19 @@ import {checkDocument, checkReaderCorpora, malformedSources} from './reader-emis
 import {emissionGroups} from './emission-group.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {isModuleFile, readFile} from '../tools/check-source.mjs'
+import {isModuleFile, moduleSnapshot, readFile} from '../tools/check-source.mjs'
 import {declarations} from '../tools/documentation.mjs'
-import {bootstrapHeap, validateWithWasmtime} from '../tools/standalone.mjs'
+import {bootstrapHeap, takeCompiler, validateWithWasmtime} from '../tools/standalone.mjs'
 import {prepare} from './seed.mjs'
 import {symbolCases, symbolFixture} from './frontend.mjs'
 import {scalarResult, unary64, conversionCases} from './scalar.mjs'
 import {checkVectorEmission} from './vector-emission.mjs'
 import {checkNativeWide} from './wide.mjs'
-import {rebuild} from './rebuild.mjs'
+import {loadAdapter, rebuild} from './rebuild.mjs'
 import {checkPropagation as checkPropagationCases} from './propagation.mjs'
 
 const focused = new Map([
@@ -114,23 +114,30 @@ const focused = new Map([
   ['--tables', checkReferenceTables],
   ['--globals', checkGlobals],
 ])
-const standalone = process.argv[2] === '--compiler'
-const group = standalone ? process.argv[4] ?? '--types' : process.argv[2]
-const standaloneGroups = ['--types', '--numeric', '--reader', '--exports', '--items', '--emit', ...emissionGroups.map(name => '--' + name)]
-for (const name of emissionGroups) assert.ok(focused.has('--' + name), name)
-if (standalone && (!process.argv[3] || process.argv.length > 5 || !standaloneGroups.includes(group))) {
-  throw new Error('Usage: node tests/signatures.mjs --compiler FILE.wasm [' + standaloneGroups.join('|') + ']')
+const args = process.argv.slice(2)
+const selected = takeCompiler(args)
+const cross = args[0] === '--cross'
+if (cross) args.shift()
+const group = args.shift() ?? (selected ? '--types' : '--all')
+const quick = args[0] === '--quick'
+if (quick) args.shift()
+const adapter = args[0] === '--adapter' ? args[1] : null
+if (adapter) args.splice(0, 2)
+const full = group === '--emit' || group === '--all'
+const checks = new Set(['--types', '--items', '--exports', '--emit', '--all', ...focused.keys()])
+if (args.length || !checks.has(group) || (quick && !focused.has(group)) ||
+    (adapter && (!selected || quick || cross || !emissionGroups.includes(group.slice(2))))) {
+  throw new Error('Usage: node tests/signatures.mjs [--compiler FILE.wasm] [--cross] [' +
+    [...checks].join('|') + '] [--quick | --adapter FILE.wasm]')
 }
-const quick = process.argv.includes('--quick')
-if (quick && (process.argv.length !== 4 || !focused.has(group))) {
-  throw new Error(`Choose one group before --quick from ${[...focused.keys()].join(' ')}`)
-}
+const individual = [...focused.keys()].filter(name => name !== '--reader' && name !== '--numeric')
+assert.deepEqual([...emissionGroups].sort(), individual.map(name => name.slice(2)).sort())
 
-// MoonBit still supplies independent fixture answers but cannot parse the current compiler.
+// Only an explicit comparison needs the historical compiler.
 delete process.env.DX_MOONBIT
-const wasm = standalone ? resolve(process.argv[3]) : localCompiler()
+const wasm = selected ?? localCompiler()
 if (!wasm) throw new Error('Run node tools/seed.mjs to install the compiler seed')
-const compiler = standalone ? null : createCompilerSession(readFile)
+const compiler = cross ? createCompilerSession(readFile) : null
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
 const compiled = join(work, 'lookup.cwasm')
@@ -166,7 +173,7 @@ function query(input, status = 0, options = {}) {
   const reference = bootstrapQuery(input, status, options)
   if (options.kind !== 'emit') return reference
   emitted++
-  if (quick || standalone) return reference
+  if (!rebuilt) return reference
   const {root, file, name = 'f', standard = false} = options
   let result
   if (!file) {
@@ -1233,20 +1240,6 @@ function textAdapter() {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
   return {pack, read}
-}
-
-function checkTextEmission(min, max, pack, read) {
-  checkPropagation()
-  checkCallbacks(pack, read)
-  checkTypeParams(pack)
-  checkReferenceArrays(pack, read)
-  checkDerivations(pack)
-  checkSource(pack, read)
-  checkNominalTypes()
-  checkEnums(read)
-  checkRecords(read)
-  checkIntArrays(min, max, read)
-  checkTextOperations(min, max, pack, read)
 }
 
 function checkTextOperations(min, max, pack, read) {
@@ -3340,32 +3333,6 @@ function checkUnusedImplementations() {
   }
 }
 
-function checkAssociated() {
-  checkUnusedImplementations()
-  checkDefaultMethods()
-  checkAppliedLambdas()
-  checkLocalProjections()
-  checkProjections()
-  checkReceiverPatterns()
-  checkReferenceCasts()
-  checkNullableValues()
-  checkNamedBlocks()
-  checkSiblingInference()
-  checkBytePatterns()
-  checkGlobals()
-  checkFloatingPoint()
-  checkEnumValues()
-  checkWidePatterns()
-  checkPackedFields()
-  checkReferenceTables()
-  checkNativeResults()
-  checkViews()
-  checkDerivedDisplay()
-  checkJsonDerivation()
-  checkStaticMethods()
-  checkAssociatedTypes()
-}
-
 function checkAssociatedTypes() {
   // The receiver supplies the callback input after both occurrences of E agree.
   const deferred = `(trait Source (type Item) (read [Self] Item))
@@ -3637,28 +3604,6 @@ function checkContinuations() {
   (cont/resume (cont/bind (make) (mark 2)) 0))`)
 }
 
-function checkEmission() {
-  checkContinuations()
-  const min = -2147483648
-  const max = 2147483647
-  const {pack, read} = textAdapter()
-  checkExceptionHandlers()
-  checkConstructors()
-  checkGenericAliases()
-  checkNativeReferences()
-  checkExports()
-  checkParameterPatterns()
-  checkBindings()
-  checkHostImports()
-  checkMemory()
-  checkWasi()
-  checkReader(min, max, pack, read)
-  if (group === '--exports') return
-  checkNumericConversions()
-  checkTextEmission(min, max, pack, read)
-  checkCore()
-}
-
 function checkCore() {
   const min = -2147483648, max = 2147483647
   checkFactoryBranches()
@@ -3776,7 +3721,7 @@ function rejectDeclaration(input, message) {
   else assert.equal(declaration(input, 1), message, input)
 }
 
-const checkTypes = !focused.has(group) && !['--emit', '--exports', '--items'].includes(group)
+const checkTypes = group === '--types' || group === '--all'
 try {
   mkdirSync(dir)
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
@@ -3785,8 +3730,14 @@ try {
   const tuning = quick ? ['-O', 'opt-level=0'] : []
   execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
   if (group !== '--types') {
-    if (!quick && !standalone) {
+    if (adapter) {
+      const snapshot = {seed: readFileSync(adapter), sources: moduleSnapshot('compiler'), standardLibrary: moduleSnapshot('std')}
+      // The core worker checks both rebuild directions once for the whole suite.
+      rebuilt = group === '--core' ? rebuild(snapshot) : loadAdapter(snapshot)
+    } else if (!quick && (!selected || full)) {
       rebuilt = rebuild(prepare(wasm, work))
+    }
+    if (rebuilt && (full || group === '--core')) {
       const plain = `(module/exports explicit)
 (import/fn value "host" "value" [] i32/T)
 (fn/private sum [] i32/T (+ (value) 2))
@@ -3796,18 +3747,22 @@ try {
       assert.ifError(result.error)
       assert.equal(Buffer.compare(result.bytes, expected), 0, 'different plain module output')
     }
-    if (focused.has(group)) {
-      focused.get(group)()
-    } else {
-      if (group !== '--exports') checkAssociated()
-      if (group !== '--items') checkEmission()
+    if (focused.has(group)) focused.get(group)()
+    else {
+      const selection = full ? emissionGroups : group === '--items'
+        ? ['implementations', 'associated', 'inference', 'siblings', 'patterns', 'globals', 'float', 'tables', 'native', 'views', 'derive']
+        : ['continuations', 'bindings', 'native', 'host', 'memory', 'forms']
+      for (const name of selection) focused.get('--' + name)()
     }
-    console.log(quick || standalone
+    console.log(!rebuilt
       ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
       : `dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (checkTypes) checkSignatures()
-  if (standalone && checkTypes) console.log(`Checked ${requests} signature, body and editor requests`)
+  if (checkTypes) {
+    const before = requests
+    checkSignatures()
+    console.log(`Checked ${requests - before} signature, body and editor requests`)
+  }
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
@@ -3886,6 +3841,7 @@ function checkSignatures() {
     ['(type/alias A B) (type/alias B A) (fn f [(x A)] A x)', /cyclic type alias/, /cyclic type alias/],
   ]) {
     if (compiler) assert.throws(() => declaration(input), expected)
+    else assert.match(declaration(input, 1), diagnostic)
     assert.match(query(input, 1), diagnostic)
   }
 
@@ -4047,7 +4003,7 @@ function checkSignatures() {
       ":4:32: 'h/of' requires T to implement h/Hash\n  required by h/Hash for (Box T)"],
   ]) {
     if (compiler) assert.throws(() => declaration(input), {message: entry + reason})
-    else writeFileSync(entry, input)
+    else assert.equal(declaration(input, 1), entry + reason + ' (field x)')
     assert.equal(query('', 1, standardBody), 'main.dx' + reason + ' (field x)')
   }
 
@@ -4059,7 +4015,7 @@ function checkSignatures() {
       /cannot derive hashing for K: mutable field x/],
   ]) {
     if (compiler) assert.throws(() => declaration(input), expected)
-    else writeFileSync(entry, input)
+    else assert.match(declaration(input, 1), diagnostic)
     assert.match(query('', 1, standardBody), diagnostic)
   }
 
@@ -4581,11 +4537,13 @@ function checkSignatures() {
     ['(fn f [] i32/T (array/length))', /WrongArity/, /'array\/length' expects 1 argument, got 0/],
   ]) {
     if (compiler) assert.throws(() => declaration(input), expected)
+    else assert.match(declaration(input, 1), diagnostic)
     assert.match(body(input, 1), diagnostic)
   }
   for (const number of ['1.5', '-2147483649', '2147483648', '1e400']) {
     const input = '(fn f [] i32/T ' + number + ')'
     if (compiler) assert.throws(() => declaration(input), /ExpectedI32/)
+    else assert.match(declaration(input, 1), /expected an i32\/T literal/)
     assert.match(body(input, 1), /expected an i32\/T literal/)
   }
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')

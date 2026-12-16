@@ -4,7 +4,7 @@ import {checkPhases} from './self-host-phases.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {spawn, spawnSync} from 'node:child_process'
-import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
@@ -55,6 +55,33 @@ esac
     assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
   }
   assert.ok(!available.includes('command-cache'))
+  // A complete run builds one adapter that every emission worker can read.
+  mkdirSync(join(cwd, 'tools'))
+  writeFileSync(join(cwd, 'tools/bootstrap.mjs'), `
+    import {writeFileSync} from 'node:fs'
+    const [mode, path, seed] = process.argv.slice(2)
+    if (mode !== '--module' || seed !== process.env.DX_COMPILER) process.exit(1)
+    writeFileSync('built', seed, {flag: 'wx'})
+    writeFileSync(path, seed, {flag: 'wx'})
+  `, {flag: 'wx'})
+  writeFileSync(join(cwd, 'tests/signatures.mjs'), `
+    import {readFileSync} from 'node:fs'
+    const args = process.argv.slice(2)
+    if (args.includes('--adapter') && readFileSync(args.at(-1), 'utf8') !== args[1]) process.exit(1)
+    console.log(JSON.stringify(args))
+  `, {flag: 'wx'})
+  const compiler = join(cwd, 'compiler file.wasm')
+  assert.deepEqual(JSON.parse(run('signatures').stdout.split('\n')[0]), ['--cross'])
+  const focused = run(...selected, 'core-emission')
+  assert.deepEqual(JSON.parse(focused.stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
+  assert.ok(!existsSync(join(cwd, 'built')))
+  const complete = run(...selected, '--jobs', '2', ...emissionGroups.map(name => name + '-emission'))
+  assert.equal(complete.status, 0, complete.stderr)
+  const calls = complete.stdout.split('\n').slice(0, emissionGroups.length).map(line => JSON.parse(line))
+  const adapter = calls[0].at(-1)
+  assert.deepEqual(calls, emissionGroups.map(name => ['--compiler', compiler, '--' + name, '--adapter', adapter]))
+  assert.ok(!existsSync(adapter))
+
   const direct = run(...selected, '--jobs', '2', 'environment', 'display')
   assert.equal(direct.status, 0, direct.stderr)
   assert.equal(direct.stdout, join(cwd, 'compiler file.wasm') + '\nlast\ndX command checks passed\n')

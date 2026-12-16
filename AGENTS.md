@@ -86,7 +86,8 @@ Use `views-emission` for trait views, `implementations-emission` for method decl
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for all standalone emission checks in one process.
 Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
 The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
-Run `tests/commands.sh signatures` at integration to include the self-built compiler comparison.
+Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter without MoonBit.
+For an independent MoonBit comparison, add `--cross` before the group flag or run `tests/commands.sh signatures` at integration.
 
 For standalone module changes, reuse the bootstrap host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.

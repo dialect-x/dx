@@ -54,6 +54,7 @@ if (comparison) {
   for (const name of ['git-graph', 'git-libraries', 'command-cache', 'build-session', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'type-query', 'signatures', 'self-host']) {
     groups.set(name, [process.execPath, `tests/${name}.mjs`])
   }
+  groups.get('signatures').push('--cross')
   groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler'), join(repo, 'pkg'), join(repo, 'app')])
   for (const name of ['select', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
@@ -159,6 +160,14 @@ async function worker() {
 }
 
 try {
+  // Share one adapter build across the complete emission suite.
+  // Focused checks keep the fast command-only path.
+  const emissions = emissionGroups.map(name => name + '-emission')
+  if (standalone && emissions.every(name => names.includes(name))) {
+    const adapter = join(work, 'adapter.wasm')
+    execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', adapter, env.DX_COMPILER], {cwd: repo, env})
+    for (const name of emissions) groups.get(name).push('--adapter', adapter)
+  }
   if (!standalone && !env.DX_TEST_LOCK && jobs > 1 && (names.length > 1 || parallelSelfHost)) {
     // Concurrent Moon invocations print lock notices into stderr that CLI tests compare byte for byte.
     // Serialize builds, leaving the actual compiler (moonrun), Wasm engines and packaged commands concurrent.

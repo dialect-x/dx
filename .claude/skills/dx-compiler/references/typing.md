@@ -2,7 +2,7 @@
 
 ## Traits and associated types
 
-After changing trait diagnostics, run `node tests/signatures.mjs --types` to catch differences from the bootstrap before the full emission comparison.
+After changing trait diagnostics, run `node tests/signatures.mjs --cross --types` to catch differences from the bootstrap before the full emission comparison.
 When a diagnostic intentionally gains detail, assert the exact messages from both compilers for concrete and generic receivers.
 
 For [associated types](../../dx/references/types.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver.

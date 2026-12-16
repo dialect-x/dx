@@ -232,7 +232,7 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy-defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
-Use `node tests/signatures.mjs --globals` for the shared reference cases and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
+Use `node tests/signatures.mjs --cross --globals` for the shared reference cases and `node tests/command-exports.mjs --compiler FILE.wasm boolean-globals` for standalone boolean cells.
 Keep raw constant reads in `emit/read-global` separate from function reads that normalize booleans.
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
@@ -537,7 +537,7 @@ Run test discovery with both loaders to catch missing files in either path.
 An ordinary import can hide an intrinsic even when it supplies no matching member.
 Check diagnostics against the written token.
 
-Use `node tests/signatures.mjs --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
+Use `node tests/signatures.mjs --cross --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
 Group related operators into a single module with several exports to share compiler setup.
 When testing exact float payloads, convert the result to integer bits inside Wasm before it crosses the host boundary.
 
@@ -919,7 +919,7 @@ Keep direct projections allocation-free and exercise argument effects on both si
 Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
 Run `./dx test --compiler FILE.wasm tests/immediate-apply.test.dx tests/partial-ascriptions.test.dx tests/namespace.test.dx tests/array-defaults.test.dx tests/optional-fields.test.dx` and `node tests/signatures.mjs --items`.
 The comparison checks circular evidence, incompatible uses and discarded arguments.
-Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the MoonBit compiler.
+Run `node tests/signatures.mjs --cross --types` after changing diagnostics to compare source locations and wording with the MoonBit compiler.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
 The header retains one argument with a checked projection plan.
@@ -938,7 +938,7 @@ Use `./dx test --compiler FILE.wasm tests/array-literals.test.dx tests/contextua
 Use `signature/open-type` for nested holes in literal annotations.
 `reference/can-copy` checks widening of individual elements while the mutable arrays remain invariant.
 
-Use `node tests/signatures.mjs --arrays --quick` to compare array effects and results with the bootstrap.
+Use `node tests/signatures.mjs --cross --arrays --quick` to compare array effects and results with the bootstrap.
 An `Exit` carries the result type that a strict operation would have produced.
 Use `as-result` when a receiver or repeated value needs that type and preserve the inner exit for Wasm validation after nested blocks.
 An explicit literal annotation supplies its own element type, so only consult `literal-hint` when the annotation contains holes.

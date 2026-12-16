@@ -1136,7 +1136,7 @@ Supply a trusted local seed as the second argument for an offline build or an ol
 For a reproducible build, use the pinned seed from the [quick start](#quick-start).
 
 Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
-Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
+Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite without MoonBit.
 Run `tests/run-wasm.sh --compiler "$(node tools/local-compiler.mjs)"` from the checkout for the standalone module, CLI, runtime and ABI suites.
 Add `--cross` to compare the ABI with the MoonBit compiler.
 

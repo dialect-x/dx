@@ -8,25 +8,25 @@ const entry = 'compiler/adapter.dx'
  * @returns A shared compiler instance wrapped for isolated source snapshots.
  */
 export function rebuild({seed, sources, standardLibrary}) {
-  function instantiate(bytes) {
-    const module = new WebAssembly.Module(bytes)
-    assert.deepEqual(WebAssembly.Module.imports(module), [])
-    const host = createCompiler(module, standardLibrary)
-    const snapshot = host.snapshot(sources)
-    const names = WebAssembly.Module.exports(module).map(item => item.name)
-    return {host, snapshot, names}
-  }
-
-  let instance = instantiate(seed)
+  let instance = loadAdapter({seed, sources, standardLibrary})
   for (let generation = 2; generation <= 3; generation++) {
     // Verify both the declared module interface and the named-function route.
-    const {bytes, error} = instance.snapshot.compile(entry, generation === 2 ? undefined : instance.names)
+    const {bytes, error} = instance.compiler.compile(entry, generation === 2 ? undefined : instance.names)
     assert.ifError(error)
     assert.equal(Buffer.compare(bytes, seed), 0, `compiler generation ${generation} changed the module bytes`)
-    instance = instantiate(bytes)
+    instance = loadAdapter({seed: bytes, sources, standardLibrary})
   }
-  const {host, snapshot} = instance
+  return instance
+}
+
+/** Opens a separate compiler instance against a fixed checkout for an emission worker. */
+export function loadAdapter({seed, sources, standardLibrary}) {
+  const module = new WebAssembly.Module(seed)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const host = createCompiler(module, standardLibrary)
+  const snapshot = host.snapshot(sources)
   return {
+    names: WebAssembly.Module.exports(module).map(item => item.name),
     compiler: snapshot,
     pack: host.pack,
     unpack: host.unpack,

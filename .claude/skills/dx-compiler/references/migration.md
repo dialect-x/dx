@@ -623,7 +623,7 @@ Run `tests/commands.sh --compiler FILE.wasm forms-emission` for the reader, sour
 Check both the written sequence and the expanded tree because one shorthand keyword yields two distinct symbols with the same span.
 Compare references directly when an operation must return an existing form or group array.
 Use `source-emission` for graph loading, symbol lookup and the generated checker.
-Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks or `node tests/signatures.mjs --reader --quick` for the reference comparison.
+Run `node tests/signatures.mjs --compiler FILE.wasm --reader` for both groups and callbacks or `node tests/signatures.mjs --cross --reader --quick` for the reference comparison.
 Compare both views of the [dX reader](../../../../std/reader.dx).
 Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
 Testing atoms separately misses context-dependent field shorthand.
@@ -672,7 +672,7 @@ Use `float-emission` for floating-point operations and formatting and `core-emis
 For standalone scalar emission, run `tests/commands.sh --compiler FILE.wasm scalar-emission`.
 Use [the scalar fixtures](../../../../tests/scalar.mjs) to check returned words and traps independently of compiler output.
 Keep integers in BigInt until rounding to the target precision because an intermediate binary64 conversion can round onto a binary32 midpoint.
-Run `node tests/signatures.mjs --scalar --quick` to include the independent compiler.
+Run `node tests/signatures.mjs --cross --scalar --quick` to include the independent compiler.
 
 Run `tests/commands.sh --compiler FILE.wasm simd-emission memory-emission` for vector operations and linear memory.
 Use `node tests/signatures.mjs --compiler FILE.wasm --numeric` to include scalar checks in one compiler setup.
@@ -709,16 +709,20 @@ Add each standalone group to [the emission group list](../../../../tests/emissio
 Run the new group with `command-runner` to check registration and the isolated driver fixture.
 When the driver imports a new local file, include that dependency in the fixture.
 
-For focused reference checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables`, `--globals` or `--implementations`.
+For focused dX checks, add `--quick` after `--numeric`, `--arrays`, `--continuations`, `--tables`, `--globals` or `--implementations`.
 This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
-Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
+Without an explicit compiler, omit `--quick` to compare each emitted binary or diagnostic with a rebuilt in-memory dX compiler.
+With an explicit compiler, request `--emit` or `--all` to run that comparison.
+The full parallel run builds one adapter for all emission workers and verifies two more generations in the core group.
+Keep the full run and focused checks on the same group list so new assertions reach both paths.
+Place `--cross` before the group flag to include MoonBit comparisons.
 Run `tests/commands.sh --compiler FILE.wasm signature-queries type-query` without the reference compiler.
 The signature checks compare declaration and body queries with the same compiler’s file-based editor answers.
 They omit inferred callback rows when comparing unannotated types, so keep the separate editor checks for exact effects.
 For conflicting labeled arguments, test both written orders and pin the diagnostic to the offending token.
 The reference checks parameter order in these cases.
 
-Run `node tests/signatures.mjs --types` for independent diagnostic comparisons and signature and body queries.
+Run `node tests/signatures.mjs --cross --types` for independent diagnostic comparisons and signature and body queries.
 This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
 Run `tests/commands.sh signatures` for all of those checks before integration.
 Include shadowed names and a call through an import alias.
@@ -761,7 +765,7 @@ See `checkSymbolIndex` in `tests/signatures.mjs` for sharing nominal types acros
 Pass the opaque index between independently emitted dX modules and compare lookup answers with the reference compiler.
 For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
 Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup without MoonBit.
-Use `node tests/signatures.mjs --reader --quick` for the independent reference comparison.
+Use `node tests/signatures.mjs --cross --reader --quick` for the independent reference comparison.
 When precompiling the compiler graph checks, use the same Wasmtime heap setting for compilation and execution.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
@@ -938,7 +942,7 @@ Run it with input that crosses a read boundary and compare success output, failu
 Keep Wasmtime in the parent process so the fresh compiler process still runs with an empty `PATH`.
 
 Run `node tests/signatures.mjs --exports` first for export order, shared helpers, argument normalization and the reader fixture.
-Run `node tests/signatures.mjs --emit` to compare every emission request with a fresh bootstrap-built dX command.
+Run `node tests/signatures.mjs --emit` to compare every emission request with the dX command built from the checkout.
 Normalize only the input filename when comparing stdin diagnostics with file diagnostics.
 Run `tests/commands.sh type-query` when changing lookup errors.
 Name the declaration kind in a diagnostic even when several query verbs select that kind.
@@ -1067,7 +1071,7 @@ Count a group once in the type section and count every subtype when assigning he
 Use a case index above 63 to catch unsigned encodings of signed `ref.cast` immediates.
 
 Run `node tests/propagation.mjs ADAPTER.wasm COMMAND.wasm` to check standalone signatures, emission, diagnostics and execution without MoonBit.
-Use `node tests/signatures.mjs --propagation` for the independent reference comparison on the shared programs.
+Use `node tests/signatures.mjs --cross --propagation` for the independent reference comparison on the shared programs.
 For propagation, check failure identity when the operand matches the destination and change the success layout in a second test.
 Put an observable mutation in the operand and another in the mapper or fallback.
 An inlined mapper needs its own return boundary.
