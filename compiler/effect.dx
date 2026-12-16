@@ -193,8 +193,9 @@
 (fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
 
+; Recompute patterns for each invocation even if the enclosing contract walk visited this body.
 (fn/private bind-pattern [(scope Scope) (token reader/Form) (source Known)] unit/T
-  (match (lookup scope token)
+  (match (local-alias scope token)
     ((Some _) ())
     (_ (bind scope token source))))
 

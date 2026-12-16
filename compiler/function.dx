@@ -147,7 +147,7 @@
   (or (row-data ctx type) (match (get (signature/underlying type) head) ((Variable _ _) true) (_ false))))
 
 (fn/private row-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
-  (match (signature/underlying type)
+  (match (signature/underlying (callback-value type))
     ({head (Builtin) name "->" :args} (array/all args accept))
     (_ false)))
 
@@ -172,13 +172,12 @@
 
 ; Checks a candidate against the data visible where the helper is used.
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
-  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)) :options true)))
+  (and (helper-candidate type) (helper-shape type (lambda [arg] (row-data ctx arg)))))
 
-; An unread option can hide a closure without introducing a written row slot.
-(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T)) (options bool/T :default false)] bool/T
+(fn/private helper-shape [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
   (match type
     ({head (Builtin) name "->" :args}
-      (let callback (lambda [(arg signature/Type)] (row-callback (if options (callback-value arg) arg) accept))
+      (let callback (lambda [(arg signature/Type)] (row-callback arg accept))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)
@@ -321,12 +320,20 @@
       (signature/callback-option ctx head kind (try/result (callback-type index ctx child :parameters parameters))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
+; Resolve row names on a helper input without stripping its option from the signature.
+(fn/private helper-input [(ctx signature/Context) (input reader/Form)] reader/Form
+  (match (get input value)
+    ((Group 40 (:array {value (Symbol kind)} child))
+      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
+      child)
+    (_ input)))
+
 ; A bound on the helper belongs to its own inputs when they introduce row names.
-(fn/private local-rows [(written reader/Form)] bool/T
+(fn/private local-rows [(ctx signature/Context) (written reader/Form)] bool/T
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
       (and (> (signature/callback-bound written) 0)
-        (array/any parts (lambda [part] (match (row-binder part) ((Some _) true) (_ false))))))
+        (array/any parts (lambda [part] (match (row-binder (helper-input ctx part)) ((Some _) true) (_ false))))))
     (_ false)))
 
 ; Canonicalize names before checking the ordinary numeric helper contract.
@@ -344,16 +351,22 @@
     (_ (try/result (array/try-for-each positions (lambda [(slot i32/T)] (result/T unit/T signature/Error)
       (let/* [
         (i (+ slot 1))
-        (input (array/get parts i))]
-        (match (row-binder input)
+        (input (array/get parts i))
+        (arrow (helper-input ctx input))]
+        (match (row-binder arrow)
           ((Some {value (Symbol "_")}) (raise (signature/error ctx input "expected a callback row name")))
-          ((Some _) (variant _ Ok (array/set plain i (unbound-arrow input))))
+          ((Some _)
+            (let stripped (unbound-arrow arrow)
+              (variant _ Ok (array/set plain i (if (ref/same arrow input) stripped
+                (match (get input value)
+                  ((Group 40 (:array head _)) (with input {value (variant _ Group 40 (array/literal _ head stripped))}))
+                  (_ (trap))))))))
           (_ (variant _ Ok ()))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)
         ((Group 40 (:array (:as {value (Symbol "row")} head) (:as {value (Symbol name)} site)))
-          (let slots (try/result (matching-slots ctx positions (lambda [slot] (array/get parts (+ slot 1))) site name))
+          (let slots (try/result (matching-slots ctx positions (lambda [slot] (helper-input ctx (array/get parts (+ slot 1)))) site name))
             (variant _ Ok (array/for-each slots (lambda [slot]
               (let number (with site {value (variant reader/Value Number (text/of-i32 slot) (f64/from-i32 slot))})
                 (vector/push out (with entry {value (variant _ Group 40 (array/literal _ head number))}))))))))
@@ -408,7 +421,7 @@
 ; Follow input arrows only and leave results to the ordinary annotation checker.
 (fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
-    ((Group 40 parts) :when (local-rows written)
+    ((Group 40 parts) :when (local-rows ctx written)
       (contract-type index ctx (try/result (helper-contract ctx written parts)) true))
     ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (constrained parts)
       (let/* [
@@ -544,7 +557,7 @@
             (signature/callback-option ctx head kind (try/result (named-input ctx child name label explicit type)))))
         (_ (parameter-type index ctx written))))
     (_ (match (row-binder written)
-      ((Some name) :when (! (local-rows written))
+      ((Some name) :when (! (local-rows ctx written))
         (let type (try/result (parameter-type index ctx (unbound-arrow written)))
           (named-input ctx written name label (and explicit required) type)))
       (_ (parameter-type index ctx written))))))

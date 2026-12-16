@@ -1875,11 +1875,16 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ## Next small milestone
 
-Support a written callback row for a helper receiving a closure through one standard option.
-Check that `None` contributes no imports and that `Some` contributes the supplied callback’s row.
-Keep the helper’s own imports separate and reject unrelated wrapper types.
+Extend written helper rows to native `FnRef` inputs, directly and inside one standard option.
+Compare named and positional permissions against the same host traces as closure inputs.
+Check fixed imports, absent callbacks and calls through `apply` before widening the supported result shapes.
 
 ### Recent progress
+
+Written helper rows now accept [closures in one standard option](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option).
+A shared name can bind direct and wrapped inputs together.
+The [optionalHelperRows model](verify/README.md#host-access-through-callbacks) checks named and inline helpers over present, absent and conditional callbacks.
+Inline matches resolve payloads in the scope of each invocation.
 
 The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
 The [unusedOptions model](verify/README.md#host-access-through-callbacks) checks named functions, inline lambdas and saved closures with both present and absent values.
@@ -2919,6 +2924,10 @@ A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` t
 The checker verifies each supplied helper even when the receiver ignores it.
 Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
 A helper can mix closure and value inputs.
+A closure input may be wrapped in one standard option.
+Bind a local row name on the payload arrow or refer to the position of the entire option.
+A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.
+The helper’s own imports and the effects of evaluating the argument still apply.
 Its result and the inputs and result of each closure can be supported built-in values or type variables.
 A bare type variable never declares a callback position, even if a caller specializes it to a closure.
 Write one `(row i)` per permitted callback, counting all inputs from zero.

@@ -3621,6 +3621,38 @@
       (bad "(fn bad [(a (array/T (Helper i32/T)))] i32/T 0)" "requires a checked parameter")
       (bad "(type/alias Loop Other) (type/alias Other Loop)" "cyclic type alias"))))
 
+(test "host effects bind optional and direct helper inputs to a shared local row"
+  (let/* [
+    (cb "(-> i32/T :effects [(row E)])")
+    (dep (text/format "(import std/option :as o) "
+      "(fn use [(k (-> (o/T " cb ") " cb " i32/T :effects [(row E)])) (f (o/T (-> i32/T))) (g (-> i32/T))] "
+      "i32/T :effects [(call f) (call g)] (k f g))"))
+    (code (text/format "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 2) (fn root [] i32/T :effects [] "
+      "(dep/use (lambda [x y] (match x ((Some g) (g)) ((None) (y)))) (variant _ None) local))"))
+    (reject (lambda [(source text/T) (helper text/T) (reason text/T)]
+      (match (check source helper)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (reject (text/replace code "variant _ None" "variant _ Some read") dep "root -> dep/use -> read")
+      (reject (text/replace code "None) local" "None) read") dep "root -> dep/use -> read")
+      (reject (text/replace code "(g))" "(read))") dep "callback argument 'k' exceeds")
+      (reject code (text/replace dep "(row E)])) (f" "(row E) (row 0)])) (f") "duplicate callback row position 0")
+      (reject code (text/replace dep "(o/T (-> i32/T :effects [(row E)]))" "(o/T (-> i32/T))") "indirect call"))))
+
+(test "host effects exclude nested options and unrelated wrappers from helper slots"
+  (let/* [
+    (prefix "(import std/option) (enum (Box A) (Some A) (None)) ")
+    (valid (lambda [(type text/T)] (result/is-ok (check (text/format prefix
+      "(fn use [(k (-> " type " i32/T :effects [(row 0)]))] i32/T 0)") ""))))]
+    (and
+      (valid "(option/T (-> i32/T))")
+      (! (valid "(option/T (option/T (-> i32/T)))"))
+      (! (valid "(Box (-> i32/T))"))
+      (! (valid "(option/T i32/T)")))))
+
 (test "host effects keep a helper row local across aliases and imports"
   (let/* [
     (helper "(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])")

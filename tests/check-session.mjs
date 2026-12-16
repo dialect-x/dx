@@ -2471,6 +2471,22 @@ async function checkAnnotations() {
       else assert.match(reply.diagnostic, /root -> read -> env.read/)
     }
 
+    // A shared row on the second input must not authorize an unlisted option payload.
+    writeFileSync(file, `(import dep)
+(import std/option)
+(fn root [] i32/T :effects []
+  (dep/use (lambda [x y] (match x ((Some g) (g)) ((None) (y))))))`)
+    for (const include of [true, false, true]) {
+      const mark = include ? ' :effects [(row E)]' : ''
+      writeFileSync(dep, `(import std/option)
+(fn use [(k (-> (option/T (-> i32/T${mark})) (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))] i32/T
+  :effects []
+  (k (variant _ None) (lambda [] 1)))`)
+      const reply = await request()
+      if (include) assert.deepEqual(reply, {ok: true})
+      else assert.match(reply.diagnostic, /callback argument 'k' exceeds.*indirect call/)
+    }
+
     // Editing only the body can change which callback slot the caller must account for.
     writeFileSync(file, `(import dep :as api)
 (import/fn read "env" "read" [] i32/T)

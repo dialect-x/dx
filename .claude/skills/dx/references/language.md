@@ -844,6 +844,39 @@ It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
 
+#### Passing a callback through an option
+
+A helper can receive a closure through one standard `option/T`.
+Write `(row 0)` for the first input or bind a name on the closure inside the option.
+The following helper accepts both an absent callback and one that calls `read`.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+
+(type/alias Helper
+  (-> (option/T (-> i32/T :effects [(row E)])) i32/T :effects [(row E)]))
+
+(fn/private invoke [(f (option/T (-> i32/T)))] i32/T
+  (match f
+    ((Some g) (g))
+    ((None) 3)))
+
+(fn/private offline [(k Helper)] i32/T :effects []
+  (k (variant _ None)))
+
+(fn/private online [(k Helper)] i32/T :effects [read]
+  (k (variant _ Some read)))
+
+(fn run [] i32/T :effects [read]
+  (+ (offline invoke) (online invoke)))
+```
+
+Here `offline` contributes no host imports and `online` calls `read` once.
+A host call made by the helper itself still needs a fixed permission even if the callback is absent.
+A shared row name can cover direct closures and option payloads in the same helper.
+The checker uses the standard option declaration, so an unrelated enum with a `Some` case cannot supply this row.
+
 #### Values in callback rows
 
 A required helper parameter can take closures and values in any order.

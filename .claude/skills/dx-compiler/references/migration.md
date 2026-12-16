@@ -142,6 +142,9 @@ Run `inlineRelays` with both orders of the two receivers and check the case wher
 Use the `lambdaRows` mutation to check that a second call cannot reuse a proof for a different argument.
 
 For an optional callback row, keep the named token on the payload and resolve the wrapper by standard option identity.
+When a contract walk visits a lambda before invocation, recompute its pattern bindings in the invocation scope.
+Check the current scope for an existing pattern binding since an outer walk can have the same token with an unknown value.
+Use `optionalHelperRows` to compare inline and named helpers with and without a payload.
 Use `callback-input` in `function.dx` for both named and individual result dependencies.
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
