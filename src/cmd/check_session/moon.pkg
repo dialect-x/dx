@@ -1,7 +1,7 @@
 import {
   "moonbitlang/core/encoding/base64",
-  "mirek/dx" @language,
-  "mirek/dx/internal/driver",
+  "dialect-x/dx" @language,
+  "dialect-x/dx/internal/driver",
   "moonbitlang/core/path",
   "moonbitlang/core/json",
 }

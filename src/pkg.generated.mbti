@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "mirek/dx"
+package "dialect-x/dx"
 
 import {
-  "mirek/dx/internal/generic_checks",
+  "dialect-x/dx/internal/generic_checks",
   "moonbitlang/core/debug",
 }
 

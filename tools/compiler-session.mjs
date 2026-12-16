@@ -44,7 +44,7 @@ export function compilerBinary({recover = false} = {}) {
     process.exit(build.status ?? 1)
   }
   const artifact = build.stdout.trim().split('\n').map(line => JSON.parse(line))
-    .find(row => row.$message_type === 'artifact' && row.package === 'mirek/dx/cmd/check_session')
+    .find(row => row.$message_type === 'artifact' && row.package === 'dialect-x/dx/cmd/check_session')
   return readFileSync(artifact.path)
 }
 

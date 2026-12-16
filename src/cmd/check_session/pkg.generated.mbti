@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "mirek/dx/cmd/check_session"
+package "dialect-x/dx/cmd/check_session"
 
 // Values
 pub fn check(String) -> String
@@ -13,6 +13,8 @@ pub fn compile_command(String, String) -> String
 pub fn compile_command_fixture(String, String) -> String
 
 pub fn compile_fixture(String, String) -> String
+
+pub fn compile_module(String, String) -> String
 
 pub fn definition_at(String, Int32, Int32) -> String
 

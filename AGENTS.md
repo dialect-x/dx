@@ -63,6 +63,8 @@ Measure tree shaking on a standalone dX build because the reference compiler can
 Run `tests/run-wasm.sh` for executable WasmGC checks.
 Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root.
 Keep the generated package interface in sync with public API changes.
+For the WasmGC-only session package, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`.
+Copy the generated interface after reviewing differences because the default backend skips this package.
 
 Treat developer feedback time as a standing engineering goal.
 Start with the affected test group and a relevant `moon test --filter '…'`.

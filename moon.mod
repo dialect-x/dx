@@ -1,4 +1,4 @@
-name = "mirek/dx"
+name = "dialect-x/dx"
 
 version = "0.1.0"
 

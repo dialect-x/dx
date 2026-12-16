@@ -1,5 +1,5 @@
 import {
-  "mirek/dx" @language,
+  "dialect-x/dx" @language,
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",

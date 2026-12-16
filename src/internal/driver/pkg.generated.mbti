@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "mirek/dx/internal/driver"
+package "dialect-x/dx/internal/driver"
 
 import {
-  "mirek/dx",
+  "dialect-x/dx",
   "moonbitlang/core/path",
 }
 

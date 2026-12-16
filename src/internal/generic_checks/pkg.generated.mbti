@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "mirek/dx/internal/generic_checks"
+package "dialect-x/dx/internal/generic_checks"
 
 // Values
 pub fn remember(Store, Array[(String, String)]) -> Unit
